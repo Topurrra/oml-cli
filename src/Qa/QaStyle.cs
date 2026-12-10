@@ -77,14 +77,18 @@ static class QaStyle
             }
             var list = found.OrderByDescending(f => f.Value.count).Select(f => (JsonNode)new JsonObject
             {
-                ["element"] = f.Value.element, ["property"] = f.Key.property,
+                ["element"] = f.Value.element,
+                ["property"] = f.Key.property,
                 ["yours"] = $"{f.Key.mine} {{ {f.Key.property}: {f.Value.value} }}",
-                ["wins"] = $"{f.Key.winner} {{ {f.Key.property}: {f.Value.winnerValue} }}", ["winsFrom"] = f.Value.sheet,
+                ["wins"] = $"{f.Key.winner} {{ {f.Key.property}: {f.Value.winnerValue} }}",
+                ["winsFrom"] = f.Value.sheet,
                 ["elements"] = f.Value.count,
             }).ToArray();
             return new JsonObject
             {
-                ["checkedElements"] = nodes.Count, ["conflicts"] = new JsonArray(list), ["total"] = found.Count,
+                ["checkedElements"] = nodes.Count,
+                ["conflicts"] = new JsonArray(list),
+                ["total"] = found.Count,
                 ["hint"] = found.Count == 0 ? null : "OutSystems UI wins with a more specific selector (often a data- attribute such as input[data-switch]). Restyle with that selector plus your class, for example input[data-switch].my-switch, rather than !important.",
             };
         }

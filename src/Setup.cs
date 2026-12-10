@@ -236,9 +236,13 @@ static class Setup
         {
             TerminalOutput.PrintObject(new
             {
-                action, input, ok = outcome.Ok, output = outcome.Output,
+                action,
+                input,
+                ok = outcome.Ok,
+                output = outcome.Output,
                 open = outcome.OpenKind is null ? null : new { kind = outcome.OpenKind, path = outcome.OpenPath },
-                message = outcome.Message, log = LogFile,
+                message = outcome.Message,
+                log = LogFile,
             });
         }
         if (ui && outcome.Message is { } message)

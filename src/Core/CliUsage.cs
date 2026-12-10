@@ -256,9 +256,18 @@ static class CliUsage
     // handling (the launcher, Cli.Run and the steps of `oml batch`), so everything after it sees the new name only.
     static readonly Dictionary<string, string> Aliases = new()
     {
-        ["census"] = "stats", ["meta"] = "header", ["expr"] = "expression", ["api"] = "model-types", ["widgets"] = "widget-types",
-        ["setup"] = "explorer-menu", ["run"] = "batch", ["evolve"] = "learn", ["library"] = "outsystems-docs",
-        ["warn"] = "explain-warning", ["dif"] = "show-change", ["qa"] = "browser",
+        ["census"] = "stats",
+        ["meta"] = "header",
+        ["expr"] = "expression",
+        ["api"] = "model-types",
+        ["widgets"] = "widget-types",
+        ["setup"] = "explorer-menu",
+        ["run"] = "batch",
+        ["evolve"] = "learn",
+        ["library"] = "outsystems-docs",
+        ["warn"] = "explain-warning",
+        ["dif"] = "show-change",
+        ["qa"] = "browser",
     };
 
     // The new name of a command word, or the word itself.
@@ -286,21 +295,41 @@ static class CliUsage
     // Words agents use for an option the command names otherwise; the first one the command has is offered.
     static readonly Dictionary<string, string[]> Synonyms = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["--html"] = ["--out"], ["--out"] = ["--html"], ["--output"] = ["--out", "--html"], ["-o"] = ["--out", "--html"],
-        ["--file"] = ["--out", "--html"], ["--report"] = ["--out", "--html"], ["--to"] = ["--out"], ["--save"] = ["--out"],
-        ["--module"] = ["--in", "--module"], ["--modules"] = ["--in", "--module"], ["--oml"] = ["--in", "--module"],
-        ["--folder"] = ["--dir", "--in"], ["--directory"] = ["--dir", "--in"], ["--path"] = ["--in", "--dir"],
-        ["--dir"] = ["--in"], ["--in"] = ["--dir"], ["--project"] = ["--dir"],
-        ["--query"] = ["--text"], ["--search"] = ["--text"], ["--limit"] = ["--top"],
+        ["--html"] = ["--out"],
+        ["--out"] = ["--html"],
+        ["--output"] = ["--out", "--html"],
+        ["-o"] = ["--out", "--html"],
+        ["--file"] = ["--out", "--html"],
+        ["--report"] = ["--out", "--html"],
+        ["--to"] = ["--out"],
+        ["--save"] = ["--out"],
+        ["--module"] = ["--in", "--module"],
+        ["--modules"] = ["--in", "--module"],
+        ["--oml"] = ["--in", "--module"],
+        ["--folder"] = ["--dir", "--in"],
+        ["--directory"] = ["--dir", "--in"],
+        ["--path"] = ["--in", "--dir"],
+        ["--dir"] = ["--in"],
+        ["--in"] = ["--dir"],
+        ["--project"] = ["--dir"],
+        ["--query"] = ["--text"],
+        ["--search"] = ["--text"],
+        ["--limit"] = ["--top"],
         // A count of items (query --limit, find --text --top), never --max-chars, a cap in characters.
-        ["--max"] = ["--limit", "--top"], ["--count"] = ["--limit", "--top"], ["-n"] = ["--limit", "--top"],
-        ["--severity"] = ["--fail-on"], ["--element"] = ["--only"], ["--recurse"] = ["--recursive"], ["-r"] = ["--recursive"],
+        ["--max"] = ["--limit", "--top"],
+        ["--count"] = ["--limit", "--top"],
+        ["-n"] = ["--limit", "--top"],
+        ["--severity"] = ["--fail-on"],
+        ["--element"] = ["--only"],
+        ["--recurse"] = ["--recursive"],
+        ["-r"] = ["--recursive"],
     };
 
     // Options a parser takes that its usage lines leave out (another name, or a rare switch): never unknown.
     static readonly Dictionary<string, string[]> Unlisted = new(StringComparer.Ordinal)
     {
-        ["find"] = ["--module"], ["describe"] = ["--check", "--all"],
+        ["find"] = ["--module"],
+        ["describe"] = ["--check", "--all"],
     };
 
     // Words for the module where a command takes it as its first argument (describe, tree, flow, inspect, query).

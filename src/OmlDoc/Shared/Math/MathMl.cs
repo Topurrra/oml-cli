@@ -251,7 +251,9 @@ public static class MathMl
             case "box": case "roundedbox": tex.PushCommand("\\boxed", inner); break;
             case "top": tex.PushCommand("\\overline", inner); break;
             case "bottom": case "underline": tex.PushCommand("\\underline", inner); break;
-            case "horizontalstrike": case "updiagonalstrike": case "downdiagonalstrike":
+            case "horizontalstrike":
+            case "updiagonalstrike":
+            case "downdiagonalstrike":
                 tex.PushCommand("\\cancel", inner);
                 break;
             default: tex.PushGroup(inner); break;

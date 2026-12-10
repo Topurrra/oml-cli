@@ -147,8 +147,15 @@ static partial class StudioBridge
             var used = OmlTools;
             var o = new JsonObject
             {
-                ["ready"] = true, ["version"] = status.Version, ["oml"] = OmlVersion, ["serviceStudio"] = status.ServiceStudio, ["url"] = client.Url, ["home"] = client.Home,
-                ["environment"] = status.Host, ["user"] = status.User, ["tools"] = tools.Length,
+                ["ready"] = true,
+                ["version"] = status.Version,
+                ["oml"] = OmlVersion,
+                ["serviceStudio"] = status.ServiceStudio,
+                ["url"] = client.Url,
+                ["home"] = client.Home,
+                ["environment"] = status.Host,
+                ["user"] = status.User,
+                ["tools"] = tools.Length,
             };
             var missing = used.Where(t => !tools.Contains(t)).ToArray();
             if (missing.Length > 0) o["missingTools"] = new JsonArray(missing.Select(m => (JsonNode)m).ToArray());
@@ -1096,9 +1103,15 @@ static partial class StudioBridge
             File.Move(got.Path, outFile);
             var o = new JsonObject
             {
-                ["module"] = got.Module ?? module, ["version"] = got.Version, ["published"] = got.Published, ["uploadedBy"] = got.UploadedBy,
-                ["file"] = outFile, ["bytes"] = new FileInfo(outFile).Length, ["sha256"] = got.Sha256,
-                ["next"] = $"oml inspect --header \"{outFile}\"", ["publish"] = PublishNote(got.Module ?? module),
+                ["module"] = got.Module ?? module,
+                ["version"] = got.Version,
+                ["published"] = got.Published,
+                ["uploadedBy"] = got.UploadedBy,
+                ["file"] = outFile,
+                ["bytes"] = new FileInfo(outFile).Length,
+                ["sha256"] = got.Sha256,
+                ["next"] = $"oml inspect --header \"{outFile}\"",
+                ["publish"] = PublishNote(got.Module ?? module),
             };
             // A module of an OutSystems application: pulled because it was named, for reading only (PlatformApps).
             if (PlatformApps.ModuleApplication(null, got.Module ?? module) is { } app)
@@ -1329,10 +1342,14 @@ static partial class StudioBridge
             .Select(p => (JsonNode)(p.Value?["file"]?.GetValue<string>() ?? p.Key)).ToArray();
         var o = new JsonObject
         {
-            ["environment"] = host, ["folder"] = folder, ["version"] = wanted, ["modules"] = mine.Length,
+            ["environment"] = host,
+            ["folder"] = folder,
+            ["version"] = wanted,
+            ["modules"] = mine.Length,
             ["applications"] = new JsonArray(mine.GroupBy(AppOf, StringComparer.OrdinalIgnoreCase).Select(g => (JsonNode)Row(("name", g.Key), ("folder", manifest.FolderOf(g.Key)),
                 ("protected", g.Any(m => protectedApp[m] is not null) ? true : null))).ToArray()),
-            ["downloaded"] = downloaded.Count, ["unchanged"] = unchanged,
+            ["downloaded"] = downloaded.Count,
+            ["unchanged"] = unchanged,
         };
         if (apps is null && prefixes is not null)
         {
@@ -1368,9 +1385,19 @@ static partial class StudioBridge
         var info = new FileInfo(w.Target);
         var entry = new JsonObject
         {
-            ["name"] = w.Name, ["key"] = w.Key, ["application"] = w.App, ["file"] = w.Rel, ["mode"] = wanted, ["version"] = file.Version,
-            ["versionId"] = file.VersionId, ["latestSeen"] = w.Latest, ["published"] = file.Published, ["bytes"] = info.Length,
-            ["sha256"] = file.Sha256, ["pulledAt"] = DateTime.UtcNow.ToString("o"), ["mtimeTicks"] = info.LastWriteTimeUtc.Ticks,
+            ["name"] = w.Name,
+            ["key"] = w.Key,
+            ["application"] = w.App,
+            ["file"] = w.Rel,
+            ["mode"] = wanted,
+            ["version"] = file.Version,
+            ["versionId"] = file.VersionId,
+            ["latestSeen"] = w.Latest,
+            ["published"] = file.Published,
+            ["bytes"] = info.Length,
+            ["sha256"] = file.Sha256,
+            ["pulledAt"] = DateTime.UtcNow.ToString("o"),
+            ["mtimeTicks"] = info.LastWriteTimeUtc.Ticks,
         };
         if (w.Protected) entry["protected"] = true;
         return entry;
@@ -1671,7 +1698,8 @@ static partial class StudioBridge
         if (args.Length == 0) throw new BridgeError(Usage);
         if (!Verbs.Contains(args[0]))
             throw new BridgeError($"Unknown oml studio verb '{args[0]}'." + (CliUsage.ClosestIn([.. Verbs, .. CoreVerbs], args[0]) is { } verbNear ? $" Did you mean {verbNear}?" : "")
-                + " Service Studio's own server: oml studio tabs | focus | open <Module> | close <Module>. " + Usage) { Next = "oml studio --help" };
+                + " Service Studio's own server: oml studio tabs | focus | open <Module> | close <Module>. " + Usage)
+            { Next = "oml studio --help" };
         var verb = args[0];
         // search takes no text when --producer or --kind narrows it (every public element of a producer).
         var takesName = verb is "versions" or "consumers" or "deps" or "uses" or "layout" or "check" or "api" || verb is "pull" or "search" && args.Length > 1 && !args[1].StartsWith("--");
@@ -2021,7 +2049,8 @@ static partial class StudioBridge
                 initialized = true;
                 Rpc("initialize", new JsonObject
                 {
-                    ["protocolVersion"] = "2025-06-18", ["capabilities"] = new JsonObject(),
+                    ["protocolVersion"] = "2025-06-18",
+                    ["capabilities"] = new JsonObject(),
                     ["clientInfo"] = new JsonObject { ["name"] = "oml", ["version"] = typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0" },
                 });
                 try { Notify("notifications/initialized"); } catch (Exception e) when (e is HttpRequestException or TaskCanceledException) { }

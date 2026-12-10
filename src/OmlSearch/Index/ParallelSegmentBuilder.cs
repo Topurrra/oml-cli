@@ -1309,7 +1309,7 @@ public static class ParallelSegmentBuilder
             var stored = blob[start..off].ToArray();
             pendingBody = compressedBody
                 ? () => { var o = 0; return ReadBodyCompressed(stored, ref o); }
-                : () => { var o = 0; return ReadStr(stored, ref o); };
+            : () => { var o = 0; return ReadStr(stored, ref o); };
             body = "";
         }
         else

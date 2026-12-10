@@ -75,8 +75,11 @@ static class Model
             // class is initialised; Service Studio's start-up does this, headless nothing does.
             foreach (var kind in plugins.SelectMany(LoadableTypes).Where(t => t.Name == "Kind" && t.DeclaringType is not null))
             {
-                try { _ = kind.GetField("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
-                          ?? kind.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null); }
+                try
+                {
+                    _ = kind.GetField("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                          ?? kind.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+                }
                 catch (Exception e) { Console.Error.WriteLine($"skipped widget kind {kind.DeclaringType!.Name}: {(e.InnerException ?? e).Message}"); }
             }
             // Service Studio discovers descriptors at start-up; headless nothing does, so register them here.

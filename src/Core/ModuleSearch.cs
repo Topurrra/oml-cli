@@ -111,8 +111,12 @@ static class ModuleSearch
                 var kind = widget ? ElementPaths.Kind(c) : ReviewModel.Kind(c);
                 var doc = new SearchDoc
                 {
-                    Id = c.GlobalKey.ToString()!, Kind = kind, Title = name ?? "", Open = "",
-                    Keys = (Reflect.Get(c, "Description") as string ?? "") + "\n" + kind, Names = name is null ? [] : [name],
+                    Id = c.GlobalKey.ToString()!,
+                    Kind = kind,
+                    Title = name ?? "",
+                    Open = "",
+                    Keys = (Reflect.Get(c, "Description") as string ?? "") + "\n" + kind,
+                    Names = name is null ? [] : [name],
                 };
                 if (!elements.TryAdd(doc.Id, c)) continue;
                 drafts.Add(doc);

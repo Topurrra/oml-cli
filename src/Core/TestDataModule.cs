@@ -62,7 +62,8 @@ static class TestDataModule
         var staged = Path.Combine(Path.GetDirectoryName(outFile)!, name + ".oml");
         return Cli.Emit(new
         {
-            spec = outFile, module = name,
+            spec = outFile,
+            module = name,
             entities = entities.Select(e => new { entity = e.Entity, create = e.Create ?? e.CreateOrUpdate, get = e.Get ?? "(aggregate on the public entity)", update = e.Update ?? e.CreateOrUpdate, delete = e.Delete }).ToArray(),
             next = new[]
             {
@@ -131,7 +132,8 @@ static class TestDataModule
             // Create: the wrapper saves the record and returns its id. The record goes in with Id 0, so CreateOrUpdate creates.
             actions.Add(N(new
             {
-                name = "Create_" + e, description = $"Creates a {e} through {creator}.",
+                name = "Create_" + e,
+                description = $"Creates a {e} through {creator}.",
                 inputs = new object[] { new { name = "Record", type = e, mandatory = true } },
                 outputs = new[] { new { name = "Id", type = "Long Integer" } },
                 locals = new[] { new { name = "Rec", type = e } },
@@ -144,7 +146,9 @@ static class TestDataModule
             }));
             rest.Add(N(new
             {
-                name = "Create" + e, method = "POST", url = "/" + e,
+                name = "Create" + e,
+                method = "POST",
+                url = "/" + e,
                 inputs = new object[] { new { name = "Record", type = e, location = "body", mandatory = true } },
                 outputs = new[] { new { name = "Id", type = "Long Integer" } },
                 flow = new object[]
@@ -161,14 +165,17 @@ static class TestDataModule
                     new { kind = "assign", name = "Out", assign = new Dictionary<string, string> { ["Record"] = $"Match.List.Current.{e}" } }];
             actions.Add(N(new
             {
-                name = "Read_" + e, description = $"Reads one {e} by its id{(w.Get is null ? "" : $" through {w.Get}")}. An Id of 0 means not found.",
+                name = "Read_" + e,
+                description = $"Reads one {e} by its id{(w.Get is null ? "" : $" through {w.Get}")}. An Id of 0 means not found.",
                 inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
                 outputs = new[] { new { name = "Record", type = e } },
                 flow = readFlow,
             }));
             rest.Add(N(new
             {
-                name = "Read" + e, method = "GET", url = $"/{e}/{{Id}}",
+                name = "Read" + e,
+                method = "GET",
+                url = $"/{e}/{{Id}}",
                 inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
                 outputs = new[] { new { name = "Record", type = e } },
                 flow = new object[]
@@ -183,7 +190,8 @@ static class TestDataModule
             {
                 actions.Add(N(new
                 {
-                    name = "Update_" + e, description = $"Changes a {e} through {updater}.",
+                    name = "Update_" + e,
+                    description = $"Changes a {e} through {updater}.",
                     inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true }, new { name = "Record", type = e, mandatory = true } },
                     locals = new[] { new { name = "Rec", type = e } },
                     flow = new object[]
@@ -194,14 +202,17 @@ static class TestDataModule
                 }));
                 rest.Add(N(new
                 {
-                    name = "Update" + e, method = "PUT", url = $"/{e}/{{Id}}",
+                    name = "Update" + e,
+                    method = "PUT",
+                    url = $"/{e}/{{Id}}",
                     inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" }, new { name = "Record", type = e, location = "body", mandatory = true } },
                     flow = new object[] { new { kind = "execute", name = "Run", action = "Update_" + e, args = new { Id = "Id", Record = "Record" } } },
                 }));
             }
             actions.Add(N(new
             {
-                name = "Delete_" + e, description = $"Deletes a {e} through {w.Delete}.",
+                name = "Delete_" + e,
+                description = $"Deletes a {e} through {w.Delete}.",
                 inputs = new object[] { new { name = "Id", type = "Long Integer", mandatory = true } },
                 flow = new object[]
                 {
@@ -210,7 +221,9 @@ static class TestDataModule
             }));
             rest.Add(N(new
             {
-                name = "Delete" + e, method = "DELETE", url = $"/{e}/{{Id}}",
+                name = "Delete" + e,
+                method = "DELETE",
+                url = $"/{e}/{{Id}}",
                 inputs = new object[] { new { name = "Id", type = "Long Integer", location = "url" } },
                 flow = new object[] { new { kind = "execute", name = "Run", action = "Delete_" + e, args = new { Id = "Id" } } },
             }));

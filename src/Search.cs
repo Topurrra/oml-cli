@@ -25,7 +25,16 @@ sealed class SearchDoc
 
     public SearchDocument ToDocument(string? id = null) => new()
     {
-        Id = id ?? Id, Kind = Kind, Title = Title, Open = Open, Keys = Keys, Body = Body, Shown = Shown, Names = Names, Parent = Parent, TitleIsName = TitleIsName,
+        Id = id ?? Id,
+        Kind = Kind,
+        Title = Title,
+        Open = Open,
+        Keys = Keys,
+        Body = Body,
+        Shown = Shown,
+        Names = Names,
+        Parent = Parent,
+        TitleIsName = TitleIsName,
     };
 
     public static List<SearchDocument> All(IEnumerable<SearchDoc> docs) => docs.Select(d => d.ToDocument()).ToList();

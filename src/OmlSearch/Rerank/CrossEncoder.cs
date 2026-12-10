@@ -234,14 +234,22 @@ public sealed unsafe class CrossEncoder : IDisposable
                 var l = prefix + "encoder.layer." + i + ".";
                 _layers[i] = new Layer
                 {
-                    Qw = T(l + "attention.self.query.weight", h, h), Qb = T(l + "attention.self.query.bias", h),
-                    Kw = T(l + "attention.self.key.weight", h, h), Kb = T(l + "attention.self.key.bias", h),
-                    Vw = T(l + "attention.self.value.weight", h, h), Vb = T(l + "attention.self.value.bias", h),
-                    Ow = T(l + "attention.output.dense.weight", h, h), Ob = T(l + "attention.output.dense.bias", h),
-                    Ln1g = T(l + "attention.output.LayerNorm.weight", h), Ln1b = T(l + "attention.output.LayerNorm.bias", h),
-                    Iw = T(l + "intermediate.dense.weight", cfg.Inter, h), Ib = T(l + "intermediate.dense.bias", cfg.Inter),
-                    Fw = T(l + "output.dense.weight", h, cfg.Inter), Fb = T(l + "output.dense.bias", h),
-                    Ln2g = T(l + "output.LayerNorm.weight", h), Ln2b = T(l + "output.LayerNorm.bias", h),
+                    Qw = T(l + "attention.self.query.weight", h, h),
+                    Qb = T(l + "attention.self.query.bias", h),
+                    Kw = T(l + "attention.self.key.weight", h, h),
+                    Kb = T(l + "attention.self.key.bias", h),
+                    Vw = T(l + "attention.self.value.weight", h, h),
+                    Vb = T(l + "attention.self.value.bias", h),
+                    Ow = T(l + "attention.output.dense.weight", h, h),
+                    Ob = T(l + "attention.output.dense.bias", h),
+                    Ln1g = T(l + "attention.output.LayerNorm.weight", h),
+                    Ln1b = T(l + "attention.output.LayerNorm.bias", h),
+                    Iw = T(l + "intermediate.dense.weight", cfg.Inter, h),
+                    Ib = T(l + "intermediate.dense.bias", cfg.Inter),
+                    Fw = T(l + "output.dense.weight", h, cfg.Inter),
+                    Fb = T(l + "output.dense.bias", h),
+                    Ln2g = T(l + "output.LayerNorm.weight", h),
+                    Ln2b = T(l + "output.LayerNorm.bias", h),
                 };
             }
 

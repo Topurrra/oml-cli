@@ -94,9 +94,14 @@ static partial class MapCommand
         var counts = report["counts"]!;
         TerminalOutput.PrintNode(new JsonObject
         {
-            ["written"] = target, ["title"] = report["title"]?.DeepClone(), ["reach"] = report["reach"]?["level"]?.DeepClone(),
-            ["changed"] = counts["changed"]?.DeepClone(), ["flows"] = counts["flows"]?.DeepClone(),
-            ["applications"] = counts["applications"]?.DeepClone(), ["modules"] = counts["modules"]?.DeepClone(), ["tests"] = counts["tests"]?.DeepClone(),
+            ["written"] = target,
+            ["title"] = report["title"]?.DeepClone(),
+            ["reach"] = report["reach"]?["level"]?.DeepClone(),
+            ["changed"] = counts["changed"]?.DeepClone(),
+            ["flows"] = counts["flows"]?.DeepClone(),
+            ["applications"] = counts["applications"]?.DeepClone(),
+            ["modules"] = counts["modules"]?.DeepClone(),
+            ["tests"] = counts["tests"]?.DeepClone(),
             ["stale"] = report["stale"]?.DeepClone(),
             ["next"] = new JsonArray(new[] { $"Open {Here(target)} in a browser, or send the file: it needs nothing else" }
                 .Concat(ReportNext(map, changed, versions, project).Where(n => !n.Contains("--html"))).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
@@ -269,8 +274,14 @@ static partial class MapCommand
             if (!found && c.Change != "added") notFound.Add(c.Text);
             var row = new JsonObject
             {
-                ["element"] = c.Text, ["kind"] = kind, ["module"] = module, ["application"] = module is null ? null : App(module),
-                ["change"] = c.Change, ["changeText"] = c.Change == "named" ? null : ChangeText(c.Change), ["flows"] = trace.Affected.Count, ["inMap"] = found,
+                ["element"] = c.Text,
+                ["kind"] = kind,
+                ["module"] = module,
+                ["application"] = module is null ? null : App(module),
+                ["change"] = c.Change,
+                ["changeText"] = c.Change == "named" ? null : ChangeText(c.Change),
+                ["flows"] = trace.Affected.Count,
+                ["inMap"] = found,
             };
             if (c.Details.Count > 0) row["details"] = Arr(c.Details.Select(d => (JsonNode)JsonValue.Create(d)!));
             changedRows.Add(row);
@@ -293,8 +304,13 @@ static partial class MapCommand
         {
             var o = new JsonObject
             {
-                ["flow"] = h.Flow.Id, ["name"] = Leaf(h.Flow.Path), ["module"] = h.Flow.Module, ["application"] = App(h.Flow.Module),
-                ["kind"] = KindText(Plain(S(h.Flow.Flow["kind"]))), ["why"] = h.Why, ["steps"] = h.Depth,
+                ["flow"] = h.Flow.Id,
+                ["name"] = Leaf(h.Flow.Path),
+                ["module"] = h.Flow.Module,
+                ["application"] = App(h.Flow.Module),
+                ["kind"] = KindText(Plain(S(h.Flow.Flow["kind"]))),
+                ["why"] = h.Why,
+                ["steps"] = h.Depth,
             };
             if (h.Flow.Flow["public"]?.GetValue<bool>() == true) o["public"] = true;
             if (changed.Count > 1) o["from"] = Arr(h.From.Select(f => (JsonNode)JsonValue.Create(f)!));
@@ -319,8 +335,10 @@ static partial class MapCommand
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
             var o = new JsonObject
             {
-                ["application"] = a, ["changedHere"] = changedApps.Contains(a),
-                ["closest"] = mine.Count == 0 ? null : Ring(mine.Min(h => h.Depth)), ["flows"] = mine.Count,
+                ["application"] = a,
+                ["changedHere"] = changedApps.Contains(a),
+                ["closest"] = mine.Count == 0 ? null : Ring(mine.Min(h => h.Depth)),
+                ["flows"] = mine.Count,
                 ["direct"] = mine.Count(h => h.Depth <= 1),
                 ["modules"] = Arr(modules.Select(m => (JsonNode)JsonValue.Create(m)!)),
             };
@@ -432,9 +450,13 @@ static partial class MapCommand
                 var date = v["uploadedDate"] is JsonValue dv && dv.TryGetValue<string>(out var ds) ? ds : v["uploadedDate"]?.ToJsonString() ?? "";
                 timeline.Add(new JsonObject
                 {
-                    ["module"] = S(doc["module"]), ["application"] = App(S(doc["module"])), ["version"] = v["version"]?.DeepClone(),
+                    ["module"] = S(doc["module"]),
+                    ["application"] = App(S(doc["module"])),
+                    ["version"] = v["version"]?.DeepClone(),
                     ["published"] = v["published"] is JsonValue pv && pv.TryGetValue<bool>(out var pb) && pb,
-                    ["by"] = S(v["uploadedBy"]), ["date"] = date, ["dateText"] = date.Length > 0 ? ImpactText.Date(date) : null,
+                    ["by"] = S(v["uploadedBy"]),
+                    ["date"] = date,
+                    ["dateText"] = date.Length > 0 ? ImpactText.Date(date) : null,
                     ["comment"] = S(v["comment"]) is { Length: > 0 } cm ? cm : null,
                     ["involved"] = changedModules.Contains(S(doc["module"])) || ordered.Any(h => Is(h.Flow.Module, S(doc["module"]))),
                 });
@@ -456,19 +478,38 @@ static partial class MapCommand
         var omlVersion = typeof(MapCommand).Assembly.GetName().Version?.ToString(3);
         return new JsonObject
         {
-            ["title"] = title, ["headline"] = headline, ["verdict"] = T("verdict", levelText, reasons[0]), ["source"] = source, ["fromFile"] = fromFile,
+            ["title"] = title,
+            ["headline"] = headline,
+            ["verdict"] = T("verdict", levelText, reasons[0]),
+            ["source"] = source,
+            ["fromFile"] = fromFile,
             ["generatedAt"] = now.ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
             ["omlVersion"] = omlVersion,
             ["made"] = T("made", ImpactText.Date(now), omlVersion, map.Project, ImpactText.Date(S(map.Info["builtAt"]))),
             ["dates"] = T("dates", ImpactText.Date(now), ImpactText.Date(S(map.Info["builtAt"]))),
-            ["reach"] = new JsonObject { ["level"] = level, ["label"] = levelText, ["reason"] = reasons[0], ["text"] = string.Join(" ", reasons),
-                ["reasons"] = Arr(reasons.Select(r => (JsonNode)JsonValue.Create(r)!)) },
+            ["reach"] = new JsonObject
+            {
+                ["level"] = level,
+                ["label"] = levelText,
+                ["reason"] = reasons[0],
+                ["text"] = string.Join(" ", reasons),
+                ["reasons"] = Arr(reasons.Select(r => (JsonNode)JsonValue.Create(r)!))
+            },
             ["story"] = Arr(story.Select(s => (JsonNode)JsonValue.Create(s)!)),
             ["counts"] = new JsonObject
             {
-                ["changed"] = named.Count, ["flows"] = ordered.Count, ["direct"] = dCount, ["near"] = nCount, ["further"] = fCount,
-                ["applications"] = appNames.Count, ["modules"] = allModules, ["timers"] = timers.Count, ["processes"] = launched.Count,
-                ["references"] = references.Count, ["tests"] = tests.Count, ["versions"] = timeline.Count,
+                ["changed"] = named.Count,
+                ["flows"] = ordered.Count,
+                ["direct"] = dCount,
+                ["near"] = nCount,
+                ["further"] = fCount,
+                ["applications"] = appNames.Count,
+                ["modules"] = allModules,
+                ["timers"] = timers.Count,
+                ["processes"] = launched.Count,
+                ["references"] = references.Count,
+                ["tests"] = tests.Count,
+                ["versions"] = timeline.Count,
             },
             ["changed"] = Arr(changedRows),
             ["rings"] = rings,

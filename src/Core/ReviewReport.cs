@@ -114,8 +114,12 @@ static class ReviewReport
                 _ => $"Changed {kind} {name}.",
             };
             // What a tester looks at: the first changes of a changed element, the main part of a new one, nothing for one that is gone.
-            var useful = S(c["change"]) switch { "changed" or "renamed" => details.Where(x => !x.StartsWith("renamed from", StringComparison.Ordinal)).ToList(),
-                "added" => details, _ => [] };
+            var useful = S(c["change"]) switch
+            {
+                "changed" or "renamed" => details.Where(x => !x.StartsWith("renamed from", StringComparison.Ordinal)).ToList(),
+                "added" => details,
+                _ => []
+            };
             if (useful.Count > 0) line += " " + Capital(string.Join("; ", useful)) + ".";
             text.AppendLine("- " + Md(line));
         }

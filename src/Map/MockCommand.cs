@@ -204,12 +204,19 @@ static class MockCommand
         var personasOut = personas.Select(p => new { name = p.Name, items = p.Items, status = p.Status, purpose = p.Purpose.Length > 0 ? p.Purpose : null }).ToArray();
         File.WriteAllText(Path.Combine(outDir, "personas.json"), JsonSerializer.Serialize(personas.Select(p => new
         {
-            name = p.Name, items = p.Items, status = p.Status, purpose = p.Purpose,
+            name = p.Name,
+            items = p.Items,
+            status = p.Status,
+            purpose = p.Purpose,
             values = groupsUsed.Keys.ToDictionary(g => g, g => Linked(g, p)),
         }), new JsonSerializerOptions { WriteIndented = true }) + "\n");
         TerminalOutput.PrintObject(new
         {
-            project = map.Project, folder = outDir, methods = methods.Count, personas = personasOut, files = written.Count,
+            project = map.Project,
+            folder = outDir,
+            methods = methods.Count,
+            personas = personasOut,
+            files = written.Count,
             linked = groupsUsed.Select(g => new { group = g.Key, usedBy = g.Value.Distinct().ToArray() }).ToArray(),
             personasFile = personasFile ?? Path.Combine(outDir, "personas.json"),
             hint = personasFile is null ? $"Linked values are synthetic. To use real test data, copy {Path.Combine(outDir, "personas.json")}, put the dev test values in it, and run again with --personas <file>." : null,

@@ -68,8 +68,16 @@ internal sealed partial class Host : IDisposable
     const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {
-        ["timeout_s"] = 60, ["call_timeout_s"] = 30, ["startup_timeout_s"] = 20, ["max_calls"] = 200, ["max_value_bytes"] = 1_000_000,
-        ["max_result_chars"] = 24_000, ["max_log_chars"] = 8_000, ["max_state_bytes"] = 1_000_000, ["catalog_cache_s"] = 300, ["max_guidance_chars"] = 4000,
+        ["timeout_s"] = 60,
+        ["call_timeout_s"] = 30,
+        ["startup_timeout_s"] = 20,
+        ["max_calls"] = 200,
+        ["max_value_bytes"] = 1_000_000,
+        ["max_result_chars"] = 24_000,
+        ["max_log_chars"] = 8_000,
+        ["max_state_bytes"] = 1_000_000,
+        ["catalog_cache_s"] = 300,
+        ["max_guidance_chars"] = 4000,
     };
 
     public string Home { get; }
@@ -343,7 +351,12 @@ internal sealed partial class Host : IDisposable
         if (PyJson.Canonical(values).Length > Limit("max_value_bytes")) throw new HostError("UsageError", "the program arguments are larger than limits.max_value_bytes", null, 2);
         var start = new JsonObject
         {
-            ["type"] = "start", ["id"] = null, ["session"] = o.Session, ["agent"] = Agent, ["code"] = code, ["code_sha256"] = PyJson.Sha256Hex(code),
+            ["type"] = "start",
+            ["id"] = null,
+            ["session"] = o.Session,
+            ["agent"] = Agent,
+            ["code"] = code,
+            ["code_sha256"] = PyJson.Sha256Hex(code),
             ["args"] = values,
         };
         var kept = new JsonObject();
@@ -411,7 +424,8 @@ internal sealed partial class Host : IDisposable
         if (gateway.Record is null) return;
         gateway.Record.Append(new JsonObject
         {
-            ["type"] = "end", ["status"] = "error",
+            ["type"] = "end",
+            ["status"] = "error",
             ["error"] = new JsonObject { ["type"] = "Interrupted", ["message"] = "the execution was interrupted from the keyboard", ["hint"] = "A call that was in flight may or may not have completed: check the target." },
         });
     }
@@ -645,7 +659,7 @@ internal sealed partial class Host : IDisposable
     // list by this one; SYSTEMROOT is always kept).
     static readonly string[] GuestEnv = ["PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL"];
 
-    static readonly GuestIsolationOptions Isolation =new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
+    static readonly GuestIsolationOptions Isolation = new(Mode: GuestIsolationLevel.Off, MemoryLimitMb: 0);
 
     static string NewScratch() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "codemode-sbx-" + Guid.NewGuid().ToString("N")[..8])).FullName;
 
@@ -763,11 +777,18 @@ internal sealed partial class Host : IDisposable
             record.Append(new JsonObject { ["type"] = "pass_end", ["pass"] = gateway.PassNo, ["status"] = "completed" });
             record.Append(new JsonObject
             {
-                ["type"] = "end", ["status"] = "completed", ["result"] = fits ? result : null, ["result_omitted"] = !fits, ["result_chars"] = resultText.Length,
-                ["result_sha256"] = PyJson.Sha256Hex(resultText), ["result_repr"] = done["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr,
+                ["type"] = "end",
+                ["status"] = "completed",
+                ["result"] = fits ? result : null,
+                ["result_omitted"] = !fits,
+                ["result_chars"] = resultText.Length,
+                ["result_sha256"] = PyJson.Sha256Hex(resultText),
+                ["result_repr"] = done["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr,
                 ["state_out_sha256"] = PyJson.Sha256Hex(PyJson.Canonical(stateOut)),
                 ["state_delta"] = new JsonObject { ["set"] = new JsonArray(set.Select(p => (JsonNode?)p.Key).Order(Comparer<JsonNode?>.Create((a, b) => string.CompareOrdinal(a!.GetValue<string>(), b!.GetValue<string>()))).ToArray()), ["delete"] = new JsonArray(delete.Select(d => (JsonNode?)d).ToArray()) },
-                ["logs"] = gateway.Logs, ["logs_dropped"] = gateway.LogsDropped, ["stats"] = stats.DeepClone(),
+                ["logs"] = gateway.Logs,
+                ["logs_dropped"] = gateway.LogsDropped,
+                ["stats"] = stats.DeepClone(),
                 ["warnings"] = new JsonArray(warnings.Select(w => (JsonNode?)w).ToArray()),
             });
             return Print(record, o, fits ? null : result, stats);
@@ -798,8 +819,14 @@ internal sealed partial class Host : IDisposable
             record.Append(new JsonObject { ["type"] = "pass_end", ["pass"] = gateway.PassNo, ["status"] = "error" });
             record.Append(new JsonObject
             {
-                ["type"] = "end", ["status"] = "error", ["error"] = error, ["vars"] = vars, ["vars_omitted"] = omittedList,
-                ["logs"] = gateway.Logs, ["logs_dropped"] = gateway.LogsDropped, ["stats"] = stats.DeepClone(),
+                ["type"] = "end",
+                ["status"] = "error",
+                ["error"] = error,
+                ["vars"] = vars,
+                ["vars_omitted"] = omittedList,
+                ["logs"] = gateway.Logs,
+                ["logs_dropped"] = gateway.LogsDropped,
+                ["stats"] = stats.DeepClone(),
             });
         }
         return Print(record, o, null, stats);
@@ -898,7 +925,10 @@ internal sealed partial class Host : IDisposable
         // Calls that already ran stay applied. Rejecting stops the execution; it does not pretend to undo it.
         record.Append(new JsonObject
         {
-            ["type"] = "end", ["status"] = "rejected", ["by"] = o.By ?? "human", ["reason"] = how == "cancel" ? "cancelled" : o.Reason ?? "",
+            ["type"] = "end",
+            ["status"] = "rejected",
+            ["by"] = o.By ?? "human",
+            ["reason"] = how == "cancel" ? "cancelled" : o.Reason ?? "",
             ["rejected_seqs"] = new JsonArray(record.Pending.Select(p => (JsonNode?)p["seq"]!.DeepClone()).ToArray()),
         });
         return Print(record, o);
@@ -1007,7 +1037,9 @@ internal sealed partial class Host : IDisposable
         record.Append(new JsonObject { ["type"] = "verify", ["ok"] = ok, ["detail"] = detail, ["replayed"] = gateway.Stats["replayed"]?.DeepClone() });
         var report = new JsonObject
         {
-            ["executionId"] = id, ["verified"] = ok, ["verification"] = ok ? "replay-ok" : "replay-failed",
+            ["executionId"] = id,
+            ["verified"] = ok,
+            ["verification"] = ok ? "replay-ok" : "replay-failed",
             ["replayedSteps"] = gateway.Stats["replayed"]?.DeepClone() ?? 0,
             ["detail"] = ok ? "the replay reproduced the recorded result and state without calling any tool" : detail,
         };
@@ -1079,7 +1111,10 @@ internal sealed partial class Host : IDisposable
                 payload["pending"] = new JsonArray(view.Pending.Select(p => (JsonNode?)new JsonObject
                 {
                     // Whole: the person approves exactly what runs (OmlCodeMode's own pending view cuts at 2,000 characters).
-                    ["seq"] = p["seq"]?.DeepClone(), ["tool"] = p["name"]?.DeepClone(), ["args"] = p["args"]?.DeepClone(), ["rule"] = p["rule"]?.DeepClone(),
+                    ["seq"] = p["seq"]?.DeepClone(),
+                    ["tool"] = p["name"]?.DeepClone(),
+                    ["args"] = p["args"]?.DeepClone(),
+                    ["rule"] = p["rule"]?.DeepClone(),
                 }).ToArray());
                 payload["hint"] = $"Paused before a call that needs approval; nothing pending has run. A human approves with '{Cmd("approve", view.Id)}', or refuses with the same command and 'reject' in place of 'approve'. Fetch the outcome afterwards by passing this executionId instead of code.";
                 break;
@@ -1120,7 +1155,9 @@ internal sealed partial class Host : IDisposable
         if (view.Standing.Count > 0)
             payload["standingApprovals"] = new JsonArray(view.Standing.Select(g => (JsonNode?)new JsonObject
             {
-                ["tools"] = g["tools"]?.DeepClone(), ["by"] = g["by"]?.DeepClone(), ["given"] = g["ts"]?.DeepClone(),
+                ["tools"] = g["tools"]?.DeepClone(),
+                ["by"] = g["by"]?.DeepClone(),
+                ["given"] = g["ts"]?.DeepClone(),
                 ["expires"] = ApprovalTtl > 0 && PyJson.ParseTimestamp(PyJson.Str(g["ts"])) is { } given ? PyJson.Timestamp(given.AddSeconds(ApprovalTtl)) : null,
                 ["calls"] = (g["seqs"] as JsonArray)?.Count ?? 0,
             }).ToArray());
@@ -1146,7 +1183,8 @@ internal sealed partial class Host : IDisposable
             ["callsFailed"] = tools.Count(c => PyJson.Str(c["state"]) is "error" or "denied"),
             ["running"] = new JsonArray(tools.Where(c => PyJson.Str(c["state"]) == "executing").Select(c => (JsonNode?)new JsonObject
             {
-                ["seq"] = c["seq"]?.DeepClone(), ["tool"] = c["name"]?.DeepClone(),
+                ["seq"] = c["seq"]?.DeepClone(),
+                ["tool"] = c["name"]?.DeepClone(),
                 ["forS"] = (long)Math.Max(0, (now - (PyJson.ParseTimestamp(PyJson.Str(c["ts"])) ?? now)).TotalSeconds),
             }).ToArray()),
         };

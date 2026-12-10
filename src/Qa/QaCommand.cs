@@ -270,80 +270,93 @@ static class QaCommand
 
         async Task<Attempted> Once(int attempt)
         {
-        var (browser, engineNote) = shared ?? await Engine(o, width, height);
-        try
-        {
-            if (attempt > 1 && shared is not null) await browser.Navigate("about:blank");
-            var save = o.Get("--save") is { } s ? Path.GetFullPath(s) : null;
-            if (save is not null && (File.Exists(save) || string.Equals(save, Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)))
-                throw new QaUsage($"--save: {save} exists. Save to a new file; the file you ran stays as it is.");
-            // Agent steps ({"act": ...}): their recordings live in the script's project (QaCache).
-            QaCache.Awaiting = null;
-            var cache = new QaCache.Context(file, baseUrl, o.Has("--strict-cache"));
-            var trace = traceMode == "off" ? null : new QaTrace(Path.GetFullPath(file), baseUrl);
-            var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache,
-                snapshots: new QaSnapshots(Path.GetFullPath(file), Path.GetFullPath(outDir), o.Has("--update-snapshots"), o.Has("--strict-cache"))) { Trace = trace };
-            var results = new JsonArray();
-            int passed = 0, failed = 0, n = 0;
-            JsonObject? agent = null;
-            var agentStrict = false;
-            var cacheNotes = new JsonArray();
-            QaUnique.NewRun();
-            foreach (var step in QaUnique.Expand(steps).EnumerateArray())
+            var (browser, engineNote) = shared ?? await Engine(o, width, height);
+            try
             {
-                n++;
-                if ((failed > 0 && !keepGoing) || agent is not null) { results.Add(new JsonObject { ["n"] = n, ["skipped"] = true }); continue; }
-                var r = await runner.Step(n, step);
-                results.Add(r);
-                if (r["agent"] is JsonObject need) { agent = need; agentStrict = r["strict"] is not null; failed++; continue; }
-                if (r["ok"]!.GetValue<bool>())
+                if (attempt > 1 && shared is not null) await browser.Navigate("about:blank");
+                var save = o.Get("--save") is { } s ? Path.GetFullPath(s) : null;
+                if (save is not null && (File.Exists(save) || string.Equals(save, Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase)))
+                    throw new QaUsage($"--save: {save} exists. Save to a new file; the file you ran stays as it is.");
+                // Agent steps ({"act": ...}): their recordings live in the script's project (QaCache).
+                QaCache.Awaiting = null;
+                var cache = new QaCache.Context(file, baseUrl, o.Has("--strict-cache"));
+                var trace = traceMode == "off" ? null : new QaTrace(Path.GetFullPath(file), baseUrl);
+                var runner = new QaRunner(browser, baseUrl, timeout, outDir, capture: save is not null, shots: QaShot.From(o), person: person ?? QaHandoff.FromConsole(), cache: cache,
+                    snapshots: new QaSnapshots(Path.GetFullPath(file), Path.GetFullPath(outDir), o.Has("--update-snapshots"), o.Has("--strict-cache")))
+                { Trace = trace };
+                var results = new JsonArray();
+                int passed = 0, failed = 0, n = 0;
+                JsonObject? agent = null;
+                var agentStrict = false;
+                var cacheNotes = new JsonArray();
+                QaUnique.NewRun();
+                foreach (var step in QaUnique.Expand(steps).EnumerateArray())
                 {
-                    passed++;
-                    // A new recording is saved when the next exact check after it passes (the agent step's own expect, or a later one).
-                    if (runner.Pending is { } p)
+                    n++;
+                    if ((failed > 0 && !keepGoing) || agent is not null) { results.Add(new JsonObject { ["n"] = n, ["skipped"] = true }); continue; }
+                    var r = await runner.Step(n, step);
+                    results.Add(r);
+                    if (r["agent"] is JsonObject need) { agent = need; agentStrict = r["strict"] is not null; failed++; continue; }
+                    if (r["ok"]!.GetValue<bool>())
                     {
-                        if (step.ValueKind == JsonValueKind.Object && step.TryGetProperty("expect", out _)) r["cache"] = "saved " + await runner.SavePending();
-                        else if (n > p.Step) p.Moved = true;
+                        passed++;
+                        // A new recording is saved when the next exact check after it passes (the agent step's own expect, or a later one).
+                        if (runner.Pending is { } p)
+                        {
+                            if (step.ValueKind == JsonValueKind.Object && step.TryGetProperty("expect", out _)) r["cache"] = "saved " + await runner.SavePending();
+                            else if (n > p.Step) p.Moved = true;
+                        }
+                    }
+                    else
+                    {
+                        failed++;
+                        if (runner.Pending is { } p) { cacheNotes.Add($"The new recording of step {p.Step} was not saved: step {n} failed before a check passed."); runner.Pending = null; }
                     }
                 }
-                else
+                if (runner.Pending is { } left)
+                    cacheNotes.Add($"The new recording of step {left.Step} was not saved: no check after it passed. Add an expect to the agent step or a step after it; a recording is saved only when a check proves the step worked.");
+                // Soft checks that failed: the steps went on, and the list ends with one failure that names them all.
+                if (runner.SoftFailures.Count > 0)
                 {
-                    failed++;
-                    if (runner.Pending is { } p) { cacheNotes.Add($"The new recording of step {p.Step} was not saved: step {n} failed before a check passed."); runner.Pending = null; }
+                    n++; failed++;
+                    var count = runner.SoftFailures.Count;
+                    results.Add(new JsonObject
+                    {
+                        ["n"] = n,
+                        ["do"] = "soft checks",
+                        ["ok"] = false,
+                        ["ms"] = 0,
+                        ["error"] = $"{count} soft check{(count == 1 ? "" : "s")} failed:\n" + string.Join("\n", runner.SoftFailures.Select((m, i) => $"{i + 1}. {m}")),
+                    });
                 }
-            }
-            if (runner.Pending is { } left)
-                cacheNotes.Add($"The new recording of step {left.Step} was not saved: no check after it passed. Add an expect to the agent step or a step after it; a recording is saved only when a check proves the step worked.");
-            // Soft checks that failed: the steps went on, and the list ends with one failure that names them all.
-            if (runner.SoftFailures.Count > 0)
-            {
-                n++; failed++;
-                var count = runner.SoftFailures.Count;
-                results.Add(new JsonObject
+                var report = new JsonObject
                 {
-                    ["n"] = n, ["do"] = "soft checks", ["ok"] = false, ["ms"] = 0,
-                    ["error"] = $"{count} soft check{(count == 1 ? "" : "s")} failed:\n" + string.Join("\n", runner.SoftFailures.Select((m, i) => $"{i + 1}. {m}")),
-                });
-            }
-            var report = new JsonObject
-            {
-                ["ok"] = failed == 0, ["passed"] = passed, ["failed"] = failed, ["skipped"] = n - passed - failed,
-                ["ms"] = clock.ElapsedMilliseconds, ["baseUrl"] = baseUrl?.AbsoluteUri, ["engine"] = browser.Mode, ["engineNote"] = engineNote,
-                ["session"] = shared is null ? null : true, ["agent"] = agent?.DeepClone(), ["cacheNotes"] = cacheNotes, ["steps"] = results,
-            };
-            if (save is not null)
-            {
-                if (failed > 0) report["saved"] = "Nothing saved: a step failed. Fix it and run again with --save.";
-                else
+                    ["ok"] = failed == 0,
+                    ["passed"] = passed,
+                    ["failed"] = failed,
+                    ["skipped"] = n - passed - failed,
+                    ["ms"] = clock.ElapsedMilliseconds,
+                    ["baseUrl"] = baseUrl?.AbsoluteUri,
+                    ["engine"] = browser.Mode,
+                    ["engineNote"] = engineNote,
+                    ["session"] = shared is null ? null : true,
+                    ["agent"] = agent?.DeepClone(),
+                    ["cacheNotes"] = cacheNotes,
+                    ["steps"] = results,
+                };
+                if (save is not null)
                 {
-                    await File.WriteAllTextAsync(save, Saved(root, steps, results, browser.Mode, baseUrl));
-                    report["saved"] = save;
-                    report["replay"] = $"oml browser run {save}";
+                    if (failed > 0) report["saved"] = "Nothing saved: a step failed. Fix it and run again with --save.";
+                    else
+                    {
+                        await File.WriteAllTextAsync(save, Saved(root, steps, results, browser.Mode, baseUrl));
+                        report["saved"] = save;
+                        report["replay"] = $"oml browser run {save}";
+                    }
                 }
+                return new Attempted(agent is not null ? agentStrict ? QaCache.StrictExit : QaCache.AgentExit : failed == 0 ? 0 : 1, report, results, trace, runner.Secrets, browser.Mode);
             }
-            return new Attempted(agent is not null ? agentStrict ? QaCache.StrictExit : QaCache.AgentExit : failed == 0 ? 0 : 1, report, results, trace, runner.Secrets, browser.Mode);
-        }
-        finally { if (shared is null) browser.Dispose(); }
+            finally { if (shared is null) browser.Dispose(); }
         }
     }
 

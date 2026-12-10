@@ -208,7 +208,8 @@ static class BrowserTools
         var boxes = await browser.Helper("boxes");
         var result = new JsonObject
         {
-            ["url"] = await browser.Url(), ["injected"] = done,
+            ["url"] = await browser.Url(),
+            ["injected"] = done,
             ["layout"] = new JsonArray([.. QaLayout.Findings(boxes).Select(f => (JsonNode)f)]),
             ["errors"] = new JsonArray([.. browser.ErrorsSince(exceptionCount, 0).Exceptions.Select(e => (JsonNode)("JavaScript error: " + e))]),
             ["a11y"] = await A11y(browser),
@@ -244,7 +245,8 @@ static class BrowserTools
             shownAt[width] = snap.GetProperty("widgets").EnumerateObject().Select(w => w.Name).ToHashSet(StringComparer.Ordinal);
             var row = new JsonObject
             {
-                ["width"] = width, ["body"] = snap.GetProperty("body").GetString(),
+                ["width"] = width,
+                ["body"] = snap.GetProperty("body").GetString(),
                 ["layout"] = new JsonArray([.. QaLayout.Findings(boxes).Select(f => (JsonNode)f)]),
             };
             // A phone emulation widens the window to fit wide content, so compare with the width asked for.
@@ -322,8 +324,10 @@ static class BrowserTools
         var shown = lines.GroupBy(l => l[..l.IndexOf(':')]).OrderBy(g => Array.IndexOf(order, g.Key)).SelectMany(g => g).ToList();
         return QaCommand.Prune(new JsonObject
         {
-            ["before"] = $"{before["url"]} ({before["taken"]}, {before["viewport"]?["w"]} px)", ["after"] = $"{after["url"]} ({after["taken"] ?? "now"}, {after["viewport"]?["w"]} px)",
-            ["same"] = lines.Count == 0 ? true : null, ["changes"] = new JsonArray([.. shown.Select(l => (JsonNode)l)]),
+            ["before"] = $"{before["url"]} ({before["taken"]}, {before["viewport"]?["w"]} px)",
+            ["after"] = $"{after["url"]} ({after["taken"] ?? "now"}, {after["viewport"]?["w"]} px)",
+            ["same"] = lines.Count == 0 ? true : null,
+            ["changes"] = new JsonArray([.. shown.Select(l => (JsonNode)l)]),
             ["counts"] = lines.Count == 0 ? null : new JsonObject(lines.GroupBy(l => l[..l.IndexOf(':')]).Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Count()))),
             ["note"] = before["viewport"]?["w"]?.GetValue<int>() != after["viewport"]?["w"]?.GetValue<int>() ? "The two snapshots have different widths: boxes are not comparable." : null,
         });

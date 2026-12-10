@@ -212,8 +212,13 @@ static class EvolveCommand
 
     static JsonNode Summary(JsonObject p) => new JsonObject
     {
-        ["id"] = p["id"]!.DeepClone(), ["kind"] = p["kind"]!.DeepClone(), ["title"] = p["title"]!.DeepClone(), ["status"] = p["status"]!.DeepClone(),
-        ["lines"] = (p["lines"] as JsonArray)?.Count ?? 0, ["target"] = p["target"]!.DeepClone(), ["accept"] = p["accept"]!.DeepClone(),
+        ["id"] = p["id"]!.DeepClone(),
+        ["kind"] = p["kind"]!.DeepClone(),
+        ["title"] = p["title"]!.DeepClone(),
+        ["status"] = p["status"]!.DeepClone(),
+        ["lines"] = (p["lines"] as JsonArray)?.Count ?? 0,
+        ["target"] = p["target"]!.DeepClone(),
+        ["accept"] = p["accept"]!.DeepClone(),
     };
 
     // ---- show ----
@@ -335,7 +340,11 @@ static class EvolveCommand
         p["acceptedAt"] = Now();
         Accepted(state).Add(new JsonObject
         {
-            ["id"] = id, ["title"] = p["title"]!.DeepClone(), ["kind"] = p["kind"]!.DeepClone(), ["at"] = Now(), ["commands"] = p["commands"]!.DeepClone(),
+            ["id"] = id,
+            ["title"] = p["title"]!.DeepClone(),
+            ["kind"] = p["kind"]!.DeepClone(),
+            ["at"] = Now(),
+            ["commands"] = p["commands"]!.DeepClone(),
             ["keys"] = new JsonArray((p["lines"] as JsonArray ?? []).Select(l => (JsonNode)JsonValue.Create(l!["key"]!.GetValue<string>())!).ToArray()),
             ["undo"] = undo,
         });
@@ -413,7 +422,10 @@ static class EvolveCommand
         {
             ["accepted"] = new JsonArray(accepted.OfType<JsonObject>().Select(a => (JsonNode)new JsonObject
             {
-                ["id"] = a["id"]!.DeepClone(), ["title"] = a["title"]!.DeepClone(), ["kind"] = a["kind"]!.DeepClone(), ["at"] = a["at"]!.DeepClone(),
+                ["id"] = a["id"]!.DeepClone(),
+                ["title"] = a["title"]!.DeepClone(),
+                ["kind"] = a["kind"]!.DeepClone(),
+                ["at"] = a["at"]!.DeepClone(),
                 ["undoneAt"] = a["undoneAt"]?.DeepClone(),
                 ["effect"] = effects?.OfType<JsonObject>().FirstOrDefault(e => e["id"]?.GetValue<string>() == a["id"]!.GetValue<string>())?.DeepClone(),
                 ["undo"] = a["undoneAt"] is null ? $"oml learn undo {a["id"]}" : null,

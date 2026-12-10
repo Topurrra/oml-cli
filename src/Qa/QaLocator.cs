@@ -264,7 +264,7 @@ static class QaLocator
             if (c is '"' or '\'') { quote = c; continue; }
             if (c is '[' or '(') depth++;
             else if (c is ']' or ')') depth--;
-            else if (depth <= 0 && char.IsWhiteSpace(c) && s.AsSpan(i).StartsWith(" >> ") ) break;
+            else if (depth <= 0 && char.IsWhiteSpace(c) && s.AsSpan(i).StartsWith(" >> ")) break;
         }
         var raw = s[pos..i].Trim();
         pos = i;

@@ -233,7 +233,10 @@ static partial class MemoryCommand
         var similar = result.Similar;
         var report = new Dictionary<string, object?>
         {
-            ["id"] = record.Seq, ["kind"] = kind, ["module"] = Opt(module), ["text"] = text,
+            ["id"] = record.Seq,
+            ["kind"] = kind,
+            ["module"] = Opt(module),
+            ["text"] = text,
         };
         if (supersedes >= 0) report["superseded"] = supersedes;
         if (target is not null && !string.Equals(target.Module, module, StringComparison.OrdinalIgnoreCase))
@@ -285,7 +288,11 @@ static partial class MemoryCommand
     // tags; body = the reason; exact names = module, elements and the id.
     internal static List<SearchDoc> Docs(IEnumerable<MemRecord> records) => records.Select(r => new SearchDoc
     {
-        Id = "m" + r.Seq, Kind = r.Kind, Title = r.Text, Open = $"oml memory show {r.Seq}", TitleIsName = false,
+        Id = "m" + r.Seq,
+        Kind = r.Kind,
+        Title = r.Text,
+        Open = $"oml memory show {r.Seq}",
+        TitleIsName = false,
         Keys = string.Join(' ', new[] { r.Module }.Concat(r.Elements).Append(r.Kind).Concat(r.Tags).Where(s => s.Length > 0)),
         Body = r.Why,
         Names = new[] { r.Module }.Concat(r.Elements).Append("m" + r.Seq).Where(s => s.Length > 0).ToArray(),
@@ -305,8 +312,13 @@ static partial class MemoryCommand
 
     static object Brief(MemRecord r, bool withWhy = true) => new
     {
-        id = r.Seq, kind = r.Kind, module = Opt(M(r.Module)), elements = MA(r.Elements), date = MemStore.Date(r.Ts),
-        text = MemorySecrets.Mask(r.Text), why = withWhy ? Opt(MemorySecrets.Mask(r.Why)) : null,
+        id = r.Seq,
+        kind = r.Kind,
+        module = Opt(M(r.Module)),
+        elements = MA(r.Elements),
+        date = MemStore.Date(r.Ts),
+        text = MemorySecrets.Mask(r.Text),
+        why = withWhy ? Opt(MemorySecrets.Mask(r.Why)) : null,
     };
 
     static string? TamperWarning(MemState s) => s.Bad == 0 ? null
@@ -410,8 +422,14 @@ static partial class MemoryCommand
         if (module is not null) result["module"] = module;
         result["hits"] = hits.Select(h => h.Overrides.Length == 0 ? Brief(h.Record) : (object)new
         {
-            id = h.Record.Seq, kind = h.Record.Kind, module = Opt(M(h.Record.Module)), elements = MA(h.Record.Elements), date = MemStore.Date(h.Record.Ts),
-            text = MemorySecrets.Mask(h.Record.Text), why = Opt(MemorySecrets.Mask(h.Record.Why)), overrides = h.Overrides,
+            id = h.Record.Seq,
+            kind = h.Record.Kind,
+            module = Opt(M(h.Record.Module)),
+            elements = MA(h.Record.Elements),
+            date = MemStore.Date(h.Record.Ts),
+            text = MemorySecrets.Mask(h.Record.Text),
+            why = Opt(MemorySecrets.Mask(h.Record.Why)),
+            overrides = h.Overrides,
         }).ToArray();
         // Known traps come back on every recall, even when the question does not match them: the newest few of the module.
         if (kind is null or "trap")
@@ -508,9 +526,21 @@ static partial class MemoryCommand
         var intact = store.IsIntact(id);
         Print(new
         {
-            notice = Notice, id = r.Seq, status = Status(r, state), kind = r.Kind, module = Opt(M(r.Module)), elements = MA(r.Elements), tags = MA(r.Tags),
-            text = MemorySecrets.Mask(r.Text), why = Opt(MemorySecrets.Mask(r.Why)), conf = r.Conf, src = M(r.Src), method = M(r.Method), ts = r.Ts,
-            validFrom = r.From is { } f ? MemoryFormat.Iso(f) : null, validUntil = r.Until is { } u ? MemoryFormat.Iso(u) : null,
+            notice = Notice,
+            id = r.Seq,
+            status = Status(r, state),
+            kind = r.Kind,
+            module = Opt(M(r.Module)),
+            elements = MA(r.Elements),
+            tags = MA(r.Tags),
+            text = MemorySecrets.Mask(r.Text),
+            why = Opt(MemorySecrets.Mask(r.Why)),
+            conf = r.Conf,
+            src = M(r.Src),
+            method = M(r.Method),
+            ts = r.Ts,
+            validFrom = r.From is { } f ? MemoryFormat.Iso(f) : null,
+            validUntil = r.Until is { } u ? MemoryFormat.Iso(u) : null,
             replaces = r.Sup >= 0 ? r.Sup : (int?)null,
             replacedBy = state.Replaced.TryGetValue(id, out var by) ? by.By : (int?)null,
             warning = intact ? null : "The hash of this record does not match the chain: it was changed outside oml. Run: oml memory doctor",
@@ -542,7 +572,8 @@ static partial class MemoryCommand
         }
         Print(new
         {
-            notice = Notice, id,
+            notice = Notice,
+            id,
             history = chain.Select(r => new { id = r.Seq, kind = r.Kind, date = MemStore.Date(r.Ts), status = Status(r, state), text = MemorySecrets.Mask(r.Text) }).ToArray(),
         });
         return 0;
@@ -656,7 +687,11 @@ static partial class MemoryCommand
                 state.LiveNow().Where(r => r.Kind == "trap"), ignoreFixed: true)
             .Select(t => (object)new
             {
-                command = "oml " + t.Failure.Cmd, message = t.Failure.Message, seen = t.Failure.Rows.Count, sessions = t.Failure.Sessions, passedWith = t.PassedWith,
+                command = "oml " + t.Failure.Cmd,
+                message = t.Failure.Message,
+                seen = t.Failure.Rows.Count,
+                sessions = t.Failure.Sessions,
+                passedWith = t.PassedWith,
                 // The oml versions that logged the failure ("unknown" for lines from before the log held a version), so an old failure shows as old.
                 omlVersions = t.Failure.Rows.Select(r => r.Version ?? "unknown").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
                 add = t.Command,
@@ -664,9 +699,19 @@ static partial class MemoryCommand
         var index = store.IndexState();
         Print(new
         {
-            ok, store = store.WalPath, records = total, live = state.LiveNow().Count, bytes = store.Length,
-            chain = problems.Count == 0 ? "ok" : "broken", firstProblem = problems.Count > 0 ? problems[0].Id : (int?)null,
-            problems = findings, elements, index, notes, warnings, tornFiles = torn,
+            ok,
+            store = store.WalPath,
+            records = total,
+            live = state.LiveNow().Count,
+            bytes = store.Length,
+            chain = problems.Count == 0 ? "ok" : "broken",
+            firstProblem = problems.Count > 0 ? problems[0].Id : (int?)null,
+            problems = findings,
+            elements,
+            index,
+            notes,
+            warnings,
+            tornFiles = torn,
             suggestedTraps = suggested.Count > 0 ? suggested : null,
             hint = problems.Count > 0 || warnings.Count > 0 ? "Tell the user once what doctor found. recall already hides a bad record. If it matters, add a corrected record. Do not run doctor again."
                 : suggested.Count > 0 ? "suggestedTraps: failures that repeat with no trap record. Show them to the user; run an add command only when the user agrees." : null,
@@ -762,8 +807,13 @@ static partial class MemoryCommand
             result["checked"] = pool.Count;
             result["traps"] = found.Take(top).Select(m => new
             {
-                id = m.Trap.Seq, module = Opt(M(m.Trap.Module)), elements = MA(m.Trap.Elements), date = MemStore.Date(m.Trap.Ts),
-                text = MemorySecrets.Mask(m.Trap.Text), why = Opt(MemorySecrets.Mask(m.Trap.Why)), matched = MA(m.Matched),
+                id = m.Trap.Seq,
+                module = Opt(M(m.Trap.Module)),
+                elements = MA(m.Trap.Elements),
+                date = MemStore.Date(m.Trap.Ts),
+                text = MemorySecrets.Mask(m.Trap.Text),
+                why = Opt(MemorySecrets.Mask(m.Trap.Why)),
+                matched = MA(m.Matched),
             }).ToArray();
             if (found.Count > 0) result["hint"] = "Known traps may apply to this command. Read them before you run it. The match is by words, so a trap may not fit.";
         }
@@ -844,7 +894,9 @@ static partial class MemoryCommand
         var neighbors = store.Use(e => e.GraphNeighbors(entity, depth));
         var result = new Dictionary<string, object?>
         {
-            ["notice"] = Notice, ["entity"] = M(entity), ["depth"] = depth,
+            ["notice"] = Notice,
+            ["entity"] = M(entity),
+            ["depth"] = depth,
             ["neighbors"] = neighbors.Select(n => new { entity = M(n.Entity), hops = n.Hops, records = n.SupportingSeqs, score = Math.Round(n.Score, 3) }).ToArray(),
         };
         var named = state.LiveNow().Count(r => string.Equals(r.Module, entity, StringComparison.OrdinalIgnoreCase) || r.Elements.Contains(entity, StringComparer.OrdinalIgnoreCase));

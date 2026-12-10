@@ -384,8 +384,12 @@ static class AfkCommand
         }
         TerminalOutput.PrintNode(new JsonObject
         {
-            ["report"] = html, ["json"] = Path.Combine(folder, "report.json"), ["summary"] = model["summary"]!.DeepClone(), ["safety"] = model["safety"]!.DeepClone(),
-            ["problems"] = model["problems"]!.DeepClone(), ["next"] = new JsonArray("Read the report; the install commands in it run only after the person's yes."),
+            ["report"] = html,
+            ["json"] = Path.Combine(folder, "report.json"),
+            ["summary"] = model["summary"]!.DeepClone(),
+            ["safety"] = model["safety"]!.DeepClone(),
+            ["problems"] = model["problems"]!.DeepClone(),
+            ["next"] = new JsonArray("Read the report; the install commands in it run only after the person's yes."),
         });
         return 0;
     }
@@ -415,8 +419,11 @@ static class AfkCommand
                 var ideas = Load(Path.Combine(dir, "ideas.json"));
                 runs.Add(new JsonObject
                 {
-                    ["date"] = name, ["startedAt"] = evidence?["startedAt"]?.DeepClone(), ["candidates"] = (evidence?["candidates"] as JsonArray)?.Count ?? 0,
-                    ["ideas"] = ideas?["ideas"] is JsonArray a ? Counts(a) : null, ["report"] = File.Exists(Path.Combine(dir, "report.html")),
+                    ["date"] = name,
+                    ["startedAt"] = evidence?["startedAt"]?.DeepClone(),
+                    ["candidates"] = (evidence?["candidates"] as JsonArray)?.Count ?? 0,
+                    ["ideas"] = ideas?["ideas"] is JsonArray a ? Counts(a) : null,
+                    ["report"] = File.Exists(Path.Combine(dir, "report.html")),
                 });
             }
         var output = new JsonObject { ["project"] = root, ["runs"] = runs };

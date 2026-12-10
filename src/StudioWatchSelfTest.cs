@@ -25,7 +25,8 @@ static partial class StudioBridge
                 Console.WriteLine(new JsonObject
                 {
                     ["summary"] = new JsonObject { ["risks"] = 0, ["newFindings"] = 0 },
-                    ["newFindings"] = new JsonArray(), ["risks"] = new JsonArray(),
+                    ["newFindings"] = new JsonArray(),
+                    ["risks"] = new JsonArray(),
                     ["warnings"] = new JsonArray("1 part of the modules could not be read; it is not compared. It is listed in \"unreadable\"."),
                     ["skipped"] = new JsonArray("Rule R9 failed on the after module: boom"),
                     ["unreadable"] = new JsonArray(new JsonObject { ["part"] = "MainFlow/Main/Choice property SourceEntity", ["reason"] = "InvalidCastException: no" }),

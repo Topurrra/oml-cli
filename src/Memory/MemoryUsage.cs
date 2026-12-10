@@ -168,8 +168,11 @@ static class MemoryUsage
             }
             var root = new JsonObject
             {
-                ["v"] = Version, ["head"] = cache.Head, ["offset"] = cache.Offset,
-                ["start"] = cache.LogStart?.ToString("o", CultureInfo.InvariantCulture), ["use"] = use,
+                ["v"] = Version,
+                ["head"] = cache.Head,
+                ["offset"] = cache.Offset,
+                ["start"] = cache.LogStart?.ToString("o", CultureInfo.InvariantCulture),
+                ["use"] = use,
             };
             File.WriteAllText(temp, root.ToJsonString());
             File.Move(temp, CachePath(log), overwrite: true);

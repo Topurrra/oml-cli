@@ -44,8 +44,12 @@ static partial class Dashboard
         var parent = Directory.GetParent(folder)?.FullName;
         return new Reply(200, new JsonObject
         {
-            ["path"] = folder, ["name"] = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } n ? n : folder,
-            ["parent"] = parent, ["folders"] = folders, ["files"] = files, ["hidden"] = hidden,
+            ["path"] = folder,
+            ["name"] = Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar)) is { Length: > 0 } n ? n : folder,
+            ["parent"] = parent,
+            ["folders"] = folders,
+            ["files"] = files,
+            ["hidden"] = hidden,
             ["project"] = ProjectConfig.RootOf(folder) is { } root && root.Equals(folder, StringComparison.OrdinalIgnoreCase),
         });
     }

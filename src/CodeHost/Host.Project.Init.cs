@@ -146,7 +146,10 @@ internal sealed partial class Host
         {
             raw["policy"] = new JsonObject
             {
-                ["mode"] = "enforce", ["default"] = "ask", ["allow"] = PrjStrings("repo.status", "repo.log"), ["deny"] = PrjStrings("*.delete_*"),
+                ["mode"] = "enforce",
+                ["default"] = "ask",
+                ["allow"] = PrjStrings("repo.status", "repo.log"),
+                ["deny"] = PrjStrings("*.delete_*"),
             };
             answers["repo"] = (2, 0.0, []);
         }
@@ -162,7 +165,10 @@ internal sealed partial class Host
         var policy = (JsonObject)raw["policy"]!;
         var reportPolicy = new JsonObject
         {
-            ["default"] = "ask", ["allow"] = policy["allow"]!.DeepClone(), ["ask"] = policy["ask"]?.DeepClone() ?? new JsonArray(), ["deny"] = policy["deny"]!.DeepClone(),
+            ["default"] = "ask",
+            ["allow"] = policy["allow"]!.DeepClone(),
+            ["ask"] = policy["ask"]?.DeepClone() ?? new JsonArray(),
+            ["deny"] = policy["deny"]!.DeepClone(),
         };
         var dropOml = ((JsonObject)raw["connectors"]!).ContainsKey("oml");
         if (dropOml)
@@ -191,7 +197,9 @@ internal sealed partial class Host
             if (name == "oml" && dropOml) continue;
             reportConnectors[name] = new JsonObject
             {
-                ["type"] = PyJson.Str(spec!["type"]), ["tools"] = answers[name].Tools, ["seconds"] = JsonNode.Parse(PrjSeconds(answers[name].Seconds)),
+                ["type"] = PyJson.Str(spec!["type"]),
+                ["tools"] = answers[name].Tools,
+                ["seconds"] = JsonNode.Parse(PrjSeconds(answers[name].Seconds)),
             };
         }
         var dataHome = home;

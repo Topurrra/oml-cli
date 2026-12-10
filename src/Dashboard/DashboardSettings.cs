@@ -45,7 +45,8 @@ static partial class Dashboard
         if (root is not null) RecentProjects.Add(root);
         return new Reply(200, new JsonObject
         {
-            ["folder"] = folder, ["project"] = root is not null,
+            ["folder"] = folder,
+            ["project"] = root is not null,
             ["entry"] = root is null ? null : ProjectEntry(root, "typed"),
             ["file"] = root is null ? ProjectConfig.PathIn(folder) : ProjectConfig.ReadPathIn(root),
         });
@@ -157,7 +158,11 @@ static partial class Dashboard
         foreach (var f in files) try { size += new FileInfo(f).Length; } catch (IOException) { }
         return new Reply(200, new JsonObject
         {
-            ["log"] = key, ["title"] = title, ["where"] = where, ["kept"] = kept, ["bytes"] = size,
+            ["log"] = key,
+            ["title"] = title,
+            ["where"] = where,
+            ["kept"] = kept,
+            ["bytes"] = size,
             ["files"] = new JsonArray(files.Select(f => (JsonNode?)f).ToArray()),
         });
     }
@@ -175,7 +180,12 @@ static partial class Dashboard
         }
         return new Reply(200, new JsonObject
         {
-            ["log"] = key, ["title"] = title, ["where"] = where, ["deleted"] = deleted, ["failed"] = failed, ["kept"] = kept,
+            ["log"] = key,
+            ["title"] = title,
+            ["where"] = where,
+            ["deleted"] = deleted,
+            ["failed"] = failed,
+            ["kept"] = kept,
         });
     }
 }

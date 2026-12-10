@@ -186,7 +186,8 @@ partial class Builder
                 var nexts = s.TryGetProperty("next", out var target) ? Names(target).Select(Resolve).ToList()
                     : [index + 1 < specs.Count ? nodes[NodeName(specs[index + 1])] : exit ?? ProcessNode(process, "End")];
                 SetNexts(node, nexts, where);
-            }));
+            }
+            ));
         }
         return specs.Count > 0 ? nodes[NodeName(specs[0])] : null;
     }
@@ -320,7 +321,8 @@ partial class Builder
             }
             else if (!IsKind(made, "end"))
                 SetNexts(made, spec.TryGetProperty("next", out var nx) ? Names(nx).Select(t => ProcessNode(process, t)).ToList() : keepAll.Count > 0 ? keepAll : [ProcessNode(process, "End")], path);
-        }));
+        }
+        ));
         old.Delete();
         if (sameName && Reflect.Property(made, "Label", true) is { } lp) lp.SetValue(made, name);
         if (sameName && Reflect.Property(made, "Name", true) is { } np) np.SetValue(made, name);

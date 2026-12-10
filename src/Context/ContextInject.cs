@@ -142,7 +142,8 @@ static class ContextInject
         if (!given.Contains(module, StringComparer.OrdinalIgnoreCase)) given.Add(module);
         var marker = new JsonObject
         {
-            ["session"] = SessionId() ?? "", ["ts"] = DateTime.UtcNow.ToString("o"),
+            ["session"] = SessionId() ?? "",
+            ["ts"] = DateTime.UtcNow.ToString("o"),
             ["modules"] = new JsonArray(given.Select(m => (JsonNode)JsonValue.Create(m)!).ToArray()),
         };
         try

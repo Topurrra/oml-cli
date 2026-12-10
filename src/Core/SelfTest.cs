@@ -105,8 +105,11 @@ static partial class SelfTest
         if (KeepProcess) return;
         // Console.Out may be captured by an `oml batch` step, so write to the real standard output.
         using (var stdout = new StreamWriter(Console.OpenStandardOutput()))
-            stdout.WriteLine(JsonOutput.Serialize(new { error = $"The self-test on Service Studio {build} did not finish in {limit.TotalSeconds:0} s, so oml stopped. "
-                + "If Service Studio was just updated, open it once, wait until it has started, close it, and retry. If it stops again, run oml doctor --text and report the output." }));
+            stdout.WriteLine(JsonOutput.Serialize(new
+            {
+                error = $"The self-test on Service Studio {build} did not finish in {limit.TotalSeconds:0} s, so oml stopped. "
+                + "If Service Studio was just updated, open it once, wait until it has started, close it, and retry. If it stops again, run oml doctor --text and report the output."
+            }));
         Environment.Exit(2);
     }
 

@@ -53,8 +53,13 @@ static class Review
     internal static readonly Dictionary<int, string> RuleNames = new()
     {
         [ReviewRowExclusion.Rule] = ReviewRowExclusion.RuleName, // not a production rule: a static-analysis risk, listed first
-        [1] = "production data", [2] = "entity data stays", [3] = "deletes need a yes", [4] = "breaks public consumers", [5] = "data-risk settings need a yes",
-        [6] = "data-changing SQL needs a yes", [7] = "security stays",
+        [1] = "production data",
+        [2] = "entity data stays",
+        [3] = "deletes need a yes",
+        [4] = "breaks public consumers",
+        [5] = "data-risk settings need a yes",
+        [6] = "data-changing SQL needs a yes",
+        [7] = "security stays",
     };
 
     sealed record Request(string Before, string After, string? Md, string? Html, string? Notes, string? Rules, bool MdOverwritten = false, string? Prepare = null, string? Import = null);
@@ -196,13 +201,23 @@ static class Review
         if (unreadableWarning is not null) warnings.Add(unreadableWarning);
         return new JsonObject
         {
-            ["schema"] = 1, ["module"] = b.Module, ["before"] = beforePath, ["after"] = afterPath,
-            ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"), ["omlVersion"] = typeof(Cli).Assembly.GetName().Version?.ToString(3),
+            ["schema"] = 1,
+            ["module"] = b.Module,
+            ["before"] = beforePath,
+            ["after"] = afterPath,
+            ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["omlVersion"] = typeof(Cli).Assembly.GetName().Version?.ToString(3),
             ["summary"] = new JsonObject
             {
-                ["added"] = changes.Count(c => c.What == "added"), ["removed"] = changes.Count(c => c.What == "removed"),
-                ["recreated"] = changes.Count(c => c.What == "recreated"), ["renamed"] = changes.Count(c => c.What == "renamed"), ["changed"] = changes.Count(c => c.What == "changed"),
-                ["risks"] = risks.Count(r => !r.Info), ["info"] = risks.Count(r => r.Info), ["newFindings"] = fresh.Count, ["resolvedFindings"] = known.Values.Sum(),
+                ["added"] = changes.Count(c => c.What == "added"),
+                ["removed"] = changes.Count(c => c.What == "removed"),
+                ["recreated"] = changes.Count(c => c.What == "recreated"),
+                ["renamed"] = changes.Count(c => c.What == "renamed"),
+                ["changed"] = changes.Count(c => c.What == "changed"),
+                ["risks"] = risks.Count(r => !r.Info),
+                ["info"] = risks.Count(r => r.Info),
+                ["newFindings"] = fresh.Count,
+                ["resolvedFindings"] = known.Values.Sum(),
                 ["changes"] = changes.Count,
                 ["byArea"] = new JsonObject(Areas.Where(x => changes.Any(c => c.Area == x.id)).Select(x => KeyValuePair.Create(x.id, (JsonNode?)changes.Count(c => c.Area == x.id)))),
                 ["changeKinds"] = new JsonObject(kinds.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Select(k => KeyValuePair.Create(k.Key, (JsonNode?)k.Value))),
@@ -210,14 +225,22 @@ static class Review
             ["risks"] = new JsonArray(risks.Select(r => (JsonNode?)Risk(r)).ToArray()),
             ["changes"] = new JsonArray(changes.Select(c => (JsonNode?)new JsonObject
             {
-                ["area"] = c.Area, ["kind"] = c.Kind, ["name"] = c.Name, ["change"] = c.What,
+                ["area"] = c.Area,
+                ["kind"] = c.Kind,
+                ["name"] = c.Name,
+                ["change"] = c.What,
                 ["details"] = new JsonArray(c.Details.Select(d => (JsonNode?)d).ToArray()),
                 ["texts"] = new JsonArray((c.Texts ?? []).Select(t => (JsonNode?)new JsonObject { ["subject"] = t.Subject, ["lines"] = new JsonArray(t.Lines.Select(l => (JsonNode?)l).ToArray()) }).ToArray()),
             }).ToArray()),
             ["newFindings"] = new JsonArray(fresh.Select(f => (JsonNode?)new JsonObject
             {
-                ["rule"] = f["rule"]!.DeepClone(), ["severity"] = f["severity"]!.DeepClone(), ["category"] = f["category"]!.DeepClone(), ["title"] = f["title"]!.DeepClone(),
-                ["element"] = f["element"]!.DeepClone(), ["detail"] = f["detail"]?.DeepClone(), ["fix"] = f["fix"]?.DeepClone(),
+                ["rule"] = f["rule"]!.DeepClone(),
+                ["severity"] = f["severity"]!.DeepClone(),
+                ["category"] = f["category"]!.DeepClone(),
+                ["title"] = f["title"]!.DeepClone(),
+                ["element"] = f["element"]!.DeepClone(),
+                ["detail"] = f["detail"]?.DeepClone(),
+                ["fix"] = f["fix"]?.DeepClone(),
             }).ToArray()),
             ["skipped"] = new JsonArray(skipped.Select(s => (JsonNode?)s).ToArray()),
             ["unreadable"] = new JsonArray((unreadable ?? []).Select(u => (JsonNode?)new JsonObject { ["part"] = u.part, ["reason"] = u.reason }).ToArray()),
@@ -241,7 +264,8 @@ static class Review
     {
         var output = new JsonObject
         {
-            ["module"] = full["module"]!.DeepClone(), ["summary"] = full["summary"]!.DeepClone(),
+            ["module"] = full["module"]!.DeepClone(),
+            ["summary"] = full["summary"]!.DeepClone(),
             ["risks"] = new JsonArray(full["risks"]!.AsArray().Select(n => { var risk = n!.DeepClone().AsObject(); risk.Remove("ruleName"); return (JsonNode?)risk; }).ToArray()),
             ["changes"] = new JsonArray(full["changes"]!.AsArray().Select(n =>
             {
@@ -291,8 +315,11 @@ static class Review
             if (changes.FirstOrDefault(c => c.What == "added" && c.Kind == removed.Kind && c.Name == removed.Name) is { } added)
             {
                 changes.Remove(removed);
-                changes[changes.IndexOf(added)] = added with { What = "recreated",
-                    Details = [$"deleted and created again with the same name: a new element, so references to the old one break", .. added.Details] };
+                changes[changes.IndexOf(added)] = added with
+                {
+                    What = "recreated",
+                    Details = [$"deleted and created again with the same name: a new element, so references to the old one break", .. added.Details]
+                };
             }
         var order = Areas.Select(x => x.id).ToList();
         return changes.OrderBy(c => order.IndexOf(c.Area)).ThenBy(c => c.What switch { "removed" => 0, "recreated" => 1, "renamed" => 2, "changed" => 3, _ => 4 })
@@ -458,7 +485,11 @@ static class Review
     static string Or(string names) => names.Length > 0 ? names : "nothing";
     static string Branch(string label) => label switch
     {
-        "Sequence" => "next step", "True" => "true branch", "False" => "false branch", "Cycle" => "loop body", "Otherwise" => "otherwise branch",
+        "Sequence" => "next step",
+        "True" => "true branch",
+        "False" => "false branch",
+        "Cycle" => "loop body",
+        "Otherwise" => "otherwise branch",
         _ => label.StartsWith("case ", StringComparison.Ordinal) ? label : Word(label) + " branch",
     };
 
@@ -476,7 +507,8 @@ static class Review
             "DestinationNode" => "go to " + P("Destination"),
             "RefreshDataNode" => "refresh " + P("DataSource"),
             "ExceptionHandlerNode" => "on exception " + P("Exception"),
-            "StartNode" => "start", "EndNode" => "end",
+            "StartNode" => "start",
+            "EndNode" => "end",
             _ when n.Props.ContainsKey("Action") => "call " + P("Action"),
             _ => Human(n.Kind),
         };
@@ -575,13 +607,32 @@ static class Review
 
     static readonly Dictionary<string, string> Kinds = new(StringComparer.Ordinal)
     {
-        ["ServerEntity"] = "entity", ["Entity"] = "entity", ["StaticEntity"] = "static entity", ["ClientEntity"] = "local entity",
-        ["EntityAttribute"] = "attribute", ["StructureAttribute"] = "attribute", ["Attribute"] = "attribute", ["RestStructureAttribute"] = "attribute",
-        ["InputParameter"] = "input", ["OutputParameter"] = "output", ["LocalVariable"] = "local variable",
-        ["ScreenAggregate"] = "aggregate", ["AggregateNode"] = "aggregate", ["AliasedSource"] = "source", ["SQLNode"] = "SQL",
-        ["RestClient"] = "consumed REST API", ["RestService"] = "exposed REST API", ["RESTMethod"] = "REST method", ["RestStructure"] = "REST structure",
-        ["UserException"] = "exception", ["TextWidget"] = "text", ["MobileTheme"] = "theme", ["WebTheme"] = "theme",
-        ["BlockEvent"] = "event", ["MobileBlockInstanceWidget"] = "block instance", ["WebBlockInstanceWidget"] = "block instance",
+        ["ServerEntity"] = "entity",
+        ["Entity"] = "entity",
+        ["StaticEntity"] = "static entity",
+        ["ClientEntity"] = "local entity",
+        ["EntityAttribute"] = "attribute",
+        ["StructureAttribute"] = "attribute",
+        ["Attribute"] = "attribute",
+        ["RestStructureAttribute"] = "attribute",
+        ["InputParameter"] = "input",
+        ["OutputParameter"] = "output",
+        ["LocalVariable"] = "local variable",
+        ["ScreenAggregate"] = "aggregate",
+        ["AggregateNode"] = "aggregate",
+        ["AliasedSource"] = "source",
+        ["SQLNode"] = "SQL",
+        ["RestClient"] = "consumed REST API",
+        ["RestService"] = "exposed REST API",
+        ["RESTMethod"] = "REST method",
+        ["RestStructure"] = "REST structure",
+        ["UserException"] = "exception",
+        ["TextWidget"] = "text",
+        ["MobileTheme"] = "theme",
+        ["WebTheme"] = "theme",
+        ["BlockEvent"] = "event",
+        ["MobileBlockInstanceWidget"] = "block instance",
+        ["WebBlockInstanceWidget"] = "block instance",
     };
     internal static string Human(string kind) => Kinds.TryGetValue(kind, out var name) ? name
         : Regex.Replace(Words(Regex.Replace(kind, "(Node|Widget|Signature)$", "")), "^rest ", "REST ");

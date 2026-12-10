@@ -78,8 +78,11 @@ static class OpenApi
             {
                 using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
                 using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-                writer.Write(document.ToJsonString(new JsonSerializerOptions { WriteIndented = true,
-                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }).Replace("\r\n", "\n") + "\n");
+                writer.Write(document.ToJsonString(new JsonSerializerOptions
+                {
+                    WriteIndented = true,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                }).Replace("\r\n", "\n") + "\n");
             }
             catch (IOException) when (File.Exists(path))
             { throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2); }
@@ -329,7 +332,8 @@ static class OpenApi
             if ((string?)schema["type"] == "array") return new JsonArray(Example(schema["items"]!.AsObject(), seen));
             return (string?)schema["type"] switch
             {
-                "integer" or "number" => JsonValue.Create(0)!, "boolean" => JsonValue.Create(true)!,
+                "integer" or "number" => JsonValue.Create(0)!,
+                "boolean" => JsonValue.Create(true)!,
                 _ => JsonValue.Create((string?)schema["format"] switch { "date" => "2026-01-01", "date-time" => "2026-01-01T00:00:00Z", _ => schema.ContainsKey("pattern") ? "00:00:00" : Placeholder("example") })!,
             };
         }

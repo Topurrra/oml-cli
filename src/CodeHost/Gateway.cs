@@ -150,7 +150,9 @@ internal sealed class Gateway : ISandboxExecutor
         lazy.Sort(StringComparer.Ordinal);
         return new JsonObject
         {
-            ["code"] = code, ["state"] = inline, ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
+            ["code"] = code,
+            ["state"] = inline,
+            ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
             ["project_root"] = PyJson.Str(Record!.Start["project_root"]) ?? "",
             ["vars_budget"] = (long)_host.Limit("max_value_bytes"),
         };
@@ -293,7 +295,8 @@ internal sealed class Gateway : ISandboxExecutor
 
         public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
         public ToolDescriptor? DescribeTool(string target) => null;
-        public void Log(string message) => owner._logs.Append(message);    }
+        public void Log(string message) => owner._logs.Append(message);
+    }
 
     void Finish()
     {
@@ -583,7 +586,8 @@ internal sealed class Gateway : ISandboxExecutor
             var timeout = _host.CallTimeout(ns, path);
             return new JsonObject
             {
-                ["type"] = type, ["message"] = $"{path} did not answer within {timeout:0.###}s; it may still be running",
+                ["type"] = type,
+                ["message"] = $"{path} did not answer within {timeout:0.###}s; it may still be running",
                 ["hint"] = $"Give this tool more time: \"call_timeouts\": {{\"{path}\": {Math.Max(60, (int)(timeout * 4))}}} under limits, or call_timeout_s on the {ns} connector. Check the target before you retry: the call may have completed.",
             };
         }

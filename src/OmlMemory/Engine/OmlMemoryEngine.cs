@@ -679,62 +679,62 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
                 if (_graph.EntityCount > 0)
                 {
                     var queryEntities = _graph.ExtractQueryEntities(query);
-                if (queryEntities.Count > 0)
-                {
-                    var seedRecs = scored.Take(3).Select(static s => s.Record.Seq).ToList();
-                    var trapIntent = HasTrapIntent(query);
-                    var graphScores = _graph.SpreadActivation(
-                        queryEntities,
-                        seedRecs,
-                        seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind) ? rec : null,
-                        trapIntent);
-
-                    if (graphScores.Count > 0)
+                    if (queryEntities.Count > 0)
                     {
-                        var anchor = scored.Count > 0 ? scored.Max(static s => s.Score) : 1.0;
-                        var trapWanted = trapIntent && !(scored.Count > 0 && scored.MaxBy(static s => s.Score).Record.Kind == MemoryKinds.Trap);
-                        var maxGraph = Math.Max(1e-9, graphScores.Values.Max());
-                        var bySeqIdx = new Dictionary<int, int>(scored.Count);
-                        for (var si = 0; si < scored.Count; si++)
-                        {
-                            bySeqIdx[scored[si].Record.Seq] = si;
-                        }
+                        var seedRecs = scored.Take(3).Select(static s => s.Record.Seq).ToList();
+                        var trapIntent = HasTrapIntent(query);
+                        var graphScores = _graph.SpreadActivation(
+                            queryEntities,
+                            seedRecs,
+                            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+                            trapIntent);
 
-                        foreach (var (gSeq, gRaw) in graphScores)
+                        if (graphScores.Count > 0)
                         {
-                            if (!_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at) || !MatchesScopeKind(gRec, scope, kind))
+                            var anchor = scored.Count > 0 ? scored.Max(static s => s.Score) : 1.0;
+                            var trapWanted = trapIntent && !(scored.Count > 0 && scored.MaxBy(static s => s.Score).Record.Kind == MemoryKinds.Trap);
+                            var maxGraph = Math.Max(1e-9, graphScores.Values.Max());
+                            var bySeqIdx = new Dictionary<int, int>(scored.Count);
+                            for (var si = 0; si < scored.Count; si++)
                             {
-                                continue;
+                                bySeqIdx[scored[si].Record.Seq] = si;
                             }
 
-                            var normG = (gRaw / maxGraph) * anchor;
-                            var recency = 1.0 + 0.02 * ((double)gRec.Seq / maxSeq);
-                            var conf = 0.96 + 0.04 * (Math.Clamp(gRec.Confidence, 0, 100) / 100.0);
-                            var injectMult = trapWanted && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
-                            var graphCandidateScore = normG * injectMult * recency * conf;
-
-                            if (bySeqIdx.TryGetValue(gSeq, out var existingIdx))
+                            foreach (var (gSeq, gRaw) in graphScores)
                             {
-                                var cur = scored[existingIdx];
-                                var boosted = CapGraphBoost(cur.Score + 0.15 * normG, cur.Score);
-                                if (graphCandidateScore > boosted)
+                                if (!_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at) || !MatchesScopeKind(gRec, scope, kind))
                                 {
-                                    boosted = graphCandidateScore;
-                                    graphActivated = true;
+                                    continue;
                                 }
 
-                                scored[existingIdx] = (cur.Record, boosted, cur.Snippet);
-                            }
-                            else
-                            {
-                                scored.Add((gRec, graphCandidateScore, gRec.Text));
-                                graphActivated = true;
+                                var normG = (gRaw / maxGraph) * anchor;
+                                var recency = 1.0 + 0.02 * ((double)gRec.Seq / maxSeq);
+                                var conf = 0.96 + 0.04 * (Math.Clamp(gRec.Confidence, 0, 100) / 100.0);
+                                var injectMult = trapWanted && gRec.Kind == MemoryKinds.Trap ? 1.45 : 0.85;
+                                var graphCandidateScore = normG * injectMult * recency * conf;
+
+                                if (bySeqIdx.TryGetValue(gSeq, out var existingIdx))
+                                {
+                                    var cur = scored[existingIdx];
+                                    var boosted = CapGraphBoost(cur.Score + 0.15 * normG, cur.Score);
+                                    if (graphCandidateScore > boosted)
+                                    {
+                                        boosted = graphCandidateScore;
+                                        graphActivated = true;
+                                    }
+
+                                    scored[existingIdx] = (cur.Record, boosted, cur.Snippet);
+                                }
+                                else
+                                {
+                                    scored.Add((gRec, graphCandidateScore, gRec.Text));
+                                    graphActivated = true;
+                                }
                             }
                         }
                     }
                 }
             }
-        }
 
             if (_options.ExpandViaEntities && _options.EnableGraphRecall && !graphByQuery && scored.Count > 0)
             {
@@ -3027,8 +3027,18 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         var doc = ToSearchDocument(r, "");
         return keys.Length == 0 ? doc : new SearchDocument
         {
-            Id = doc.Id, Kind = doc.Kind, Title = doc.Title, Open = doc.Open, TitleIsName = doc.TitleIsName, Keys = doc.Keys,
-            LexicalKeys = keys, Body = doc.Body, Shown = doc.Shown, Names = doc.Names, Tags = doc.Tags, TimestampUtc = doc.TimestampUtc,
+            Id = doc.Id,
+            Kind = doc.Kind,
+            Title = doc.Title,
+            Open = doc.Open,
+            TitleIsName = doc.TitleIsName,
+            Keys = doc.Keys,
+            LexicalKeys = keys,
+            Body = doc.Body,
+            Shown = doc.Shown,
+            Names = doc.Names,
+            Tags = doc.Tags,
+            TimestampUtc = doc.TimestampUtc,
         };
     }
 

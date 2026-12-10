@@ -50,8 +50,11 @@ static partial class Dashboard
         var info = new FileInfo(path);
         return new Reply(200, new JsonObject
         {
-            ["file"] = path, ["folder"] = info.DirectoryName, ["markdown"] = File.ReadAllText(path),
-            ["modified"] = info.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture), ["bytes"] = info.Length,
+            ["file"] = path,
+            ["folder"] = info.DirectoryName,
+            ["markdown"] = File.ReadAllText(path),
+            ["modified"] = info.LastWriteTimeUtc.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["bytes"] = info.Length,
         });
     }
 
@@ -59,8 +62,14 @@ static partial class Dashboard
     const long MaxMediaBytes = 50L * 1024 * 1024;
     static readonly Dictionary<string, string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".gif"] = "image/gif", [".webp"] = "image/webp",
-        [".svg"] = "image/svg+xml", [".mp4"] = "video/mp4", [".webm"] = "video/webm",
+        [".png"] = "image/png",
+        [".jpg"] = "image/jpeg",
+        [".jpeg"] = "image/jpeg",
+        [".gif"] = "image/gif",
+        [".webp"] = "image/webp",
+        [".svg"] = "image/svg+xml",
+        [".mp4"] = "video/mp4",
+        [".webm"] = "video/webm",
     };
 
     // The file for a relative media path, or the reason it is refused. Only a path below the .md file's folder, with

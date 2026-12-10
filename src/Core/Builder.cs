@@ -60,7 +60,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
     {
         if (owner is IObjectSignature o && o.WasDeleted) return;
         step.apply();
-    }));
+    }
+    ));
 
     void Try(string label, Action apply)
     {
@@ -227,7 +228,11 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
     // A node kind as Studio's toolbox names it: forEach is "For Each", raiseException "Raise Exception".
     internal static string KindLabel(string kind) => kind.ToLowerInvariant() switch
     {
-        "javascript" => "JavaScript", "sql" => "SQL", "foreach" => "For Each", "if" => "If", "switch" => "Switch",
+        "javascript" => "JavaScript",
+        "sql" => "SQL",
+        "foreach" => "For Each",
+        "if" => "If",
+        "switch" => "Switch",
         _ => System.Text.RegularExpressions.Regex.Replace(char.ToUpperInvariant(kind[0]) + kind[1..], "(?<=[a-z])(?=[A-Z])", " "),
     };
 
@@ -339,7 +344,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                             Reflect.Call(assignment, "SetVariable", a.Name);
                             Reflect.Call(assignment, "SetValue", a.Value.GetString());
                         }
-                    }));
+                    }
+                    ));
                 if (kind.Equals("aggregate", StringComparison.OrdinalIgnoreCase)) Aggregate(node, n, where);
                 if (kind.Equals("sql", StringComparison.OrdinalIgnoreCase)) Sql(node, n, where);
                 QueryNode(action, node, n, kind, where);
@@ -372,7 +378,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         {
             var entry = built.TakeWhile(b => b.kind != "exceptionhandler").FirstOrDefault(b => b.kind != "comment").node;
             Connect(after ?? start, connector, entry ?? successor ?? End());
-        }));
+        }
+            ));
         var handlerEnds = new Dictionary<int, object>();
         var region = -1;
         for (var index = 0; index < built.Count; index++)
@@ -435,7 +442,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                 if (Reflect.Property(node, "CycleTarget") is not null)
                     Connect(node, "CycleTarget", Resolve(Named("cycle") ?? throw new ModelError($"{name}: 'cycle' target required")));
                 if (Reflect.Property(node, "Target") is not null || IsAssert(node)) Connect(node, "Target", Resolve(Named("next")));
-            }));
+            }
+            ));
         }
     }
 
@@ -552,7 +560,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         {
             var wanted = aggregateNames[aggregate];
             if (Model.NameOf(aggregate) != wanted) Reflect.Property(aggregate, "Name", writable: true)!.SetValue(aggregate, wanted);
-        }));
+        }
+        ));
     }
 
     // ---- screens and blocks ----
@@ -680,7 +689,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
                     var lifecycle = Reflect.Get(screen, evt) ?? throw new ModelError($"no {evt} on this build");
                     var target = screenActions.GetValueOrDefault(handler) ?? throw new ModelError($"no screen action '{handler}'");
                     Reflect.Property(lifecycle, "Destination", writable: true)!.SetValue(lifecycle, target);
-                }));
+                }
+                ));
 
         widgets.Add(($"{label}.widgets", () =>
         {
@@ -698,7 +708,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             var instance = new Dictionary<string, object?> { ["type"] = "BlockInstance", ["sourceBlock"] = s.Layout, ["placeholders"] = content };
             if (s.LayoutArgs is { Count: > 0 }) instance["args"] = s.LayoutArgs;
             Widget(screen, JsonSerializer.SerializeToElement(instance), label, screenActions);
-        }));
+        }
+        ));
     }
 
     static object? Descriptor(string type) => ServiceStudio.PluginAPI.PluginProvider.Implementations.FirstOrDefault(d =>
@@ -824,7 +835,8 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
             Defer(widget, ($"{where}.name", () => Defer(widget, ($"{where}.name", () =>
             {
                 if (Model.NameOf(widget) != name) Reflect.Property(widget, "Name", writable: true)?.SetValue(widget, name);
-            }))));
+            }
+            ))));
         return widget;
     }
 

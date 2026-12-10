@@ -108,10 +108,18 @@ static class CheckShape
             foreach (var f in findings.OfType<JsonObject>())
             {
                 var rule = legend[Text(f, "rule")] as JsonObject ?? new JsonObject();
-                var g = new JsonObject { ["rule"] = f["rule"]?.DeepClone(), ["severity"] = f["severity"]?.DeepClone(),
-                    ["category"] = rule["category"]?.DeepClone(), ["title"] = rule["title"]?.DeepClone(),
-                    ["module"] = f["module"]?.DeepClone(), ["element"] = f["element"]?.DeepClone(), ["detail"] = Detail(f, rule),
-                    ["fix"] = rule["fix"]?.DeepClone(), ["aiMentorName"] = (f.ContainsKey("aiMentorName") ? f["aiMentorName"] : rule["aiMentorName"])?.DeepClone() };
+                var g = new JsonObject
+                {
+                    ["rule"] = f["rule"]?.DeepClone(),
+                    ["severity"] = f["severity"]?.DeepClone(),
+                    ["category"] = rule["category"]?.DeepClone(),
+                    ["title"] = rule["title"]?.DeepClone(),
+                    ["module"] = f["module"]?.DeepClone(),
+                    ["element"] = f["element"]?.DeepClone(),
+                    ["detail"] = Detail(f, rule),
+                    ["fix"] = rule["fix"]?.DeepClone(),
+                    ["aiMentorName"] = (f.ContainsKey("aiMentorName") ? f["aiMentorName"] : rule["aiMentorName"])?.DeepClone()
+                };
                 foreach (var (key, value) in f)
                     if (!g.ContainsKey(key) && key != "note") g[key] = value?.DeepClone();
                 flat.Add(g);
@@ -133,8 +141,15 @@ static class CheckShape
                     var flat = new JsonArray();
                     foreach (var f in list.OfType<JsonObject>())
                     {
-                        var h = new JsonObject { ["rule"] = entry["rule"]?.DeepClone(), ["severity"] = f["severity"]?.DeepClone(), ["module"] = f["module"]?.DeepClone(),
-                            ["element"] = f["element"]?.DeepClone(), ["title"] = entry["title"]?.DeepClone(), ["detail"] = Detail(f, entry) };
+                        var h = new JsonObject
+                        {
+                            ["rule"] = entry["rule"]?.DeepClone(),
+                            ["severity"] = f["severity"]?.DeepClone(),
+                            ["module"] = f["module"]?.DeepClone(),
+                            ["element"] = f["element"]?.DeepClone(),
+                            ["title"] = entry["title"]?.DeepClone(),
+                            ["detail"] = Detail(f, entry)
+                        };
                         foreach (var (k, v) in f)
                             if (!h.ContainsKey(k) && k != "note") h[k] = v?.DeepClone();
                         flat.Add(h);

@@ -88,7 +88,7 @@ static class ReviewRowExclusion
         return risks;
     }
 
-    static readonly Regex LeftJoin = new(@"\bLEFT\s+(?:OUTER\s+)?JOIN\s+\{(?<e>[^{}]+)\}\s+ON\b",RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex LeftJoin = new(@"\bLEFT\s+(?:OUTER\s+)?JOIN\s+\{(?<e>[^{}]+)\}\s+ON\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex SqlKeepsEmpty = new(@"\b(or|not|is|case|coalesce|isnull|ifnull|nvl|exists|between)\b|<>|!=|=\s*(''|"""")|(''|"""")\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     // The (LEFT JOINed entity, WHERE part) pairs of a statement where a part rejects empty values of the entity: exactly

@@ -74,9 +74,14 @@ static class TestScaffold
                 Node(new { producer = framework, elements = kit.Elements }),
                 Node(new { producer = producerPath ?? source, elements = producerElements })),
             // A UI flow without exception handling warns; the handler shows the error instead of hiding it.
-            ["onException"] = Node(new { name = "OnException", flow, nodes = new object[] {
+            ["onException"] = Node(new
+            {
+                name = "OnException",
+                flow,
+                nodes = new object[] {
                 new { kind = "exceptionHandler", name = "OnAllErrors", exception = "AllExceptions" },
-                new { kind = "message", message = "OnAllErrors.ExceptionMessage", type = "error" } } }),
+                new { kind = "message", message = "OnAllErrors.ExceptionMessage", type = "error" } }
+            }),
             ["screens"] = new JsonArray(screens.Select(s => s.spec).ToArray()),
         };
         var text = spec.ToJsonString(new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })
@@ -173,7 +178,8 @@ static class TestScaffold
                 ["BDDScenario", "BDDStep", "FinalResult", assert.Name],
                 new
                 {
-                    file, module,
+                    file,
+                    module,
                     scenario = $"BDDScenario({scenarioInput}), placeholder {placeholder}",
                     step = $"BDDStep({stepInput}), event {eventName}",
                     assert = $"{assert.Name}({string.Join(", ", new[] { condition, message }.OfType<string>())})",
@@ -259,7 +265,9 @@ static class TestScaffold
         void Local(string name, string type) => locals.Add(new { name, type });
         object Assert(string name, string condition, string message) => new
         {
-            kind = "execute", name, action = kit.Module + "." + kit.Assert,
+            kind = "execute",
+            name,
+            action = kit.Module + "." + kit.Assert,
             args = kit.Message is null ? new Dictionary<string, string> { [kit.Condition] = condition }
                 : new Dictionary<string, string> { [kit.Condition] = condition, [kit.Message] = Quote(message) },
         };
@@ -290,12 +298,16 @@ static class TestScaffold
             actions.Add(new { name = c + "_Then", flow = thenFlow });
             object Step(string text, string action) => new
             {
-                type = "BlockInstance", sourceBlock = kit.Module + ".BDDStep",
-                args = new Dictionary<string, string> { [kit.StepInput] = Quote(text) }, events = new Dictionary<string, string> { [kit.StepEvent] = action },
+                type = "BlockInstance",
+                sourceBlock = kit.Module + ".BDDStep",
+                args = new Dictionary<string, string> { [kit.StepInput] = Quote(text) },
+                events = new Dictionary<string, string> { [kit.StepEvent] = action },
             };
             widgets.Add(new
             {
-                type = "BlockInstance", name = c + "Scenario", sourceBlock = kit.Module + ".BDDScenario",
+                type = "BlockInstance",
+                name = c + "Scenario",
+                sourceBlock = kit.Module + ".BDDScenario",
                 args = new Dictionary<string, string> { [kit.ScenarioInput] = Quote(description) },
                 placeholders = new Dictionary<string, object[]> { [kit.Placeholder] = [Step(given, c + "_Given"), Step(when, c + "_When"), Step(then, c + "_Then")] },
             });

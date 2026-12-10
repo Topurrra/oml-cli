@@ -135,8 +135,10 @@ static class StaticEntities
                 record.Identifier = r.Identifier;
                 if (record.Identifier != r.Identifier) throw new ModelError($"identifier renamed {record.Identifier}");
                 // The roles an existing entity has (one without Is_Active gets no active value).
-                var values = new Dictionary<string, string> {
-                    [e.IdentifierAttribute!.Name] = ReferenceEquals(e.IdentifierAttribute.DataType, m.TextType) ? "\"" + r.Identifier.Replace("\"", "\"\"") + "\"" : id.ToString(CultureInfo.InvariantCulture) };
+                var values = new Dictionary<string, string>
+                {
+                    [e.IdentifierAttribute!.Name] = ReferenceEquals(e.IdentifierAttribute.DataType, m.TextType) ? "\"" + r.Identifier.Replace("\"", "\"\"") + "\"" : id.ToString(CultureInfo.InvariantCulture)
+                };
                 if (e.LabelAttribute is { } labelAttr) values[labelAttr.Name] = "\"" + (r.Label ?? r.Identifier).Replace("\"", "\"\"") + "\"";
                 if (e.OrderByAttribute is { } orderAttr) values[orderAttr.Name] = (r.Order ?? id).ToString(CultureInfo.InvariantCulture);
                 if (e.IsActiveAttribute is { } activeAttr) values[activeAttr.Name] = r.IsActive ? "True" : "False";

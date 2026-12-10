@@ -39,13 +39,13 @@ static class Uia
     public static object? Cached(IUIAutomationElement e, int property)
     {
         var v = e.GetCachedPropertyValue(property);
-        return v is string or bool or int or double or double[] ? v : null;
+        return v is string or bool or int or double or double[]? v : null;
     }
 
     public static object? Current(IUIAutomationElement e, int property)
     {
         var v = e.GetCurrentPropertyValue(property);
-        return v is string or bool or int or double or double[] ? v : null;
+        return v is string or bool or int or double or double[]? v : null;
     }
 
     // What a UI Automation call throws when the element or the action is not available: COM errors, and the .NET

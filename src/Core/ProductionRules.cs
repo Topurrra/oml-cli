@@ -97,8 +97,10 @@ sealed class ProductionRules
     }
     static string What(string kind) => kind switch
     {
-        "server" => "public server or service action", "client" => "public client action",
-        "reactive" => "public Reactive or Mobile block or screen", _ => "public Traditional Web block or screen",
+        "server" => "public server or service action",
+        "client" => "public client action",
+        "reactive" => "public Reactive or Mobile block or screen",
+        _ => "public Traditional Web block or screen",
     };
 
     // Each change of a public element's signature that breaks the modules using it (rule 4), with what they must do.

@@ -91,8 +91,12 @@ static partial class QaExpect
 
     static readonly Dictionary<string, string[]> Options = new()
     {
-        ["checked"] = ["is"], ["inViewport"] = ["ratio"], ["attribute"] = ["name", "value", "matches"],
-        ["accessibleName"] = ["equals", "contains", "matches"], ["accessibleDescription"] = ["equals", "contains", "matches"], ["role"] = ["is"],
+        ["checked"] = ["is"],
+        ["inViewport"] = ["ratio"],
+        ["attribute"] = ["name", "value", "matches"],
+        ["accessibleName"] = ["equals", "contains", "matches"],
+        ["accessibleDescription"] = ["equals", "contains", "matches"],
+        ["role"] = ["is"],
     };
 
     static readonly string[] Needs = ["attribute", "accessibleName", "accessibleDescription", "role"];

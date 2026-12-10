@@ -159,9 +159,13 @@ static partial class Doctor
         const string fix = "Run oml mcp in a terminal and read what it prints; if it fails there, install oml again from its release zip.";
         var info = new ProcessStartInfo(Environment.ProcessPath!)
         {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
         };
         info.ArgumentList.Add("mcp");
         using var process = Process.Start(info) ?? throw new InvalidOperationException("oml mcp did not start.");

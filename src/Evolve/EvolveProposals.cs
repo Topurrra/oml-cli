@@ -100,7 +100,8 @@ static class EvolveProposals
             if (!closed.Contains("doc|" + d.Query) && MemorySecrets.Find(d.Query) is null)
                 made.Flags.Add(new JsonObject
                 {
-                    ["key"] = "doc|" + d.Query, ["reason"] = "no answer to write",
+                    ["key"] = "doc|" + d.Query,
+                    ["reason"] = "no answer to write",
                     ["text"] = $"Agents searched the docs for \"{d.Query}\" {d.Rows.Count} times and found nothing good. Write the answer as a skill (oml skills add) or a memory answer record.",
                     ["evidence"] = EvolveAnalysis.Cites(d.Rows),
                 });
@@ -160,7 +161,8 @@ static class EvolveProposals
                 if (!closed.Contains("warntext|" + id))
                     made.Flags.Add(new JsonObject
                     {
-                        ["key"] = "warntext|" + id, ["reason"] = "needs new words",
+                        ["key"] = "warntext|" + id,
+                        ["reason"] = "needs new words",
                         ["text"] = fix is null ? $"Agents looked up `{id}` {rows.Count} times and warnings.md has no row for it. Write one."
                             : $"Agents looked up `{id}` {rows.Count} times. Its Fix in warnings.md may be unclear, or apply should show it sooner.",
                         ["evidence"] = EvolveAnalysis.Cites(rows),
@@ -188,11 +190,19 @@ static class EvolveProposals
         made.Files[diffFile] = diff;
         made.Proposals.Add(new JsonObject
         {
-            ["id"] = id, ["kind"] = kind, ["level"] = level, ["title"] = title, ["target"] = target,
+            ["id"] = id,
+            ["kind"] = kind,
+            ["level"] = level,
+            ["title"] = title,
+            ["target"] = target,
             ["commands"] = new JsonArray(commands.Select(c => (JsonNode)JsonValue.Create(c)!).ToArray()),
             ["lines"] = new JsonArray(lines.Select(l => (JsonNode)new JsonObject { ["key"] = l.Key, ["text"] = l.Text, ["evidence"] = l.Evidence.DeepClone() }).ToArray()),
-            ["diff"] = diff, ["diffFile"] = diffFile, ["apply"] = apply, ["status"] = "open",
-            ["accept"] = $"oml learn accept {id}", ["reject"] = $"oml learn reject {id} --why \"<reason>\"",
+            ["diff"] = diff,
+            ["diffFile"] = diffFile,
+            ["apply"] = apply,
+            ["status"] = "open",
+            ["accept"] = $"oml learn accept {id}",
+            ["reject"] = $"oml learn reject {id} --why \"<reason>\"",
         });
     }
 

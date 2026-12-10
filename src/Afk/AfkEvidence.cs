@@ -28,8 +28,12 @@ static class AfkEvidence
         var exe = Environment.ProcessPath ?? "oml";
         var start = new ProcessStartInfo(exe)
         {
-            WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+            WorkingDirectory = root,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8,
         };
         if (Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase) && System.Reflection.Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll)
             start.ArgumentList.Add(dll);
@@ -294,7 +298,9 @@ static class AfkEvidence
         var coverage = Coverage(candidates, out var cluster);
         var doc = new JsonObject
         {
-            ["date"] = date, ["project"] = root, ["startedAt"] = (previous is not null && DateTime.TryParse(S(previous["startedAt"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var firstStart) ? firstStart : now).ToString("o", CultureInfo.InvariantCulture),
+            ["date"] = date,
+            ["project"] = root,
+            ["startedAt"] = (previous is not null && DateTime.TryParse(S(previous["startedAt"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var firstStart) ? firstStart : now).ToString("o", CultureInfo.InvariantCulture),
             ["window"] = new JsonObject { ["since"] = since.ToString("o", CultureInfo.InvariantCulture), ["basis"] = basis },
             ["modules"] = new JsonArray(modules.OrderBy(m => S(m["name"]), StringComparer.OrdinalIgnoreCase).ToArray<JsonNode?>()),
             ["session"] = session,
@@ -494,7 +500,13 @@ static class AfkEvidence
                 ["elements"] = new JsonArray(elements.Select(e => (JsonNode?)e).ToArray()),
                 ["evidence"] = new JsonArray(list.Select(i => (JsonNode?)new JsonObject
                 {
-                    ["source"] = i.Source, ["severity"] = i.Severity, ["where"] = i.Where, ["detail"] = i.Detail, ["fix"] = i.Fix, ["ref"] = i.Ref, ["aiMentor"] = i.AiMentor,
+                    ["source"] = i.Source,
+                    ["severity"] = i.Severity,
+                    ["where"] = i.Where,
+                    ["detail"] = i.Detail,
+                    ["fix"] = i.Fix,
+                    ["ref"] = i.Ref,
+                    ["aiMentor"] = i.AiMentor,
                 }).ToArray()),
             };
             if (matching.Count > 0) candidate["traps"] = new JsonArray(matching.Select(t => (JsonNode?)t["id"]?.DeepClone()).ToArray());

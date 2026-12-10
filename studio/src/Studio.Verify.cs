@@ -155,8 +155,23 @@ internal static partial class Studio
                 : null,
             Messages = kept.Select(r => new
             {
-                r.Id, r.Type, r.IsError, r.Hidden, r.Message, r.Detail, r.ExtraInfo, r.HelpRef, r.HelpUrl,
-                r.ElementKey, r.Element, r.ElementKind, r.Path, r.Properties, r.Parameters, r.Start, r.Length,
+                r.Id,
+                r.Type,
+                r.IsError,
+                r.Hidden,
+                r.Message,
+                r.Detail,
+                r.ExtraInfo,
+                r.HelpRef,
+                r.HelpUrl,
+                r.ElementKey,
+                r.Element,
+                r.ElementKind,
+                r.Path,
+                r.Properties,
+                r.Parameters,
+                r.Start,
+                r.Length,
             }).ToList(),
         });
     }

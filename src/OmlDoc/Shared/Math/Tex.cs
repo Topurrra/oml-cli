@@ -168,7 +168,13 @@ internal sealed class Tex
         char ch = (char)c.Value;
         switch (ch)
         {
-            case '{': case '}': case '$': case '%': case '&': case '#': case '_':
+            case '{':
+            case '}':
+            case '$':
+            case '%':
+            case '&':
+            case '#':
+            case '_':
                 PushChar('\\');
                 PushChar(c);
                 break;
@@ -193,7 +199,13 @@ internal sealed class Tex
             char ch = (char)r.Value;
             switch (ch)
             {
-                case '{': case '}': case '$': case '%': case '&': case '#': case '_':
+                case '{':
+                case '}':
+                case '$':
+                case '%':
+                case '&':
+                case '#':
+                case '_':
                     inner.PushChar('\\');
                     inner.PushChar(r);
                     break;

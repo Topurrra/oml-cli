@@ -140,12 +140,22 @@ static class ReadStoreBuild
         var files = Files(places);
         var (storeFiles, storeBytes) = args[1] == "status" ? ReadStore.Size() : (0, 0L);
         if (args[1] == "status")
-            return Cli.Emit(new { store = ReadStore.Root, storeFiles, storeBytes, maxBytes = ReadStore.MaxBytes, maxFiles = ReadStore.Keep, modules = files.Select(f => new
+            return Cli.Emit(new
             {
-                file = f,
-                describe = ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.DescribePart) is not null, describeStore = ReadStore.FileFor(f, ReadStore.DescribePart),
-                find = ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart) is not null, findStore = ReadStore.FileFor(f, ReadStore.FindPart),
-            }).ToList() });
+                store = ReadStore.Root,
+                storeFiles,
+                storeBytes,
+                maxBytes = ReadStore.MaxBytes,
+                maxFiles = ReadStore.Keep,
+                modules = files.Select(f => new
+                {
+                    file = f,
+                    describe = ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.DescribePart) is not null,
+                    describeStore = ReadStore.FileFor(f, ReadStore.DescribePart),
+                    find = ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart) is not null,
+                    findStore = ReadStore.FileFor(f, ReadStore.FindPart),
+                }).ToList()
+            });
         if (args[1] == "build")
         {
             var reports = new List<object>();

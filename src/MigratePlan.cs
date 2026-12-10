@@ -110,8 +110,12 @@ static partial class Migrate
         foreach (var v in vars)
         {
             var box = $"SessionBox_{v.Name}";
-            structures.Add(new JsonObject { ["name"] = box, ["description"] = $"The value of the former session variable {v.Name}, as stored in SessionValue (oml migrate).",
-                ["attributes"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = v.Type }) });
+            structures.Add(new JsonObject
+            {
+                ["name"] = box,
+                ["description"] = $"The value of the former session variable {v.Name}, as stored in SessionValue (oml migrate).",
+                ["attributes"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = v.Type })
+            });
             var filters = new JsonArray($"SessionValue.SessionKey = {SessionKey}", $"SessionValue.Name = \"{v.Name}\"", "SessionValue.UserId = GetUserId()");
             var get = new JsonArray(
                 new JsonObject { ["kind"] = "aggregate", ["name"] = "Stored", ["sources"] = new JsonArray("SessionValue"), ["filters"] = filters.DeepClone(), ["maxRecords"] = "1", ["next"] = "Found" },
@@ -119,11 +123,18 @@ static partial class Migrate
                 new JsonObject { ["kind"] = "jsonDeserialize", ["name"] = "Parse", ["jsonString"] = "Stored.List.Current.SessionValue.Value", ["dataType"] = box, ["next"] = "Take" },
                 new JsonObject { ["kind"] = "assign", ["name"] = "Take", ["assign"] = new JsonObject { ["Value"] = "Parse.Data.Value" }, ["next"] = "End" });
             if (!string.IsNullOrEmpty(v.Default)) get.Add(new JsonObject { ["kind"] = "assign", ["name"] = "UseDefault", ["assign"] = new JsonObject { ["Value"] = v.Default }, ["next"] = "End" });
-            actions.Add(new JsonObject { ["name"] = $"GetSession_{v.Name}", ["function"] = true,
+            actions.Add(new JsonObject
+            {
+                ["name"] = $"GetSession_{v.Name}",
+                ["function"] = true,
                 ["description"] = $"The value of the former session variable {v.Name} for this session key and user, else its default (oml migrate).",
                 ["inputs"] = new JsonArray(new JsonObject { ["name"] = SessionKey, ["type"] = "Text", ["mandatory"] = false }),
-                ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = v.Type }), ["flow"] = get });
-            actions.Add(new JsonObject { ["name"] = $"SetSession_{v.Name}",
+                ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Value", ["type"] = v.Type }),
+                ["flow"] = get
+            });
+            actions.Add(new JsonObject
+            {
+                ["name"] = $"SetSession_{v.Name}",
                 ["description"] = $"Stores the former session variable {v.Name} for this session key and user (oml migrate).",
                 ["inputs"] = new JsonArray(new JsonObject { ["name"] = SessionKey, ["type"] = "Text", ["mandatory"] = false }, new JsonObject { ["name"] = "Value", ["type"] = v.Type, ["mandatory"] = false }),
                 ["locals"] = new JsonArray(new JsonObject { ["name"] = "Box", ["type"] = box }, new JsonObject { ["name"] = "Row", ["type"] = "SessionValue" }),
@@ -131,16 +142,31 @@ static partial class Migrate
                     new JsonObject { ["kind"] = "assign", ["name"] = "Fill", ["assign"] = new JsonObject { ["Box.Value"] = "Value" }, ["next"] = "ToJson" },
                     new JsonObject { ["kind"] = "jsonSerialize", ["name"] = "ToJson", ["data"] = "Box", ["next"] = "Stored" },
                     new JsonObject { ["kind"] = "aggregate", ["name"] = "Stored", ["sources"] = new JsonArray("SessionValue"), ["filters"] = filters.DeepClone(), ["maxRecords"] = "1", ["next"] = "Prepare" },
-                    new JsonObject { ["kind"] = "assign", ["name"] = "Prepare", ["assign"] = new JsonObject { ["Row"] = "Stored.List.Current.SessionValue", ["Row.SessionKey"] = SessionKey,
-                        ["Row.Name"] = $"\"{v.Name}\"", ["Row.UserId"] = "GetUserId()", ["Row.Value"] = "ToJson.JSON", ["Row.ChangedOn"] = "CurrDateTime()" }, ["next"] = "Save" },
-                    new JsonObject { ["kind"] = "execute", ["name"] = "Save", ["action"] = "CreateOrUpdateSessionValue", ["args"] = new JsonObject { ["Source"] = "Row" }, ["next"] = "End" }) });
+                    new JsonObject
+                    {
+                        ["kind"] = "assign",
+                        ["name"] = "Prepare",
+                        ["assign"] = new JsonObject
+                        {
+                            ["Row"] = "Stored.List.Current.SessionValue",
+                            ["Row.SessionKey"] = SessionKey,
+                            ["Row.Name"] = $"\"{v.Name}\"",
+                            ["Row.UserId"] = "GetUserId()",
+                            ["Row.Value"] = "ToJson.JSON",
+                            ["Row.ChangedOn"] = "CurrDateTime()"
+                        },
+                        ["next"] = "Save"
+                    },
+                    new JsonObject { ["kind"] = "execute", ["name"] = "Save", ["action"] = "CreateOrUpdateSessionValue", ["args"] = new JsonObject { ["Source"] = "Row" }, ["next"] = "End" })
+            });
             copy.AddRange([box, $"GetSession_{v.Name}", $"SetSession_{v.Name}"]);
         }
         var creation = new JsonObject
         {
             ["entities"] = new JsonArray(new JsonObject
             {
-                ["name"] = "SessionValue", ["description"] = "The values of the former session variables, by session key and user (oml migrate). Delete old rows with a timer.",
+                ["name"] = "SessionValue",
+                ["description"] = "The values of the former session variables, by session key and user (oml migrate). Delete old rows with a timer.",
                 ["attributes"] = new JsonArray(
                     new JsonObject { ["name"] = "SessionKey", ["length"] = 50, ["mandatory"] = true },
                     new JsonObject { ["name"] = "UserId", ["type"] = "User Identifier" },
@@ -177,12 +203,29 @@ static partial class Migrate
                 var writes1 = writers.Where(w => w.Action.Equals(a, StringComparison.OrdinalIgnoreCase) && w.Variable.Equals(v.Name, StringComparison.OrdinalIgnoreCase)).ToList();
                 var local = "Session" + v.Name;
                 edits.Add(new JsonObject { ["op"] = "rewrite", ["element"] = queryOf[a], ["from"] = "Session." + v.Name, ["to"] = local });
-                edits.Add(new JsonObject { ["op"] = "insertNodes", ["action"] = queryOf[a], ["after"] = "Start", ["connector"] = "next",
-                    ["flow"] = new JsonArray(new JsonObject { ["kind"] = "assign", ["name"] = "Load" + local, ["assign"] = new JsonObject { [local] = $"GetSession_{v.Name}({SessionKey})" } }) });
+                edits.Add(new JsonObject
+                {
+                    ["op"] = "insertNodes",
+                    ["action"] = queryOf[a],
+                    ["after"] = "Start",
+                    ["connector"] = "next",
+                    ["flow"] = new JsonArray(new JsonObject { ["kind"] = "assign", ["name"] = "Load" + local, ["assign"] = new JsonObject { [local] = $"GetSession_{v.Name}({SessionKey})" } })
+                });
                 for (var i = 0; i < writes1.Count; i++)
-                    edits.Add(new JsonObject { ["op"] = "insertNodes", ["action"] = queryOf[a], ["after"] = writes1[i].Path[(writes1[i].Path.LastIndexOf('/') + 1)..], ["connector"] = "next",
-                        ["flow"] = new JsonArray(new JsonObject { ["kind"] = "execute", ["name"] = "Save" + local + (i > 0 ? (i + 1).ToString() : ""), ["action"] = $"SetSession_{v.Name}",
-                            ["args"] = new JsonObject { [SessionKey] = SessionKey, ["Value"] = local } }) });
+                    edits.Add(new JsonObject
+                    {
+                        ["op"] = "insertNodes",
+                        ["action"] = queryOf[a],
+                        ["after"] = writes1[i].Path[(writes1[i].Path.LastIndexOf('/') + 1)..],
+                        ["connector"] = "next",
+                        ["flow"] = new JsonArray(new JsonObject
+                        {
+                            ["kind"] = "execute",
+                            ["name"] = "Save" + local + (i > 0 ? (i + 1).ToString() : ""),
+                            ["action"] = $"SetSession_{v.Name}",
+                            ["args"] = new JsonObject { [SessionKey] = SessionKey, ["Value"] = local }
+                        })
+                    });
             }
         foreach (var c in calls.Where(c => needs.Contains(c.Callee) && needs.Contains(c.Caller)))
             edits.Add(new JsonObject { ["op"] = "setArgs", ["element"] = c.Path, ["args"] = new JsonObject { [SessionKey] = SessionKey } });
@@ -659,8 +702,12 @@ static partial class Migrate
         var copies = new List<JsonObject>();
         foreach (var (fn, e) in exported.Where(kv => !refused.ContainsKey(kv.Key)).OrderBy(kv => kv.Key, StringComparer.Ordinal))
         {
-            var o = new JsonObject { ["name"] = S(e, "name") ?? fn, ["function"] = true,
-                ["description"] = $"The server function {S(e, "name") ?? fn}, copied for the browser: a Reactive screen cannot call a server function (oml migrate)." };
+            var o = new JsonObject
+            {
+                ["name"] = S(e, "name") ?? fn,
+                ["function"] = true,
+                ["description"] = $"The server function {S(e, "name") ?? fn}, copied for the browser: a Reactive screen cannot call a server function (oml migrate)."
+            };
             foreach (var key in new[] { "inputs", "outputs", "locals" }) if (e[key] is JsonArray { Count: > 0 } vars) o[key] = vars.DeepClone();
             var flow = new JsonArray();
             foreach (var n in ((e["flow"] as JsonObject)!["nodes"] as JsonArray ?? []).OfType<JsonObject>())
@@ -712,12 +759,18 @@ static partial class Migrate
         {
             clientActions.Add(new JsonObject
             {
-                ["name"] = "InitSessionKey", ["description"] = "Makes the key of the server-side session store once per browser (oml migrate).",
+                ["name"] = "InitSessionKey",
+                ["description"] = "Makes the key of the server-side session store once per browser (oml migrate).",
                 ["flow"] = new JsonArray(
                     new JsonObject { ["kind"] = "if", ["name"] = "HasKey", ["condition"] = $"Client.{SessionKey} <> \"\"", ["true"] = "End", ["false"] = "NewKey" },
-                    new JsonObject { ["kind"] = "javaScript", ["name"] = "NewKey", ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Key", ["type"] = "Text" }),
+                    new JsonObject
+                    {
+                        ["kind"] = "javaScript",
+                        ["name"] = "NewKey",
+                        ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Key", ["type"] = "Text" }),
                         ["javaScript"] = "$parameters.Key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);",
-                        ["next"] = "Keep" },
+                        ["next"] = "Keep"
+                    },
                     new JsonObject { ["kind"] = "assign", ["name"] = "Keep", ["assign"] = new JsonObject { [$"Client.{SessionKey}"] = "NewKey.Key" }, ["next"] = "End" }),
             });
             spec["systemEvents"] = new JsonObject { ["onApplicationReady"] = "InitSessionKey" };
@@ -820,11 +873,11 @@ static partial class Migrate
         void Walk(JsonNode? n, string? key)
         {
             if (n is JsonObject o) foreach (var (k, v) in o)
-                {
-                    if (k == "style" && key != "attributes" && v is JsonValue sv && sv.GetValueKind() == System.Text.Json.JsonValueKind.String)
-                        foreach (Match m in Regex.Matches(sv.ToString(), "\"((?:[^\"]|\"\")*)\"")) foreach (var c in m.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) used.Add(c);
-                    Walk(v, k);
-                }
+            {
+                if (k == "style" && key != "attributes" && v is JsonValue sv && sv.GetValueKind() == System.Text.Json.JsonValueKind.String)
+                    foreach (Match m in Regex.Matches(sv.ToString(), "\"((?:[^\"]|\"\")*)\"")) foreach (var c in m.Groups[1].Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)) used.Add(c);
+                Walk(v, k);
+            }
             else if (n is JsonArray a) foreach (var x in a) Walk(x, key);
         }
         Walk(spec, null);
@@ -978,7 +1031,8 @@ static partial class Migrate
     {
         var have = new Dictionary<string, HashSet<string>>
         {
-            ["Screen"] = Set(Names(newInspect, "screens")), ["Block"] = Set(Names(newInspect, "blocks")),
+            ["Screen"] = Set(Names(newInspect, "screens")),
+            ["Block"] = Set(Names(newInspect, "blocks")),
             ["Email"] = Set(Names(newInspect, "emails").Concat(Names(newInspect, "otherContent"))),
         };
         var rows = Rows(plan, "screens");
@@ -1072,14 +1126,21 @@ static partial class Migrate
             foreach (var x in producerRefs) refs.Add(x);
             r.NewModule["references"] = refs;
         }
-        var context = MakeContext(r, layout, placeholders) with { LayoutParts = LayoutParts(ti), ProducerBlocks = producerBlocks.Count > 0 ? producerBlocks : null, ServerOutputs = mergeServerCalls ? ServerOutputs(inspect, r) : null, SessionInputs = r.SessionInputs,
-            StaticRecords = StaticRecords(inspect), Entities = EntityInfos(inspect),
+        var context = MakeContext(r, layout, placeholders) with
+        {
+            LayoutParts = LayoutParts(ti),
+            ProducerBlocks = producerBlocks.Count > 0 ? producerBlocks : null,
+            ServerOutputs = mergeServerCalls ? ServerOutputs(inspect, r) : null,
+            SessionInputs = r.SessionInputs,
+            StaticRecords = StaticRecords(inspect),
+            Entities = EntityInfos(inspect),
             SiteProperties = Rows(inspect, "siteProperties").Where(p => S(p, "name") is not null).GroupBy(p => S(p, "name")!, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => S(g.First(), "type") ?? "Text", StringComparer.OrdinalIgnoreCase),
             Roles = Rows(inspect, "roles").Select(p => S(p, "name")).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase),
             ServerFunctions = ServerFunctionNames(inspect),
             StoreVariables = r.SessionDecisions.Where(d => d.Decision == "store").ToDictionary(d => d.Name, d => d.Type, StringComparer.OrdinalIgnoreCase),
-            ClientTypes = r.ClientVariables.OfType<JsonObject>().Where(c => S(c, "name") is not null).ToDictionary(c => S(c, "name")!, c => S(c, "type") ?? "Text", StringComparer.OrdinalIgnoreCase) };
+            ClientTypes = r.ClientVariables.OfType<JsonObject>().Where(c => S(c, "name") is not null).ToDictionary(c => S(c, "name")!, c => S(c, "type") ?? "Text", StringComparer.OrdinalIgnoreCase)
+        };
         var items = TranslateAll(r.Screens, exports, context, translate);
         foreach (var i in items.Where(i => i.Error is not null && i.Error != "no export")) r.Notes.Add($"{i.S.Kind} {i.S.Name} was not translated: {i.Error}.");
         foreach (var a in items.SelectMany(i => i.EntityActions).Distinct().Where(a => EntityActionMap(r.EntityNames).ContainsKey(a) && !r.WrapperMap.ContainsKey(a)))
@@ -1230,12 +1291,16 @@ static partial class Migrate
         }
         var output = new JsonObject
         {
-            ["ok"] = true, ["source"] = old, ["target"] = name, ["out"] = outDir,
+            ["ok"] = true,
+            ["source"] = old,
+            ["target"] = name,
+            ["out"] = outDir,
             ["counts"] = JsonSerializer.SerializeToNode(r.Counts),
             ["wrappers"] = new JsonObject { ["create"] = r.WrapperCreate, ["exists"] = r.WrapperExists },
             ["references"] = JsonSerializer.SerializeToNode(r.RefCounts),
             ["repointed"] = r.Calls.Count,
-            ["screens"] = JsonSerializer.SerializeToNode(counts), ["coverage"] = Coverage(items),
+            ["screens"] = JsonSerializer.SerializeToNode(counts),
+            ["coverage"] = Coverage(items),
             ["clientVariables"] = Arr(r.SessionDecisions.Where(d => d.Decision == "client").Select(d => d.Name)),
             ["files"] = JsonSerializer.SerializeToNode(files.Select(f => f.Item1)),
             ["next"] = JsonSerializer.SerializeToNode(Next(r, old, name, outDir, template)),

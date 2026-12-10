@@ -245,7 +245,7 @@ static partial class CheckRules
                     if (Reflect.Property(o, key) is not null && Reflect.Get(o, key) is { } e && Reflect.Get(e, "Destination") is { } handler) events.Add(handler);
             foreach (var f in s.Flows.Where(f => f.Client && events.Contains(f.Owner)))
             {
-                var local = f.Nodes.Where(n => n is IAggregateNode || n is IRefreshDataNode && Reflect.Get(n, "DataSource") is IAggregate { IsClientSide: true}
+                var local = f.Nodes.Where(n => n is IAggregateNode || n is IRefreshDataNode && Reflect.Get(n, "DataSource") is IAggregate { IsClientSide: true }
                     || Reflect.Get(n, "Action") is IObjectSignature { Parent: { } entity } && Reflect.Get(entity, "EntityKind")?.ToString() == "Client").Select(NodeLabel).Order(StringComparer.Ordinal).ToList();
                 if (local.Count > 0) s.Add("local-fetch-lifecycle", f.Owner, $"{Name(f.Owner)} handles a lifecycle event and uses local storage: {string.Join(", ", local)}.");
             }

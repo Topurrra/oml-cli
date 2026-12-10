@@ -14,8 +14,12 @@ static class Packages
     {
         if (File.Exists(path) || Directory.Exists(path)) throw new ModelError($"Output already exists: {path}");
     }
-    internal static object App(IApplication app) => new {
-        name = app.Name, key = app.ApplicationKey.ToString(), kind = app.Kind.ToString(), description = app.Description,
+    internal static object App(IApplication app) => new
+    {
+        name = app.Name,
+        key = app.ApplicationKey.ToString(),
+        kind = app.Kind.ToString(),
+        description = app.Description,
         modules = app.Modules.Select(Module).ToArray(),
         dependencies = app.Dependencies.Select(d => new { name = d.Name, key = d.Key.ToString(), kind = d.Kind.ToString() }).ToArray()
     };
@@ -52,12 +56,15 @@ static class Packages
             .Select(g => g.First())
             .Select(mm => new
             {
-                name = mm.Name, key = ModuleHeader.NormalizeKey(mm.UID), kind = mm.Kind,
+                name = mm.Name,
+                key = ModuleHeader.NormalizeKey(mm.UID),
+                kind = mm.Kind,
                 size = sizes.GetValueOrDefault(mm.Name + (mm.Kind == "Extension" ? ".xif" : ".oml")),
             }).ToArray();
         var applications = pack.Apps.Select(a => new
         {
-            name = a.Name, key = ModuleHeader.NormalizeKey(a.Key),
+            name = a.Name,
+            key = ModuleHeader.NormalizeKey(a.Key),
             modules = a.Modules.Select(mm => new { name = mm.Name, key = ModuleHeader.NormalizeKey(mm.UID), kind = mm.Kind }).ToArray(),
             dependencies = a.Dependencies.Select(d => new { name = d.Name, key = ModuleHeader.NormalizeKey(d.Key), kind = "application" }).ToArray(),
         }).ToArray();
@@ -327,7 +334,8 @@ static class Packages
         if (!Path.GetExtension(output).Equals(".oap", StringComparison.OrdinalIgnoreCase)) throw new ModelError("Pack output must be .oap");
         var services = Model.Services();
         var modules = new List<IModule>();
-        try {
+        try
+        {
             foreach (var path in paths) modules.Add(Path.GetExtension(path).Equals(".xif", StringComparison.OrdinalIgnoreCase)
                 ? (IModule)Reflect.Call(services, "LoadExtension", File.ReadAllBytes(path))! : Model.Load(path));
             if (modules.Count == 0) throw new ModelError("Pack requires at least one module");
@@ -340,13 +348,16 @@ static class Packages
             var bytes = (byte[])Reflect.Call(app, "Save")!;
             using var stream = new FileStream(output, FileMode.CreateNew);
             stream.Write(bytes);
-        } finally { foreach (var module in modules) module.Dispose(); }
+        }
+        finally { foreach (var module in modules) module.Dispose(); }
     }
-    public static int Run(List<string> args) => Guard(() => {
+    public static int Run(List<string> args) => Guard(() =>
+    {
         if (args.Count == 3 && args[1] == "list") return Cli.Emit(List(args[2]));
         if (args.Count == 4 && args[1] == "extract") return Cli.Emit(new { extracted = Extract(args[2], args[3]) });
         if (args.Count >= 4 && args[1] == "check") return Cli.Emit(Check(args[2], args.Skip(3).ToList()));
-        if (args.Count >= 6 && args[1] == "pack" && args[3] == "--name") {
+        if (args.Count >= 6 && args[1] == "pack" && args[3] == "--name")
+        {
             Pack(args[2], args[4], args.Skip(5)); return Cli.Emit(new { saved = true, path = Path.GetFullPath(args[2]) });
         }
         throw new CliError("Usage: oml app list <package> | extract <package> <outdir> | check <package> --producers <folder|package> [--deep] | pack <out.oap> --name <Name> <module>...", 2);

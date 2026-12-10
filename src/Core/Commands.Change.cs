@@ -171,8 +171,14 @@ public static partial class Cli
         var (target, validatedHash, existingErrors) = (plan.Target, plan.Hash, plan.ExistingErrors);
         var backup = WriteWithBackup(target, bytes, validatedHash);
         if (existingErrors is not null)
-            return new { installed = target, backup, sha256 = validatedHash, existingErrors,
-                note = "The staged file has errors, and the target already had every one of them (--allow-existing-errors). No new error was added." };
+            return new
+            {
+                installed = target,
+                backup,
+                sha256 = validatedHash,
+                existingErrors,
+                note = "The staged file has errors, and the target already had every one of them (--allow-existing-errors). No new error was added."
+            };
         return new { installed = target, backup, sha256 = validatedHash };
     }
 

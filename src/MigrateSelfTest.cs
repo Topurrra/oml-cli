@@ -410,7 +410,10 @@ static partial class Migrate
 
     static readonly Dictionary<string, string> SampleExports = new()
     {
-        ["Screen:Orders"] = SampleExportOrders, ["Screen:OrderDetail"] = SampleExportDetail, ["Block:OrderCard"] = SampleExportCard, ["Email:OrderMail"] = SampleExportMail,
+        ["Screen:Orders"] = SampleExportOrders,
+        ["Screen:OrderDetail"] = SampleExportDetail,
+        ["Block:OrderCard"] = SampleExportCard,
+        ["Email:OrderMail"] = SampleExportMail,
     };
 
     // The child processes of oml, as the plan calls them.

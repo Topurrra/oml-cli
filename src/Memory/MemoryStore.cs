@@ -303,12 +303,34 @@ sealed class MemStore : IDisposable
     internal const string LegacyCorrupt = "legacy-corrupt";
     public static MemRecord Of(MemoryRecord r) => r.Method == LegacyCorrupt ? new()
     {
-        Seq = r.Seq, Ts = r.TimestampUtc, Kind = r.Kind, Conf = r.Confidence, Sup = r.Supersedes, Src = r.Source, Method = r.Method, Module = "", Tags = [], Elements = [], Hash = r.Hash,
-        Text = $"memory.log record {r.Seq} failed its check. It was not imported; it is still in memory.log.", Why = "",
+        Seq = r.Seq,
+        Ts = r.TimestampUtc,
+        Kind = r.Kind,
+        Conf = r.Confidence,
+        Sup = r.Supersedes,
+        Src = r.Source,
+        Method = r.Method,
+        Module = "",
+        Tags = [],
+        Elements = [],
+        Hash = r.Hash,
+        Text = $"memory.log record {r.Seq} failed its check. It was not imported; it is still in memory.log.",
+        Why = "",
     } : new()
     {
-        Seq = r.Seq, Ts = r.TimestampUtc, Kind = r.Kind, Conf = r.Confidence, Sup = r.Supersedes, Src = r.Source, Method = r.Method, Module = r.Scope,
-        Tags = r.Tags, Elements = r.Entities, From = r.ValidFrom, Until = r.ValidUntil, Hash = r.Hash,
+        Seq = r.Seq,
+        Ts = r.TimestampUtc,
+        Kind = r.Kind,
+        Conf = r.Confidence,
+        Sup = r.Supersedes,
+        Src = r.Source,
+        Method = r.Method,
+        Module = r.Scope,
+        Tags = r.Tags,
+        Elements = r.Entities,
+        From = r.ValidFrom,
+        Until = r.ValidUntil,
+        Hash = r.Hash,
         Text = r.Kind == MemoryFormat.Retract && r.Why.Length > 0 ? r.Why : r.Text,
         Why = r.Kind == MemoryFormat.Retract && r.Why.Length > 0 ? "" : r.Why,
     };

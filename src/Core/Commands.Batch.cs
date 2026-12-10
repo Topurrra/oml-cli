@@ -108,7 +108,8 @@ public static partial class Cli
         finally { if (!nested) Model.EndSharing(); }
         Emit(new
         {
-            items = results, summary = new { items = plan.Count, saved, failed, newErrors, newWarnings, created, changed },
+            items = results,
+            summary = new { items = plan.Count, saved, failed, newErrors, newWarnings, created, changed },
             next = saved > 0 ? (plan.Any(p => p.staged is not null) ? "Run oml review <source> <staged> --md <new .md> for each saved staged item and show it; " + ProfileSteps.Install("oml install --batch <index.json with staged and target>") : "")
                                + (plan.Any(p => p.staged is null) ? (plan.Any(p => p.staged is not null) ? " " : "") + "Items without staged were changed in place: oml review <backup> <source> shows each change." : "")
                                + (Authorship.Name is null && created + changed > 0 ? " " + Authorship.Ask : "") : null,
@@ -138,8 +139,12 @@ public static partial class Cli
         }
         if (refused.Count > 0)
         {
-            Emit(new { error = $"Nothing installed: {refused.Count} of {items.Count} items would be refused.", items = refused,
-                summary = new { items = items.Count, installed = 0, refused = refused.Count } });
+            Emit(new
+            {
+                error = $"Nothing installed: {refused.Count} of {items.Count} items would be refused.",
+                items = refused,
+                summary = new { items = items.Count, installed = 0, refused = refused.Count }
+            });
             return 1;
         }
 
@@ -165,8 +170,12 @@ public static partial class Cli
                 entry["error"] = e is CliError or ModelError or IOException or UnauthorizedAccessException ? e.Message : $"{e.GetType().Name}: {e.Message}";
             }
         }
-        Emit(new { items = results, summary = new { items = plans.Count, installed, failed = failure ? 1 : 0, skipped = results.Count(r => r!["skipped"] is not null) },
-            next = installed > 0 ? ProfileSteps.Publish("<each installed target>") : null });
+        Emit(new
+        {
+            items = results,
+            summary = new { items = plans.Count, installed, failed = failure ? 1 : 0, skipped = results.Count(r => r!["skipped"] is not null) },
+            next = installed > 0 ? ProfileSteps.Publish("<each installed target>") : null
+        });
         return failure ? 1 : 0;
     }
 }

@@ -94,7 +94,7 @@ internal static class SelectPath
             {
                 i++;
                 if (i >= s.Length) throw Bad(s, i, "the path ends with '.'");
-                if (s[i] is '.' ) throw Bad(s, i, "'..' has no name between the dots");
+                if (s[i] is '.') throw Bad(s, i, "'..' has no name between the dots");
                 if (s[i] is not ('[' or '{' or '"') && IsStop(s[i])) throw Bad(s, i, $"expected a name after '.', found '{s[i]}'");
                 continue;
             }

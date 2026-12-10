@@ -165,7 +165,11 @@ sealed partial class QaRunner
         var session = QaCache.InSession;
         return new JsonObject
         {
-            ["step"] = n, ["instruction"] = QaUnique.Expand(instruction), ["reason"] = reason, ["key"] = QaCache.Id(key), ["page"] = page,
+            ["step"] = n,
+            ["instruction"] = QaUnique.Expand(instruction),
+            ["reason"] = reason,
+            ["key"] = QaCache.Id(key),
+            ["page"] = page,
             ["uniques"] = QaUnique.Used(),
             ["do"] = midStep
                 ? $"The page is part way through the step. Run {again} again: it stops at the start of step {n}; then do the step by one of the routes below."
@@ -184,7 +188,10 @@ sealed partial class QaRunner
 
     JsonObject StrictPayload(int n, string instruction, string reason, string? file) => new()
     {
-        ["step"] = n, ["instruction"] = instruction, ["reason"] = reason, ["recording"] = file,
+        ["step"] = n,
+        ["instruction"] = instruction,
+        ["reason"] = reason,
+        ["recording"] = file,
         ["fix"] = $"--strict-cache never asks an agent. Run oml browser run {cache!.Script} without --strict-cache where an agent can do the step, then commit .oml/browser-cache/ with the script.",
     };
 

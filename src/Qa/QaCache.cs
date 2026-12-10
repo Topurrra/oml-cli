@@ -138,8 +138,19 @@ static class QaCache
     // The pending file a run writes when it stops at an agent step: the key and where the step starts, no actions yet.
     public static JsonObject Stub(Context c, string key, int step, string instruction, string? name, string route, string engine) => new()
     {
-        ["version"] = 1, ["key"] = key, ["script"] = c.Rel, ["step"] = step, ["cache"] = name, ["instruction"] = instruction,
-        ["startRoute"] = route, ["engine"] = engine, ["source"] = null, ["recorded"] = null, ["truncated"] = false, ["uniques"] = QaUnique.Used(), ["actions"] = new JsonArray(),
+        ["version"] = 1,
+        ["key"] = key,
+        ["script"] = c.Rel,
+        ["step"] = step,
+        ["cache"] = name,
+        ["instruction"] = instruction,
+        ["startRoute"] = route,
+        ["engine"] = engine,
+        ["source"] = null,
+        ["recorded"] = null,
+        ["truncated"] = false,
+        ["uniques"] = QaUnique.Used(),
+        ["actions"] = new JsonArray(),
     };
 
     // ---- one action as it is stored ----
@@ -367,8 +378,12 @@ static class QaCache
             Write(file, pending);
             result["recorded"] = new JsonObject
             {
-                ["step"] = pending["step"]?.DeepClone(), ["actions"] = actions.Count, ["file"] = file, ["truncated"] = truncated ? true : null,
-                ["target"] = described?.DeepClone(), ["notes"] = notes.Count > 0 ? new JsonArray([.. notes.Select(x => (JsonNode)x)]) : null,
+                ["step"] = pending["step"]?.DeepClone(),
+                ["actions"] = actions.Count,
+                ["file"] = file,
+                ["truncated"] = truncated ? true : null,
+                ["target"] = described?.DeepClone(),
+                ["notes"] = notes.Count > 0 ? new JsonArray([.. notes.Select(x => (JsonNode)x)]) : null,
                 ["next"] = $"when the step is done, run the script again: oml browser run {pending["script"]}. oml replays these actions and saves them when the next check passes.",
             };
         }
@@ -433,9 +448,16 @@ static class QaCache
             if (only is not null && r["script"]?.GetValue<string>() != only) continue;
             list.Add(new JsonObject
             {
-                ["id"] = Path.GetFileName(file).Split('.')[0], ["state"] = Truncated(r) ? "truncated" : state == "pending" && Actions(r).Count == 0 ? "waiting" : state,
-                ["script"] = r["script"]?.DeepClone(), ["step"] = r["step"]?.DeepClone(), ["cache"] = r["cache"]?.DeepClone(), ["instruction"] = r["instruction"]?.DeepClone(),
-                ["actions"] = Actions(r).Count, ["source"] = r["source"]?.DeepClone(), ["recorded"] = r["recorded"]?.DeepClone(), ["file"] = file,
+                ["id"] = Path.GetFileName(file).Split('.')[0],
+                ["state"] = Truncated(r) ? "truncated" : state == "pending" && Actions(r).Count == 0 ? "waiting" : state,
+                ["script"] = r["script"]?.DeepClone(),
+                ["step"] = r["step"]?.DeepClone(),
+                ["cache"] = r["cache"]?.DeepClone(),
+                ["instruction"] = r["instruction"]?.DeepClone(),
+                ["actions"] = Actions(r).Count,
+                ["source"] = r["source"]?.DeepClone(),
+                ["recorded"] = r["recorded"]?.DeepClone(),
+                ["file"] = file,
             });
         }
         return QaCommand.Prune(new JsonObject { ["folder"] = folder, ["recordings"] = list, ["count"] = list.Count });
@@ -534,7 +556,11 @@ static class QaCache
         Write(file, pending);
         return QaCommand.Prune(new JsonObject
         {
-            ["saved"] = "pending", ["file"] = file, ["step"] = n, ["actions"] = actions.Count, ["truncated"] = truncated ? true : null,
+            ["saved"] = "pending",
+            ["file"] = file,
+            ["step"] = n,
+            ["actions"] = actions.Count,
+            ["truncated"] = truncated ? true : null,
             ["notes"] = new JsonArray([.. notes.Select(x => (JsonNode)x)]),
             ["next"] = truncated ? "This recording never replays. Split the agent step into smaller ones and record each."
                 : $"oml browser run {script}: oml replays the actions in its own browser and saves the recording when the next check passes.",
@@ -552,8 +578,13 @@ static class QaCache
         if (o.GetValueOrDefault("--out") is { } outFile)
         {
             File.WriteAllText(outFile, snippet);
-            TerminalOutput.PrintObject(new { written = Path.GetFullPath(outFile), chars = snippet.Length, full = o.ContainsKey("--full"),
-                next = "Run the file's text with your browser's JavaScript tool in the app's page, again after every page load; do the step; then evaluate JSON.stringify(window.__omlRecording.take()), write it to a file, and run oml browser cache save --script <script> --step <n> <file>." });
+            TerminalOutput.PrintObject(new
+            {
+                written = Path.GetFullPath(outFile),
+                chars = snippet.Length,
+                full = o.ContainsKey("--full"),
+                next = "Run the file's text with your browser's JavaScript tool in the app's page, again after every page load; do the step; then evaluate JSON.stringify(window.__omlRecording.take()), write it to a file, and run oml browser cache save --script <script> --step <n> <file>."
+            });
             return 0;
         }
         Console.Out.Write(snippet);

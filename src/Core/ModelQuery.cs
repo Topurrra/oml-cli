@@ -107,14 +107,20 @@ static class ModelQuery
                                "Update or reinstall Service Studio 11 in its standard folder, or use --live with the module open in Service Studio.", 2);
         var request = new JsonObject
         {
-            ["jsonrpc"] = "2.0", ["id"] = 1, ["method"] = "runQuery",
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "runQuery",
             ["params"] = new JsonObject { ["omlPath"] = module, ["query"] = query },
         }.ToJsonString();
         var info = new ProcessStartInfo(tool)
         {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            UseShellExecute = false, CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = Encoding.UTF8,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardInputEncoding = new UTF8Encoding(false),
+            StandardOutputEncoding = Encoding.UTF8,
         };
         info.ArgumentList.Add("--stdio");
         // Never pass on a code-execution switch the caller's environment may hold.
@@ -209,7 +215,9 @@ static class ModelQuery
         var implementations = (t["possibleTypes"] as JsonArray)?.Select(p => (string?)p?["name"]).ToList();
         Cli.Emit(new
         {
-            module, type = (string?)t["name"], kind = (string?)t["kind"],
+            module,
+            type = (string?)t["name"],
+            kind = (string?)t["kind"],
             fields = fields.Count > 0 ? fields : null,
             implementations = implementations is { Count: > 0 } ? implementations : null,
         });

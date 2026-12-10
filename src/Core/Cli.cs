@@ -14,11 +14,29 @@ public static partial class Cli
     static readonly Dictionary<string, Handler> Dispatch = new()
     {
         // Commands.Read.cs
-        ["version"] = CmdVersion, ["selftest"] = CmdSelfTest, ["crash-test"] = CrashTest.Run, ["model-types"] = CmdApi, ["widget-types"] = CmdWidgets, ["model-coverage"] = ModelCoverage.Run,
-        ["find"] = CmdFind, ["inspect"] = CmdInspect, ["describe"] = CmdDescribe, ["export"] = CmdExport, ["query"] = ModelQuery.Run,["tree"] = CmdTree, ["flow"] = CmdFlow, ["map"] = CmdMap,
-        ["stats"] = CmdCensus, ["validate"] = CmdValidate, ["openapi"] = CmdOpenApi,
-        ["header"] = CmdMeta, ["expression"] = CmdExpr,
-        ["architecture"] = CmdArchitecture, ["architecture-render"] = CmdArchitectureRender, ["check"] = CmdCheck, ["review"] = CmdReview,
+        ["version"] = CmdVersion,
+        ["selftest"] = CmdSelfTest,
+        ["crash-test"] = CrashTest.Run,
+        ["model-types"] = CmdApi,
+        ["widget-types"] = CmdWidgets,
+        ["model-coverage"] = ModelCoverage.Run,
+        ["find"] = CmdFind,
+        ["inspect"] = CmdInspect,
+        ["describe"] = CmdDescribe,
+        ["export"] = CmdExport,
+        ["query"] = ModelQuery.Run,
+        ["tree"] = CmdTree,
+        ["flow"] = CmdFlow,
+        ["map"] = CmdMap,
+        ["stats"] = CmdCensus,
+        ["validate"] = CmdValidate,
+        ["openapi"] = CmdOpenApi,
+        ["header"] = CmdMeta,
+        ["expression"] = CmdExpr,
+        ["architecture"] = CmdArchitecture,
+        ["architecture-render"] = CmdArchitectureRender,
+        ["check"] = CmdCheck,
+        ["review"] = CmdReview,
         ["test"] = CmdTest,
         // Hidden maintainer command: the read store (ReadStoreBuild): build, status, verify against live reading.
         ["store"] = args => ReadStoreBuild.Run(args),
@@ -26,13 +44,22 @@ public static partial class Cli
         ["platform-predicates-test"] = _ => { var result = PlatformApps.PredicatesSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; },
         ["review-count-test"] = _ => { var result = Review.UnreadableCountSelfTest(); Console.WriteLine(result); return result == "ok" ? 0 : 1; },
         // Commands.Change.cs
-        ["new"] = CmdNew, ["apply"] = CmdApply, ["tidy"] = CmdTidy, ["install"] = CmdInstall,
+        ["new"] = CmdNew,
+        ["apply"] = CmdApply,
+        ["tidy"] = CmdTidy,
+        ["install"] = CmdInstall,
         // Commands.Run.cs
         ["batch"] = CmdRun,
         // Commands.Studio.cs
-        ["studio"] = CmdStudio, ["pull"] = CmdPull, ["publish"] = CmdPublish, ["references"] = CmdReferences,
+        ["studio"] = CmdStudio,
+        ["pull"] = CmdPull,
+        ["publish"] = CmdPublish,
+        ["references"] = CmdReferences,
         // Commands.Assets.cs
-        ["app"] = CmdApp, ["extension"] = CmdExtension, ["templates"] = CmdTemplates, ["translations"] = CmdTranslations,
+        ["app"] = CmdApp,
+        ["extension"] = CmdExtension,
+        ["templates"] = CmdTemplates,
+        ["translations"] = CmdTranslations,
     };
 
     // Set by the launcher when it loads Core (Program.LoadCore): the project's commands.* gate (ProjectConfig.Gate), the

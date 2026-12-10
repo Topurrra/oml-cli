@@ -77,20 +77,23 @@ namespace ServiceStudioBridge.Layout
             // Direction of a connector as one of 8 compass steps, clockwise from north.
             int Dir(int dx, int dy) { return Sign(dx) == 0 ? (dy < 0 ? 0 : 4) : Sign(dx) > 0 ? 2 + Sign(dy) : 6 - Sign(dy); }
             // True when the cell (cx, cy) lies on the straight connector between two cells.
-            bool Through(int ax, int ay, int bx, int by, int cx, int cy) {
+            bool Through(int ax, int ay, int bx, int by, int cx, int cy)
+            {
                 if ((cx == ax && cy == ay) || (cx == bx && cy == by)) return false;
                 if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) != 0) return false;
                 return (cx - ax) * (cx - bx) <= 0 && (cy - ay) * (cy - by) <= 0;
             }
             int Side(int ax, int ay, int bx, int by, int cx, int cy) { return Sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)); }
-            bool Crosses(int ax, int ay, int bx, int by, int cx, int cy, int dx, int dy) {
+            bool Crosses(int ax, int ay, int bx, int by, int cx, int cy, int dx, int dy)
+            {
                 if ((ax == cx && ay == cy) || (ax == dx && ay == dy) || (bx == cx && by == cy) || (bx == dx && by == dy)) return false;
                 return Side(ax, ay, bx, by, cx, cy) * Side(ax, ay, bx, by, dx, dy) < 0 && Side(cx, cy, dx, dy, ax, ay) * Side(cx, cy, dx, dy, bx, by) < 0;
             }
             // True when the cell (c, q) is on the straight connector between two
             // cells, or less than half a cell from it along its own column or row
             // (rows in half rows: half a cell is one of them).
-            bool Near(int c1, int r1, int c2, int r2, int c, int q) {
+            bool Near(int c1, int r1, int c2, int r2, int c, int q)
+            {
                 if ((c - c1) * (c - c2) < 0 && Abs((r2 - r1) * (c - c1) - (q - r1) * (c2 - c1)) < Abs(c2 - c1)) return true;
                 return (q - r1) * (q - r2) < 0 && 2 * Abs((c2 - c1) * (q - r1) - (c - c1) * (r2 - r1)) < Abs(r2 - r1);
             }
@@ -99,11 +102,13 @@ namespace ServiceStudioBridge.Layout
             // quoted suggestion stays in one piece. Continuation lines are indented like
             // the line's own text: past its leading spaces and a "- ", "* " or "1. "
             // marker. A word longer than a whole line is never split.
-            string[] WrapLine(string s) {
+            string[] WrapLine(string s)
+            {
                 if (s.Length <= LINE_MAX) return new[] { s };
                 var mark = 0; while (mark < s.Length && s[mark] == ' ') mark++;
                 if (mark + 1 < s.Length && (s[mark] == '-' || s[mark] == '*') && s[mark + 1] == ' ') mark += 2;
-                else {
+                else
+                {
                     var d = mark; while (d < s.Length && s[d] >= '0' && s[d] <= '9') d++;
                     if (d > mark && d + 1 < s.Length && (s[d] == '.' || s[d] == ')') && s[d + 1] == ' ') mark = d + 2;
                 }
@@ -112,7 +117,8 @@ namespace ServiceStudioBridge.Layout
                 for (var i = 0; i < s.Length; i++) quoted[i + 1] = s[i] == (char)34 ? !quoted[i] : quoted[i];
                 var wrapped = new string[0].ToList();
                 var pos = 0; var prefix = "";
-                while (true) {
+                while (true)
+                {
                     var room = LINE_MAX - prefix.Length;
                     if (s.Length - pos <= room) { wrapped.Add(string.Concat(prefix, s.AsSpan(pos))); break; }
                     var cut = -1;
@@ -130,7 +136,8 @@ namespace ServiceStudioBridge.Layout
             // A paragraph line of a note: the leading indent kept on its first line and
             // dropped on the lines joined to it, tabs as spaces, runs of spaces as one
             // (so that wrapping its own output gives back the same text).
-            string Squeeze(string row, bool first) {
+            string Squeeze(string row, bool first)
+            {
                 var lead = 0; while (lead < row.Length && (row[lead] == ' ' || row[lead] == (char)9)) lead++;
                 var words = row.Substring(lead).Replace((char)9, ' ').Split(' ').Where(w => w.Length > 0);
                 return (first ? new string(' ', lead) : "") + string.Join(" ", words);
@@ -141,15 +148,18 @@ namespace ServiceStudioBridge.Layout
             // kept, as the break between paragraphs; empty lines at the start and end
             // go. Then every paragraph is wrapped at LINE_MAX. Running it on its own
             // output changes nothing.
-            string WrapText(string text) {
+            string WrapText(string text)
+            {
                 var crlf = ((char)13).ToString() + (char)10;
                 var rows = text.Split((char)10).Select(l => l.TrimEnd()).ToList();
                 while (rows.Count > 0 && rows[0].Length == 0) rows.RemoveAt(0);
                 while (rows.Count > 0 && rows[rows.Count - 1].Length == 0) rows.RemoveAt(rows.Count - 1);
                 var result = new string[0].ToList();
                 string paragraph = null;
-                foreach (var row in rows) {
-                    if (row.Length == 0) {
+                foreach (var row in rows)
+                {
+                    if (row.Length == 0)
+                    {
                         if (paragraph != null) { result.AddRange(WrapLine(paragraph)); paragraph = null; }
                         result.Add("");
                     }
@@ -163,9 +173,11 @@ namespace ServiceStudioBridge.Layout
             // distance from each point to the note, plus the squared distance from the
             // point to the note's centre. With k = 0 and one point, it is the squared
             // distance a note moves from where it was.
-            long AxisCost(int[] a2, int k, int lo, int size) {
+            long AxisCost(int[] a2, int k, int lo, int size)
+            {
                 long cost = 0;
-                foreach (var a in a2) {
+                foreach (var a in a2)
+                {
                     long d = a < 2L * lo ? 2L * lo - a : a > 2L * (lo + size) ? a - 2L * (lo + size) : 0;
                     long c = a - 2L * lo - size;
                     cost += k * TIGHT * d * d + c * c;
@@ -173,9 +185,11 @@ namespace ServiceStudioBridge.Layout
                 return cost;
             }
             // The position along one axis with the lowest cost (the cost is convex).
-            int AxisBest(int[] a2, int k, int size) {
+            int AxisBest(int[] a2, int k, int size)
+            {
                 int lo = 0, hi = 1 << 20;
-                while (hi - lo > 2) {
+                while (hi - lo > 2)
+                {
                     var m1 = lo + (hi - lo) / 3; var m2 = hi - (hi - lo) / 3;
                     if (AxisCost(a2, k, m1, size) <= AxisCost(a2, k, m2, size)) hi = m2; else lo = m1;
                 }
@@ -185,13 +199,15 @@ namespace ServiceStudioBridge.Layout
             }
             // True when a note's top-left corner (x, y) is in none of the blocked areas:
             // open rectangles x1 < x < x2, y1 < y < y2 of top-left corners.
-            bool Free(int x, int y, int[][] blocked) {
+            bool Free(int x, int y, int[][] blocked)
+            {
                 return x >= 0 && y >= 0 && !blocked.Any(b => b[0] < x && x < b[1] && b[2] < y && y < b[3]);
             }
             long FloorDiv(long a, long b) { var q = a / b; return q * b != a && (a < 0) != (b < 0) ? q - 1 : q; }
             long CeilDiv(long a, long b) { return -FloorDiv(-a, b); }
             // True when the segment between two points misses the box { x1, y1, x2, y2 }; all doubled.
-            bool Misses(long ax, long ay, long bx, long by, long[] box) {
+            bool Misses(long ax, long ay, long bx, long by, long[] box)
+            {
                 if (ax < box[0] && bx < box[0] || ax > box[2] && bx > box[2] || ay < box[1] && by < box[1] || ay > box[3] && by > box[3]) return true;
                 long sx = bx - ax, sy = by - ay;
                 var c = new[] { sx * (box[1] - ay) - sy * (box[0] - ax), sx * (box[1] - ay) - sy * (box[2] - ax), sx * (box[3] - ay) - sy * (box[0] - ax), sx * (box[3] - ay) - sy * (box[2] - ax) };
@@ -201,20 +217,23 @@ namespace ServiceStudioBridge.Layout
             // x, drawn from the note's centre to the point e, would run through the box
             // { x1, y1, x2, y2 } (e and box doubled): an open interval { below, above }
             // of rows, or null when no row would.
-            long[] LinkRows(int x, int w, int h, long[] e, long[] box) {
+            long[] LinkRows(int x, int w, int h, long[] e, long[] box)
+            {
                 long cx = 2L * x + w, px = e[0], py = e[1];
                 long left = cx < px ? cx : px, right = cx < px ? px : cx;
                 long bx1 = box[0] > left ? box[0] : left, bx2 = box[2] < right ? box[2] : right;
                 if (bx1 > bx2) return null;
                 long lo, hi;
                 if (cx == px) { if (box[1] > py) { lo = box[1]; hi = BIG; } else { lo = -BIG; hi = box[3]; } }
-                else {
+                else
+                {
                     // d from the point along x, the link is within the box's rows for a note
                     // centre (cy) between py + (y1 - py) * span / d and py + (y2 - py) * span / d.
                     long span = cx > px ? cx - px : px - cx;
                     long near = cx > px ? bx1 - px : px - bx2, far = cx > px ? bx2 - px : px - bx1;
                     lo = BIG; hi = -BIG;
-                    foreach (var d in new[] { near, far }) {
+                    foreach (var d in new[] { near, far })
+                    {
                         var a = d == 0 ? (box[1] < py ? -BIG : BIG) : py + FloorDiv((box[1] - py) * span, d);
                         var b = d == 0 ? (box[3] > py ? BIG : -BIG) : py + CeilDiv((box[3] - py) * span, d);
                         if (a < lo) lo = a;
@@ -226,13 +245,15 @@ namespace ServiceStudioBridge.Layout
             // The rows (top y) at which a w by h note whose left edge is at x would come
             // within CLEAR of the connector { x1, y1, x2, y2 } (doubled): an open
             // interval { below, above } of rows, or null when none would.
-            long[] LineRows(int x, int w, int h, long[] line) {
+            long[] LineRows(int x, int w, int h, long[] line)
+            {
                 long l = 2L * (x - CLEAR), r = 2L * (x + w + CLEAR);
                 long ax = line[0], ay = line[1], bx = line[2], by = line[3];
                 if (ax > bx) { ax = line[2]; ay = line[3]; bx = line[0]; by = line[1]; }
                 if (bx < l || ax > r) return null;
                 long lo = ay < by ? ay : by, hi = ay < by ? by : ay;
-                if (ax != bx) {
+                if (ax != bx)
+                {
                     long cl = ax > l ? ax : l, cr = bx < r ? bx : r;
                     var yl = ay * (bx - ax) + (by - ay) * (cl - ax); var yr = ay * (bx - ax) + (by - ay) * (cr - ax);
                     lo = FloorDiv(yl < yr ? yl : yr, bx - ax); hi = CeilDiv(yl < yr ? yr : yl, bx - ax);
@@ -248,24 +269,29 @@ namespace ServiceStudioBridge.Layout
             // doubled) would run through a box it must miss (avoid, per link). Tier 0
             // keeps clear of all of them; when no place does, tier 1 lets the links
             // cross a node, and tier 2 is merely free.
-            int[] Settle(int w, int h, int[] ax2, int[] ay2, int k, int[][] blocked, long[][] ends, long[][][] avoid, long[][] wires) {
+            int[] Settle(int w, int h, int[] ax2, int[] ay2, int k, int[][] blocked, long[][] ends, long[][][] avoid, long[][] wires)
+            {
                 var xs = new[] { AxisBest(ax2, k, w), 0 }.Concat(blocked.SelectMany(b => new[] { b[0], b[1] })).Where(v => v >= 0).Distinct().OrderBy(v => v).ToArray();
                 var best = AxisBest(ay2, k, h);
-                for (var pass = ends.Length > 0 ? 0 : wires.Length > 0 ? 1 : 2; pass < 3; pass++) {
+                for (var pass = ends.Length > 0 ? 0 : wires.Length > 0 ? 1 : 2; pass < 3; pass++)
+                {
                     int[] spot = null; var lowest = -1L;
-                    foreach (var x in xs) {
+                    foreach (var x in xs)
+                    {
                         var costX = AxisCost(ax2, k, x, w);
                         if (spot != null && costX > lowest) continue;
                         var shut = blocked.Where(b => b[0] < x && x < b[1]).Select(b => new long[] { b[2], b[3] }).Concat(new[] { new[] { -BIG, 0L } });
                         if (pass < 2) shut = shut.Concat(wires.Select(line => LineRows(x, w, h, line)).Where(r => r != null));
                         if (pass < 1) shut = shut.Concat(ends.SelectMany((e, i) => avoid[i].Select(box => LinkRows(x, w, h, e, box))).Where(r => r != null));
                         var merged = new long[0][].ToList();
-                        foreach (var r in shut.OrderBy(r => r[0]).ThenBy(r => r[1])) {
+                        foreach (var r in shut.OrderBy(r => r[0]).ThenBy(r => r[1]))
+                        {
                             if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
                             else merged.Add(new[] { r[0], r[1] });
                         }
                         var around = merged.FirstOrDefault(r => r[0] < best && best < r[1]);
-                        foreach (var y in (around == null ? new long[] { best } : around).Where(v => v >= 0 && v < BIG / 2)) {
+                        foreach (var y in (around == null ? new long[] { best } : around).Where(v => v >= 0 && v < BIG / 2))
+                        {
                             var cost = costX + AxisCost(ay2, k, (int)y, h);
                             if (spot == null || cost < lowest || cost == lowest && (y < spot[1] || y == spot[1] && x < spot[0])) { lowest = cost; spot = new[] { x, (int)y, pass }; }
                         }
@@ -276,10 +302,12 @@ namespace ServiceStudioBridge.Layout
             }
             // The first free top-left corner from (x, y) one way along a row (dx = 1 right,
             // -1 left) or a column (dy = 1 down, -1 up), or null when there is none.
-            int[] Slide(int x, int y, int dx, int dy, int[][] blocked) {
+            int[] Slide(int x, int y, int dx, int dy, int[][] blocked)
+            {
                 var spans = (dx != 0 ? blocked.Where(b => b[2] < y && y < b[3]).Select(b => new[] { b[0], b[1] }) : blocked.Where(b => b[0] < x && x < b[1]).Select(b => new[] { b[2], b[3] })).OrderBy(r => r[0]).ThenBy(r => r[1]);
                 var merged = new int[0][].ToList();
-                foreach (var r in spans) {
+                foreach (var r in spans)
+                {
                     if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
                     else merged.Add(new[] { r[0], r[1] });
                 }
@@ -290,7 +318,8 @@ namespace ServiceStudioBridge.Layout
                 return dx != 0 ? new[] { v, y } : new[] { x, v };
             }
             // Top-left corners at which a w by h note would come within gap of another note at (x, y, w, h).
-            int[] NoteBlock(int w, int h, int[] other, int gap) {
+            int[] NoteBlock(int w, int h, int[] other, int gap)
+            {
                 return new[] { other[0] - w - gap, other[0] + other[2] + gap, other[1] - h - gap, other[1] + other[3] + gap };
             }
             var paths = flows.Select(flow => flow.Path).ToList();
@@ -300,7 +329,8 @@ namespace ServiceStudioBridge.Layout
             var scanned = 0; var changing = 0; var moving = 0; var wrapping = 0;
             var lines = new string[0].ToList();
 
-            for (var fi = 0; fi < flows.Count; fi++) {
+            for (var fi = 0; fi < flows.Count; fi++)
+            {
                 var flowPath = paths[fi];
                 if (only.Length > 0 && !only.Any(name => flowPath == name || flowPath.EndsWith("/" + name))) continue;
                 scanned++;
@@ -321,7 +351,8 @@ namespace ServiceStudioBridge.Layout
                 var isRaise = code.Select(n => n.Kind == NodeKind.Raise).ToArray();
                 var isSwitch = code.Select(n => n.Kind == NodeKind.Switch).ToArray();
                 var isStart = code.Select(n => n.Kind == NodeKind.Start).ToArray();
-                var body = code.Select(n => {
+                var body = code.Select(n =>
+                {
                     var cycle = n.Kind == NodeKind.ForEach && n.Targets.Count > 0 ? n.Targets[0] : null;
                     var next = n.Kind == NodeKind.ForEach && n.Targets.Count > 1 ? n.Targets[1] : null;
                     return cycle != null && next != null && ix.TryGetValue(cycle, out var value) ? value : -1;
@@ -333,7 +364,8 @@ namespace ServiceStudioBridge.Layout
                 //    the walk reaches them in (it never depends on the model's order).
                 var state = new int[N]; var owner = new int[N]; var rank = new int[N]; var ranks = 0;
                 var back = new int[0].ToHashSet();
-                void Visit(int u, int root) {
+                void Visit(int u, int root)
+                {
                     state[u] = 1; owner[u] = root; rank[u] = ranks++;
                     foreach (var v in outs[u]) { if (state[v] == 1) back.Add(u * N + v); else if (state[v] == 0) Visit(v, root); }
                     state[u] = 2;
@@ -358,25 +390,29 @@ namespace ServiceStudioBridge.Layout
                 var reach = 0;                                       // rightmost column used by the branch being placed
                 var drawn = new int[0].Select(q => new int[4]).ToList();   // connectors with both ends placed: column, row, column, row
                 var blockEdges = new int[0].Select(q => new int[2]).ToList();   // connectors of the loop Block() laid out last
-                bool Reaches(int u, int goal, bool[] seen) {
+                bool Reaches(int u, int goal, bool[] seen)
+                {
                     if (u == goal) return true;
                     if (seen[u]) return false;
                     seen[u] = true;
                     return outs[u].Any(v => !back.Contains(u * N + v) && Reaches(v, goal, seen));
                 }
-                void Collect(int u, bool[] seen) {
+                void Collect(int u, bool[] seen)
+                {
                     if (seen[u]) return;
                     seen[u] = true;
                     foreach (var v in outs[u]) if (!back.Contains(u * N + v)) Collect(v, seen);
                 }
                 // How many nodes only the branch from u to v leads to (not reached from u's other branches).
-                int Own(int u, int v) {
+                int Own(int u, int v)
+                {
                     var mine = new bool[N]; Collect(v, mine);
                     var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
                     return order.Count(i => mine[i] && !others[i]);
                 }
                 // How many nodes the branch from u to v leads to that u's other branches also lead to.
-                int Shared(int u, int v) {
+                int Shared(int u, int v)
+                {
                     var mine = new bool[N]; Collect(v, mine);
                     var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
                     return order.Count(i => mine[i] && others[i]);
@@ -400,7 +436,8 @@ namespace ServiceStudioBridge.Layout
                 //     loop goes to the right of it.
                 var pivot = -1; var after = -1;                      // set by Block(): the loop's pivot, and the node after the loop
                 var centred = 0;                                     // set by Block(): half rows its block moved to centre on the head
-                int[][] Block(int F) {
+                int[][] Block(int F)
+                {
                     blockEdges.Clear(); pivot = F; after = -1; centred = 0;
                     // The cycle of a loop that isn't a For Each: every node that leads to a
                     // connector back to the head without passing through the head,
@@ -408,14 +445,16 @@ namespace ServiceStudioBridge.Layout
                     var reached = new bool[N]; foreach (var v in outs[F]) if (!back.Contains(F * N + v)) Collect(v, reached);
                     var circuit = new int[0].ToList();
                     var tracing = isLoop[F] ? new int[0].ToList() : order.Where(s => !placed[s] && back.Contains(s * N + F)).ToList();
-                    while (tracing.Count > 0) {
+                    while (tracing.Count > 0)
+                    {
                         var x = tracing[tracing.Count - 1]; tracing.RemoveAt(tracing.Count - 1);
                         if (x == F || placed[x] || !reached[x] || circuit.Contains(x)) continue;
                         circuit.Add(x); tracing.AddRange(order.Where(p => outs[p].Contains(x)));
                     }
                     circuit = circuit.OrderBy(x => x).ToList();
                     var stack = isLoop[F] ? outs[F].Where(v => v != body[F] && !back.Contains(F * N + v)).ToList() : new int[0].ToList();
-                    if (!isLoop[F]) {
+                    if (!isLoop[F])
+                    {
                         var hops = order.Select(i => N).ToArray(); hops[F] = 0;
                         var queue = new[] { F }.ToList();
                         for (var head = 0; head < queue.Count; head++) foreach (var v in outs[queue[head]]) if (circuit.Contains(v) && hops[v] == N) { hops[v] = hops[queue[head]] + 1; queue.Add(v); }
@@ -426,19 +465,22 @@ namespace ServiceStudioBridge.Layout
                     }
                     var inside = new int[0].ToList();
                     var start = isLoop[F] ? new[] { body[F] }.ToList() : outs[F].Where(v => !back.Contains(F * N + v)).ToList();
-                    while (start.Count > 0) {
+                    while (start.Count > 0)
+                    {
                         var x = start[start.Count - 1]; start.RemoveAt(start.Count - 1);
                         if (x == F || placed[x] || inside.Contains(x)) continue;
                         inside.Add(x); start.AddRange(outs[x].Where(v => !back.Contains(x * N + v)));
                     }
                     var beyond = new int[0].ToList();
-                    while (stack.Count > 0) {
+                    while (stack.Count > 0)
+                    {
                         var x = stack[stack.Count - 1]; stack.RemoveAt(stack.Count - 1);
                         if (beyond.Contains(x)) continue;
                         beyond.Add(x); stack.AddRange(outs[x].Where(v => !back.Contains(x * N + v)));
                     }
                     inside = inside.Where(x => !beyond.Contains(x)).ToList();
-                    for (var again = true; again; ) {
+                    for (var again = true; again;)
+                    {
                         again = false;
                         foreach (var x in inside.ToList()) if (preds[x].Any(p => p != F && !inside.Contains(p))) { inside.Remove(x); again = true; }
                     }
@@ -446,14 +488,17 @@ namespace ServiceStudioBridge.Layout
                     var members = new[] { F }.Concat(inside.OrderBy(x => x)).ToList();
                     var edges = members.SelectMany(a => outs[a].Where(b => b != a && members.Contains(b)).Select(b => new[] { a, b })).ToList();
                     var loops = new[] { F }.ToList();                // the nodes that lead back to the head
-                    for (var grew = true; grew; ) {
+                    for (var grew = true; grew;)
+                    {
                         grew = false;
                         foreach (var e in edges) if (loops.Contains(e[1]) && !loops.Contains(e[0])) { loops.Add(e[0]); grew = true; }
                     }
                     // The nodes that may go in the head's column: from the head to the pivot.
                     var column = new int[0].ToList();
-                    if (pivot != F) {
-                        for (var x = F; ; ) {
+                    if (pivot != F)
+                    {
+                        for (var x = F; ;)
+                        {
                             var nexts = outs[x].Where(v => members.Contains(v) && !back.Contains(x * N + v)).ToList();
                             if (nexts.Count != 1 || nexts[0] == pivot || preds[nexts[0]].Count != 1) break;
                             x = nexts[0]; column.Add(x);
@@ -469,7 +514,8 @@ namespace ServiceStudioBridge.Layout
                     // The body of a For Each inside the loop (the nodes only its cycle leads
                     // to) stays to the right of that For Each, as a loop's block does.
                     var within = seq.Select(x => new int[0].ToList()).ToList();
-                    foreach (var L in members) if (L != F && isLoop[L] && body[L] >= 0 && members.Contains(body[L])) {
+                    foreach (var L in members) if (L != F && isLoop[L] && body[L] >= 0 && members.Contains(body[L]))
+                    {
                         var fromCycle = new bool[N]; fromCycle[L] = true; Collect(body[L], fromCycle);
                         var fromNext = new bool[N]; foreach (var v in outs[L]) if (v != body[L] && !back.Contains(L * N + v)) Collect(v, fromNext);
                         foreach (var x in members) if (x != L && fromCycle[x] && !fromNext[x]) within[seq.IndexOf(x)].Add(seq.IndexOf(L));
@@ -479,7 +525,8 @@ namespace ServiceStudioBridge.Layout
                     // An end node of an If or Switch, and every connector of a plain chain that ends
                     // separately from one (as outside a loop), runs to the right along the row.
                     var tail = new int[0].ToHashSet();
-                    foreach (var a in members) if (outs[a].Count > 1) foreach (var v in outs[a]) {
+                    foreach (var a in members) if (outs[a].Count > 1) foreach (var v in outs[a])
+                    {
                         var chain = Chain(a, v);
                         if (chain.Length < 2 || !chain.All(x => members.Contains(x))) continue;
                         tail.Add(a * N + chain[0]);
@@ -499,23 +546,27 @@ namespace ServiceStudioBridge.Layout
                     // head's or the one half a row below: y counts half rows, a connector
                     // costs what it does as drawn, and none may come within half a cell of
                     // a node it doesn't join.
-                    int[] Search(bool squat) {
+                    int[] Search(bool squat)
+                    {
                         var ys = squat ? 1 : 2;                      // half rows per step of y
                         var states = new[] { new int[2 + 2 * m] }.ToList(); var width = BEAM;
                         bool On(int ax, int ay, int bx, int by, int cx, int cy) { return squat ? Near(ax, ay, bx, by, cx, cy) : Through(ax, ay, bx, by, cx, cy); }
-                        for (var i = 1; i < m; i++) {
+                        for (var i = 1; i < m; i++)
+                        {
                             // bound[j]: connectors between node i and the placed node j, through nodes not placed yet
                             var dist = seq.Select(x => -1).ToArray(); var bound = seq.Select(x => -1).ToArray();
                             dist[i] = 0;
                             var queue = new[] { i }.ToList();
-                            for (var head = 0; head < queue.Count; head++) foreach (var n in nb[queue[head]]) {
+                            for (var head = 0; head < queue.Count; head++) foreach (var n in nb[queue[head]])
+                            {
                                 if (n < i) { if (bound[n] < 0) bound[n] = dist[queue[head]] + 1; }
                                 else if (dist[n] < 0) { dist[n] = dist[queue[head]] + 1; queue.Add(n); }
                             }
                             var mine = E.Select((e, k) => k).Where(k => (E[k][0] == i && E[k][1] < i) || (E[k][1] == i && E[k][0] < i)).ToList();
                             var old = E.Select((e, k) => k).Where(k => E[k][0] < i && E[k][1] < i).ToList();
                             var next = new int[0].Select(q => new int[0]).ToList();
-                            foreach (var s in states) {
+                            foreach (var s in states)
+                            {
                                 // candidate cells: STEPS away from a placed neighbour (in two rows: up to two columns
                                 // either way, in either row), right of the head's column; a cell is x * 100000 + y + 50000.
                                 // The pivot of a loop that isn't left from its head goes in the head's column, below the
@@ -527,7 +578,8 @@ namespace ServiceStudioBridge.Layout
                                     : nb[i].Where(n => n < i).SelectMany(n => STEPS.Select(d => (s[2 + n] + d[0]) * 100000 + s[2 + m + n] + d[1] + 50000));
                                 var cands = steps
                                     .Where(c => (seq[i] != pivot && c / 100000 >= 1 || down && c >= 50000 + low + 1 && c < 100000) && within[i].All(j => j >= i || c / 100000 > s[2 + j])).Distinct().OrderBy(c => Abs(c % 100000 - 50000)).ThenBy(c => -(c % 100000)).ThenBy(c => c / 100000).ToList();
-                                foreach (var cand in cands) {
+                                foreach (var cand in cands)
+                                {
                                     var cx = cand / 100000; var cy = cand % 100000 - 50000;
                                     var taken = false;
                                     for (var j = 0; j < i; j++) if (s[2 + j] == cx && s[2 + m + j] == cy) taken = true;
@@ -535,27 +587,31 @@ namespace ServiceStudioBridge.Layout
                                     var t = s.ToArray(); t[2 + i] = cx; t[2 + m + i] = cy;
                                     if (old.Any(k => On(t[2 + E[k][0]], t[2 + m + E[k][0]], t[2 + E[k][1]], t[2 + m + E[k][1]], cx, cy))) continue;
                                     var cost = 0; var ok = true;
-                                    foreach (var k in mine) {
+                                    foreach (var k in mine)
+                                    {
                                         var a = E[k][0]; var b = E[k][1];
                                         // dy in half rows; cheb, the cells it spans, in half cells
                                         var dx = t[2 + b] - t[2 + a]; var dy = ys * (t[2 + m + b] - t[2 + m + a]);
                                         for (var j = 0; j < i; j++) if (On(t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + j], t[2 + m + j])) ok = false;
                                         if (!ok) break;
                                         var cheb = Max(2 * Abs(dx), Abs(dy));
-                                        if (!(leaf[k] && dx == 1 && dy == 0)) {
+                                        if (!(leaf[k] && dx == 1 && dy == 0))
+                                        {
                                             cost += (leaf[k] ? LEAF : 0) + LATERAL * Abs(dx);
                                             if (cheb > 2) cost += (isBack[k] ? LONGBACK * Min(cheb - 2, 2 * BACKCAP) : (dx == 0 || dy == 0 ? STRAIGHT : LONG) * (cheb - 2)) / 2 + (dx == 0 || dy == 0 || 2 * Abs(dx) == Abs(dy) ? 0 : OFFAXIS);
                                             if (dy < 0 && !isBack[k]) cost += (cyc[k] ? CLIMB : UP) * -dy / 2;
                                             if (dy > 0 && cycle[k]) cost += DIVE;
                                             if (fork[k] && dx != 0 && dy != 0) cost += FORKDIAG;
                                         }
-                                        if (isBack[k] && a == i) {
+                                        if (isBack[k] && a == i)
+                                        {
                                             // twice the area enclosed by the cycle this connector closes
                                             var area = 0; var node = i; var hops = 0;
                                             while (node != b && hops < m) { var prev = par[node]; area += t[2 + prev] * t[2 + m + node] - t[2 + node] * t[2 + m + prev]; node = prev; hops++; }
                                             if (node == b) { area = Abs(area + t[2 + i] * t[2 + m + b] - t[2 + b] * t[2 + m + i]) * ys / 2; cost -= PRESSURE * (area < AREACAP ? area : AREACAP); }
                                         }
-                                        foreach (var k2 in old.Concat(mine.Where(q => q < k))) {
+                                        foreach (var k2 in old.Concat(mine.Where(q => q < k)))
+                                        {
                                             var a2 = E[k2][0]; var b2 = E[k2][1];
                                             if (Crosses(t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + a2], t[2 + m + a2], t[2 + b2], t[2 + m + b2])) cost += CROSS;
                                             // At a For Each inside the loop, only the path through it (in from
@@ -564,7 +620,8 @@ namespace ServiceStudioBridge.Layout
                                             // the way into it doesn't turn into its Cycle.
                                             var first = b2 == a ? k2 : k; var second = b2 == a ? k : k2;
                                             var joint = E[first][1];
-                                            if (cyc[k] && cyc[k2] && (b2 == a || b == a2) && !(joint != 0 && isLoop[seq[joint]] && isBack[first] != cycle[second])) {
+                                            if (cyc[k] && cyc[k2] && (b2 == a || b == a2) && !(joint != 0 && isLoop[seq[joint]] && isBack[first] != cycle[second]))
+                                            {
                                                 var turn = Abs(Dir(t[2 + E[first][1]] - t[2 + E[first][0]], t[2 + m + E[first][1]] - t[2 + m + E[first][0]]) - Dir(t[2 + E[second][1]] - t[2 + E[second][0]], t[2 + m + E[second][1]] - t[2 + m + E[second][0]]));
                                                 if (turn > 4) turn = 8 - turn;
                                                 cost += BEND * turn * turn;
@@ -573,7 +630,8 @@ namespace ServiceStudioBridge.Layout
                                     }
                                     if (!ok) continue;
                                     var hint = 0;
-                                    for (var j = 0; j < i; j++) if (bound[j] >= 0) {
+                                    for (var j = 0; j < i; j++) if (bound[j] >= 0)
+                                    {
                                         var gap = Max(2 * Abs(t[2 + j] - cx), ys * Abs(t[2 + m + j] - cy)) - 2 * bound[j];
                                         if (gap > 0) hint += (isLoop[seq[j]] || j == 0 ? LONGBACK * Min(gap, 2 * BACKCAP) : FAR * gap) / 2;
                                     }
@@ -587,7 +645,8 @@ namespace ServiceStudioBridge.Layout
                         }
                         return states.OrderBy(s => s[1]).First();
                     }
-                    int Crossings(int[] s) {
+                    int Crossings(int[] s)
+                    {
                         var n = 0;
                         for (var k = 0; k < E.Count; k++) for (var k2 = k + 1; k2 < E.Count; k2++)
                             if (Crosses(s[2 + E[k][0]], s[2 + m + E[k][0]], s[2 + E[k][1]], s[2 + m + E[k][1]], s[2 + E[k2][0]], s[2 + m + E[k2][0]], s[2 + E[k2][1]], s[2 + m + E[k2][1]])) n++;
@@ -604,7 +663,8 @@ namespace ServiceStudioBridge.Layout
                     // the For Each's row, B on it and C half a row below.
                     var flat = true;
                     for (var i = 0; i < m; i++) for (var j = i + 1; j < m; j++) if (best[2 + i] == best[2 + j] && Abs(best[2 + m + i] - best[2 + m + j]) < 2) flat = false;
-                    foreach (var e in E) for (var j = 0; j < m && flat; j++) {
+                    foreach (var e in E) for (var j = 0; j < m && flat; j++)
+                    {
                         int ax = best[2 + e[0]], ay = best[2 + m + e[0]], bx = best[2 + e[1]], by = best[2 + m + e[1]];
                         if (j != e[0] && j != e[1] && Near(ax, ay, bx, by, best[2 + j], best[2 + m + j]) && !Near(ax, 2 * ay, bx, 2 * by, best[2 + j], 2 * best[2 + m + j])) flat = false;
                     }
@@ -615,10 +675,12 @@ namespace ServiceStudioBridge.Layout
                     // (True: B → C; False: C) → D → back has A, the If and B along the top
                     // row and D and C along the bottom one, not C on the For Each's row and
                     // D a row below it.
-                    if (!flat && isLoop[F] && pivot == F && members.All(x => x == F || !isLoop[x])) {
+                    if (!flat && isLoop[F] && pivot == F && members.All(x => x == F || !isLoop[x]))
+                    {
                         var top = 0; var bottom = 0;
                         for (var i = 1; i < m; i++) { top = Min(top, best[2 + m + i]); bottom = Max(bottom, best[2 + m + i]); }
-                        if (bottom - top >= 2) {
+                        if (bottom - top >= 2)
+                        {
                             var squat = Search(true);
                             if (squat != null && squat[1] <= best[1] + SQUAT && Crossings(squat) <= Crossings(best)) { best = squat; flat = true; }
                         }
@@ -633,12 +695,14 @@ namespace ServiceStudioBridge.Layout
                     // row above the For Each's row and B half a row below. Never down: half
                     // a row lower at the bottom would push a node below it down a whole row.
                     var centre = 0;
-                    if (isLoop[F] && m > 1) {
+                    if (isLoop[F] && m > 1)
+                    {
                         var ends = E.Where(e => e[0] == 0 || e[1] == 0).Select(e => dys[e[0] == 0 ? e[1] : e[0]]).ToList();
                         var lowest = ends.Min(); var highest = ends.Max();
                         var move = lowest + highest == 2 ? -1 : 0;
                         var keeps = move != 0;
-                        for (var k = 0; k < E.Count && keeps; k++) {
+                        for (var k = 0; k < E.Count && keeps; k++)
+                        {
                             if (E[k][0] != 0 && E[k][1] != 0) continue;
                             var other = E[k][0] == 0 ? E[k][1] : E[k][0];
                             if (fork[k] && dys[other] == 0) keeps = false;
@@ -656,9 +720,11 @@ namespace ServiceStudioBridge.Layout
                 // each leads to at most one node, nothing else leads into it, none is a
                 // For Each, and the last leads nowhere (End, Raise Exception). Empty when
                 // the branch from v isn't one.
-                int[] Chain(int u, int v) {
+                int[] Chain(int u, int v)
+                {
                     var chain = new int[0].ToList();
-                    for (int p = u, x = v; ; p = x, x = outs[x][0]) {
+                    for (int p = u, x = v; ; p = x, x = outs[x][0])
+                    {
                         if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count > 1 || outs[x].Any(y => back.Contains(x * N + y))) return new int[0];
                         chain.Add(x);
                         if (outs[x].Count == 0) return chain.ToArray();
@@ -668,10 +734,12 @@ namespace ServiceStudioBridge.Layout
                 // branches: each leads to exactly one node, nothing else leads into it,
                 // none is a For Each, and the last leads to a node another branch of u
                 // also leads to. Empty when the branch from v isn't one.
-                int[] Rejoin(int u, int v) {
+                int[] Rejoin(int u, int v)
+                {
                     var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
                     var chain = new int[0].ToList();
-                    for (int p = u, x = v; ; p = x, x = outs[x][0]) {
+                    for (int p = u, x = v; ; p = x, x = outs[x][0])
+                    {
                         if (others[x]) return chain.ToArray();
                         if (placed[x] || chain.Contains(x) || isLoop[x] || preds[x].Count != 1 || preds[x][0] != p || outs[x].Count != 1 || back.Contains(x * N + outs[x][0])) return new int[0];
                         chain.Add(x);
@@ -679,14 +747,16 @@ namespace ServiceStudioBridge.Layout
                 }
                 // True when a chain can run along row r from column c0: every cell is free
                 // and no drawn connector runs through or right beside one.
-                bool Fits(int[] chain, int c0, int r) {
+                bool Fits(int[] chain, int c0, int r)
+                {
                     return chain.Select((x, i) => c0 + i).All(k => free[k] <= r && !drawn.Any(s => Near(s[0], s[1], s[2], s[3], k, r)));
                 }
                 // across: u is a node of a chain running along its row, so its next node
                 // goes one column to the right instead of one row down. level: u is a
                 // branch of a Switch's fan, which stays on its row unless a connector
                 // would run exactly through it.
-                void Place(int u, int c, int wanted, bool across, bool level) {
+                void Place(int u, int c, int wanted, bool across, bool level)
+                {
                     // A node where branches join goes in the leftmost column of the nodes
                     // leading to it: below those in its own column, and level with the
                     // last node of a branch in the next column. An end where branches
@@ -701,7 +771,8 @@ namespace ServiceStudioBridge.Layout
                     // nothing is below it in its column.
                     bool Movable(int p) { return !isLoop[p] && !ringed[p] && !half[p] && outs[p].Count == 1 && preds[p].Count > 0 && preds[p].All(q => col[q] == col[p] && row[q] < row[p]) && free[col[p]] == row[p] + 2; }
                     var join = preds[u].Count > 1 && !early[u];
-                    if (join) {
+                    if (join)
+                    {
                         var jl = preds[u].Min(p => col[p]); var jh = preds[u].Max(p => col[p]);
                         int JoinRow(int k) { var q = preds[u].Max(p => Abs(col[p] - k) == 1 ? row[p] : row[p] + 2); return q + (q & 1); }
                         c = outs[u].Count == 0 && jh - jl == 2 && free[jl + 1] <= JoinRow(jl + 1) && preds[u].All(p => col[p] != jl + 1 || free[jl + 1] == row[p] + 2)
@@ -728,9 +799,11 @@ namespace ServiceStudioBridge.Layout
                     // branch, so the checks go on down this column, the exception beside
                     // the first, and the later checks' connectors run back up to it,
                     // rather than the flow stepping right around it at every check.
-                    bool Straight(int v, int w) {
+                    bool Straight(int v, int w)
+                    {
                         var need = preds[w].Where(p => p != u).ToList();
-                        for (int x = v, steps = 0; steps < N; steps++) {
+                        for (int x = v, steps = 0; steps < N; steps++)
+                        {
                             if (placed[x] || inBlock[x] || isLoop[x] || preds[x].Count != 1 || outs[x].Any(y => back.Contains(x * N + y)) || order.Any(s => back.Contains(s * N + x))) return false;
                             need.Remove(x);
                             if (need.Count == 0) return true;
@@ -740,10 +813,12 @@ namespace ServiceStudioBridge.Layout
                         }
                         return false;
                     }
-                    if (!isSwitch[u] && !isLoop[u] && block.Length == 0 && outs[u].Count == 2 && ready.Count == 1 && waiting.Count == 1) {
+                    if (!isSwitch[u] && !isLoop[u] && block.Length == 0 && outs[u].Count == 2 && ready.Count == 1 && waiting.Count == 1)
+                    {
                         var w = waiting[0];
                         var reached = new bool[N]; Collect(ready[0], reached);
-                        if (isRaise[w] && outs[w].Count == 0 && Straight(ready[0], w) && order.Any(e => reached[e] && e != w && outs[e].Count == 0)) {
+                        if (isRaise[w] && outs[w].Count == 0 && Straight(ready[0], w) && order.Any(e => reached[e] && e != w && outs[e].Count == 0))
+                        {
                             early[w] = true; waiting.Clear();
                             ready = outs[u].Where(v => !placed[v] && !back.Contains(u * N + v)).ToList();
                         }
@@ -779,7 +854,8 @@ namespace ServiceStudioBridge.Layout
                     var spine = -1; var aside = -1; var fan = new int[0].ToList();
                     if (isLoop[u]) spine = ready.Where(v => v != body[u]).DefaultIfEmpty(-1).Last();
                     else if (loopPivot == u) spine = ready.Contains(loopNext) ? loopNext : -1;
-                    else if (isSwitch[u]) {
+                    else if (isSwitch[u])
+                    {
                         var exits = ready.Where(v => Chain(u, v).Length > 0).ToList();
                         var going = ready.Where(v => !exits.Contains(v) && preds[v].Count == 1).ToList();
                         var longest = going.Select(v => Own(u, v)).DefaultIfEmpty(0).Max();
@@ -789,7 +865,8 @@ namespace ServiceStudioBridge.Layout
                         fan = lead.Concat(going.Where(v => !lead.Contains(v))).Concat(exits.Where(v => v != aside)).ToList();
                         if (!detour && fan.Count > 0) spine = fan[0];
                     }
-                    else if (!detour) {
+                    else if (!detour)
+                    {
                         var pool = outs[u].Count < 2 || outs[u].All(v => isRaise[v]) ? ready : ready.Where(v => !isRaise[v]).ToList();
                         var rejoining = pool.Count > 1 ? pool.Where(v => Rejoin(u, v).Length > 0).ToList() : pool.Take(0).ToList();
                         spine = rejoining.Count > 0 ? rejoining.OrderBy(v => Rejoin(u, v).Length).ThenBy(v => -outs[u].IndexOf(v)).First()
@@ -809,18 +886,21 @@ namespace ServiceStudioBridge.Layout
                     // come down past the chain.
                     var pending = order.Any(p => placed[p] && col[p] > c && outs[p].Any(t => t != u && !placed[t] && !back.Contains(p * N + t)));
                     var lean = isSwitch[u] || sides.Count != 1 || pending ? new int[0] : Chain(u, sides[0]).Length > 0 ? Chain(u, sides[0]) : Rejoin(u, sides[0]);
-                    bool Lean(int q) {
+                    bool Lean(int q)
+                    {
                         if (lean.Length > 1 && Chain(u, sides[0]).Length > 0 && Fits(lean, c + 1, q)) return true;
                         return free[c + 1] <= q && lean.Select((x, i) => q + 2 * i).All(y => !drawn.Any(s => Near(s[0], s[1], s[2], s[3], c + 1, y)));
                     }
                     // Rows on a whole row: half rows rounded up to an even one.
                     int Low() { var lo = wanted > free[c] ? wanted : free[c]; return lo + (lo & 1); }
-                    int High() {
+                    int High()
+                    {
                         var hi = Low();
                         if (sides.Count > 0) for (var k = c + 1; k <= top; k++) if (free[k] > hi) hi = free[k];
                         return hi + (hi & 1);
                     }
-                    int Row() {
+                    int Row()
+                    {
                         for (var q = Low(); lean.Length > 0 && q < High(); q += 2) if (Lean(q)) return q;
                         return High();
                     }
@@ -831,7 +911,8 @@ namespace ServiceStudioBridge.Layout
                     // loop's block, its new cell is free and clear of drawn connectors,
                     // and the connectors into it stay clear of nodes.
                     if (join)
-                        for (var shifts = 0; shifts < OWN_PUSH; shifts++) {
+                        for (var shifts = 0; shifts < OWN_PUSH; shifts++)
+                        {
                             var jr = r;
                             var w = order.Where(p => placed[p] && preds[u].Contains(p) && col[p] != c && !isLoop[p] && !ringed[p] && !half[p]
                                     && outs[p].All(t => t == u || !placed[t])
@@ -862,9 +943,11 @@ namespace ServiceStudioBridge.Layout
                     // early: moving down only brings that connector closer to the nodes
                     // above.
                     var ends = order.Where(w => placed[w] && col[w] != c && (outs[w].Contains(u) || outs[u].Contains(w))).ToList();
-                    int Descend(int from) {
+                    int Descend(int from)
+                    {
                         var at = from;
-                        for (var tries = 0; tries < 4 * N + 4; tries++) {
+                        for (var tries = 0; tries < 4 * N + 4; tries++)
+                        {
                             if ((at >= High() || Lean(at)) && block.All(b => at + b[2] >= 0 && at + b[2] >= free[c + b[1]])
                                 && !drawn.Any(s => (level ? Through(s[0], s[1], s[2], s[3], c, at) : Near(s[0], s[1], s[2], s[3], c, at)) || block.Any(b => Near(s[0], s[1], s[2], s[3], c + b[1], at + b[2])))
                                 && (tries >= OWN_PUSH || !ends.Any(w => order.Any(o => placed[o] && o != w && (join || level || early[w] ? Through(col[w], row[w], c, at, col[o], row[o]) : tries < 3 ? Near(col[w], row[w], c, at, col[o], row[o]) : Through(col[w], row[w], c, at, col[o], row[o])))))
@@ -880,7 +963,8 @@ namespace ServiceStudioBridge.Layout
                     // through a node moved half a row.
                     void Shift(int by) { foreach (var b in block) { b[2] += by; dyOf[b[0]] = b[2]; } }
                     var centredRow = Descend(r);
-                    if (loopCentre != 0) {
+                    if (loopCentre != 0)
+                    {
                         Shift(-loopCentre);
                         var plainRow = Descend(r);
                         if (pending || plainRow != centredRow) centredRow = plainRow; else Shift(loopCentre);
@@ -892,7 +976,8 @@ namespace ServiceStudioBridge.Layout
                     // join, above it, moves down level with it, so its connector to the
                     // end runs straight along the row: when it is Movable (above) and its
                     // new cell and its longer connectors are clear of the drawn ones.
-                    if (join && outs[u].Count == 0) foreach (var bp in preds[u].OrderBy(p => col[p]).ThenBy(p => row[p])) {
+                    if (join && outs[u].Count == 0) foreach (var bp in preds[u].OrderBy(p => col[p]).ThenBy(p => row[p]))
+                    {
                         var pc = col[bp]; var pr = row[bp];
                         if (Abs(pc - c) != 1 || pr >= r || !Movable(bp)) continue;
                         var kept = drawn.Where(z => z[0] == pc && z[1] == pr || z[2] == pc && z[3] == pr).ToList();
@@ -904,7 +989,8 @@ namespace ServiceStudioBridge.Layout
                     }
                     if (c > top) top = c;
                     if (c > reach) reach = c;
-                    foreach (var b in block) {
+                    foreach (var b in block)
+                    {
                         col[b[0]] = c + b[1]; row[b[0]] = r + b[2]; placed[b[0]] = true; ringed[b[0]] = true;
                         if (row[b[0]] + 2 > free[col[b[0]]]) free[col[b[0]]] = row[b[0]] + 2;
                         if (col[b[0]] > top) top = col[b[0]];
@@ -918,9 +1004,11 @@ namespace ServiceStudioBridge.Layout
                     // branch in the first column after the one before it where the fan's
                     // row is free (a chain aside running along the Switch's row leaves it
                     // free). A ready join goes after them, by its own rule.
-                    if (isSwitch[u]) {
+                    if (isSwitch[u])
+                    {
                         var keep = reach; var widest = c;
-                        if (aside >= 0 && !placed[aside]) {
+                        if (aside >= 0 && !placed[aside])
+                        {
                             var chain = Chain(u, aside);
                             reach = c + 1;
                             Place(aside, c + 1, r, chain.Length > 1 && Fits(chain, c + 1, r), false);
@@ -928,7 +1016,8 @@ namespace ServiceStudioBridge.Layout
                         }
                         var fanAt = detour ? c + 1 : c;
                         var fanRow = detour && fan.Count == 1 && aside < 0 ? r : r + 2;
-                        foreach (var v in fan) {
+                        foreach (var v in fan)
+                        {
                             if (placed[v]) continue;
                             while (free[fanAt] > fanRow) fanAt++;
                             reach = fanAt;
@@ -952,13 +1041,16 @@ namespace ServiceStudioBridge.Layout
                     // connector, drawn later, would come down past a branch), and the node
                     // they meet at isn't a loop's head (its ring may reach up beside them).
                     var split = false;
-                    if (!isSwitch[u] && !isLoop[u] && block.Length == 0 && !across && !level && !detour && !pending && outs[u].Count == 2 && sides.Count == 1 && spine >= 0) {
+                    if (!isSwitch[u] && !isLoop[u] && block.Length == 0 && !across && !level && !detour && !pending && outs[u].Count == 2 && sides.Count == 1 && spine >= 0)
+                    {
                         var right = Rejoin(u, sides[0]); var left = Rejoin(u, spine);
-                        if (right.Length > 0 && right.Length == left.Length) {
+                        if (right.Length > 0 && right.Length == left.Length)
+                        {
                             var meet = outs[right[right.Length - 1]][0];
                             split = outs[left[left.Length - 1]][0] == meet && preds[meet].Count == 2 && !isLoop[meet] && !order.Any(q => back.Contains(q * N + meet)) && free[c + 1] <= r + 2
                                 && (c == 0 || free[c - 1] <= r + 2 && !order.Any(p => placed[p] && col[p] == c - 1 && outs[p].Any(t => !placed[t] && !back.Contains(p * N + t))));
-                            if (split) {
+                            if (split)
+                            {
                                 foreach (var x in right.Concat(left)) half[x] = true;
                                 if (c > 0 && r + 2 * left.Length + 2 > free[c - 1]) free[c - 1] = r + 2 * left.Length + 2;
                             }
@@ -969,7 +1061,8 @@ namespace ServiceStudioBridge.Layout
                     // the right when it is a plain chain that ends separately and its cells
                     // are free.
                     var next = c + 1;
-                    foreach (var side in sides) {
+                    foreach (var side in sides)
+                    {
                         if (placed[side]) continue;
                         var keep = reach; reach = next;
                         var chain = sides.Count == 1 ? Chain(u, side) : new int[0];
@@ -990,7 +1083,8 @@ namespace ServiceStudioBridge.Layout
                 // 4. Comment notes. First the text: unwrapped (single line breaks
                 //    joined, paragraphs kept) and wrapped at LINE_MAX. Then the place.
                 var wrapped = 0;
-                foreach (var m in notes) {
+                foreach (var m in notes)
+                {
                     var text = m.Text ?? "";
                     var neat = WrapText(text);
                     if (neat != text) { wrapped++; m.Text = neat; }
@@ -1002,7 +1096,8 @@ namespace ServiceStudioBridge.Layout
                 var noteX0 = notes.Select(m => m.X).ToArray(); var noteY0 = notes.Select(m => m.Y).ToArray();
                 var noteX = noteX0.ToArray(); var noteY = noteY0.ToArray();
                 var midX = order.Select(n => newX[n] + ICON / 2).ToArray(); var midY = order.Select(n => newY[n] + ICON / 2).ToArray();
-                int[][] NodeBlocks(int w, int h) {
+                int[][] NodeBlocks(int w, int h)
+                {
                     return order.Select(n => new[] { midX[n] - NODE_L - MARGIN - w, midX[n] + NODE_R + MARGIN, midY[n] - NODE_T - MARGIN - h, midY[n] + NODE_B + MARGIN }).ToArray();
                 }
                 // What a note's link keeps clear of, doubled: each node's icon, and its
@@ -1020,7 +1115,8 @@ namespace ServiceStudioBridge.Layout
                 var connectors = order.SelectMany(n => outs[n].Select(t => new[] { 2L * midX[n], 2L * midY[n], 2L * midX[t], 2L * midY[t] })).ToArray();
                 // True when a note at (x, y) keeps to what Settle's tier asks: up to tier 1,
                 // it lies on no connector; at tier 0, its links also keep clear of the other nodes.
-                bool Clear(int j, int x, int y, int tier) {
+                bool Clear(int j, int x, int y, int tier)
+                {
                     long px = 2L * x + noteW[j], py = 2L * y + noteH[j];
                     var area = new[] { 2L * (x - CLEAR), 2L * (y - CLEAR), 2L * (x + noteW[j] + CLEAR), 2L * (y + noteH[j] + CLEAR) };
                     return (tier > 1 || connectors.All(line => Misses(line[0], line[1], line[2], line[3], area)))
@@ -1033,7 +1129,8 @@ namespace ServiceStudioBridge.Layout
                 //     runs across another flow); an unlinked one starts on the row of the
                 //     nearest node at or above where it was, in the main flow's margin.
                 //     Each takes the first free slot from there downwards.
-                var labelInfo = notes.Select((m, j) => {
+                var labelInfo = notes.Select((m, j) =>
+                {
                     var anchor = noteLinks[j].OrderBy(n => newY[n]).ThenBy(n => newX[n]).ThenBy(n => n).DefaultIfEmpty(-1).First();
                     var baseY = anchor >= 0 ? AxisBest(PullY(j), 1, noteH[j])
                         : order.Where(n => oldY[n] <= m.Y).OrderByDescending(n => oldY[n]).ThenBy(n => n).Select(n => newY[n]).DefaultIfEmpty(START_Y).First();
@@ -1044,7 +1141,8 @@ namespace ServiceStudioBridge.Layout
                     return new { j, baseY, isLinked = anchor >= 0, labelX = X0 + (int)FloorDiv(2L * PITCH_N * flowCol - aside + PITCH_D, 2 * PITCH_D) - LABEL_GAP };
                 }).Where(q => noteIsLabel[q.j]).ToList();
                 var stacked = new int[0].Select(q => new int[3]).ToList();
-                foreach (var label in labelInfo.OrderBy(q => q.isLinked ? 0 : 1).ThenBy(q => q.isLinked ? q.baseY : noteY0[q.j]).ThenBy(q => noteY0[q.j]).ThenBy(q => noteX0[q.j]).ThenBy(q => q.j)) {
+                foreach (var label in labelInfo.OrderBy(q => q.isLinked ? 0 : 1).ThenBy(q => q.isLinked ? q.baseY : noteY0[q.j]).ThenBy(q => noteY0[q.j]).ThenBy(q => noteX0[q.j]).ThenBy(q => q.j))
+                {
                     var lx = label.labelX; var ly = label.baseY; var lh = noteH[label.j];
                     while (stacked.Any(o => o[0] == lx && o[1] < ly + lh && ly < o[1] + o[2])) ly = stacked.Where(o => o[0] == lx && o[1] < ly + lh && ly < o[1] + o[2]).Max(o => o[1] + o[2]);
                     stacked.Add(new[] { lx, ly, lh });
@@ -1064,7 +1162,8 @@ namespace ServiceStudioBridge.Layout
                 //     notes stacked on one spot the first stays and the others go below
                 //     it, one under the other. They don't move again after that.
                 var settled = labelInfo.Select(q => new[] { noteX[q.j], noteY[q.j], noteW[q.j], noteH[q.j] }).ToList();
-                foreach (var j in notes.Select((m, j) => j).Where(j => !noteIsLabel[j] && noteLinks[j].Length == 0).OrderBy(j => noteY0[j]).ThenBy(j => noteX0[j]).ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal).ThenBy(j => j)) {
+                foreach (var j in notes.Select((m, j) => j).Where(j => !noteIsLabel[j] && noteLinks[j].Length == 0).OrderBy(j => noteY0[j]).ThenBy(j => noteX0[j]).ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal).ThenBy(j => j))
+                {
                     int x = noteX[j], y = noteY[j], w = noteW[j], h = noteH[j];
                     var nodeBlocks = NodeBlocks(w, h);
                     var near = settled.Where(o => { var b = NoteBlock(w, h, o, NOTE_SPACE / 2); return b[0] < x && x < b[1] && b[2] < y && y < b[3]; }).ToList();
@@ -1072,7 +1171,8 @@ namespace ServiceStudioBridge.Layout
                     if (clear && near.Count == 0) { settled.Add(new[] { x, y, w, h }); continue; }
                     var blocked = nodeBlocks.Concat(settled.Select(o => NoteBlock(w, h, o, NOTE_SPACE))).ToArray();
                     int[] spot = null;
-                    if (clear) {
+                    if (clear)
+                    {
                         var o = near.OrderByDescending(p => (long)(Min(x + w, p[0] + p[2]) - Max(x, p[0])) * (Min(y + h, p[1] + p[3]) - Max(y, p[1]))).First();
                         // How far off it the note is along each axis, as a share of the move that would clear it that way.
                         long offX = x - o[0], offY = y - o[1];
@@ -1102,32 +1202,40 @@ namespace ServiceStudioBridge.Layout
                 var bodyBlocks = bodies.Select(j => NodeBlocks(noteW[j], noteH[j]).Concat(settled.Select(o => NoteBlock(noteW[j], noteH[j], o, NOTE_SPACE))).ToArray()).ToList();
                 var linkEnds = bodies.Select(j => Ends(j)).ToList(); var linkAvoid = bodies.Select(j => Avoid(j)).ToList();
                 var restX = new int[bodies.Count]; var restY = new int[bodies.Count]; var tiers = new int[bodies.Count];
-                for (var bi = 0; bi < bodies.Count; bi++) {
+                for (var bi = 0; bi < bodies.Count; bi++)
+                {
                     var j = bodies[bi];
                     var rest = Settle(noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi], linkEnds[bi], linkAvoid[bi], connectors);
                     restX[bi] = rest[0]; restY[bi] = rest[1]; tiers[bi] = rest[2]; noteX[j] = rest[0]; noteY[j] = rest[1];
                 }
-                for (var simStep = 0; simStep < SIM_STEPS; simStep++) {
+                for (var simStep = 0; simStep < SIM_STEPS; simStep++)
+                {
                     var before = bodies.Select(j => noteX[j] * 1L * (1 << 21) + noteY[j]).ToArray();
                     for (var bi = 0; bi < bodies.Count; bi++) { var j = bodies[bi]; noteX[j] += (restX[bi] - noteX[j]) / PULL; noteY[j] += (restY[bi] - noteY[j]) / PULL; }
-                    for (var pass = 0; pass < CONTACT_PASSES; pass++) {
+                    for (var pass = 0; pass < CONTACT_PASSES; pass++)
+                    {
                         var touching = false;
                         for (var ba = 0; ba < bodies.Count; ba++)
-                            for (var bb = ba + 1; bb < bodies.Count; bb++) {
+                            for (var bb = ba + 1; bb < bodies.Count; bb++)
+                            {
                                 var ja = bodies[ba]; var jb = bodies[bb];
                                 var ox = Min(noteX[ja] + noteW[ja] + NOTE_SPACE - noteX[jb], noteX[jb] + noteW[jb] + NOTE_SPACE - noteX[ja]);
                                 var oy = Min(noteY[ja] + noteH[ja] + NOTE_SPACE - noteY[jb], noteY[jb] + noteH[jb] + NOTE_SPACE - noteY[ja]);
                                 if (ox <= 0 || oy <= 0) continue;
                                 touching = true;
-                                if (ox < oy) {
+                                if (ox < oy)
+                                {
                                     var away = 2 * noteX[ja] + noteW[ja] <= 2 * noteX[jb] + noteW[jb] ? -1 : 1;
                                     noteX[ja] += away * (ox / 2); noteX[jb] -= away * (ox - ox / 2);
-                                } else {
+                                }
+                                else
+                                {
                                     var away = 2 * noteY[ja] + noteH[ja] <= 2 * noteY[jb] + noteH[jb] ? -1 : 1;
                                     noteY[ja] += away * (oy / 2); noteY[jb] -= away * (oy - oy / 2);
                                 }
                             }
-                        for (var bi = 0; bi < bodies.Count; bi++) {
+                        for (var bi = 0; bi < bodies.Count; bi++)
+                        {
                             var j = bodies[bi];
                             if (Free(noteX[j], noteY[j], bodyBlocks[bi]) && Clear(j, noteX[j], noteY[j], tiers[bi])) continue;
                             touching = true;
@@ -1140,10 +1248,12 @@ namespace ServiceStudioBridge.Layout
                 }
                 // A note the simulation left overlapping one above it (closer than half
                 // the space between notes) takes the best free place left.
-                for (var bi = 0; bi < bodies.Count; bi++) {
+                for (var bi = 0; bi < bodies.Count; bi++)
+                {
                     var j = bodies[bi];
                     var others = settled.Select(o => NoteBlock(noteW[j], noteH[j], o, NOTE_SPACE / 2)).ToArray();
-                    if (!Free(noteX[j], noteY[j], others)) {
+                    if (!Free(noteX[j], noteY[j], others))
+                    {
                         var spot = Settle(noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi].Concat(others).ToArray(), linkEnds[bi], linkAvoid[bi], connectors);
                         noteX[j] = spot[0]; noteY[j] = spot[1];
                     }

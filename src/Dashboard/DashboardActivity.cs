@@ -115,7 +115,9 @@ static partial class Dashboard
                 // Each failed call with its message (and hint): a failure with a count and no reason cannot be fixed.
                 row["failures"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "error").Select(c => (JsonNode?)new JsonObject
                 {
-                    ["seq"] = c["seq"]?.DeepClone(), ["tool"] = c["name"]?.DeepClone(), ["command"] = CallText(c),
+                    ["seq"] = c["seq"]?.DeepClone(),
+                    ["tool"] = c["name"]?.DeepClone(),
+                    ["command"] = CallText(c),
                     ["error"] = c["error"] is JsonObject fe ? fe["message"]?.DeepClone() ?? fe.DeepClone() : c["error"]?.DeepClone() ?? "the log holds no message for this call",
                     ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
                 }).ToArray());

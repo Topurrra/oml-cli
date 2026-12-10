@@ -150,8 +150,15 @@ internal static partial class Studio
             if (Volatile.Read(ref skipped) > 0)
             {
                 Log.Info($"Closed Service Studio's \"{UploadSkippedTitle}\" message while uploading {name}");
-                return new { Module = name, Status = "unchanged", Version = before, Previous = before, Warning = warning,
-                    Error = (object)"Service Studio skipped the upload: the server already has this version (nothing changed since it was opened or last uploaded). oml studio closed its Upload Skipped message." };
+                return new
+                {
+                    Module = name,
+                    Status = "unchanged",
+                    Version = before,
+                    Previous = before,
+                    Warning = warning,
+                    Error = (object)"Service Studio skipped the upload: the server already has this version (nothing changed since it was opened or last uploaded). oml studio closed its Upload Skipped message."
+                };
             }
 
             if (found == null)

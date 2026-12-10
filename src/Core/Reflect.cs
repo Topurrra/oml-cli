@@ -175,7 +175,8 @@ static class Reflect
                 var before = margin.GetValue(o);
                 apply();
                 if (!Equals(margin.GetValue(o), before)) margin.SetValue(o, before);
-            });
+            }
+            );
         return (stage, apply);
     }
 
@@ -206,15 +207,15 @@ static class Reflect
                 ? (Stage.Expression, () => FieldMappings.SetSource(o, value.GetString()!))
                 : throw new ModelError($"a field mapping takes only \"value\" (the expression for field {FieldMappings.Field(o)}), as a string");
         // The key a widget takes instead of a natural guess, named in the refusal.
-    static string SettableHint(string type, string key) => (type, key.ToLowerInvariant()) switch
-    {
-        (var t, "variable") when t.Contains("Upload", StringComparison.Ordinal) =>
-            ". An Upload takes \"fileContent\" (a Binary Data variable) and \"fileName\" (a Text variable); it renders a label with a hidden file input",
-        (var t, "visible") when t.Contains("BlockInstance", StringComparison.Ordinal) => ". Put the BlockInstance in a Container with \"visible\"",
-        _ => "",
-    };
+        static string SettableHint(string type, string key) => (type, key.ToLowerInvariant()) switch
+        {
+            (var t, "variable") when t.Contains("Upload", StringComparison.Ordinal) =>
+                ". An Upload takes \"fileContent\" (a Binary Data variable) and \"fileName\" (a Text variable); it renders a label with a hidden file input",
+            (var t, "visible") when t.Contains("BlockInstance", StringComparison.Ordinal) => ". Put the BlockInstance in a Container with \"visible\"",
+            _ => "",
+        };
 
-    // Exact setter, then exact writable property, then a fuzzy setter: "exception" must reach the Exception
+        // Exact setter, then exact writable property, then a fuzzy setter: "exception" must reach the Exception
         // property, not SetExceptionMessage, while "message" may still find SetExceptionMessage.
         if (value.ValueKind == JsonValueKind.String && Setter(o, key, typeof(string), fuzzy: false) is { } set)
             return (Stage.Expression, () => Invoke(set, o, new object?[] { value.GetString() }));
@@ -242,7 +243,8 @@ static class Reflect
             }
             try { prop.SetValue(o, converted); }
             catch (TargetInvocationException e) { throw new ModelError($"{key}: {e.InnerException?.Message}"); }
-        });
+        }
+        );
     }
 }
 

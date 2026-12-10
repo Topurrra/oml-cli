@@ -65,9 +65,13 @@ static class MemoryBench
         var state = store.Load(useIndex: true);
         TerminalOutput.PrintObject(new
         {
-            records, live = state.LiveNow().Count, logBytes = store.Length,
+            records,
+            live = state.LiveNow().Count,
+            logBytes = store.Length,
             indexBytes = Directory.Exists(store.IndexPath) ? new DirectoryInfo(store.IndexPath).EnumerateFiles("*", SearchOption.AllDirectories).Sum(f => f.Length) : 0L,
-            runs, queries = Queries.Length, modes,
+            runs,
+            queries = Queries.Length,
+            modes,
         });
         return 0;
     }
@@ -100,9 +104,15 @@ static class MemoryBench
             var module = Modules[rnd.Next(Modules.Length)];
             var r = new MemoryRecord
             {
-                Seq = i, TimestampUtc = MemoryFormat.Iso(start.AddMinutes(i)), Confidence = 60 + rnd.Next(40), Source = "bench", Method = "add", Scope = module,
+                Seq = i,
+                TimestampUtc = MemoryFormat.Iso(start.AddMinutes(i)),
+                Confidence = 60 + rnd.Next(40),
+                Source = "bench",
+                Method = "add",
+                Scope = module,
                 Kind = MemoryFormat.Kinds[rnd.Next(MemoryFormat.Kinds.Length)],
-                Tags = [Tags[rnd.Next(Tags.Length)]], Entities = [module + "_" + Subjects[rnd.Next(Subjects.Length)].Split(' ')[^1]],
+                Tags = [Tags[rnd.Next(Tags.Length)]],
+                Entities = [module + "_" + Subjects[rnd.Next(Subjects.Length)].Split(' ')[^1]],
             };
             r.Text = $"{Cap(Subjects[rnd.Next(Subjects.Length)])} {Verbs[rnd.Next(Verbs.Length)]} {Objects[rnd.Next(Objects.Length)]} in {module} (note {i}).";
             if (rnd.Next(3) == 0) r.Why = $"{Cap(Objects[rnd.Next(Objects.Length)])} {Verbs[rnd.Next(Verbs.Length)]} {Subjects[rnd.Next(Subjects.Length)]}.";
@@ -144,9 +154,16 @@ static class MemoryBench
         {
             var r = new MemRecord
             {
-                Seq = records.Count, Ts = MemoryFormat.Iso(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(records.Count)),
-                Kind = S(n, "kind").Length > 0 ? S(n, "kind") : "fact", Module = S(n, "module"), Text = MemoryFormat.Sanitize(S(n, "text")), Why = MemoryFormat.Sanitize(S(n, "why")),
-                Elements = L(n, "elements"), Tags = L(n, "tags").Select(t => t.ToLowerInvariant()).ToArray(), Src = "bench", Method = "add",
+                Seq = records.Count,
+                Ts = MemoryFormat.Iso(new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(records.Count)),
+                Kind = S(n, "kind").Length > 0 ? S(n, "kind") : "fact",
+                Module = S(n, "module"),
+                Text = MemoryFormat.Sanitize(S(n, "text")),
+                Why = MemoryFormat.Sanitize(S(n, "why")),
+                Elements = L(n, "elements"),
+                Tags = L(n, "tags").Select(t => t.ToLowerInvariant()).ToArray(),
+                Src = "bench",
+                Method = "add",
             };
             if (!MemoryFormat.Kinds.Contains(r.Kind)) throw new MemoryException($"Fixture record {records.Count + 1} has the unknown kind '{r.Kind}'.", 2);
             if (r.Text.Length == 0 || MemoryFormat.Bytes(r.Text) > MemoryFormat.TextMax || MemoryFormat.Bytes(r.Why) > MemoryFormat.WhyMax)
@@ -161,54 +178,70 @@ static class MemoryBench
         Directory.CreateDirectory(temp);
         try
         {
-        using var qstore = MemStore.Create(temp);
-        var prev = new byte[16];
-        MemoryWalStore.Open(temp)!.AppendBatch(records.Select(r => new MemoryRecord
-        {
-            Seq = r.Seq, TimestampUtc = r.Ts, Kind = r.Kind, Confidence = r.Conf, Source = r.Src, Method = r.Method, Scope = r.Module, Entities = r.Elements, Tags = r.Tags, Text = r.Text, Why = r.Why,
-        }).ToList(), ref prev);
-        var state = qstore.Load(useIndex: true);
+            using var qstore = MemStore.Create(temp);
+            var prev = new byte[16];
+            MemoryWalStore.Open(temp)!.AppendBatch(records.Select(r => new MemoryRecord
+            {
+                Seq = r.Seq,
+                TimestampUtc = r.Ts,
+                Kind = r.Kind,
+                Confidence = r.Conf,
+                Source = r.Src,
+                Method = r.Method,
+                Scope = r.Module,
+                Entities = r.Elements,
+                Tags = r.Tags,
+                Text = r.Text,
+                Why = r.Why,
+            }).ToList(), ref prev);
+            var state = qstore.Load(useIndex: true);
 
-        var sets = new SortedDictionary<string, Score>(StringComparer.Ordinal);
-        var rows = new List<object>();
-        foreach (var q in queries)
-        {
-            var text = S(q, "q");
-            var set = S(q, "set").Length > 0 ? S(q, "set") : "tune";
-            var expect = q?["expect"] switch
+            var sets = new SortedDictionary<string, Score>(StringComparer.Ordinal);
+            var rows = new List<object>();
+            foreach (var q in queries)
             {
-                JsonArray a => a.Select(x => x!.GetValue<int>() - 1).ToArray(),
-                JsonValue v => [v.GetValue<int>() - 1],
-                _ => Array.Empty<int>(),
-            };
-            var (hits, weak, _, coverage, _) = MemoryCommand.RecallScored(qstore, state, null, null, text, 10);
-            var rank = hits.FindIndex(h => expect.Contains(h.Record.Seq)) + 1; // 0 = not in the top 10
-            if (!sets.TryGetValue(set, out var s)) sets[set] = s = new Score();
-            if (expect.Length == 0) { s.Unanswerable++; if (weak || hits.Count == 0) s.WeakUnanswerable++; }
-            else
-            {
-                s.Answerable++;
-                if (rank == 1) s.Top1++;
-                if (rank is >= 1 and <= 3) s.Top3++; else s.Missed.Add(text);
-                if (rank >= 1) s.Rr += 1.0 / rank;
-                if (weak) s.WeakAnswerable++;
+                var text = S(q, "q");
+                var set = S(q, "set").Length > 0 ? S(q, "set") : "tune";
+                var expect = q?["expect"] switch
+                {
+                    JsonArray a => a.Select(x => x!.GetValue<int>() - 1).ToArray(),
+                    JsonValue v => [v.GetValue<int>() - 1],
+                    _ => Array.Empty<int>(),
+                };
+                var (hits, weak, _, coverage, _) = MemoryCommand.RecallScored(qstore, state, null, null, text, 10);
+                var rank = hits.FindIndex(h => expect.Contains(h.Record.Seq)) + 1; // 0 = not in the top 10
+                if (!sets.TryGetValue(set, out var s)) sets[set] = s = new Score();
+                if (expect.Length == 0) { s.Unanswerable++; if (weak || hits.Count == 0) s.WeakUnanswerable++; }
+                else
+                {
+                    s.Answerable++;
+                    if (rank == 1) s.Top1++;
+                    if (rank is >= 1 and <= 3) s.Top3++; else s.Missed.Add(text);
+                    if (rank >= 1) s.Rr += 1.0 / rank;
+                    if (weak) s.WeakAnswerable++;
+                }
+                if (details)
+                    rows.Add(new { set, q = text, answerable = expect.Length > 0, rank = expect.Length > 0 ? rank : (int?)null, weak, score = hits.Count > 0 ? Math.Round(hits[0].Score, 2) : (double?)null, coverage = hits.Count > 0 ? Math.Round(coverage, 2) : (double?)null });
             }
-            if (details)
-                rows.Add(new { set, q = text, answerable = expect.Length > 0, rank = expect.Length > 0 ? rank : (int?)null, weak, score = hits.Count > 0 ? Math.Round(hits[0].Score, 2) : (double?)null, coverage = hits.Count > 0 ? Math.Round(coverage, 2) : (double?)null });
-        }
-        static double R(double x) => Math.Round(x, 3);
-        TerminalOutput.PrintObject(new
-        {
-            records = records.Count, queries = queries.Count,
-            sets = sets.ToDictionary(kv => kv.Key, kv => (object)new
+            static double R(double x) => Math.Round(x, 3);
+            TerminalOutput.PrintObject(new
             {
-                answerable = kv.Value.Answerable, unanswerable = kv.Value.Unanswerable,
-                top1 = R(kv.Value.Top1 / (double)Math.Max(1, kv.Value.Answerable)), top3 = R(kv.Value.Top3 / (double)Math.Max(1, kv.Value.Answerable)), mrr = R(kv.Value.Rr / Math.Max(1, kv.Value.Answerable)),
-                weakAnswerable = kv.Value.WeakAnswerable, weakUnanswerable = kv.Value.WeakUnanswerable, missed = kv.Value.Missed,
-            }),
-            details = details ? rows : null,
-        });
-        return 0;
+                records = records.Count,
+                queries = queries.Count,
+                sets = sets.ToDictionary(kv => kv.Key, kv => (object)new
+                {
+                    answerable = kv.Value.Answerable,
+                    unanswerable = kv.Value.Unanswerable,
+                    top1 = R(kv.Value.Top1 / (double)Math.Max(1, kv.Value.Answerable)),
+                    top3 = R(kv.Value.Top3 / (double)Math.Max(1, kv.Value.Answerable)),
+                    mrr = R(kv.Value.Rr / Math.Max(1, kv.Value.Answerable)),
+                    weakAnswerable = kv.Value.WeakAnswerable,
+                    weakUnanswerable = kv.Value.WeakUnanswerable,
+                    missed = kv.Value.Missed,
+                }),
+                details = details ? rows : null,
+            });
+            return 0;
         }
         finally { MemStore.CloseAll(); try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }

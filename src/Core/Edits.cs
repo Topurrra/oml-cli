@@ -149,7 +149,8 @@ partial class Builder
                     var edges = Edges(insertOwner).ToList();
                     foreach (var end in FlowLayout.Nodes(insertOwner).OfType<IEndNode>().Where(e => !edges.Any(x => ReferenceEquals(x.to, e))).ToList())
                         ((IObjectSignature)end).Delete();
-                }));
+                }
+                ));
                 break;
             }
             case "replaceNode":
@@ -430,8 +431,12 @@ partial class Builder
                 {
                     var value = edit.GetProperty("properties").EnumerateObject().Select(p => p.Value).FirstOrDefault();
                     var element = Required("element");
-                    var ready = new System.Text.Json.Nodes.JsonObject { ["op"] = "setArgs", ["element"] = element[..element.LastIndexOf('/')],
-                        ["args"] = new System.Text.Json.Nodes.JsonObject { [input] = value.ValueKind == JsonValueKind.Undefined ? "" : System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()) } };
+                    var ready = new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["op"] = "setArgs",
+                        ["element"] = element[..element.LastIndexOf('/')],
+                        ["args"] = new System.Text.Json.Nodes.JsonObject { [input] = value.ValueKind == JsonValueKind.Undefined ? "" : System.Text.Json.Nodes.JsonNode.Parse(value.GetRawText()) }
+                    };
                     throw new ModelError($"'{element}' is the input {input} of {Model.NameOf(instance) ?? ElementPaths.Kind(instance)}; set a block input by its name with setArgs. This edit does it: {ready.ToJsonString()}");
                 }
                 CheckSetType(target, edit, Required("element"));
@@ -680,7 +685,8 @@ partial class Builder
                     Reflect.Call(assignment, "SetVariable", a.Name);
                     Reflect.Call(assignment, "SetValue", a.Value.GetString());
                 }
-            }));
+            }
+            ));
         if (target is IExecuteServerActionNode or IExecuteClientActionNode && node.TryGetProperty("args", out var arguments))
             Defer(target, ($"{where}.args", () => Arguments(target, arguments)));
         if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
@@ -698,7 +704,8 @@ partial class Builder
             {
                 try { AjaxTarget(target, widgetName); }
                 catch (ModelError) { widgetMissing.Add(int.Parse(label[5..^1])); throw; }
-            }));
+            }
+            ));
         foreach (var p in node.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name) && !(ajax && p.Name == "widget"))) Queue(where, m, target, p.Name, p.Value);
         foreach (var (key, property) in new[] { ("next", "Target"), ("true", "TrueTarget"), ("false", "FalseTarget"), ("cycle", "CycleTarget") })
             if (node.TryGetProperty(key, out var to) && to.ValueKind == JsonValueKind.String)
@@ -730,7 +737,8 @@ partial class Builder
                     ? NearestEnd(owner, target) ?? throw new ModelError("this flow has no End node to connect to")
                     : NodeNamed(owner, wanted, label);
                 Connect(target, property, destination);
-            }));
+            }
+            ));
             Change($"node {ElementPaths.PathTo(m, target) ?? Model.NameOf(target)}: {key} goes to {wanted}");
         }
         return any;
@@ -891,7 +899,11 @@ partial class Builder
 
     static string ConnectorProperty(string connector) => connector.ToLowerInvariant() switch
     {
-        "true" => "TrueTarget", "false" => "FalseTarget", "cycle" => "CycleTarget", "next" or "sequence" => "Target", "otherwise" => "OtherwiseTarget",
+        "true" => "TrueTarget",
+        "false" => "FalseTarget",
+        "cycle" => "CycleTarget",
+        "next" or "sequence" => "Target",
+        "otherwise" => "OtherwiseTarget",
         _ => throw new ModelError($"unknown connector '{connector}'"),
     };
 

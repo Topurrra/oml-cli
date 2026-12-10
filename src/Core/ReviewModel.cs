@@ -97,8 +97,16 @@ static class ReviewModel
                 var name = Model.NameOf(child) ?? (child is OutSystems.Model.Data.IRecord ? Get(child, "Identifier", snap)?.ToString() : null);
                 if (unit is null && name is null) continue; // platform parts of the module (system exceptions, built-in destinations)
                 var key = child.GlobalKey.ToString()!;
-                var item = new Item { Key = key, Kind = Kind(child), Name = name, Parent = parent, Unit = unit ?? key,
-                    IsNode = child is IFlowNodeSignature && !(o is OutSystems.Model.UI.IScreenSignature || Inspect.IsBlock(o)), IsWidget = child is OutSystems.Model.UI.IWidgetSignature };
+                var item = new Item
+                {
+                    Key = key,
+                    Kind = Kind(child),
+                    Name = name,
+                    Parent = parent,
+                    Unit = unit ?? key,
+                    IsNode = child is IFlowNodeSignature && !(o is OutSystems.Model.UI.IScreenSignature || Inspect.IsBlock(o)),
+                    IsWidget = child is OutSystems.Model.UI.IWidgetSignature
+                };
                 if (!snap.Items.TryAdd(key, item)) continue;
                 snap.Order.Add(key);
                 if (child is IReference) { References(child, key, snap); continue; }

@@ -274,11 +274,16 @@ internal sealed class Catalog(Host host)
         var name = rest.Split('.')[0];
         var function = rest.Contains('.') ? rest[(rest.IndexOf('.') + 1)..] : "";
         if (name.Length == 0)
-            return new JsonObject { ["kind"] = "helpers", ["modules"] = new JsonArray(modules.Values.Select(m => (JsonNode?)new JsonObject
+            return new JsonObject
             {
-                ["module"] = m["module"]?.DeepClone(), ["doc"] = m["doc"]?.DeepClone(),
-                ["functions"] = new JsonArray((m["functions"] as JsonArray ?? []).Select(f => (JsonNode?)PyJson.Str(f!["signature"])).ToArray()),
-            }).ToArray()) };
+                ["kind"] = "helpers",
+                ["modules"] = new JsonArray(modules.Values.Select(m => (JsonNode?)new JsonObject
+                {
+                    ["module"] = m["module"]?.DeepClone(),
+                    ["doc"] = m["doc"]?.DeepClone(),
+                    ["functions"] = new JsonArray((m["functions"] as JsonArray ?? []).Select(f => (JsonNode?)PyJson.Str(f!["signature"])).ToArray()),
+                }).ToArray())
+            };
         if (!modules.TryGetValue(name, out var module))
             throw new Gateway.ToolFail("UnknownTool", $"no helper module '{name}'. This project has: {(modules.Count == 0 ? "none" : string.Join(", ", modules.Keys.Order(StringComparer.Ordinal)))}.");
         if (function.Length == 0) { var o = new JsonObject { ["kind"] = "helper-module" }; foreach (var (k, v) in module) o[k] = v?.DeepClone(); return o; }
@@ -286,7 +291,10 @@ internal sealed class Catalog(Host host)
             if (PyJson.Str(f!["name"]) == function)
                 return new JsonObject
                 {
-                    ["kind"] = "helper", ["path"] = $"helpers.{name}.{function}", ["signature"] = f["signature"]?.DeepClone(), ["description"] = f["doc"]?.DeepClone(),
+                    ["kind"] = "helper",
+                    ["path"] = $"helpers.{name}.{function}",
+                    ["signature"] = f["signature"]?.DeepClone(),
+                    ["description"] = f["doc"]?.DeepClone(),
                     ["policy"] = "A helper runs in the sandbox with the program. Each tool call it makes is decided by the policy, one by one.",
                 };
         throw new Gateway.ToolFail("UnknownTool", $"helpers.{name} has no function '{function}'. It has: {string.Join(", ", (module["functions"] as JsonArray ?? []).Select(f => PyJson.Str(f!["name"])))}.");
@@ -308,7 +316,8 @@ internal sealed class Catalog(Host host)
             var entries = Load(target);
             return new JsonObject
             {
-                ["kind"] = "namespace", ["namespace"] = target,
+                ["kind"] = "namespace",
+                ["namespace"] = target,
                 ["tools"] = new JsonArray(entries.Values.Select(e => (JsonNode?)Signature(e.Path, e.InputSchema, e.OutputSchema)).ToArray()),
                 ["toolCount"] = entries.Count,
             };
@@ -316,7 +325,9 @@ internal sealed class Catalog(Host host)
         var entry = Resolve(target);
         var output = new JsonObject
         {
-            ["kind"] = "tool", ["path"] = entry.Path, ["signature"] = Signature(entry.Path, entry.InputSchema, entry.OutputSchema),
+            ["kind"] = "tool",
+            ["path"] = entry.Path,
+            ["signature"] = Signature(entry.Path, entry.InputSchema, entry.OutputSchema),
             ["description"] = compact ? Summary(entry.Description) : entry.Description,
             ["policy"] = host.Policy.Decide(entry.Path, null, entry.OriginalPath).Action,
         };
@@ -350,9 +361,13 @@ internal sealed class Catalog(Host host)
                 var req = (e.InputSchema?["required"] as JsonArray)?.Select(r => (JsonNode?)PyJson.Str(r)).ToArray() ?? [];
                 output.Add(new JsonObject
                 {
-                    ["path"] = e.Path, ["connector"] = e.Connector, ["name"] = e.Name,
+                    ["path"] = e.Path,
+                    ["connector"] = e.Connector,
+                    ["name"] = e.Name,
                     ["policy"] = host.Policy.Decide(e.Path, null, e.OriginalPath).Action,
-                    ["params"] = new JsonArray(props), ["required"] = new JsonArray(req), ["description"] = Summary(e.Description),
+                    ["params"] = new JsonArray(props),
+                    ["required"] = new JsonArray(req),
+                    ["description"] = Summary(e.Description),
                 });
             }
         }

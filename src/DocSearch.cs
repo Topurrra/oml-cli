@@ -118,7 +118,11 @@ static class DocSearch
         var hitsNode = noteHits is null
             ? new JsonArray(hits.Select(h => (JsonNode)new JsonObject
             {
-                ["kind"] = h.Document.Kind, ["title"] = h.Document.Title, ["open"] = h.Document.Open, ["snippet"] = h.Snippet, ["score"] = h.Score,
+                ["kind"] = h.Document.Kind,
+                ["title"] = h.Document.Title,
+                ["open"] = h.Document.Open,
+                ["snippet"] = h.Snippet,
+                ["score"] = h.Score,
             }).ToArray())
             : DocNotes.Merge(hits, noteHits, top);
         var result = new JsonObject { ["query"] = query, ["hits"] = hitsNode };
@@ -162,9 +166,13 @@ static class DocSearch
             var name = row.Ids.FirstOrDefault() ?? row.Title;
             docs.Add(new SearchDoc
             {
-                Id = "warn:" + (row.Ids.FirstOrDefault() ?? SearchText.Norm(row.Title)), Kind = "warning", Title = row.Ids.Length > 0 ? $"{row.Title} ({string.Join(", ", row.Ids)})" : row.Title,
+                Id = "warn:" + (row.Ids.FirstOrDefault() ?? SearchText.Norm(row.Title)),
+                Kind = "warning",
+                Title = row.Ids.Length > 0 ? $"{row.Title} ({string.Join(", ", row.Ids)})" : row.Title,
                 Open = row.Ids.Length > 0 ? $"oml doc warning {name}" : $"oml doc warning \"{row.Title}\"",
-                Keys = string.Join(" ", row.Ids) + "\n" + row.Section, Names = row.Ids, Body = $"{Plain(row.Cause)} Fix: {Plain(row.Fix)}",
+                Keys = string.Join(" ", row.Ids) + "\n" + row.Section,
+                Names = row.Ids,
+                Body = $"{Plain(row.Cause)} Fix: {Plain(row.Fix)}",
                 Parent = "warnings#" + SpecDocs.Slug(row.Section), // a row ranked above its warnings.md section hides the section
             });
         }
@@ -234,8 +242,14 @@ static class DocSearch
                 var lead = Regex.Match(item.Groups[2].Value, @"^\*\*(.+?)\*\*") is { Success: true } bold ? bold.Groups[1].Value : item.Groups[2].Value;
                 docs.Add(new SearchDoc
                 {
-                    Id = $"{current.Id}/rule-{rule}", Kind = kind, Title = $"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}", Open = current.Open,
-                    Parent = current.Id, Keys = topTitle, Names = [$"rule {rule}"], Body = Plain(item.Groups[2].Value),
+                    Id = $"{current.Id}/rule-{rule}",
+                    Kind = kind,
+                    Title = $"Rule {rule}: {Plain(lead).TrimEnd('.', ':')}",
+                    Open = current.Open,
+                    Parent = current.Id,
+                    Keys = topTitle,
+                    Names = [$"rule {rule}"],
+                    Body = Plain(item.Groups[2].Value),
                 });
                 continue;
             }
@@ -247,8 +261,13 @@ static class DocSearch
             if (first.Length == 0) continue;
             docs.Add(new SearchDoc
             {
-                Id = $"{current.Id}/{Clip(SearchText.Norm(first), 40)}", Kind = kind, Title = first, Open = current.Open, Parent = current.Id,
-                Keys = current.Title + "\n" + topTitle, Names = Regex.Matches(cells[0], "`([^`]+)`").Select(m => m.Groups[1].Value).Append(first).ToArray(),
+                Id = $"{current.Id}/{Clip(SearchText.Norm(first), 40)}",
+                Kind = kind,
+                Title = first,
+                Open = current.Open,
+                Parent = current.Id,
+                Keys = current.Title + "\n" + topTitle,
+                Names = Regex.Matches(cells[0], "`([^`]+)`").Select(m => m.Groups[1].Value).Append(first).ToArray(),
                 Body = string.Join("; ", cells.Skip(1).Select(Plain).Where(c => c.Length > 0)),
             });
         }
@@ -283,8 +302,13 @@ static class DocSearch
             yield return new SearchDoc
             {
                 // The section of this row, not `oml spec <key>`: a key such as screens has one row per UI kind.
-                Id = "key:" + shown[0], Kind = "key", Title = string.Join(", ", shown), Open = SpecOpen(Plain(sectionTitle)),
-                Keys = sectionTitle, Names = keys, Body = Plain(description),
+                Id = "key:" + shown[0],
+                Kind = "key",
+                Title = string.Join(", ", shown),
+                Open = SpecOpen(Plain(sectionTitle)),
+                Keys = sectionTitle,
+                Names = keys,
+                Body = Plain(description),
             };
         }
     }
@@ -302,7 +326,11 @@ static class DocSearch
             var text = SpecDocs.Resource(resource);
             yield return new SearchDoc
             {
-                Id = "recipe:" + name, Kind = "recipe", Title = name, Open = $"skill/recipes/{name}.jsonc", Names = [name],
+                Id = "recipe:" + name,
+                Kind = "recipe",
+                Title = name,
+                Open = $"skill/recipes/{name}.jsonc",
+                Names = [name],
                 Body = RecipeHeader(text),
                 Keys = string.Join(" ", Regex.Matches(text, @"""([A-Za-z][A-Za-z0-9]*)""\s*:").Select(m => m.Groups[1].Value)
                     .Concat(Regex.Matches(text, @"""(?:kind|op|type)""\s*:\s*""([A-Za-z][A-Za-z0-9 ]*)""").Select(m => m.Groups[1].Value))
@@ -325,7 +353,11 @@ static class DocSearch
             var help = command.Split(' ').Length <= 2 ? command : command.Split(' ')[0];
             return new SearchDoc
             {
-                Id = "command:" + command, Kind = "command", Title = "oml " + command, Open = $"oml {help} --help", TitleIsName = false,
+                Id = "command:" + command,
+                Kind = "command",
+                Title = "oml " + command,
+                Open = $"oml {help} --help",
+                TitleIsName = false,
                 // Scored: the command name (title) and the curated CommandWords only. The usage line's description is shown as the
                 // snippet but never scored: a word in it ("turns") made a command outrank the doc section for unrelated queries.
                 Body = CommandWords.GetValueOrDefault(command, ""),
@@ -399,7 +431,9 @@ static class DocSearch
         var docs = new List<SearchDoc>();
         var options = new EnumerationOptions
         {
-            RecurseSubdirectories = true, IgnoreInaccessible = true, MatchCasing = MatchCasing.CaseInsensitive,
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MatchCasing = MatchCasing.CaseInsensitive,
             AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System,
         };
         long bytes = 0;
@@ -653,9 +687,14 @@ static class DocSearch
             var rank = hits.FindIndex(h => expect.Any(e => Answers(h.Document, e))) + 1;
             var row = new JsonObject
             {
-                ["q"] = query, ["type"] = q["type"]?.GetValue<string>() ?? "plain", ["set"] = set, ["answerable"] = expect.Length > 0, ["rank"] = rank,
+                ["q"] = query,
+                ["type"] = q["type"]?.GetValue<string>() ?? "plain",
+                ["set"] = set,
+                ["answerable"] = expect.Length > 0,
+                ["rank"] = rank,
                 ["weak"] = found.Weak, // what `oml doc --search` reports as weak
-                ["s1"] = hits.Count > 0 ? hits[0].Score : 0, ["s2"] = hits.Count > 1 ? hits[1].Score : 0,
+                ["s1"] = hits.Count > 0 ? hits[0].Score : 0,
+                ["s2"] = hits.Count > 1 ? hits[1].Score : 0,
                 ["cov"] = hits.Count > 0 ? Math.Round(searched.CoverageOf(hits[0].Document, query), 2) : 0,
             };
             if (hybridEngine is not null) { row["gated"] = gated; row["weakWords"] = weakWords; row["us"] = Math.Round(micros); }

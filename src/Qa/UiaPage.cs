@@ -136,8 +136,16 @@ sealed class UiaPage
 
     static string Tag(Node n) => n.Type switch
     {
-        Uia.Button => "button", Uia.Hyperlink => "a", Uia.Edit => "input", Uia.ComboBox => "select", Uia.CheckBox => "checkbox",
-        Uia.RadioButton => "radio", Uia.DataGrid or Uia.Table => "table", Uia.Text => "text", Uia.Image => "img", _ => n.Aria.Length > 0 ? n.Aria : "element",
+        Uia.Button => "button",
+        Uia.Hyperlink => "a",
+        Uia.Edit => "input",
+        Uia.ComboBox => "select",
+        Uia.CheckBox => "checkbox",
+        Uia.RadioButton => "radio",
+        Uia.DataGrid or Uia.Table => "table",
+        Uia.Text => "text",
+        Uia.Image => "img",
+        _ => n.Aria.Length > 0 ? n.Aria : "element",
     };
     static object Desc(Node n) => new { tag = Tag(n), id = n.Id.Length > 0 ? n.Id : null, text = Txt(n) is { Length: > 0 } t ? t : null };
 
@@ -173,7 +181,13 @@ sealed class UiaPage
         found = e;
         return J(new
         {
-            found = pool.Count, how, x = e.X + e.W / 2, y = e.Y + e.H / 2, visible = Vis(e), disabled = !e.Enabled, el = Desc(e),
+            found = pool.Count,
+            how,
+            x = e.X + e.W / 2,
+            y = e.Y + e.H / 2,
+            visible = Vis(e),
+            disabled = !e.Enabled,
+            el = Desc(e),
             kind = e.Type == Uia.ComboBox ? "select" : e.Password ? "password" : null,
         });
     }
@@ -250,9 +264,12 @@ sealed class UiaPage
             .Where(a => a.target is not null).ToList();
         var inputs = All.Where(n => Vis(n) && IsField(n)).Select(n => new
         {
-            target = Target(n), type = n.Type == Uia.ComboBox ? "select" : n.Password ? "password" : "text", label = Label(n) is { Length: > 0 } l ? l : null,
+            target = Target(n),
+            type = n.Type == Uia.ComboBox ? "select" : n.Password ? "password" : "text",
+            label = Label(n) is { Length: > 0 } l ? l : null,
             value = n.Password ? (n.ValueText.Length > 0 ? "***" : null) : n.ValueText is { Length: > 0 } v ? v : null,
-            required = n.Required ? (bool?)true : null, disabled = n.Enabled ? (bool?)null : true,
+            required = n.Required ? (bool?)true : null,
+            disabled = n.Enabled ? (bool?)null : true,
         }).ToList();
         var tables = All.Where(n => Vis(n) && n.Type is Uia.DataGrid or Uia.Table).Select(n =>
         {

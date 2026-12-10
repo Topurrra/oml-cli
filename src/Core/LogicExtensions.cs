@@ -123,7 +123,8 @@ partial class Builder
             Defer(node, (where + ".attributeSelection", () =>
             {
                 foreach (var attribute in attributes.EnumerateArray()) Reflect.Call(node, "AddAttributeSelection", attribute.GetString());
-            }));
+            }
+            ));
         if (node is IExceptionHandlerNode)
         {
             if (!spec.TryGetProperty("exception", out _)) throw new ModelError("exceptionHandler requires exception");
@@ -133,7 +134,8 @@ partial class Builder
                 if (exception is not null && Elements(Reflect.Get(action, "Nodes"))
                     .Count(n => n is IExceptionHandlerNode && ReferenceEquals(Reflect.Get(n, "Exception"), exception)) > 1)
                     throw new ModelError("only one handler per exception is allowed in an action");
-            }));
+            }
+            ));
         }
         if (kind.Equals("sendEmail", StringComparison.OrdinalIgnoreCase) && !spec.TryGetProperty("email", out _))
             throw new ModelError("sendEmail requires email: an existing Email screen name; this node does not create an Email screen");

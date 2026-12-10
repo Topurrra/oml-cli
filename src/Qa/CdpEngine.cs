@@ -504,9 +504,16 @@ sealed partial class CdpEngine : IQaEngine
 
     static readonly Dictionary<string, (string Code, int Vk)> Keys = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["Enter"] = ("Enter", 13), ["Tab"] = ("Tab", 9), ["Escape"] = ("Escape", 27), ["Backspace"] = ("Backspace", 8),
-        ["Delete"] = ("Delete", 46), ["ArrowDown"] = ("ArrowDown", 40), ["ArrowUp"] = ("ArrowUp", 38),
-        ["ArrowLeft"] = ("ArrowLeft", 37), ["ArrowRight"] = ("ArrowRight", 39), ["Space"] = ("Space", 32),
+        ["Enter"] = ("Enter", 13),
+        ["Tab"] = ("Tab", 9),
+        ["Escape"] = ("Escape", 27),
+        ["Backspace"] = ("Backspace", 8),
+        ["Delete"] = ("Delete", 46),
+        ["ArrowDown"] = ("ArrowDown", 40),
+        ["ArrowUp"] = ("ArrowUp", 38),
+        ["ArrowLeft"] = ("ArrowLeft", 37),
+        ["ArrowRight"] = ("ArrowRight", 39),
+        ["Space"] = ("Space", 32),
     };
 
     public async Task Press(string key)

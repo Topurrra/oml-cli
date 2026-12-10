@@ -131,8 +131,13 @@ public static class ImageAssets
 
     static string Format(string input) => Path.GetExtension(input).ToLowerInvariant() switch
     {
-        ".jpg" or ".jpeg" => "jpeg", ".png" => "png", ".webp" => "webp", ".svg" => "svg",
-        ".gif" => "gif", ".bmp" => "bmp", ".ico" => "ico",
+        ".jpg" or ".jpeg" => "jpeg",
+        ".png" => "png",
+        ".webp" => "webp",
+        ".svg" => "svg",
+        ".gif" => "gif",
+        ".bmp" => "bmp",
+        ".ico" => "ico",
         _ => throw new ArgumentException("Unsupported image extension.")
     };
 
@@ -270,8 +275,19 @@ public static class ImageAssets
             }
         }
         AssetFiles.Write(output, encoded, force);
-        return new { input, output, inputFormat, outputFormat, before = new { width, height }, after = new { width = outWidth, height = outHeight },
-            inputBytes = bytes.Length, outputBytes = encoded.Length, ratio = AssetFiles.Ratio(encoded.Length, bytes.Length), details = extra };
+        return new
+        {
+            input,
+            output,
+            inputFormat,
+            outputFormat,
+            before = new { width, height },
+            after = new { width = outWidth, height = outHeight },
+            inputBytes = bytes.Length,
+            outputBytes = encoded.Length,
+            ratio = AssetFiles.Ratio(encoded.Length, bytes.Length),
+            details = extra
+        };
     }
 
     static readonly XNamespace SvgNs = "http://www.w3.org/2000/svg";

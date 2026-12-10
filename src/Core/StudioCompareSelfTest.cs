@@ -74,7 +74,7 @@ static class StudioCompareSelfTest
             Expect(errors.Length > 0 && json.Contains($"\"module\":\"{name}\"") && json.Contains("\"owner\":\"BadAction\""), "a sample names its module and owner path: ");
             var ownerless = JsonOutput.Serialize(Model.Grouped(new[] { new NoOwner() }));
             Expect(!ownerless.Contains("module") && !ownerless.Contains("inStudio"), "module and inStudio are omitted when unknown");
-            Expect(JsonOutput.Serialize(Model.Grouped(new[] { new NoOwner() }, module: "Mod", inStudio: _ => false)).Contains("\"module\":\"Mod\",") , "module fallback and inStudio false are written");
+            Expect(JsonOutput.Serialize(Model.Grouped(new[] { new NoOwner() }, module: "Mod", inStudio: _ => false)).Contains("\"module\":\"Mod\","), "module fallback and inStudio false are written");
         }
 
         InstallFlow(blank, failures);
@@ -128,6 +128,7 @@ static class StudioCompareSelfTest
     sealed class NoOwner : OutSystems.Model.IValidationMessage
     {
         public string Id => "X"; public OutSystems.Model.ValidationMessageType Type => OutSystems.Model.ValidationMessageType.Error;
-        public string Message => "m"; public string Detail => "d"; public bool Hidden { get; set; } public OutSystems.Model.IObjectSignature Owner => null!;
+        public string Message => "m"; public string Detail => "d"; public bool Hidden { get; set; }
+        public OutSystems.Model.IObjectSignature Owner => null!;
     }
 }

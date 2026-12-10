@@ -71,8 +71,14 @@ static partial class StudioBridge
             {
                 TerminalOutput.PrintNode(new JsonObject
                 {
-                    ["started"] = false, ["running"] = true, ["pid"] = running[0], ["version"] = version, ["serviceStudio"] = exe, ["home"] = home,
-                    ["note"] = "Service Studio already runs with oml studio.", ["next"] = "oml studio",
+                    ["started"] = false,
+                    ["running"] = true,
+                    ["pid"] = running[0],
+                    ["version"] = version,
+                    ["serviceStudio"] = exe,
+                    ["home"] = home,
+                    ["note"] = "Service Studio already runs with oml studio.",
+                    ["next"] = "oml studio",
                 });
                 return 0;
             }
@@ -116,7 +122,12 @@ static partial class StudioBridge
         StudioLaunch.LogPermitLaunch("oml studio start", startedId);   // a line in the permit log when the person's permit allowed this start
         var result = new JsonObject
         {
-            ["started"] = true, ["pid"] = startedId, ["serviceStudio"] = exe, ["version"] = OmlVersion, ["addin"] = bin, ["home"] = home,
+            ["started"] = true,
+            ["pid"] = startedId,
+            ["serviceStudio"] = exe,
+            ["version"] = OmlVersion,
+            ["addin"] = bin,
+            ["home"] = home,
             ["next"] = "Sign in to the environment in Service Studio, then: oml studio (it reports oml studio once Service Studio has started)",
         };
         if (inJob) result["note"] = "This terminal's job object does not let a program leave it, so Service Studio started inside it: closing this terminal may close Service Studio too. Start it from the Start-menu shortcut (oml studio setup) to avoid that.";

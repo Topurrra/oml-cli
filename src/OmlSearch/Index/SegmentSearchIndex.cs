@@ -977,7 +977,7 @@ public sealed class SegmentSearchIndex : ISearchEngine
         Dictionary<int, double>? preScores = null;
         if (globalHybrid || rankedRrf)
         {
-            preScores =new Dictionary<int, double>(candidateDocs.Count);
+            preScores = new Dictionary<int, double>(candidateDocs.Count);
             foreach (var c in candidateDocs) preScores[c.DocId] = c.Score;
         }
 
@@ -1155,51 +1155,51 @@ public sealed class SegmentSearchIndex : ISearchEngine
             else
             {
 
-            // Fuse Lexical + Semantic ranks via Weighted RRF
-            var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
-            for (var r = 0; r < candidateDocs.Count; r++)
-            {
-                lexRankByDoc[candidateDocs[r].DocId] = (r, candidateDocs[r].Tier, candidateDocs[r].Score);
-            }
+                // Fuse Lexical + Semantic ranks via Weighted RRF
+                var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
+                for (var r = 0; r < candidateDocs.Count; r++)
+                {
+                    lexRankByDoc[candidateDocs[r].DocId] = (r, candidateDocs[r].Tier, candidateDocs[r].Score);
+                }
 
-            var semRankByDoc = new Dictionary<int, (int Rank, float Cos)>(semHits.Count);
-            for (var r = 0; r < semHits.Count; r++)
-            {
-                semRankByDoc[semHits[r].DocId] = (r, semHits[r].Cos);
-            }
+                var semRankByDoc = new Dictionary<int, (int Rank, float Cos)>(semHits.Count);
+                for (var r = 0; r < semHits.Count; r++)
+                {
+                    semRankByDoc[semHits[r].DocId] = (r, semHits[r].Cos);
+                }
 
-            var unionIds = new HashSet<int>(lexRankByDoc.Count + semRankByDoc.Count);
-            foreach (var docId in lexRankByDoc.Keys) unionIds.Add(docId);
-            foreach (var docId in semRankByDoc.Keys) unionIds.Add(docId);
+                var unionIds = new HashSet<int>(lexRankByDoc.Count + semRankByDoc.Count);
+                foreach (var docId in lexRankByDoc.Keys) unionIds.Add(docId);
+                foreach (var docId in semRankByDoc.Keys) unionIds.Add(docId);
 
-            var rrfK = _options.HybridRrfK;
-            var lexW = _options.LexicalRrfWeight;
-            var semW = _options.SemanticRrfWeight;
+                var rrfK = _options.HybridRrfK;
+                var lexW = _options.LexicalRrfWeight;
+                var semW = _options.SemanticRrfWeight;
 
-            var fused = new List<CandidateDoc>(unionIds.Count);
-            foreach (var docId in unionIds)
-            {
-                var hasLex = lexRankByDoc.TryGetValue(docId, out var lexInfo);
-                var hasSem = semRankByDoc.TryGetValue(docId, out var semInfo);
+                var fused = new List<CandidateDoc>(unionIds.Count);
+                foreach (var docId in unionIds)
+                {
+                    var hasLex = lexRankByDoc.TryGetValue(docId, out var lexInfo);
+                    var hasSem = semRankByDoc.TryGetValue(docId, out var semInfo);
 
-                var lexPart = hasLex ? lexW / (rrfK + lexInfo.Rank + 1.0) : 0.0;
-                var semPart = hasSem ? (semW * Math.Max(0.0, semInfo.Cos)) / (rrfK + semInfo.Rank + 1.0) : 0.0;
-                var exactBoost = exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Boost : 0.0;
-                var tier = hasLex ? lexInfo.Tier : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
+                    var lexPart = hasLex ? lexW / (rrfK + lexInfo.Rank + 1.0) : 0.0;
+                    var semPart = hasSem ? (semW * Math.Max(0.0, semInfo.Cos)) / (rrfK + semInfo.Rank + 1.0) : 0.0;
+                    var exactBoost = exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Boost : 0.0;
+                    var tier = hasLex ? lexInfo.Tier : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
 
-                var score = 100.0 * (lexPart + semPart) + exactBoost;
-                fused.Add(new CandidateDoc(docId, tier, score));
-            }
+                    var score = 100.0 * (lexPart + semPart) + exactBoost;
+                    fused.Add(new CandidateDoc(docId, tier, score));
+                }
 
-            fused.Sort(static (a, b) =>
-            {
-                var cmp = b.Tier.CompareTo(a.Tier);
-                if (cmp != 0) return cmp;
-                cmp = b.Score.CompareTo(a.Score);
-                return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
-            });
+                fused.Sort(static (a, b) =>
+                {
+                    var cmp = b.Tier.CompareTo(a.Tier);
+                    if (cmp != 0) return cmp;
+                    cmp = b.Score.CompareTo(a.Score);
+                    return cmp != 0 ? cmp : a.DocId.CompareTo(b.DocId);
+                });
 
-            candidateDocs = fused;
+                candidateDocs = fused;
             }
 
             QueryProfiler.Stop(QueryProfiler.Fusion, tPhase);

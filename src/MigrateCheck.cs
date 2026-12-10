@@ -126,7 +126,8 @@ static partial class Migrate
         var statuses = checks.Select(c => c!["status"]!.GetValue<string>()).ToList();
         return new JsonObject
         {
-            ["old"] = S(oldI, "name"), ["new"] = S(newI, "name"),
+            ["old"] = S(oldI, "name"),
+            ["new"] = S(newI, "name"),
             ["ok"] = !statuses.Contains("fail"),
             ["line"] = string.Join("; ", checks.Select(c => $"{c!["check"]} {c["status"]}")),
             ["checks"] = checks,

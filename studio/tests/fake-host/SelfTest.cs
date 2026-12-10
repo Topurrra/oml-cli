@@ -517,7 +517,9 @@ internal static class SelfTest
         FakeElement GetOrders() => new() { Name = "GetOrders", Kind = "eSpace", Key = FakeEnvironment.GetOrders };
         var repeated = new FakeApplicationApi
         {
-            Name = "Shop", Key = FakeEnvironment.Shop, APIHash = "h-shop",
+            Name = "Shop",
+            Key = FakeEnvironment.Shop,
+            APIHash = "h-shop",
             Modules =
             [
                 new FakeModuleApi { UID = FakeEnvironment.Reg, PublicElements = [GetOrders()] },

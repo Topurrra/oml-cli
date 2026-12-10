@@ -130,11 +130,13 @@ partial class Builder
                 Set(j, "LeftSource", left);
                 Set(j, "RightSource", right);
                 SetEnum(j, "JoinType", type);
-            }));
+            }
+            ));
             expressions.Add(($"{where}.joins.condition", () =>
             {
                 if (j is not null) Reflect.Call(j, "SetCondition", join.GetProperty("condition").GetString());
-            }));
+            }
+            ));
         }
         foreach (var group in Items(spec, "groupBy"))
             expressions.Add(($"{where}.groupBy", () =>
@@ -151,7 +153,8 @@ partial class Builder
                 var g = Reflect.Call(db, "CreateGroupByAttribute", alias, services.NewKey())!;
                 if (Model.NameOf(g) != alias) throw new ModelError($"group {alias}: {NameClash.Taken(g, alias)}; the model named it '{Model.NameOf(g)}'");
                 Reflect.Call(g, "SetAttribute", attribute);
-            }));
+            }
+            ));
         foreach (var attribute in Items(spec, "aggregates"))
             expressions.Add(($"{where}.aggregates", () =>
             {
@@ -163,7 +166,8 @@ partial class Builder
                 if (!Fresh(a, name, $"{where}.{name}")) return;
                 SetEnum(a, "AggregationType", function);
                 Reflect.Call(a, "SetAttribute", attribute.GetProperty("attribute").GetString());
-            }));
+            }
+            ));
         foreach (var (key, factory) in new[] { ("calculated", "CreateCalculatedAttribute"), ("groupCalculated", "CreateCalculatedAttributeInGroupBy") })
             foreach (var attribute in Items(spec, key))
                 expressions.Add(($"{where}.{key}", () =>
@@ -172,7 +176,8 @@ partial class Builder
                     var a = Reflect.Call(db, factory, name, services.NewKey())!;
                     if (Fresh(a, name, $"{where}.{name}"))
                         Reflect.Call(a, "SetValue", attribute.GetProperty("expression").GetString());
-                }));
+                }
+                ));
         // Group-level filters and sorts run on the grouped rows (SQL HAVING and ORDER BY of the groups).
         foreach (var filter in Items(spec, "groupFilters"))
             expressions.Add(($"{where}.groupFilters", () => Reflect.Call(db, "CreateFilterInGroupBy", filter.GetString())));
@@ -198,7 +203,8 @@ partial class Builder
                 Reflect.Call(s, "SetAttribute", moved ? move.Column : sort.GetProperty("attribute").GetString());
                 if (sort.TryGetProperty("descending", out var desc) && desc.GetBoolean())
                     Reflect.Property(s, "SortDirection", writable: true)!.SetValue(s, OutSystems.Model.Enumerations.Sort.Descending);
-            }));
+            }
+            ));
         }
     }
 
@@ -213,7 +219,8 @@ partial class Builder
             "ondemand" => "OnDemand",
             _ => throw new ModelError($"fetch '{value}' is not atStart or onDemand"),
         }));
-    }));
+    }
+    ));
 
     // Whole numbers, checked here: through reflection "ten" would be looked up as an element name.
     void Numbers(object aggregate, JsonElement spec, string where)
@@ -227,7 +234,8 @@ partial class Builder
                     if (key == "cacheInMinutes" && Reflect.Property(aggregate, "Fetch") is not null)
                         throw new ModelError("cacheInMinutes applies only to aggregates in server actions; screen and block aggregates are client aggregates");
                     Set(aggregate, property, n);
-                }));
+                }
+                ));
     }
 
     // After a fetch, run a screen action of the owning screen or block, like OnInitialize.
@@ -241,7 +249,8 @@ partial class Builder
         var target = Elements(Reflect.Get(screen, "ScreenActions")).FirstOrDefault(a => Model.NameOf(a) == handler)
                      ?? throw new ModelError($"onAfterFetch: no screen action '{handler}' in '{Model.NameOf(screen)}'");
         Set(evt, "Destination", target);
-    }));
+    }
+    ));
 
     // Spec keys of an aggregate that the builder reads itself; any other key is a property of the aggregate.
     static readonly HashSet<string> QueryKeys = new(StringComparer.OrdinalIgnoreCase)
@@ -291,7 +300,8 @@ partial class Builder
                     Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>() : Enumerable.Empty<object>()).Concat(preparation);
                 Set(node, "DataSource", sources.SingleOrDefault(s => Model.NameOf(s) == name)
                     ?? throw new ModelError($"no data source '{name}' in owning screen '{Model.NameOf(screen)}'"));
-            }));
+            }
+            ));
         if (!kind.Equals("execute", StringComparison.OrdinalIgnoreCase) && spec.TryGetProperty("args", out var args))
             expressions.Add(($"{where}.args", () => Arguments(node, args)));
     }
