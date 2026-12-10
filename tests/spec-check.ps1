@@ -107,6 +107,12 @@ if ($r.Exit -ne 1 -or $paths -notcontains 'clientActions[0].flow[0].kind' -or $p
   Fail "kind/op faults not found: $($r.Text)"
 }
 if ((Run "spec", "check", "no-such-file.json").Exit -ne 2) { Fail 'missing file should exit 2' }
+# an input, output or local has no length in OutSystems: refused with the reason and the fix; an entity attribute keeps its length
+$r = Run 'spec', 'check', (SpecFile 'varlength.json' '{ "entities": [ { "name": "E", "attributes": [ { "name": "Name", "length": 50 } ] } ], "serverActions": [ { "name": "A", "inputs": [ { "name": "T", "type": "Text", "length": 50 } ], "outputs": [ { "name": "R", "length": 20 } ], "locals": [ { "name": "L", "maxLength": 5 } ] } ] }')
+$report = $r.Text | ConvertFrom-Json
+$paths = @($report.problems.path)
+if ($r.Exit -ne 1 -or $paths.Count -ne 3 -or $paths -notcontains 'serverActions[0].inputs[0].length' -or $paths -notcontains 'serverActions[0].outputs[0].length' -or $paths -notcontains 'serverActions[0].locals[0].maxLength') { Fail "length on a parameter: $($r.Text)" }
+foreach ($p in $report.problems) { if ($p.message -notmatch 'has no length in OutSystems' -or $p.message -notmatch 'entity or structure attribute') { Fail "length message does not say why and what to do: $($p.message)" } }
 # block events and emails: a misspelled node kind, a trigger without its event, an email without a subject
 $r = Run 'spec', 'check', (SpecFile 'events.json' '{ "blocks": [ { "name": "B", "events": [ { "name": "OnPick", "mandatory": "yes" } ], "actions": [ { "name": "A", "flow": [ { "kind": "triggerEvnt", "event": "OnPick" }, { "kind": "triggerEvent" } ] } ] } ], "emails": [ { "name": "E" } ] }')
 $expected = [ordered]@{

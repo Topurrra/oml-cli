@@ -88,6 +88,19 @@ try {
   Require ($r.Exit -ne 0 -and $null -ne $r.Json.error -and $r.Json.error -notmatch '--select') "an error answer stays whole: exit $($r.Exit) $($r.Out)"
   Write-Host 'ok   select: a path that does not exist (exit 2, the keys there), index out of range, bad syntax, no path, an error answer kept whole'
 
+  # 4b. A dotted path goes through arrays (entities.name = entities[*].name); an unknown key or filter field is exit 2 with the keys, also in find.
+  $r = Invoke-Oml @('inspect', 'S.oml', '--only', 'entities', '--own', '--select', 'entities.name')
+  Require ($r.Exit -eq 0 -and $r.Out.Trim() -ceq '["Customer","Order","OrderLine"]') "inspect --select entities.name: exit $($r.Exit) $($r.Out)"
+  $r = Invoke-Oml @('find', 'Customer', 'S.oml', '--select', 'matches.name')
+  Require ($r.Exit -eq 0 -and $r.Out -match '"Customer"') "find --select matches.name: $($r.Out)"
+  $r = Invoke-Oml @('find', 'Customer', 'S.oml', '--select', 'matches.nmae')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match "no key 'nmae'" -and $r.Json.error -match 'Keys there: .*name') "find --select matches.nmae: exit $($r.Exit) $($r.Out)"
+  $r = Invoke-Oml @('find', 'Customer', 'S.oml', '--select', 'matches[?knd=Entity].name')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match "no key 'knd'" -and $r.Json.error -match 'Keys there: .*kind') "find --select with a filter on an unknown field: exit $($r.Exit) $($r.Out)"
+  $r = Invoke-Oml @('find', 'Customer', 'S.oml', '--select', 'nope')
+  Require ($r.Exit -eq 2 -and $r.Json.error -match "no key 'nope'" -and $r.Json.error -match 'Keys there:') "find --select nope: exit $($r.Exit) $($r.Out)"
+  Write-Host 'ok   select: dotted paths through arrays; find with an unknown key or filter field is exit 2 with the keys'
+
   # 5. No --select: the same bytes. `--select .` returns the whole output, byte for byte. With OML_SELECT_BASELINE (an oml.exe
   #    built before --select), the output with no --select is the baseline's, byte for byte.
   foreach ($line in @(@('inspect', 'S.oml'), @('inspect', 'S.oml', '--own', '--only', 'entities'), @('find', 'Customer', 'S.oml'), @('describe', 'S.oml', 'Customer'))) {

@@ -23,7 +23,8 @@ internal static class CommandTable
         new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
         new("doc", (_, f) => DocCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read"),
-        new("explain-warning", (_, f) => DocCommand.Warn(Rest(f)), NoTimings: true, OwnHelp: true, Hidden: true, Mcp: "read"),   // doc warning <id>
+        new("recipes", (a, f) => RecipesCommand.Run(Rest(f), a.Contains("--json")), NoTimings: true, OwnHelp: true, Hidden: true, Mcp: "read"),   // doc recipes
+        new("explain-warning",(_, f) => DocCommand.Warn(Rest(f)), NoTimings: true, OwnHelp: true, Hidden: true, Mcp: "read"),   // doc warning <id>
         new("memory", (_, f) => MemoryCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         // oml context <Module>: computed and remembered facts of one module in a token budget; read only, always available (the automatic parts are the context.* switches, all off by default).
         new("context", (_, f) => ContextCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),

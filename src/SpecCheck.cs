@@ -326,7 +326,9 @@ sealed class SpecChecker
             {
                 // Same rule as apply: keys starting with "_" or "$" are notes ("$schema" included).
                 if (p.Name.StartsWith('_') || p.Name.StartsWith('$') || extra?.Contains(p.Name) == true) continue;
-                Add(Key(path, p.Name), $"unknown key '{p.Name}'{Suggest(p.Name, known)}");
+                if (type.Name == "VarSpec" && p.Name.ToLowerInvariant() is "length" or "maxlength")
+                    Add(Key(path, p.Name), $"unknown key '{p.Name}'. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value");
+                else Add(Key(path, p.Name), $"unknown key '{p.Name}'{Suggest(p.Name, known)}");
             }
             else Value(p.Value, prop.Type, Key(path, p.Name), prop.Name);
         }

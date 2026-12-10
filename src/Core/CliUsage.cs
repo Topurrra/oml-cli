@@ -139,10 +139,11 @@ static class CliUsage
         oml afk report [--out <file.html> [--force]] [--open] | show | list [--date <run>]   (one HTML file; the run as JSON for the dashboard; the runs; install commands are shown, never run)
         Look things up:
         oml doc [<topic>[#section]]   (OutSystems rules for agents by topic; no topic lists them; no Service Studio needed)
-        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings, commands; --in: .md files and documents; --library: OutSystems 11 docs; docs.folders notes are searched too; compact JSON)
+        oml doc --search "<words>" [--top N] [--in <folder> | --library]   (ranked search of doc sections, spec keys, recipes, warnings, commands; --in: .md files, documents; --library: OutSystems 11 docs; docs.folders notes too)
         oml doc open "<note | [[Note#Heading]]>"   (a note of docs.folders, or one section of it; lists its [[links]])
         oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter] [--full]   (Office, OpenDocument, RTF, EPUB, PDF text, HTML, email, CSV, text as Markdown; --anydoc-compat: the 2.2.2 output)
         oml doc warning <id | title words>   (cause and fix of a validation message, such as NoErrorHandlingInFlow)
+        oml doc recipes [<name>]   (list the recipes, or print one)
         oml doc warning --catalog [<prefix>]   (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml doc library [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
         oml doc library fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub, about 15 MB of Markdown)
@@ -207,6 +208,7 @@ static class CliUsage
         oml outsystems-docs [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
         oml outsystems-docs fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub, about 15 MB of Markdown)
         oml outsystems-docs update [--check] [--source product|support|howtos]...   (fetch again only the sources OutSystems changed; --check lists the changed pages and downloads nothing)
+        oml recipes [<name>]   (the spec recipes of skill/recipes: no name lists them; a name prints the recipe)
         oml explain-warning <id | title words>       (cause and fix of a validation message, such as NoErrorHandlingInFlow)
         oml explain-warning --catalog [<prefix>]      (list the verification ids oml knows; a prefix narrows, such as Entity_)
         oml model-types [<TypeName>...]   (members of model/plugin types on the installed build; no name lists the useful types)
@@ -222,7 +224,7 @@ static class CliUsage
     // name stays a hidden alias. A flag of the form may stand anywhere after the command, a subcommand word comes first.
     public static readonly (string Form, string Runs)[] Merged =
     [
-        ("inspect --header", "header"), ("inspect --stats", "stats"), ("doc library", "outsystems-docs"), ("doc warning", "explain-warning"),
+        ("inspect --header", "header"), ("inspect --stats", "stats"), ("doc library", "outsystems-docs"), ("doc warning", "explain-warning"), ("doc recipes", "recipes"),
         ("spec model-types", "model-types"), ("spec widget-types", "widget-types"), ("spec expr", "expression"), ("new --templates", "templates"),
         ("learn usage", "log summary"), ("menu explorer", "explorer-menu"), ("doctor --selftest --show", "selftest"),
         ("dashboard --change", "show-change"), ("map mock", "mock"),

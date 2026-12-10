@@ -81,7 +81,17 @@ Is("screens[*][-1].name", "\"Big Screen\"");
 Fails("screens[*].nmae", "no key 'nmae'", "'screens[*]'", "name, kind, rule");
 Fails("screens[*].name.x", "no key 'x'", "a string");
 Fails("name[*]", "[*] needs an array", "a string");
-Fails("screens.name", "no key 'name'", "an array of 3 items", "[*]");
+Is("screens.name", "[\"Home\",\"Edit\",\"Big Screen\"]");            // a dotted path goes through arrays
+Is("screens.actions.id", "[\"A1\",\"A2\",\"A3\"]");                 // through two levels
+Is("screens.actions[?type=save].id", "[\"A2\",\"A3\"]");
+Is("screens.desc", "[\"the editor\"]");
+Is("matrix.length", "3");                                            // length and keys stay the array's own
+Is("matrix[*].length", "3");
+Fails("screens.nmae", "no key 'nmae'", "'screens'", "name, kind, rule");
+Fails("screens.actions.zzz", "no key 'zzz'", "id, type");
+Fails("settings[?sorce=project]", "no key 'sorce'", "key, source");
+Fails("screens[*].actions[?tpye=save]", "no key 'tpye'", "id, type");
+Is("screens[*].actions[?type=save].id", "[\"A2\",\"A3\"]");
 Fails("emptyObj.x", "no key 'x'", "none (an empty object)");
 Fails("settings[*].zzz.q", "no key 'zzz'", "key, source");
 
