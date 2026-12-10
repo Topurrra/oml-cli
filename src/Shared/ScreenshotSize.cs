@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The size of a screenshot an agent reads. Image tokens grow with the pixel count (about width x height / 750), not with
 // the file format, so a smaller picture is what saves tokens. `oml browser ... --max-width N --max-height N` (or the

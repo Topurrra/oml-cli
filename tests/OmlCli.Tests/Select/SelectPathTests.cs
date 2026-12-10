@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Tests.Select;
 

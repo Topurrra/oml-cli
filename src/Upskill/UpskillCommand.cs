@@ -1,8 +1,11 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Evolve;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Upskill;
 
 // `oml upskill collect`: the mechanical half of the upskill skill (skill/frontend/upskill). It reads what the person typed
 // to coding agents on this project and what the agents ran (every harness on this machine, UpskillSources), plus oml's own

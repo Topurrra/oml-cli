@@ -3,8 +3,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Memory;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Evolve;
 
 // `oml learn`: oml learns from what happened, and a person decides. `report` reads local evidence and changes nothing;
 // `propose` writes proposals (files under .oml/evolve and draft skills under .oml/skills), never a change; only

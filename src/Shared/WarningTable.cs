@@ -1,6 +1,6 @@
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The message rows of skill/reference/warnings.md: | `Id`, `Id2` | Title | Cause | Fix |. `oml doc warning` prints them,
 // and the apply and validate reports add the Fix cell as `hint` to a message id the file covers. The file is

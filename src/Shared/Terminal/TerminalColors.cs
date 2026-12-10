@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // ANSI virtual-terminal colors. Enabled only when the console supports them: the output is a console, the terminal
 // is not dumb, and NO_COLOR is not set. Everything stays readable without color: color marks, never carries meaning.

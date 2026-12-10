@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using OmlCli.Map;
 
 namespace OmlCli.Tests.MapTests;
 

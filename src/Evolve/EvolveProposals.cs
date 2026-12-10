@@ -3,8 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Checks;
 
-namespace OmlCli;
+namespace OmlCli.Evolve;
 
 // `oml learn propose`: the report turned into small, concrete edits, each line with its evidence. Project level: trap
 // records (as `oml memory add` commands), and a draft company skill per command family in .oml/skills/evolved-<family>.md.

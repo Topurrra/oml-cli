@@ -1,4 +1,6 @@
-namespace OmlCli;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
+namespace OmlCli.Menu;
 
 // `oml menu`: the flows (groups, tasks, file picker, settings editor, every command) on top of Screen, and the real
 // console behind IKeys. For people only: agents and scripts call the commands; a person opens it with oml menu (a

@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Studio;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

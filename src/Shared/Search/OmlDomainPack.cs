@@ -1,6 +1,6 @@
 using OmlSearch.Adapters.OutSystems;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Search;
 
 // The domain pack of oml's searches: the vendored OutSystems pack without the concepts oml has no target for. The pack has a "LifeTime"
 // concept that opens troubleshooting#lifetime, a heading oml's docs do not have; `oml doc --search-verify`

@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Project;
 
 // The author name when the `author` setting gives none, so agents have no reason to ask: the Windows
 // user name, lower-cased, unless it is a shared name (user, admin, administrator). null otherwise; oml then asks.

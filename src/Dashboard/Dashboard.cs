@@ -6,6 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Afk;
+using OmlCli.Evolve;
+using OmlCli.Map;
+using OmlCli.Memory;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
+using OmlCli.Upskill;
 
 namespace OmlCli;
 

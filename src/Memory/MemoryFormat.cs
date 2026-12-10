@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text;
 
-namespace OmlCli;
+namespace OmlCli.Memory;
 
 // One memory record as oml's commands, hooks and the learn report see it. The store is the user's OmlMemory (src\OmlMemory):
 // .oml/memory/memory.wal, a variable-length append-only SHA-256 hash chain; MemStore (MemoryStore.cs) turns its records into

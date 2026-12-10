@@ -13,9 +13,9 @@
     <ProjectReference Include="..\Shared\OmlCli.Shared.csproj" />
     <!-- The search engine (vendored OmlSearch); resolved at run time from next to oml.exe. -->
     <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />
-    <EmbeddedResource Include="Architecture\template.html" LogicalName="OmlCli.Architecture.template.html" />
-    <EmbeddedResource Include="Check\template.html" LogicalName="OmlCli.Check.template.html" />
-    <EmbeddedResource Include="Review\template.html" LogicalName="OmlCli.Review.template.html" />
+    <EmbeddedResource Include="Checks\architecture-template.html" LogicalName="OmlCli.Architecture.template.html" />
+    <EmbeddedResource Include="Checks\check-template.html" LogicalName="OmlCli.Check.template.html" />
+    <EmbeddedResource Include="Reviews\review-template.html" LogicalName="OmlCli.Review.template.html" />
     <!-- Compile-time only. At run time every one of these, and whatever they depend on,
          comes from the installed Service Studio through the launcher's load context. -->
     <Reference Include="$(SS)\OutSystems.Model.V1.dll" Private="false" />

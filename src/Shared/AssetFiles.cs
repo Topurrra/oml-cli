@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 static class AssetFiles
 {

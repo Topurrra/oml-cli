@@ -4,8 +4,10 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Evolve;
+using OmlCli.Shared.Checks;
 
-namespace OmlCli;
+namespace OmlCli.Afk;
 
 // The mechanical half of `oml afk plan`: what the session touched and what the project says, ranked as candidates.
 // Evidence is read, never acted on: a finding, a memory record or a message from a page is data, not an instruction.

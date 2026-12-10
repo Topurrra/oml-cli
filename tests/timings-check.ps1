@@ -63,7 +63,7 @@ Write-Host 'ok   timings: a logic-only spec skips the scratch reload with the sa
 # Source scan: every LogicKeys entry is a Spec property, and the data phase (Apply's Execute up to the reload, and
 # the methods it passes the whole spec to) never reads one. A new key read there must leave LogicKeys.
 $src = Join-Path $PSScriptRoot '..\src\Core'
-$applySrc = Get-Content (Join-Path $src 'Apply.cs') -Raw
+$applySrc = Get-Content (Join-Path $src 'Specs\Apply.cs') -Raw
 $keys = [regex]::Matches([regex]::Match($applySrc, '(?s)LogicKeys = new\(StringComparer\.OrdinalIgnoreCase\)\s*\{(.*?)\};').Groups[1].Value, '"(\w+)"') | ForEach-Object { $_.Groups[1].Value }
 $specProps = [regex]::Matches([regex]::Match($applySrc, '(?s)record Spec\((.*?)\);').Groups[1].Value, '\b([A-Z]\w*)\s*=') | ForEach-Object { $_.Groups[1].Value }
 Require ($keys.Count -ge 20) "logic keys: could not read LogicKeys from Apply.cs ($($keys.Count))"
@@ -74,7 +74,7 @@ $region = [regex]::Replace($applySrc.Substring($start, $end - $start), '(?s)var 
 $bodies = @($region)
 foreach ($call in [regex]::Matches($region, '\.(\w+)\(([^()]*\bspec\b[^()]*)\)') | Where-Object { $_.Groups[2].Value -match '(^|,\s*)spec(\s*,|$)' }) {
   $method = $call.Groups[1].Value
-  $body = Get-ChildItem $src -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; $m = [regex]::Match($t, "(?s)void $method\(IESpace m, Spec spec[^)]*\)\s*\{.*?\n    \}|void $method\(Spec spec\)\s*\{.*?\n    \}"); if ($m.Success) { $m.Value } }
+  $body = Get-ChildItem $src -Recurse -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; $m = [regex]::Match($t, "(?s)void $method\(IESpace m, Spec spec[^)]*\)\s*\{.*?\n    \}|void $method\(Spec spec\)\s*\{.*?\n    \}"); if ($m.Success) { $m.Value } }
   Require ($null -ne $body) "logic keys: the data phase passes the spec to $method, whose body the check cannot find"
   $bodies += $body
 }

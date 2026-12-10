@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Menu;
 
 // The screen layer of `oml menu`: draws to a TextWriter and reads keys through IKeys, so a test can drive it with
 // scripted keys and an in-memory writer. No alternate screen buffer: a screen is a few lines redrawn in place with

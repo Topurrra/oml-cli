@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The secret check of oml memory: a record that holds a secret is refused at write, and a secret that reached the file
 // anyway is masked at recall. A C# port of voli's disclosure firewall (crate stela, firewall.rs: the structured token

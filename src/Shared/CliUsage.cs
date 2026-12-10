@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The usage text. No model types: the launcher also compiles this file, so `oml <command> --help` works for the
 // commands it runs itself (font, doctor, menu explorer, image, dashboard), even when Service Studio cannot load.

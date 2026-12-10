@@ -1,6 +1,7 @@
 using System.Globalization;
+using OmlCli.Memory;
 
-namespace OmlCli;
+namespace OmlCli.Evolve;
 
 // What the local usage log says about agents' work, for memory recall (which records help), `oml memory doctor`
 // (traps that repeat) and `oml learn` (where agents lose turns). Only the user's own log and memory are evidence; a

@@ -5,7 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace OmlCli;
+namespace OmlCli.Upskill;
 
 // What `oml upskill collect` reads: one person's prompts and the tool calls their coding agents made, from every harness
 // on this machine that kept a history of this project (Claude Code, Qwen Code, GitHub Copilot, Codex, Cursor, Gemini CLI,

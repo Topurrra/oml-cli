@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// The key and type knowledge comes from the Spec record types in OmlCli.Core (src/Core/Apply.cs, Builder.cs, ...),
+// The key and type knowledge comes from the Spec record types in OmlCli.Core (src/Core/Specs/Apply.cs, Authoring/Builder.cs, ...),
 // whose constructors are read by reflection. Loading Core and reading those types needs no Service Studio assembly: the
 // records only use System types. Only the parts that apply keeps as raw JsonElement (flow nodes, widgets, edits, platform
 // elements) get a small hand-written shape check below; they hold no key lists except the edit operations.
@@ -72,7 +72,7 @@ static class SpecShapes
         ["sendEmail"] = new[] { "email", "from", "to" },
     };
 
-    // Edit operations (spec.md, "Edits"; the switch in src/Core/Edits.cs). Typed: the rest of the keys follow that record.
+    // Edit operations (spec.md, "Edits"; the switch in src/Core/Authoring/Edits.cs). Typed: the rest of the keys follow that record.
     public sealed record EditOp(string[] Required, string[] Optional, string? Typed = null);
 
     public static readonly Dictionary<string, EditOp> EditOps = new()

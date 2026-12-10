@@ -1,7 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Checks;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Map;
 
 // `oml map impact` for people: the plain impact report. One element keeps the agents' JSON (Impact in MapCommand.cs);
 // several elements, a change (--change: what `oml review` or `oml check --diff` printed, or a list of names), versions

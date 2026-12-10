@@ -1,3 +1,5 @@
+using OmlCli.Core.StudioLink;
+using OmlCli.Shared;
 namespace OmlCli.Tests.WithStudio;
 
 // Service Studio's own ownership predicates (StudioPredicates), read with no server and no Studio running, on real OutSystems

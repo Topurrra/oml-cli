@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // {"file": "relative/path"} as the value of a code or expression key: the text of a file next to the spec, so code
 // that JSON escaping would mangle stays as written. No model types: `oml spec check` in the launcher uses it too.

@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // oml's own parent-to-child plumbing. Never a user option and never documented: nothing here is a setting a person turns on
 // or off (settings are keys of the project configuration, `oml config set <key> <value>`).

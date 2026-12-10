@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Map;
 
 // The impact report's words (Map/impact-text.json): one table for the report and its page. A text is a whole sentence
 // with {0}, {1} places; .one/.many follow a number. Names are put in as they are. The report is in English.

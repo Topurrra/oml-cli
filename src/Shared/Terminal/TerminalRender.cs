@@ -1,7 +1,8 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Checks;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, output.format human,
 // the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never

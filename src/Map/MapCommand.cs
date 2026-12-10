@@ -1,8 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Map;
 
 // `oml map ...` queries: short answers from an application map that `oml map build` (Core) wrote, without loading a
 // module or Service Studio. brief, overview, uses, impact, data, api and list. The project comes from --project, else from

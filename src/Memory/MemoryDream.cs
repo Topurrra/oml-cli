@@ -2,8 +2,11 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Evolve;
+using OmlCli.Map;
+using OmlCli.Shared.Search;
 
-namespace OmlCli;
+namespace OmlCli.Memory;
 
 // `oml memory dream`: the end-of-day distill pass of the memory store. No model runs inside oml. --prepare writes a packet
 // for the agent: the records added since the last dream, records whose elements are no longer in their module, failures

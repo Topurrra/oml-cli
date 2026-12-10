@@ -1,3 +1,7 @@
+using OmlCli.Core.Checks;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
+using OmlCli.Shared.Checks;
 namespace OmlCli.Tests.WithStudio;
 
 // `oml check`: the model properties and Service Studio warning ids the rules read

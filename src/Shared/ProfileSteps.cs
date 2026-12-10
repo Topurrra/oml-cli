@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The next step of a command, when it names a gated step (install, publish, references), follows the project
 // profile (.oml/oml-config.json): agents follow `next`, not a profile they read once, so `next` says what THIS project

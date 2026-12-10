@@ -3,8 +3,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.TestData;
 
 // `oml test data allow|create|update|check|cleanup|status`: test data in a DEV database, through the test-data module that
 // `oml test data module` builds, the way BDD tests work: create the data, check what must be checked, clean up exactly

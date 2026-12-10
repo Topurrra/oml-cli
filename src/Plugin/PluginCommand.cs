@@ -1,4 +1,5 @@
-namespace OmlCli;
+using OmlCli.Shared.Terminal;
+namespace OmlCli.Plugin;
 
 // `oml plugin export`: oml as a plugin for GitHub Copilot and Claude Code (PluginExport).
 static class PluginCommand

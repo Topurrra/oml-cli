@@ -1,6 +1,7 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 

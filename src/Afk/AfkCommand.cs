@@ -3,8 +3,10 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Evolve;
+using OmlCli.Shared.Terminal;
 
-namespace OmlCli;
+namespace OmlCli.Afk;
 
 // `oml afk`: the end of a session. The person runs `oml afk plan` when they stop; it gathers the evidence of what the
 // session touched and of the project (oml check, validate, the map's notices, browser results saved in the run folder,

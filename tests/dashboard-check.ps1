@@ -48,7 +48,7 @@ $browser = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "
 # full suite the architecture action's own download (fetched right after the action) expired before it was read.
 $downloadSeconds = 45   # passed to the dashboard as the hidden --download-seconds option
 $out = Join-Path $Tmp "dash-$id.out"
-# Service Studio's session token (see src/Core/Studio.cs): creating it shows an "Allow AI agent to connect?" dialog in
+# Service Studio's session token (see src/Core/StudioLink/Studio.cs): creating it shows an "Allow AI agent to connect?" dialog in
 # Service Studio. The dashboard must never do that on its own, so this check never calls `studio` or `pull`, and the
 # token files must be exactly as they were after the Home page and the doctor endpoint ran.
 # The dashboard gets its own TEMP: its upload folders and any session token it made would be there, apart from other runs.
@@ -395,8 +395,8 @@ try {
             $null -ne $arch.PSObject.Properties['applications']) "architecture upload: code $($arch.code), $($arch.cli), applications $(@($arch.applications) -join ',')"
         Require ((Invoke-WebRequest "$base/view/$($arch.view)" -UseBasicParsing).Content -match 'hashTheme\(\)') 'the architecture page must read #theme='
     } finally { if ($arch.path) { Remove-Item (Split-Path $arch.path) -Recurse -Force -ErrorAction SilentlyContinue } }
-    foreach ($template in 'Architecture', 'Check', 'Review') {
-        Require ((Get-Content (Join-Path $PSScriptRoot "..\src\Core\$template\template.html") -Raw) -match "theme\(hashTheme\(\)\|\|") "$template template must read #theme= first"
+    foreach ($template in 'Checks\architecture', 'Checks\check', 'Reviews\review') {
+        Require ((Get-Content (Join-Path $PSScriptRoot "..\src\Core\$template-template.html") -Raw) -match "theme\(hashTheme\(\)\|\|") "$template template must read #theme= first"
     }
 
     # The front end is split into modules under web/ (core, pages, data). Every file is served; the safety patterns

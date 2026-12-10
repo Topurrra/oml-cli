@@ -1,3 +1,4 @@
+using OmlCli.Core.Models;
 namespace OmlCli.Tests.Core;
 
 // ListFilter, ListIndexOf, ListAny, ListAll and ListSort get their Condition or By the way Service Studio writes it: a

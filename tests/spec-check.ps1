@@ -137,14 +137,14 @@ if (@($messages | Where-Object { $_ -match "^sorts\[0\]: 'Order\.Id' names the c
 if (@($messages | Where-Object { $_ -match "^sorts\[1\]: 'Order\.Total' is not a column of this grouped aggregate.*\(OrderId, Name, Lines\)" }).Count -ne 1) { Fail "grouped sort column list: $($r.Text)" }
 if (@($messages | Where-Object { $_ -match "^sorts\[2\]: 'Lines' names the column Lines" }).Count -ne 1) { Fail "sort on an aggregate column: $($r.Text)" }
 
-# 8. every edit op that src/Core/Edits.cs switches on is known to the checker
-$edits = Get-Content -Raw (Join-Path $repo 'src/Core/Edits.cs')
+# 8. every edit op that src/Core/Authoring/Edits.cs switches on is known to the checker
+$edits = Get-Content -Raw (Join-Path $repo 'src/Core/Authoring/Edits.cs')
 $block = [regex]::Match($edits, '(?s)switch \(Required\("op"\)\)(.*?)default:').Groups[1].Value
 $ops = [regex]::Matches($block, 'case "(\w+)":') | ForEach-Object { $_.Groups[1].Value }
 if ($ops.Count -lt 9) { Fail "found only $($ops.Count) edit ops in Edits.cs" }
 foreach ($op in $ops) {
   $r = Run 'spec', 'check', (SpecFile "op-$op.json" (@{ edits = @(@{ op = $op }) } | ConvertTo-Json -Compress))
-  if ($r.Text -match 'unknown edit op') { Fail "edit op '$op' (src/Core/Edits.cs) is unknown to oml spec check" }
+  if ($r.Text -match 'unknown edit op') { Fail "edit op '$op' (src/Core/Authoring/Edits.cs) is unknown to oml spec check" }
 }
 
 # 9. the JSON Schema

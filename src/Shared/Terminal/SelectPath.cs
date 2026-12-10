@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // `--select <path>`: the part of a command's JSON output an agent asked for, with no jq and no pipe (so it works from
 // PowerShell, cmd, bash, `oml batch`, `oml mcp` and `oml code` alike). The command runs and prints as always; its output

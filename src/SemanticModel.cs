@@ -1,3 +1,4 @@
+using OmlCli.Project;
 using OmlSearch.Models;
 using OmlSearch.Semantic;
 using OmlSearch.Semantic.Model2Vec;
@@ -5,7 +6,7 @@ using OmlSearch.Semantic.Model2Vec;
 namespace OmlCli;
 
 // The bundled Model2Vec model of the hybrid (semantic) search: models\potion-base-8M.omlv, next to oml.exe.
-// Launcher only (find --text stays on words, see Core/ModuleSearch.cs). Offline: the file is read from disk, nothing
+// Launcher only (find --text stays on words, see Core/Inspection/ModuleSearch.cs). Offline: the file is read from disk, nothing
 // is downloaded.
 //
 // search.semantic is off, on or gated, and absolute: when it is off (search.semantic off in the profile), no embedder is

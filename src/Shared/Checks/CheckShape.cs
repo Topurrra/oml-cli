@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Checks;
 
 // The two shapes of `oml check` output. By rule (the default): what every finding of a rule repeats (category, title,
 // the rule's explanation, fix and AI Mentor name) is printed once per rule that has findings, under `rules`; each finding

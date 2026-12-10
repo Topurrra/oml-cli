@@ -3,11 +3,15 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
-
+using OmlCli.Evolve;
+using OmlCli.Project;
+using OmlCli.Shared.Search;
+using OmlCli.Shared.Terminal;
 using OmlSearch.Index;
 using OmlSearch.Models;
 
-namespace OmlCli;
+
+namespace OmlCli.Memory;
 
 // `oml memory ...`: the AI memory of a project. Runs in the launcher, so it works without Service Studio (only
 // `doctor --module` loads the module). The store and the search are the user's OmlMemory (MemoryStore.cs, src\OmlMemory);

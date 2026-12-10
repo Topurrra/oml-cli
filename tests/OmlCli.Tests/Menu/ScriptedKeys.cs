@@ -1,3 +1,4 @@
+using OmlCli.Menu;
 namespace OmlCli.Tests.Menu;
 
 // Keys from a script: "Down Down Enter Esc q t:hello". A word of one character is that key; t:<text> types

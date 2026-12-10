@@ -3,7 +3,7 @@ using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Afk;
 
 // `oml afk report` and `oml afk show`: one model of a run (the ideas the skill kept, what verify found, the evidence of
 // the plan, whether anything gated ran in the window) and the single HTML file made from it, in the seven parts the person

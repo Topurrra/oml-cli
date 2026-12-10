@@ -1,4 +1,4 @@
-namespace OmlCli;
+namespace OmlCli.Project;
 
 // The environment variables oml used to read for a setting, each with the key of the project configuration that replaced it
 // (`oml config set <key> <value>`). oml reads none of them any more: a value in the environment is ignored, and `oml config show`

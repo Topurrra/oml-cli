@@ -1,5 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Checks;
+using OmlCli.Core.Models;
+using OmlCli.Core.Reviews;
+using OmlCli.Core.Specs;
 using OutSystems.Model;
 
 namespace OmlCli.Tests.WithStudio;

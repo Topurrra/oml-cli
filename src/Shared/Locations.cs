@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace OmlCli;
+namespace OmlCli.Shared;
 
 // The launcher and Core both use it, so they look in the same places.
 static class Locations

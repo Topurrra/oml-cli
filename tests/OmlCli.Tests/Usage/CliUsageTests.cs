@@ -1,3 +1,4 @@
+using OmlCli.Shared;
 namespace OmlCli.Tests.Usage;
 
 // The usage text and the argument rewriting that runs before any command (src/Shared/CliUsage.cs): old names, merged commands,

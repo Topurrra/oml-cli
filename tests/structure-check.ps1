@@ -5,7 +5,8 @@
 #   3. OmlCli.Shared references neither, and no Service Studio assembly: the launcher loads it without Service Studio.
 #   4. No source file is compiled into two projects (no Compile Include link in src/OmlCli.csproj or src/Core/OmlCli.Core.csproj).
 #   5. The launcher names no Core type in a string (GetType("OmlCli....")): its one reflection step is Program.EntryOf.
-#   6. A Core command runs: ICoreEntry is one type for the launcher and Core, so the cast in Program.EntryOf holds.
+#   6. A file's namespace is its folder (OmlCli.Core.<Folder>, OmlCli.Shared.<Folder>, OmlCli.<Folder>).
+#   7. A Core command runs: ICoreEntry is one type for the launcher and Core, so the cast in Program.EntryOf holds.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -44,6 +45,22 @@ $strings = @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cs | Where-Objec
   Select-String -Pattern 'GetType\("OmlCli\.' | ForEach-Object { "$($_.Path.Substring($src.Length + 1)):$($_.LineNumber)" })
 Require ($strings.Count -eq 0) "the launcher names a Core type in a string; call it through ICoreEntry instead: $($strings -join ', ')"
 Write-Host 'ok   structure: no file is compiled into two projects, and the launcher names no Core type in a string'
+
+# A namespace is its folder: OmlCli.Core.<Folder>, OmlCli.Shared[.<Folder>], OmlCli.<Folder>; the launcher's own files and the
+# Dashboard folder (its class Dashboard would be hidden by a namespace of that name) stay in OmlCli. The vendored projects keep theirs.
+$wrong = @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cs | Where-Object { $_.Name -ne 'GlobalUsings.cs' -and $_.FullName -notmatch '\\(bin|obj|OmlCodeMode|OmlDoc|OmlSearch[^\\]*|OmlMemory[^\\]*)\\' } | ForEach-Object {
+  $rel = $_.FullName.Substring($src.Length + 1).Replace('\', '/')
+  $parts = $rel.Split('/')
+  $folder = if ($parts.Count -gt 1) { $parts[0] } else { '' }
+  $expected = if ($folder -eq 'Core') { if ($parts.Count -gt 2) { "OmlCli.Core.$($parts[1])" } else { 'OmlCli.Core' } }
+    elseif ($folder -eq 'Shared') { if ($parts.Count -gt 2) { "OmlCli.Shared.$($parts[1])" } else { 'OmlCli.Shared' } }
+    elseif ($folder -eq '' -or $folder -eq 'Dashboard') { 'OmlCli' }
+    else { "OmlCli.$folder" }
+  $actual = [regex]::Match([IO.File]::ReadAllText($_.FullName), '(?m)^namespace\s+([\w.]+)\s*;').Groups[1].Value
+  if ($actual -ne $expected) { "${rel}: $actual (expected $expected)" }
+})
+Require ($wrong.Count -eq 0) "a file's namespace is not its folder:`n  $($wrong -join "`n  ")"
+Write-Host 'ok   structure: every namespace follows its folder'
 
 $work = New-TestFolder $Tmp 'structure'
 try {

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Inspection;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 
 namespace OmlCli.Tests.WithStudio;
 

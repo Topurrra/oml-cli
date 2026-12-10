@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Terminal;
 
 // Decides between JSON (the machine output) and the human terminal view, and owns the shared state.
 // Every command prints JSON by default, in a console too: an agent's shell is often a real console (Copilot in VS Code,

@@ -1,6 +1,6 @@
 using System.Text.Json.Nodes;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Studio;
 
 // Service Studio's own TrueChange verdict as oml prints it: the answer of oml studio's getTrueChange tool (Studio's
 // Verify messages of a module open in Service Studio) in oml's JSON style, every message whole. `oml studio check`

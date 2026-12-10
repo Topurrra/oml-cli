@@ -2,9 +2,10 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared.Terminal;
 using OmlSearch.Models;
 
-namespace OmlCli;
+namespace OmlCli.Shared.Search;
 
 // The read store: per module file, the answers of the read commands that need nothing but that module, written once
 // while the module is loaded (ReadStoreBuild, in Core) and served later without loading it. A store is used only when

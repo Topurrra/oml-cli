@@ -1,5 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Project;
+using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Qa;
 

@@ -1,5 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using OmlCli.Core.Commands;
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
+using OmlCli.Project;
+using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Enumerations;
 

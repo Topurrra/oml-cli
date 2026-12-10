@@ -1,3 +1,5 @@
+using OmlCli.Core.Models;
+using OmlCli.Core.Specs;
 namespace OmlCli.Tests.WithStudio;
 
 [Collection(StudioCollection.Name)]
