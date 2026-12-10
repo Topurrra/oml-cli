@@ -697,6 +697,11 @@ Unit 'check-golden-check' {
 Unit 'golden-check' {
   try { & (Join-Path $tests 'golden-check.ps1') -Oml $oml -Tmp $tmp -Throttle 4 } catch { $global:fail++; Write-Host "FAIL golden outputs: $_" }
 }
+# The lists of query, openapi and new --templates in the same order in six separate processes (the model's sets come in a
+# different order in each). About 15 s.
+Unit 'order-check' {
+  try { & (Join-Path $tests 'order-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL list order: $_" }
+}
 # Representative commands under tr-TR, de-DE and ar-SA against the invariant culture. Fails only on a difference that is not in
 # tests/golden/culture-known.txt, so that the culture fixes can drive the list to zero. About 1 min.
 Unit 'culture-check' {

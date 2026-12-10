@@ -46,6 +46,6 @@
     }
   ],
   "skipped": [
-    { "what": "new --templates", "why": "the order of the references of each template differs from process to process (Service Studio); the list is a set" }
+    { "what": "new --templates", "why": "it lists the templates installed with this machine's Service Studio; its order is checked by tests/order-check.ps1" }
   ]
 }
