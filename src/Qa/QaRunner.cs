@@ -19,13 +19,51 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
     // No word boundaries: widget names run words together (DeleteButton, BtnRemoveUser).
     static readonly Regex Destructive = new("delete|remove|erase|destroy|purge|apagar|eliminar|excluir", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    public async Task<JsonObject> Step(int n, JsonElement step)
+    static string ActionOf(int n, JsonElement step)
     {
         if (step.ValueKind != JsonValueKind.Object) throw new QaUsage($"step {n}: a step is an object such as {{\"click\": \"SaveButton\"}}.");
         var action = Actions.FirstOrDefault(a => step.TryGetProperty(a, out _))
             ?? throw new QaUsage($"step {n}: no action. Use one of: {string.Join(", ", Actions)}.");
         var others = Actions.Where(a => a != action && a != "expect" && step.TryGetProperty(a, out _)).ToList();
         if (others.Count > 0) throw new QaUsage($"step {n}: one action per step ({action} and {others[0]} given).");
+        return action;
+    }
+
+    // Returns the network position after the action: an open moves it.
+    async Task<int> RunAction(int n, string action, JsonElement step, int seq, JsonObject result, JsonArray notes)
+    {
+        var value = step.GetProperty(action);
+        switch (action)
+        {
+            case "open": seq = await Open(value, seq, notes); break;
+            case "click": await Click(value, step); break;
+            case "fill": await Fill(value, notes); break;
+            case "login": await Login(value, notes); break;
+            case "select": await Select(value); break;
+            case "press": await Press(value); break;
+            case "check": case "uncheck": await Check(value, action == "check"); break;
+            case "upload": await Upload(value); break;
+            case "drag": await Drag(value); break;
+            case "wait": await Wait(value); break;
+            case "screenshot": await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-{Safe(value.GetString() ?? "shot")}.png"), shots, result); break;
+            case "handoff": result["handoff"] = await Handoff(value, step); break;
+            case "raw": result["raw"] = await Raw(value, step); break;
+            case "act": await Act(n, value, step, result, notes); break;
+        }
+        return seq;
+    }
+
+    async Task RecordSoftFailures(int n, JsonObject result, JsonArray soft)
+    {
+        result["soft"] = soft;
+        foreach (var m in soft) SoftFailures.Add($"step {n} ({result["do"]!.GetValue<string>()}): {m!.GetValue<string>()}");
+        // The screen as it was when the check failed, for the trace.
+        if (Trace is not null) { browser.OperationLimitMs = stepLimit = 5_000; try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-soft.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { /* no shot: the failure is reported without it */ } }
+    }
+
+    public async Task<JsonObject> Step(int n, JsonElement step)
+    {
+        var action = ActionOf(n, step);
         var result = new JsonObject { ["n"] = n, ["do"] = Describe(action, step.GetProperty(action)) };
         var clock = Stopwatch.StartNew();
         var seq = browser.Network.Seq;
@@ -44,24 +82,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
         browser.OperationLimitMs = stepLimit = action is "open" or "screenshot" or "handoff" or "raw" or "login" ? 0 : timeoutMs;
         try
         {
-            var value = step.GetProperty(action);
-            switch (action)
-            {
-                case "open": seq = await Open(value, seq, notes); break;
-                case "click": await Click(value, step); break;
-                case "fill": await Fill(value, notes); break;
-                case "login": await Login(value, notes); break;
-                case "select": await Select(value); break;
-                case "press": await Press(value); break;
-                case "check": case "uncheck": await Check(value, action == "check"); break;
-                case "upload": await Upload(value); break;
-                case "drag": await Drag(value); break;
-                case "wait": await Wait(value); break;
-                case "screenshot": await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-{Safe(value.GetString() ?? "shot")}.png"), shots, result); break;
-                case "handoff": result["handoff"] = await Handoff(value, step); break;
-                case "raw": result["raw"] = await Raw(value, step); break;
-                case "act": await Act(n, value, step, result, notes); break;
-            }
+            seq = await RunAction(n, action, step, seq, result, notes);
             // Opening also covers the browser's cold start and the app's first load: at least 30 seconds.
             if (action is "open" or "click" or "fill" or "select" or "press" or "handoff" or "login" or "check" or "uncheck" or "upload" or "drag" or "act") result["readyMs"] = await browser.WaitReady(action == "open" ? Math.Max(timeoutMs, 30_000) : timeoutMs);
             // A time limit from a saved run: slower than it means the app got slower, not that the test should wait longer.
@@ -69,13 +90,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
                 throw new QaFailure($"{action} took {clock.ElapsedMilliseconds} ms; the limit is {limit} ms (maxMs). The app is slower than when the file was saved.");
             if (capture && action is not ("wait" or "screenshot")) { var path = new Uri(await browser.Url()).AbsolutePath.TrimEnd('/'); result["screen"] = Uri.UnescapeDataString(path[(path.LastIndexOf('/') + 1)..]); }
             if (step.TryGetProperty("expect", out var expect)) await Expect(expect, seq, stepSoft, soft);
-            if (soft.Count > 0)
-            {
-                result["soft"] = soft;
-                foreach (var m in soft) SoftFailures.Add($"step {n} ({result["do"]!.GetValue<string>()}): {m!.GetValue<string>()}");
-                // The screen as it was when the check failed, for the trace.
-                if (Trace is not null) { browser.OperationLimitMs = stepLimit = 5_000; try { await QaShot.Take(browser, Path.Combine(shotDir, $"step-{n}-soft.png"), shots, result); } catch (Exception x) when (x is not QaUsage) { /* no shot: the failure is reported without it */ } }
-            }
+            if (soft.Count > 0) await RecordSoftFailures(n, result, soft);
             // What happens on a login page while a person logs in (an identity provider's scripts) is not the app under test.
             var allowErrors = action is "handoff" or "login" || step.TryGetProperty("allowErrors", out var ae) && ae.GetBoolean();
             var calls = await Calls(seq);
