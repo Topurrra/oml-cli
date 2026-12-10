@@ -33,13 +33,12 @@ function Tokens($path) { [math]::Ceiling((Get-Content -Raw $path).Replace("`r`n"
 # traditional-to-reactive was raised by 100 for oml migrate check, the last step of the flow.
 # traditional-to-reactive was raised by 100 for the rules taken from the comparison with Service Studio's converter (ServerValues, Radio Group, Download, emails, page-only calls).
 # harnesses was raised from 300 to 650 for the agent file formats per harness, the tiers and the hooks rule (3.0.0).
-# harnesses was raised from 650 to 750 for the Spec Kit section (speckit/ extension, install line).
 # warnings by 150, logic-rules by 125 and ui-reactive by 75 for the traps checked on Service Studio 11.55.98 (Date vs Date Time, FormatPercent arguments, role checks on the client, chart DataPointList, Dropdown labels and values, theme on every screen).
 $budget = [ordered]@{
   'ui-reactive' = 1725; 'osui-patterns' = 2000; 'data-rules' = 1250; 'logic-rules' = 1325; 'security' = 800
   'rest' = 950; 'processes-timers-email' = 1200; 'architecture-rules' = 800; 'warnings' = 2550
   'traditional-to-reactive' = 2300; 'troubleshooting' = 2300; 'ui-checklist' = 750; 'testing' = 2000
-  'best-practices' = 1300; 'rules' = 900; 'memory' = 1300; 'dif' = 800; 'harnesses' = 750; 'golden-rules' = 1300
+  'best-practices' = 1300; 'rules' = 900; 'memory' = 1300; 'dif' = 800; 'harnesses' = 650; 'golden-rules' = 1300
 }
 # Where a topic's file is: skill/reference/<topic>.md, except rules (skill/rules.md; SKILL.md holds the same 11 rules).
 function TopicFile($t) { if ($t -eq 'rules') { Join-Path $repo 'skill/rules.md' } else { Join-Path $ref "$t.md" } }

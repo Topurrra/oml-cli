@@ -1,6 +1,6 @@
 # Harnesses
 
-How the review agent `oml-review` reaches each harness. One agent does the work and loads `oml doc oml-data`, `oml-logic` or `oml-ui` when it needs them; only the independent review is a separate agent. `oml agents install --agent <harness>` writes the file; the person runs it. VERIFIED = in the harness's public docs, read 2026-10-22; TO-VERIFY = not tested with oml yet. Test steps: header of `tests/agents-check.ps1`.
+How the review agent `oml-review` reaches each harness; one agent does the work, loading `oml doc oml-data`, `oml-logic` or `oml-ui` as needed. `oml agents install --agent <harness>` writes the file. VERIFIED = in the harness's docs, read 2026-10-22; TO-VERIFY = not tested with oml yet.
 
 | Harness | File | Model | Effort | Status |
 |---|---|---|---|---|
@@ -20,11 +20,11 @@ Copilot's frontmatter has no documented effort key, so none is written. Codex, G
 | mid | medium | MAI Code 2, GPT-6.1 Astra, Grok 4.7, Claude Haiku 5.5 | oml-review |
 | cheap | low | Claude Haiku 5.5, MAI Code 2 Flash, GPT-6 Luna | none now |
 
-The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; the rest run the session's model, or come from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. `oml-review` should run on another vendor than the model that did the work when the harness offers one: set the `mid` id.
+The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; the rest run the session's model, or come from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it) or `--model <tier>=<id>`. `oml-review` should run on another vendor than the model that did the work when the harness offers one: set the `mid` id.
 
 ## Spec Kit
 
-oml works next to GitHub Spec Kit through the extension in `speckit/` (in the release zip). Spec Kit keeps the feature flow in `specs/<feature>/`; the extension grounds the plan in the real modules, tags tasks, and checks done. Install: `specify extension add --dev <oml folder>/speckit`. oml's JSON files stay "oml change files" in `specs/<feature>/oml/`.
+`specify extension add --dev <oml folder>/speckit` adds oml to Spec Kit: it grounds the plan in the real modules, tags tasks and checks done. oml change files go in `specs/<feature>/oml/`.
 
 ## Rules
 
