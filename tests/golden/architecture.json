@@ -1,0 +1,52 @@
+{
+  "about": "Golden outputs of oml architecture (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only architecture. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "architecture",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["architecture", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]\r\n",
+        "oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-input",
+      "args": ["architecture"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"architecture requires --in <folder|file.oml|file.oap>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-json",
+      "args": ["architecture", "--in", "{mods}", "--json", "{out}/arch.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"modules\":6,\"applications\":1,\"edges\":5,\"findings\":{\"high\":0,\"medium\":0,\"low\":2},\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"],\"html\":\"<JOB>\\\\architecture.html\",\"json\":\"<JOB>\\\\out\\\\arch.json\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-html",
+      "args": ["architecture", "--in", "{mods}", "--out", "{out}/arch.html"],
+      "exit": 0,
+      "stdout": [
+        "{\"modules\":6,\"applications\":1,\"edges\":5,\"findings\":{\"high\":0,\"medium\":0,\"low\":2},\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"],\"html\":\"<JOB>\\\\out\\\\arch.html\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-publish-order",
+      "args": ["architecture", "--in", "{mods}", "--publish-order"],
+      "exit": 0,
+      "stdout": [
+        "{\"order\":[{\"module\":\"GoldA\",\"file\":\"<JOB>\\\\mods\\\\a.oml\",\"level\":0},{\"module\":\"GoldBlank\",\"file\":\"<JOB>\\\\mods\\\\blank.oml\",\"level\":0},{\"module\":\"GoldRest\",\"file\":\"<JOB>\\\\mods\\\\rest.oml\",\"level\":0},{\"module\":\"GoldSql\",\"file\":\"<JOB>\\\\mods\\\\sql.oml\",\"level\":0},{\"module\":\"GoldSvc\",\"file\":\"<JOB>\\\\mods\\\\svc.oml\",\"level\":0}],\"cycles\":[],\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

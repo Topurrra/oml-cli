@@ -1,0 +1,150 @@
+{
+  "about": "Golden outputs of oml map (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only map. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "map",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["map", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of a project's modules: calls, APIs, entities, processes; rebuilds only changed files)\r\n",
+        "oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)\r\n",
+        "oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)\r\n",
+        "oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["map"],
+      "exit": 2,
+      "stdout": [
+        "oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of a project's modules: calls, APIs, entities, processes; rebuilds only changed files)\r\n",
+        "oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)\r\n",
+        "oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)\r\n",
+        "oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-build-no-project",
+      "args": ["map", "build"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of a project's modules: calls, APIs, entities, processes; rebuilds only changed files)\r\n",
+        "oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)\r\n",
+        "oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)\r\n",
+        "oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)\r\n"
+      ]
+    },
+    {
+      "id": "err-brief-no-project",
+      "args": ["map", "brief"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Which project? This folder has no .oml/map.json.\",\"hint\":\"Give --project <name>, or list the maps: oml map list\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-impact-no-args",
+      "args": ["map", "impact"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-build",
+      "args": ["map", "build", "golden", "--in", "{mods}"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"map\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\maps\\\\golden\",\"files\":6,\"read\":6,\"reused\":0,\"removed\":0,\"seconds\":<N>,\"next\":\"oml map overview --project golden\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-build-again",
+      "args": ["map", "build", "golden", "--in", "{mods}"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"map\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\maps\\\\golden\",\"files\":6,\"read\":0,\"reused\":6,\"removed\":0,\"seconds\":<N>,\"next\":\"oml map overview --project golden\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-list",
+      "args": ["map", "list"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\maps\",\"maps\":[{\"project\":\"golden\",\"files\":6,\"builtAt\":\"<TIME>\",\"inputs\":[\"<JOB>\\\\mods\"]}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-brief",
+      "args": ["map", "brief", "--project", "golden"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"scope\":\"project\",\"applications\":[{\"name\":\"(no application)\",\"modules\":[{\"name\":\"GoldA\",\"layer\":\"EndUser\",\"kind\":\"Reactive\",\"holds\":\"2 entities, 1 screens, 2 server actions\"},{\"name\":\"GoldBlank\",\"layer\":\"Foundation\",\"kind\":\"Reactive\",\"holds\":\"\"},{\"name\":\"GoldRest\",\"layer\":\"Core\",\"kind\":\"Reactive\",\"holds\":\"1 entities, 1 server actions, 1 consumed APIs, 2 exposed APIs\"},{\"name\":\"GoldSql\",\"layer\":\"Core\",\"kind\":\"Reactive\",\"holds\":\"1 entities, 2 server actions\"},{\"name\":\"GoldSvc\",\"layer\":\"Core\",\"kind\":\"Service\",\"holds\":\"1 entities, 1 service actions\"}]}],\"entryPoints\":{\"restExposed\":[\"GoldRest.OrdersApi.GetOrder POST /orders/{Id} -> GoldRest/OrdersApi/GetOrder\",\"GoldRest.PublicApi.Ping GET /Ping -> (its flow does nothing the map records)\"],\"ui\":[\"GoldA/MainFlow/Orders: Init, LoadCaption, RefreshCaption, Save\"]},\"data\":{\"GoldA.Customer\":{\"writtenBy\":[],\"readBy\":[]},\"GoldA.Order\":{\"writtenBy\":[\"GoldA/CreateOrderFor (create)\"],\"readBy\":[\"GoldA/SumCustomerOrders\"]},\"GoldRest.Order\":{\"writtenBy\":[],\"readBy\":[\"GoldRest/OrdersApi/GetOrder\"]},\"GoldSql.Customer\":{\"writtenBy\":[],\"readBy\":[]},\"GoldSvc.Item\":{\"writtenBy\":[\"GoldSvc/AddItem (create)\"],\"readBy\":[]}},\"notice\":{\"neverWritten\":[\"GoldRest.Order\"],\"neverRead\":[\"GoldSvc.Item\"],\"sameNameInSeveralModules\":[\"Customer (Entity): GoldA, GoldSql\",\"Order (Entity): GoldA, GoldRest\"],\"neitherReadNorWritten\":[\"GoldA.Customer\",\"GoldSql.Customer\"],\"unusedPublic\":[\"GoldSvc.AddItem\"],\"note\":\"Flows only: screen and block aggregates are not in the map, and writers outside the map (another application, a bootstrap, by hand) are unknown. Static entities are not listed in neverWritten.\"},\"consumedApis\":[\"GoldRest.Weather.GetForecast GET /forecast/{City}?Days={Days} <- GoldRest/FetchForecast\",\"GoldRest.Weather.PostForecast POST /forecast <- (no caller)\"],\"next\":[\"oml flow mods/rest.oml OrdersApi/GetOrder\",\"oml map api Weather.GetForecast\",\"oml map data Order\",\"oml check --in mods\"]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-overview",
+      "args": ["map", "overview", "--project", "golden"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"applications\":[{\"application\":\"(no application)\",\"modules\":[{\"name\":\"GoldA\",\"layer\":\"EndUser\",\"kind\":\"Reactive\",\"holds\":\"2 entities, 1 screens, 2 server actions\"},{\"name\":\"GoldBlank\",\"layer\":\"Foundation\",\"kind\":\"Reactive\",\"holds\":\"\"},{\"name\":\"GoldRest\",\"layer\":\"Core\",\"kind\":\"Reactive\",\"holds\":\"1 entities, 1 server actions, 1 consumed APIs, 2 exposed APIs\"},{\"name\":\"GoldSql\",\"layer\":\"Core\",\"kind\":\"Reactive\",\"holds\":\"1 entities, 2 server actions\"},{\"name\":\"GoldSvc\",\"layer\":\"Core\",\"kind\":\"Service\",\"holds\":\"1 entities, 1 service actions\"}]}],\"consumedApis\":[{\"api\":\"Weather\",\"module\":\"GoldRest\",\"baseUrl\":\"https://api.example.com\",\"methods\":2}],\"totals\":{\"applications\":1,\"modules\":5,\"flows\":12,\"processes\":0,\"apiMethods\":2},\"next\":\"oml map brief (the whole picture) | uses <element> | impact <element> | data <Entity> | api <RestMethod>\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-uses",
+      "args": ["map", "uses", "SumCustomerOrders", "--project", "golden"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"element\":\"SumCustomerOrders\",\"definedIn\":[{\"kind\":\"ServerAction\",\"module\":\"GoldA\",\"public\":null}],\"calledBy\":[],\"readBy\":null,\"referencedBy\":[]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-impact",
+      "args": ["map", "impact", "SumCustomerOrders", "--project", "golden"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"element\":\"SumCustomerOrders\",\"affected\":[],\"processesLaunchedOn\":null,\"timers\":null,\"modules\":[],\"referencedBy\":[],\"hint\":\"No flow in the map calls, reads or writes 'SumCustomerOrders'. Screens and blocks that only show it (a screen aggregate, a type) are not traced.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-data",
+      "args": ["map", "data", "Customer", "--project", "golden"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"builtAt\":\"<TIME>\",\"repeated\":\"1 module(s) differ between inputs; the newest input is used: GoldA (a.oml; read from the newer a2.oml)\",\"entity\":\"Customer\",\"definedIn\":[\"GoldSql\",\"GoldA\"],\"writtenBy\":[],\"readBy\":[],\"launches\":[],\"valuesFrom\":[],\"valuesTo\":[]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-api-unknown",
+      "args": ["map", "api", "Nope.Method", "--project", "golden"],
+      "exit": 1,
+      "stdout": [
+        "{\"error\":\"No REST method named 'Nope.Method' in the map, consumed or exposed.\",\"hint\":\"Use Api.Method, such as CrmApi.GetClient. List them: oml map brief\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-mock-all",
+      "args": ["map", "mock", "--all", "--project", "golden", "--out", "{out}/mock"],
+      "exit": 0,
+      "stdout": [
+        "{\"project\":\"golden\",\"folder\":\"<JOB>\\\\out\\\\mock\",\"methods\":2,\"personas\":[{\"name\":\"normal\",\"items\":2,\"status\":200,\"purpose\":\"a usual answer, two items in every list\"},{\"name\":\"empty\",\"items\":0,\"status\":200,\"purpose\":\"empty lists: nothing found for this customer\"},{\"name\":\"many\",\"items\":5,\"status\":200,\"purpose\":\"five items in every list\"},{\"name\":\"not-found\",\"items\":0,\"status\":404,\"purpose\":\"the API answers 404\"},{\"name\":\"error\",\"items\":0,\"status\":500,\"purpose\":\"the API fails with 500\"}],\"files\":10,\"linked\":[{\"group\":\"Weather.GetForecast.City\",\"usedBy\":[\"Weather.GetForecast in:City\"]},{\"group\":\"Weather.GetForecast.Days\",\"usedBy\":[\"Weather.GetForecast in:Days\"]}],\"personasFile\":\"<JOB>\\\\out\\\\mock\\\\personas.json\",\"hint\":\"Linked values are synthetic. To use real test data, copy <JOB>\\\\out\\\\mock\\\\personas.json, put the dev test values in it, and run again with --personas <file>.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

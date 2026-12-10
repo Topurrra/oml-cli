@@ -1,0 +1,60 @@
+{
+  "about": "Golden outputs of oml openapi (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only openapi. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "openapi",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["openapi", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml openapi <module.oml> [--api <RestServiceName>] [--out <file.json|folder>] [--server <url>]...\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["openapi"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml openapi <module.oml> [--api <RestServiceName>] [--out <file.json|folder>] [--server <url>]...\r\n"
+      ]
+    },
+    {
+      "id": "ok-no-rest",
+      "args": ["openapi", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-orders-api",
+      "args": ["openapi", "{rest}", "--api", "OrdersApi", "--out", "{out}/orders.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"files\":[{\"file\":\"<JOB>\\\\out\\\\orders.json\",\"operationCount\":1,\"schemaCount\":4,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"servers[0].url\",\"servers[0].description\",\"paths./orders/{Id}.post.summary\",\"paths./orders/{Id}.post.description\",\"paths./orders/{Id}.post.parameters[0].description\",\"paths./orders/{Id}.post.parameters[1].description\",\"paths./orders/{Id}.post.parameters[2].description\",\"paths./orders/{Id}.post.requestBody.description\",\"paths./orders/{Id}.post.requestBody.content.application/json.example.City\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Total\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Items[0].Temperature\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Label\",\"paths./orders/{Id}.post.responses.200.headers.X-Trace.description\",\"tags[0].description\",\"externalDocs.url\"]}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-public-api",
+      "args": ["openapi", "{rest}", "--api", "PublicApi", "--out", "{out}/public.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"files\":[{\"file\":\"<JOB>\\\\out\\\\public.json\",\"operationCount\":1,\"schemaCount\":1,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"servers[0].url\",\"servers[0].description\",\"paths./Ping.get.summary\",\"paths./Ping.get.description\",\"tags[0].description\",\"externalDocs.url\"]}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-out-server",
+      "args": ["openapi", "{rest}", "--api", "OrdersApi", "--out", "{out}/openapi.json", "--server", "http://localhost:8080"],
+      "exit": 0,
+      "stdout": [
+        "{\"files\":[{\"file\":\"<JOB>\\\\out\\\\openapi.json\",\"operationCount\":1,\"schemaCount\":4,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"paths./orders/{Id}.post.summary\",\"paths./orders/{Id}.post.description\",\"paths./orders/{Id}.post.parameters[0].description\",\"paths./orders/{Id}.post.parameters[1].description\",\"paths./orders/{Id}.post.parameters[2].description\",\"paths./orders/{Id}.post.requestBody.description\",\"paths./orders/{Id}.post.requestBody.content.application/json.example.City\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Total\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Items[0].Temperature\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Label\",\"paths./orders/{Id}.post.responses.200.headers.X-Trace.description\",\"tags[0].description\",\"externalDocs.url\"]}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

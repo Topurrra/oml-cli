@@ -1,0 +1,19 @@
+{
+  "about": "Golden outputs of oml menu (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only menu. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "menu",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["menu", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml menu   (an interactive menu of everyday tasks, showing each command; agents never use it)\r\n",
+        "oml menu explorer [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "menu (interactive), menu explorer", "why": "the menu waits for a person; menu explorer reads and writes the Windows registry of the machine" }
+  ]
+}

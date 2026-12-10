@@ -1,0 +1,60 @@
+{
+  "about": "Golden outputs of oml describe (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only describe. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "describe",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["describe", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml describe <module.oml> <Element>... [--depth N] [--in <folder|file.oml>]... [--history] [--css|--js|--sql [--out <file>]]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["describe"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml describe <module.oml> <Element>... [--depth N] [--in <folder|file.oml>]... [--history] [--css|--js|--sql [--out <file>]]\r\n"
+      ]
+    },
+    {
+      "id": "err-unknown-element",
+      "args": ["describe", "{a}", "Nope"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"no element 'Nope' in path 'Nope'. No close name in GoldA or its references: oml find Nope --in <JOB>\\\\mods searches every module in its folder, oml inspect <module.oml> lists this one's elements\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-action",
+      "args": ["describe", "{a}", "SumCustomerOrders"],
+      "exit": 0,
+      "stdout": [
+        "{\"element\":\"GoldA.SumCustomerOrders\",\"kind\":\"ServerAction\",\"public\":false,\"signature\":{\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"}],\"outputs\":[{\"name\":\"Sum\",\"type\":\"Decimal\"},{\"name\":\"Count\",\"type\":\"Integer\"}]},\"text\":\"ServerAction SumCustomerOrders(CustomerId: Customer Identifier) -> Sum: Decimal, Count: Integer\\r\\n  query GetOrders: Order where Order.CustomerId = CustomerId order by Order.Id desc max 50\\r\\n  for each GetOrders.List:\\r\\n    set Sum = Sum + GetOrders.List.Current.Order.Total\\r\\n    -> continue at Loop\\r\\n  set Count = GetOrders.Count\\r\\n  end\",\"uses\":{\"entities\":[\"GoldA.Order\"]}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-entity-depth",
+      "args": ["describe", "{a}", "Order", "--depth", "1"],
+      "exit": 0,
+      "stdout": [
+        "{\"element\":\"GoldA.Order\",\"kind\":\"ServerEntity\",\"public\":false,\"text\":\"ServerEntity Order()\\r\\n  Id: Long Integer [mandatory]\\r\\n  CustomerId: Customer Identifier [mandatory]\\r\\n  Total: Decimal\",\"uses\":{\"entities\":[\"GoldA.Order\"]}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-sql",
+      "args": ["describe", "{sql}", "SearchCustomers", "--sql"],
+      "exit": 0,
+      "stdout": [
+        "SELECT {Customer}.* FROM {Customer} WHERE {Customer}.[Name] LIKE @Pattern\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

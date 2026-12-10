@@ -1,0 +1,15 @@
+{
+  "about": "Golden outputs of oml explorer-menu (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only explorer-menu. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "explorer-menu",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["explorer-menu", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml explorer-menu [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

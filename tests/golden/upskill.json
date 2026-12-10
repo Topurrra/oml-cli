@@ -1,0 +1,37 @@
+{
+  "about": "Golden outputs of oml upskill (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only upskill. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "upskill",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["upskill", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern, redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, replacing their prompts-*.txt; local, only when asked)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["upskill"],
+      "exit": 2,
+      "stdout": [
+        "oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern, redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, replacing their prompts-*.txt; local, only when asked)\r\n",
+        "Guide: oml doc upskill/sources, oml doc commands#upskill\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "collect-help",
+      "args": ["upskill", "collect", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml upskill collect [--dir <project folder>] [--match <name>,...] [--since <date>] [--file <usage.jsonl>]... [--examples N] [--top N|all] [--example-chars N|all] [--long-output <chars>] [--write | --out <folder>]   (what you typed to coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern, redacted examples; --write saves the redacted prompts to .upskill/, --out to <folder>, replacing their prompts-*.txt; local, only when asked)\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "upskill collect", "why": "reads the coding-agent session history of this machine (every harness); never run in a test" }
+  ]
+}

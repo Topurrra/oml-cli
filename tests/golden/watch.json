@@ -1,0 +1,18 @@
+{
+  "about": "Golden outputs of oml watch (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only watch. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "watch",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["watch", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed (--since moves only its start); report in .oml/watch; changes nothing)\r\n"
+      ],
+      "stderr": []
+    }
+  ],
+  "skipped": [
+    { "what": "watch", "why": "needs a running Service Studio with oml studio inside" }
+  ]
+}

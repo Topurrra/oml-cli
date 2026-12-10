@@ -1,0 +1,72 @@
+{
+  "about": "Golden outputs of oml app (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only app. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "app",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["app", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml app list <file.oap|file.osp>\r\n",
+        "oml app extract <file.oap|file.osp> <outdir>\r\n",
+        "oml app check <file.oap|file.osp> --producers <folder|package> [--deep]\r\n",
+        "oml app pack <out.oap> --name <AppName> <module.oml|extension.xif>...\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["app"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml app list <package> | extract <package> <outdir> | check <package> --producers <folder|package> [--deep] | pack <out.oap> --name <Name> <module>...\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-list-missing",
+      "args": ["app", "list", "{mods}/nofile.oap"],
+      "exit": 1,
+      "stdout": [
+        "{\"saved\":false,\"problems\":[\"Could not find file '<JOB>\\\\mods\\\\nofile.oap'.\"]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-pack",
+      "args": ["app", "pack", "{out}/gold.oap", "--name", "GoldApp", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"saved\":true,\"path\":\"<JOB>\\\\out\\\\gold.oap\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-list",
+      "args": ["app", "list", "{out}/gold.oap"],
+      "exit": 0,
+      "stdout": [
+        "{\"applications\":[{\"name\":\"GoldApp\",\"key\":\"<GUID>\",\"modules\":[{\"name\":\"GoldA\",\"key\":\"<GUID>\",\"kind\":\"eSpace\"}]}],\"modules\":[{\"name\":\"GoldA\",\"key\":\"<GUID>\",\"kind\":\"eSpace\",\"size\":<N>}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-extract",
+      "args": ["app", "extract", "{out}/gold.oap", "{out}/extracted"],
+      "exit": 0,
+      "stdout": [
+        "{\"extracted\":[{\"name\":\"GoldA\",\"path\":\"<JOB>\\\\out\\\\extracted\\\\GoldA.oml\",\"size\":<N>,\"sha256\":\"<SHA256>\"}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-check",
+      "args": ["app", "check", "{out}/gold.oap", "--producers", "{mods}"],
+      "exit": 0,
+      "stdout": [
+        "{\"package\":{\"schema\":3,\"isApplicationPack\":true,\"applications\":1,\"modules\":1},\"summary\":{\"missingProducers\":0,\"typeMismatches\":0,\"incompatibleElements\":0,\"ok\":0},\"note\":\"The package references no other application, so there is nothing to check.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "about": "Golden outputs of oml tree (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only tree. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "tree",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["tree", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml tree <module.oml> <ElementName> [--depth N]   (object tree of one action, screen, entity, ...; at most 250 parts)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["tree"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml tree <module.oml> <ElementName> [--depth N]   (object tree of one action, screen, entity, ...; at most 250 parts)\r\n"
+      ]
+    },
+    {
+      "id": "ok",
+      "args": ["tree", "{a}", "SumCustomerOrders", "--depth", "2"],
+      "exit": 0,
+      "stdout": [
+        "{\"type\":\"UserAction\",\"kind\":\"UserAction\",\"name\":\"SumCustomerOrders\",\"path\":\"SumCustomerOrders\",\"children\":[{\"type\":\"GenericInputParameter\",\"kind\":\"GenericInputParameter\",\"name\":\"CustomerId\",\"path\":\"SumCustomerOrders/CustomerId\"},{\"type\":\"GenericOutputParameter\",\"kind\":\"GenericOutputParameter\",\"name\":\"Sum\",\"path\":\"SumCustomerOrders/Sum\"},{\"type\":\"GenericOutputParameter\",\"kind\":\"GenericOutputParameter\",\"name\":\"Count\",\"path\":\"SumCustomerOrders/Count\"},{\"type\":\"Assign\",\"kind\":\"Assign\",\"name\":\"SetCount\",\"path\":\"SumCustomerOrders/SetCount\",\"horizontalPosition\":3196,\"verticalPosition\":6400,\"children\":[{\"type\":\"Assignment\",\"kind\":\"Assignment\",\"path\":\"SumCustomerOrders/SetCount/Assignment[0]\",\"more\":2},{\"type\":\"Sequence\",\"kind\":\"Sequence\",\"path\":\"SumCustomerOrders/SetCount/Sequence[0]\",\"ref\":\"SetCount\",\"source\":\"SetCount\",\"target\":\"End\"}]},{\"type\":\"DataSet\",\"kind\":\"DataSet\",\"name\":\"GetOrders\",\"path\":\"SumCustomerOrders/GetOrders\",\"horizontalPosition\":3196,\"verticalPosition\":2743,\"children\":[{\"type\":\"ParsedExpression\",\"kind\":\"ParsedExpression\",\"path\":\"SumCustomerOrders/GetOrders/ParsedExpression[0]\",\"text\":\"50\"},{\"type\":\"Sequence\",\"kind\":\"Sequence\",\"path\":\"SumCustomerOrders/GetOrders/Sequence[0]\",\"ref\":\"GetOrders\",\"source\":\"GetOrders\",\"target\":\"Loop\"},{\"type\":\"AddSource\",\"kind\":\"AddSource\",\"path\":\"SumCustomerOrders/GetOrders/AddSource[0]\",\"ref\":\"Order\"},{\"type\":\"CombineSources\",\"kind\":\"CombineSources\",\"name\":\"Orders\",\"path\":\"SumCustomerOrders/GetOrders/Orders\",\"more\":3}]},{\"type\":\"Assign\",\"kind\":\"Assign\",\"name\":\"Add\",\"path\":\"SumCustomerOrders/Add\",\"horizontalPosition\":5253,\"verticalPosition\":4571,\"children\":[{\"type\":\"Assignment\",\"kind\":\"Assignment\",\"path\":\"SumCustomerOrders/Add/Assignment[0]\",\"more\":2},{\"type\":\"Sequence\",\"kind\":\"Sequence\",\"path\":\"SumCustomerOrders/Add/Sequence[0]\",\"ref\":\"Add\",\"source\":\"Add\",\"target\":\"Loop\"}]},{\"type\":\"End\",\"kind\":\"End\",\"name\":\"End\",\"path\":\"SumCustomerOrders/End\",\"horizontalPosition\":3196,\"verticalPosition\":8229},{\"type\":\"Start\",\"kind\":\"Start\",\"name\":\"Start\",\"path\":\"SumCustomerOrders/Start\",\"horizontalPosition\":3196,\"verticalPosition\":800,\"children\":[{\"type\":\"Sequence\",\"kind\":\"Sequence\",\"path\":\"SumCustomerOrders/Start/Sequence[0]\",\"ref\":\"Start\",\"source\":\"Start\",\"target\":\"GetOrders\"}]},{\"type\":\"ForEach\",\"kind\":\"ForEach\",\"name\":\"Loop\",\"path\":\"SumCustomerOrders/Loop\",\"horizontalPosition\":3196,\"verticalPosition\":4571,\"children\":[{\"type\":\"ParsedExpression\",\"kind\":\"ParsedExpression\",\"path\":\"SumCustomerOrders/Loop/ParsedExpression[0]\",\"text\":\"GetOrders.List\"},{\"type\":\"Sequence\",\"kind\":\"Sequence\",\"path\":\"SumCustomerOrders/Loop/Sequence[0]\",\"ref\":\"Loop\",\"source\":\"Loop\",\"target\":\"SetCount\"},{\"type\":\"Cycle\",\"kind\":\"Cycle\",\"path\":\"SumCustomerOrders/Loop/Cycle[0]\",\"ref\":\"Loop\",\"source\":\"Loop\",\"target\":\"Add\"}]}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

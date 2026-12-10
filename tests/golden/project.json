@@ -1,0 +1,33 @@
+{
+  "about": "Golden outputs of oml project (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only project. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "project",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["project", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml project refresh [--dir <project>] [--dry-run]   (update skill/, AGENTS.md, config file, agent files, hooks to this oml; --dry-run lists the changes)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["project"],
+      "exit": 2,
+      "stdout": [
+        "oml project refresh [--dir <project>] [--dry-run]   (update skill/, AGENTS.md, config file, agent files, hooks to this oml; --dry-run lists the changes)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "refresh-dry-run",
+      "args": ["project", "refresh", "--dry-run"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"dryRun\":true,\"skill\":{\"folder\":\"<JOB>\\\\skill\",\"skipped\":\"no skill/ copy (skill/SKILL.md): this project was made without one\",\"hint\":\"oml create --help shows how a project gets one\"},\"agentsMd\":\"unchanged\",\"config\":{\"file\":\"<JOB>\\\\.oml\\\\oml-config.json\",\"result\":\"would rewrite\",\"valuesKept\":true},\"note\":\"Dry run: nothing was written. oml project refresh does it.\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

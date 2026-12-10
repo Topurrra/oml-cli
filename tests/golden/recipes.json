@@ -1,0 +1,68 @@
+{
+  "about": "Golden outputs of oml recipes (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only recipes. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "recipes",
+  "cases": [
+    {
+      "id": "ok",
+      "args": ["recipes"],
+      "exit": 0,
+      "stdout": [
+        "aggregate-join-groupby  -  Build a joined, filtered, sorted aggregate with Sum and Count per category.  (skill/recipes/aggregate-join-groupby.jsonc)\r\n",
+        "aggregate-on-demand-detail  -  Build a Reactive master-detail screen: the customer list loads at start, the order list only when a customer is picked.  (skill/recipes/aggregate-on-demand-detail.jsonc)\r\n",
+        "attribute-position-reorder  -  Add attributes at a position in an existing entity and reorder its attributes, with the generic operations.  (skill/recipes/attribute-position-reorder.jsonc)\r\n",
+        "bdd-test-screen  -  Build BDD test screens that call a public server action and assert its result, in a separate test module.  (skill/recipes/bdd-test-screen.jsonc)\r\n",
+        "block-popup-event  -  Build a reusable confirm popup block that fires events, and a screen that opens it and handles them.  (skill/recipes/block-popup-event.jsonc)\r\n",
+        "dropdown-from-static  -  Build a static entity with records, a Dropdown bound to it on a screen, and a table that shows each row's label.  (skill/recipes/dropdown-from-static.jsonc)\r\n",
+        "edit-existing-flow  -  Change existing elements: insert a flow node, add or replace widgets, restyle a screen, set a property, rename a node.  (skill/recipes/edit-existing-flow.jsonc)\r\n",
+        "entity-with-crud  -  Build Product, a static ProductStatus, and checked save/delete actions.  (skill/recipes/entity-with-crud.jsonc)\r\n",
+        "expose-rest-api  -  Build an exposed REST API with GET (path parameter) and POST (JSON body) methods that call server actions.  (skill/recipes/expose-rest-api.jsonc)\r\n",
+        "form-with-validation  -  Build a Reactive form with the standard validation pattern, a server save that raises a user exception, and the screen handling it.  (skill/recipes/form-with-validation.jsonc)\r\n",
+        "list-detail-screens  -  Build registered-only Product list/detail screens with the module's LayoutTopMenu.  (skill/recipes/list-detail-screens.jsonc)\r\n",
+        "list-search-paging  -  Build a Reactive list screen with a search box, a sorted aggregate, Previous/Next paging and an empty state.  (skill/recipes/list-search-paging.jsonc)\r\n",
+        "loading-empty-error-states  -  Build a Reactive list screen that shows each state of its aggregate: failed (with Retry), loading, empty, and the list.  (skill/recipes/loading-empty-error-states.jsonc)\r\n",
+        "references-from-producer  -  Use a public entity and server action of another module: reference them from a producer file and call them by Module.Name.  (skill/recipes/references-from-producer.jsonc)\r\n",
+        "rest-client  -  Build a consumed API with GET/POST and a server action calling GET.  (skill/recipes/rest-client.jsonc)\r\n",
+        "role-protected-screen  -  Build a role, a screen only that role can open, a server action that checks the role, and a link shown only to its users.  (skill/recipes/role-protected-screen.jsonc)\r\n",
+        "send-email  -  Build a Reactive email and a server action that loads the data and sends it.  (skill/recipes/send-email.jsonc)\r\n",
+        "sql-query  -  Build parameterized SQL with entity output and a For Each reading its rows.  (skill/recipes/sql-query.jsonc)\r\n",
+        "timer-role-site-property  -  Build a timer action reading a site property, a role, and a role-only screen.  (skill/recipes/timer-role-site-property.jsonc)\r\n",
+        "web-screen  -  Build a Traditional Web screen with Preparation, a table, and a save button.  (skill/recipes/web-screen.jsonc)\r\n",
+        "\r\n",
+        "oml recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-recipe",
+      "args": ["recipes", "aggregate-join-groupby"],
+      "exit": 0,
+      "stdout": [
+        "// Build a joined, filtered, sorted aggregate with Sum and Count per category.\n",
+        "// Base: fresh CrossDevice. Rename Category/Product and their expressions together.\n",
+        "// Related keys: sources, joins, filters, groupBy, groupSorts, aggregates, maxRecords.\n",
+        "{\n",
+        "  \"entities\": [\n",
+        "    { \"name\": \"Category\", \"attributes\": [{ \"name\": \"Name\" }] },\n",
+        "    { \"name\": \"Product\", \"attributes\": [\n",
+        "      { \"name\": \"CategoryId\", \"type\": \"Category Identifier\" }, { \"name\": \"Price\", \"type\": \"Decimal\" }\n",
+        "    ] }\n",
+        "  ],\n",
+        "  \"serverActions\": [{ \"name\": \"CategoryTotals\", \"description\": \"Number of product categories.\",\n",
+        "    \"outputs\": [{ \"name\": \"CategoryCount\", \"type\": \"Integer\", \"description\": \"Categories that have products.\" }], \"flow\": [\n",
+        "    { \"kind\": \"aggregate\", \"name\": \"Totals\", \"sources\": [\"Product\", \"Category\"],\n",
+        "      \"joins\": [{ \"type\": \"only with\", \"left\": \"Product\", \"right\": \"Category\", \"condition\": \"Product.CategoryId = Category.Id\" }],\n",
+        "      \"filters\": [\"Product.Price >= 0\"],\n",
+        "      \"groupBy\": [\"Product.CategoryId\"],\n",
+        "      \"groupSorts\": [{ \"attribute\": \"CategoryId\", \"descending\": false }],\n",
+        "      \"aggregates\": [\n",
+        "        { \"name\": \"TotalPrice\", \"function\": \"Sum\", \"attribute\": \"Product.Price\" },\n",
+        "        { \"name\": \"ProductCount\", \"function\": \"Count\", \"attribute\": \"Product.Id\" }\n",
+        "      ], \"maxRecords\": 50 },\n",
+        "    { \"kind\": \"assign\", \"assign\": { \"CategoryCount\": \"Totals.List.Length\" } }\n",
+        "  ] }]\n",
+        "}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "about": "Golden outputs of oml translations (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only translations. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "translations",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["translations", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml translations export <module.oml> <file> [--format Excel|xlsx|ResX]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["translations"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml translations export <module.oml> <file> [--format Excel|xlsx|ResX]\r\n"
+      ]
+    },
+    {
+      "id": "err-export-headless",
+      "args": ["translations", "export", "{a}", "{out}/t.xlsx", "--format", "xlsx"],
+      "exit": 1,
+      "stdout": [
+        "{\"exported\":false,\"file\":\"<JOB>\\\\out\\\\t.xlsx\",\"problems\":[\"translations export: ModelError: SaveTextResources is unavailable in this headless build (11.55.92 ResX writer throws NotImplementedException; Excel also refuses). Use translate to store values or export in Service Studio. SaveTextResources: The method or operation is not implemented.\"]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

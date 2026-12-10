@@ -1,0 +1,15 @@
+{
+  "about": "Golden outputs of oml outsystems-docs (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only outsystems-docs. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "outsystems-docs",
+  "cases": [
+    {
+      "id": "bare",
+      "args": ["outsystems-docs"],
+      "exit": 0,
+      "stdout": [
+        "{\"library\":\"<JOB>\\\\env\\\\localappdata\\\\oml-cli\\\\library\",\"sources\":[],\"hint\":\"No library yet. Run: oml doc library fetch\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

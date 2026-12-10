@@ -1,0 +1,31 @@
+{
+  "about": "Golden outputs of oml doctor (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only doctor. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "doctor",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["doctor", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml doctor [--text] [--selftest]   (checks the setup and says what to fix)\r\n",
+        "oml doctor --install [--text]   (fresh-install checks: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, Copilot and Claude Code MCP config; one fix each; changes nothing)\r\n",
+        "oml doctor --selftest --show   (the whole self-test report; runs by itself on a new Service Studio build)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-option",
+      "args": ["doctor", "bogus"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "Unknown option bogus for oml doctor. Its options: --text, --selftest, --install, --show. Usage: oml doctor [--text] [--selftest]   (checks the setup and says what to fix)\r\n",
+        "oml doctor --install [--text]   (fresh-install checks: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, Copilot and Claude Code MCP config; one fix each; changes nothing)\r\n",
+        "oml doctor --selftest --show   (the whole self-test report; runs by itself on a new Service Studio build)\r\n"
+      ]
+    }
+  ],
+  "skipped": [
+    { "what": "doctor, doctor --text, --selftest, --install", "why": "the answer is the state of this machine (Service Studio, Python, PATH, MCP configs); it differs per machine" }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "about": "Golden outputs of oml version (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only version. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "version",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["version", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml version\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["version"],
+      "exit": 0,
+      "stdout": [
+        "{\"oml\":\"<OML-VERSION>\",\"serviceStudio\":\"<SS-VERSION>\",\"selfTestPassed\":true,\"runtime\":\"<RUNTIME>\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

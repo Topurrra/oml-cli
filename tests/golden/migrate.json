@@ -1,0 +1,91 @@
+{
+  "about": "Golden outputs of oml migrate (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only migrate. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "migrate",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["migrate", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml migrate plan <old.oml> --name <NewModule> [--in <folder|file.oml>]... [--out <folder>] [--template <reactive.oml>] [--migrated <Old>=<New>]... [--copy-exposed]   (a Traditional Web module's move to Reactive: plan, specs for old and new module, screens translated or listed; changes no module)\r\n",
+        "oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)\r\n",
+        "oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["migrate"],
+      "exit": 2,
+      "stdout": [
+        "oml migrate plan <old.oml> --name <NewModule> [--in <folder|file.oml>]... [--out <folder>] [--template <reactive.oml>] [--migrated <Old>=<New>]... [--copy-exposed]   (a Traditional Web module's move to Reactive: plan, specs for old and new module, screens translated or listed; changes no module)\r\n",
+        "oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status)\r\n",
+        "oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-verb",
+      "args": ["migrate", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Unknown migrate command 'bogus'.\",\"hint\":\"Usage: oml migrate plan <old.oml> --name <NewModule> [--in <folder|file.oml>]... [--out <folder>] [--template <reactive.oml>] [--migrated <Old>=<New>]... [--copy-exposed]   (a Traditional Web module's move to Reactive: plan, specs for old and new module, screens translated or listed; changes no module) | oml migrate status <old.oml> <new.oml> [--plan <folder>]   (by name: done, still to do, only in new, duplicates, screens by status) | oml migrate check <old.oml> <new.oml>   (is the new module a correct copy: validation, action signatures, screen inputs and roles, block inputs, TODO stubs; exit 1 on a failed check)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-plan-no-args",
+      "args": ["migrate", "plan"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"migrate plan needs the old module: oml migrate plan <old.oml> --name <NewModule>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-status-no-args",
+      "args": ["migrate", "status"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"migrate status takes two modules: oml migrate status <old.oml> <new.oml> [--plan <folder>].\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-check-no-args",
+      "args": ["migrate", "check"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"migrate check takes two modules: oml migrate check <old.oml> <new.oml>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-status",
+      "args": ["migrate", "status", "{a}", "{a2}"],
+      "exit": 0,
+      "stdout": [
+        "{\"old\":\"GoldA\",\"new\":\"GoldA\",\"screens\":{\"both\":[\"Orders\"],\"onlyOld\":[],\"onlyNew\":[]},\"blocks\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"serverActions\":{\"both\":[\"CreateOrderFor\",\"SumCustomerOrders\"],\"onlyOld\":[],\"onlyNew\":[]},\"serviceActions\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"structures\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"exceptions\":{\"both\":[\"InvalidOrder\"],\"onlyOld\":[],\"onlyNew\":[]},\"siteProperties\":{\"both\":[\"TenantId\",\"TenantName\"],\"onlyOld\":[],\"onlyNew\":[]},\"timers\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"processes\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"roles\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"rest\":{\"both\":[],\"onlyOld\":[],\"onlyNew\":[]},\"duplicates\":{},\"wrappers\":{\"presentInOld\":[]},\"progress\":\"screens 1 of 1; blocks 0 of 0; server actions 2 of 2; structures 0 of 0; wrappers in the old module: 0\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-check",
+      "args": ["migrate", "check", "{a}", "{a2}"],
+      "exit": 0,
+      "stdout": [
+        "{\"old\":\"GoldA\",\"new\":\"GoldA\",\"ok\":true,\"line\":\"validation warn; signatures pass; screens pass; blocks pass; todos pass\",\"checks\":[{\"check\":\"validation\",\"status\":\"warn\",\"summary\":\"0 errors, 8 warnings in the new module\",\"details\":null},{\"check\":\"signatures\",\"status\":\"pass\",\"summary\":\"2 actions in both modules: 0 broken, 0 with new inputs\",\"details\":null},{\"check\":\"screens\",\"status\":\"pass\",\"summary\":\"1 screens in both modules: 0 problems, 0 narrower\",\"details\":null},{\"check\":\"blocks\",\"status\":\"pass\",\"summary\":\"0 blocks in both modules: 0 missing inputs\",\"details\":null},{\"check\":\"todos\",\"status\":\"pass\",\"summary\":\"0 TODO migrate stubs in 0 of 1 screens and blocks\",\"details\":null}],\"next\":\"Review each warning; the todos are listed in 4-screens.md of the plan.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-plan-not-traditional",
+      "args": ["migrate", "plan", "{a}", "--name", "GoldNew", "--out", "{out}/plan"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"a.oml is a CrossDevice module: oml migrate takes a Traditional Web module (kind WebResponsive or Web...).\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

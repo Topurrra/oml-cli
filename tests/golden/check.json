@@ -1,0 +1,107 @@
+{
+  "about": "Golden outputs of oml check (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only check. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "check",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["check", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule] [--all-rules]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)\r\n",
+        "oml check --init-rules [--out <oml-rules.json>]   (team rules file)\r\n",
+        "oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-input",
+      "args": ["check"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"check requires a module .oml or --in <folder|file.oml|file.oap>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-missing-file",
+      "args": ["check", "{mods}/nofile.oml"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"No module was checked. Skipped <JOB>/mods/nofile.oml: expected an existing folder, .oml or .oap file.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok",
+      "args": ["check", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods/a.oml\"],\"apps\":[],\"team\":null,\"rules\":null,\"baseline\":null,\"layers\":null},\"modules\":[{\"name\":\"GoldA\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":3,\"high\":0,\"medium\":0,\"low\":3,\"byCategory\":{\"Performance\":0,\"Maintainability\":3,\"Security\":0,\"Architecture\":0},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldA\",\"element\":\"\",\"detail\":\"Module GoldA has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"FormatTotal\",\"detail\":\"'FormatTotal' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"SumCustomerOrders\",\"detail\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"}],\"warnings\":[],\"elapsedSeconds\":<N>,\"html\":null,\"json\":null}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-by-rule",
+      "args": ["check", "{a}", "--by-rule"],
+      "exit": 0,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods/a.oml\"],\"apps\":[]},\"modules\":[{\"name\":\"GoldA\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":3,\"high\":0,\"medium\":0,\"low\":3,\"byCategory\":{\"Performance\":0,\"Maintainability\":3,\"Security\":0,\"Architecture\":0},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"module\":\"GoldA\",\"element\":\"\",\"note\":\"Module GoldA has no description.\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"module\":\"GoldA\",\"element\":\"FormatTotal\",\"note\":\"'FormatTotal' action is never used in this module. Consider deleting it.\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"module\":\"GoldA\",\"element\":\"SumCustomerOrders\",\"note\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it.\"}],\"warnings\":[],\"elapsedSeconds\":<N>,\"read\":\"A finding's category, title, fix and aiMentorName are in rules[finding.rule] (a finding's own aiMentorName wins). Its detail: its own detail when it has one, else its note + \\\" \\\" + rules[rule].detail, else rules[rule].detail. --flat prints every field in every finding.\",\"rules\":{\"missing-description\":{\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"detail\":\"The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},\"unused-action\":{\"category\":\"Maintainability\",\"title\":\"Unused action\",\"detail\":\"Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"}}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-sql",
+      "args": ["check", "{sql}"],
+      "exit": 0,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods/sql.oml\"],\"apps\":[],\"team\":null,\"rules\":null,\"baseline\":null,\"layers\":null},\"modules\":[{\"name\":\"GoldSql\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":3,\"high\":0,\"medium\":0,\"low\":3,\"byCategory\":{\"Performance\":0,\"Maintainability\":3,\"Security\":0,\"Architecture\":0},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldSql\",\"element\":\"\",\"detail\":\"Module GoldSql has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldSql\",\"element\":\"SearchCustomers\",\"detail\":\"'SearchCustomers' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldSql\",\"element\":\"SummarizeCustomers\",\"detail\":\"'SummarizeCustomers' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"}],\"warnings\":[],\"elapsedSeconds\":<N>,\"html\":null,\"json\":null}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-json-report",
+      "args": ["check", "{a}", "--json", "{out}/check.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods/a.oml\"],\"apps\":[],\"team\":null,\"rules\":null,\"baseline\":null,\"layers\":null},\"modules\":[{\"name\":\"GoldA\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":3,\"high\":0,\"medium\":0,\"low\":3,\"byCategory\":{\"Performance\":0,\"Maintainability\":3,\"Security\":0,\"Architecture\":0},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldA\",\"element\":\"\",\"detail\":\"Module GoldA has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"FormatTotal\",\"detail\":\"'FormatTotal' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"SumCustomerOrders\",\"detail\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"}],\"warnings\":[],\"elapsedSeconds\":<N>,\"html\":null,\"json\":\"<JOB>\\\\out\\\\check.json\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-fail-on-low",
+      "args": ["check", "{a}", "--fail-on", "low"],
+      "exit": 1,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods/a.oml\"],\"apps\":[],\"team\":null,\"rules\":null,\"baseline\":null,\"layers\":null},\"modules\":[{\"name\":\"GoldA\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":3,\"high\":0,\"medium\":0,\"low\":3,\"byCategory\":{\"Performance\":0,\"Maintainability\":3,\"Security\":0,\"Architecture\":0},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldA\",\"element\":\"\",\"detail\":\"Module GoldA has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"FormatTotal\",\"detail\":\"'FormatTotal' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"SumCustomerOrders\",\"detail\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"}],\"warnings\":[],\"elapsedSeconds\":<N>,\"html\":null,\"json\":null}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-in-folder",
+      "args": ["check", "--in", "{mods}"],
+      "exit": 0,
+      "stdout": [
+        "{\"schema\":1,\"generatedAt\":\"<TIME>\",\"omlVersion\":\"<OML-VERSION>\",\"input\":{\"sources\":[\"<JOB>/mods\"],\"apps\":[],\"team\":null,\"rules\":null,\"baseline\":null,\"layers\":null},\"modules\":[{\"name\":\"GoldA\",\"application\":\"(no application)\",\"seconds\":<N>},{\"name\":\"GoldBlank\",\"application\":\"(no application)\",\"seconds\":<N>},{\"name\":\"GoldRest\",\"application\":\"(no application)\",\"seconds\":<N>},{\"name\":\"GoldSql\",\"application\":\"(no application)\",\"seconds\":<N>},{\"name\":\"GoldSvc\",\"application\":\"(no application)\",\"seconds\":<N>}],\"summary\":{\"findings\":12,\"high\":0,\"medium\":0,\"low\":12,\"byCategory\":{\"Performance\":0,\"Maintainability\":11,\"Security\":0,\"Architecture\":1},\"ignored\":0,\"skipped\":[]},\"findings\":[{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldA\",\"element\":\"\",\"detail\":\"Module GoldA has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldBlank\",\"element\":\"\",\"detail\":\"Module GoldBlank has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldRest\",\"element\":\"\",\"detail\":\"Module GoldRest has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldSql\",\"element\":\"\",\"detail\":\"Module GoldSql has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldSvc\",\"element\":\"\",\"detail\":\"Module GoldSvc has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"missing-description\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Public element without description\",\"module\":\"GoldSvc\",\"element\":\"AddItem\",\"detail\":\"ServiceAction AddItem has no description. The module, a public element or a parameter of a public action has no description. Consumers do not know what it does or what to pass.\",\"fix\":\"Write a short description: what it does, and what each parameter means.\",\"aiMentorName\":\"Missing descriptions on public element or parameter\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"FormatTotal\",\"detail\":\"'FormatTotal' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldA\",\"element\":\"SumCustomerOrders\",\"detail\":\"'SumCustomerOrders' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldRest\",\"element\":\"FetchForecast\",\"detail\":\"'FetchForecast' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldSql\",\"element\":\"SearchCustomers\",\"detail\":\"'SearchCustomers' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-action\",\"severity\":\"low\",\"category\":\"Maintainability\",\"title\":\"Unused action\",\"module\":\"GoldSql\",\"element\":\"SummarizeCustomers\",\"detail\":\"'SummarizeCustomers' action is never used in this module. Consider deleting it. Service Studio reports an action that is never used in this module.\",\"fix\":\"Delete it, or make it public (ask the user: rule 7).\",\"aiMentorName\":\"Unused Actions in Module\"},{\"rule\":\"unused-public\",\"severity\":\"low\",\"category\":\"Architecture\",\"title\":\"Public elements have no consumer in the input\",\"module\":\"GoldSvc\",\"element\":\"\",\"detail\":\"No other input module imports these elements: AddItem. Consumers outside the input may still use them.\",\"fix\":\"Check other applications before you make unused elements private.\",\"aiMentorName\":\"\"}],\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"],\"elapsedSeconds\":<N>,\"html\":null,\"json\":null}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-diff",
+      "args": ["check", "--diff", "{a}", "{a2}"],
+      "exit": 1,
+      "stdout": [
+        "{\"rules\":[{\"rule\":\"unused-action\",\"fixed\":0,\"introduced\":1,\"fixedFindings\":[],\"introducedFindings\":[{\"rule\":\"unused-action\",\"severity\":\"low\",\"module\":\"GoldA\",\"element\":\"MainFlow/Orders/LoadCaption\",\"title\":\"Unused action\",\"detail\":\"'LoadCaption' action is never used in Orders. Consider deleting it. Service Studio reports an action that is never used in this module.\"}]},{\"rule\":\"unused-query\",\"fixed\":0,\"introduced\":1,\"fixedFindings\":[],\"introducedFindings\":[{\"rule\":\"unused-query\",\"severity\":\"low\",\"module\":\"GoldA\",\"element\":\"MainFlow/Orders/LatestOrders\",\"title\":\"Unused aggregate or SQL query\",\"detail\":\"'LatestOrders' aggregate is never used in Orders. Consider deleting it. Service Studio reports an aggregate or SQL query whose result is never used. It still runs and reads the database.\"}]}],\"summary\":{\"fixed\":0,\"introduced\":2,\"unchanged\":3},\"before\":\"<JOB>\\\\mods\\\\a.oml\",\"after\":\"<JOB>\\\\mods\\\\a2.oml\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-init-rules",
+      "args": ["check", "--init-rules", "--out", "{out}/oml-rules.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"written\":\"<JOB>\\\\out\\\\oml-rules.json\",\"rules\":90}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

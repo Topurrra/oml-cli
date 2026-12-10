@@ -1,0 +1,43 @@
+{
+  "about": "Golden outputs of oml extension (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only extension. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "extension",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["extension", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml extension inspect <file.xif>\r\n",
+        "oml extension new <out.xif> --name <Name> [--spec <spec.json>]\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["extension"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml extension inspect <file.xif> | new <out.xif> --name <Name> [--spec <spec.json>]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-new",
+      "args": ["extension", "new", "{out}/gold.xif", "--name", "GoldExt"],
+      "exit": 0,
+      "stdout": [
+        "{\"saved\":true,\"created\":\"<JOB>\\\\out\\\\gold.xif\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-inspect",
+      "args": ["extension", "inspect", "{out}/gold.xif"],
+      "exit": 0,
+      "stdout": [
+        "{\"name\":\"GoldExt\",\"key\":\"<KEY>\",\"description\":\"\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

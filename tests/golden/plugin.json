@@ -1,0 +1,42 @@
+{
+  "about": "Golden outputs of oml plugin (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only plugin. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "plugin",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["plugin", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml plugin export --out <dir> [--name oml] [--skills <dir>] [--agents <dir>] [--helper-models a,b,c] [--claude-model <alias>] [--marketplace <dir>] [--force]   (oml as a plugin for GitHub Copilot and Claude Code: one folder with both layouts, the skill, team rules, four read-only helper agents and extras; refuses to overwrite without --force)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-verb",
+      "args": ["plugin"],
+      "exit": 2,
+      "stdout": [
+        "oml plugin export --out <dir> [--name oml] [--skills <dir>] [--agents <dir>] [--helper-models a,b,c] [--claude-model <alias>] [--marketplace <dir>] [--force]   (oml as a plugin for GitHub Copilot and Claude Code: one folder with both layouts, the skill, team rules, four read-only helper agents and extras; refuses to overwrite without --force)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-export-no-out",
+      "args": ["plugin", "export"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Usage: oml plugin export --out <dir> [--name oml] [--skills <dir>] [--agents <dir>] [--helper-models a,b,c] [--claude-model <alias>] [--marketplace <dir>] [--force]\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-export",
+      "args": ["plugin", "export", "--out", "{out}/plugin"],
+      "exit": 0,
+      "stdout": [
+        "{\"written\":\"<JOB>\\\\out\\\\plugin\",\"files\":[\".claude-plugin/plugin.json\",\".mcp.json\",\"agents/oml-codemode.md\",\"agents/oml-memory.md\",\"agents/oml-parser.md\",\"agents/oml-search.md\",\"com.github.copilot/agents/oml-codemode.agent.md\",\"com.github.copilot/agents/oml-memory.agent.md\",\"com.github.copilot/agents/oml-parser.agent.md\",\"com.github.copilot/agents/oml-search.agent.md\",\"mcp.json\",\"plugin.json\",\"skills/outsystems-oml/SKILL.md\",\"skills/outsystems-oml/recipes/README.md\",\"skills/outsystems-oml/recipes/aggregate-join-groupby.jsonc\",\"skills/outsystems-oml/recipes/aggregate-on-demand-detail.jsonc\",\"skills/outsystems-oml/recipes/attribute-position-reorder.jsonc\",\"skills/outsystems-oml/recipes/bdd-test-screen.jsonc\",\"skills/outsystems-oml/recipes/block-popup-event.jsonc\",\"skills/outsystems-oml/recipes/dropdown-from-static.jsonc\",\"skills/outsystems-oml/recipes/edit-existing-flow.jsonc\",\"skills/outsystems-oml/recipes/entity-with-crud.jsonc\",\"skills/outsystems-oml/recipes/expose-rest-api.jsonc\",\"skills/outsystems-oml/recipes/form-with-validation.jsonc\",\"skills/outsystems-oml/recipes/list-detail-screens.jsonc\",\"skills/outsystems-oml/recipes/list-search-paging.jsonc\",\"skills/outsystems-oml/recipes/loading-empty-error-states.jsonc\",\"skills/outsystems-oml/recipes/references-from-producer.jsonc\",\"skills/outsystems-oml/recipes/rest-client.jsonc\",\"skills/outsystems-oml/recipes/role-protected-screen.jsonc\",\"skills/outsystems-oml/recipes/send-email.jsonc\",\"skills/outsystems-oml/recipes/sql-query.jsonc\",\"skills/outsystems-oml/recipes/timer-role-site-property.jsonc\",\"skills/outsystems-oml/recipes/web-screen.jsonc\",\"skills/outsystems-oml/reference/architecture-rules.md\",\"skills/outsystems-oml/reference/best-practices.md\",\"skills/outsystems-oml/reference/commands.md\",\"skills/outsystems-oml/reference/data-rules.md\",\"skills/outsystems-oml/reference/dif.md\",\"skills/outsystems-oml/reference/golden-rules.md\",\"skills/outsystems-oml/reference/harnesses.md\",\"skills/outsystems-oml/reference/logic-rules.md\",\"skills/outsystems-oml/reference/memory.md\",\"skills/outsystems-oml/reference/model-api.md\",\"skills/outsystems-oml/reference/odc.md\",\"skills/outsystems-oml/reference/osui-patterns.md\",\"skills/outsystems-oml/reference/processes-timers-email.md\",\"skills/outsystems-oml/reference/rest.md\",\"skills/outsystems-oml/reference/security.md\",\"skills/outsystems-oml/reference/spec.md\",\"skills/outsystems-oml/reference/testing.md\",\"skills/outsystems-oml/reference/traditional-to-reactive.md\",\"skills/outsystems-oml/reference/troubleshooting.md\",\"skills/outsystems-oml/reference/ui-checklist.md\",\"skills/outsystems-oml/reference/ui-reactive.md\",\"skills/outsystems-oml/reference/warnings.md\",\"skills/outsystems-oml/rules.md\"],\"version\":\"<OML-VERSION>\",\"skills\":[\"outsystems-oml\"],\"agents\":[\"oml-parser\",\"oml-search\",\"oml-memory\",\"oml-codemode\"],\"next\":[\"oml must be on PATH on the machine that loads the plugin (oml version); the plugin starts `oml mcp`.\",\"Claude Code, one session without installing: claude --plugin-dir <JOB>\\\\out\\\\plugin\",\"GitHub Copilot CLI, straight from the folder: copilot plugin install <JOB>\\\\out\\\\plugin\",\"Check in Claude Code: claude plugin validate <JOB>\\\\out\\\\plugin   and in a session /mcp (plugin:oml:oml) and /agents. In Copilot: copilot plugin list.\"]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

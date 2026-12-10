@@ -1,0 +1,15 @@
+{
+  "about": "Golden outputs of oml skill (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only skill. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "skill",
+  "cases": [
+    {
+      "id": "bare",
+      "args": ["skill"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"oml skill refresh was replaced by: oml project refresh [--dir <project>] [--dry-run]\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

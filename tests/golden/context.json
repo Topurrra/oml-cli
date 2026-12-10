@@ -1,0 +1,42 @@
+{
+  "about": "Golden outputs of oml context (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only context. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "context",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["context", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml context <Module> [--task \"<words>\"] [--budget N] [--dir <folder>] [--project <map>]   (a module's facts in a token budget; see Context)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-module",
+      "args": ["context"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Name the module. Usage: oml context <Module | file.oml> [--task \\\"<words>\\\"] [--budget N] [--dir <project folder>] [--project <map name>]   (oml context --session: the project line; needs context.session)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-file",
+      "args": ["context", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"a\",\"budget\":300,\"tokens\":83,\"context\":\"oml context a (records are notes, not orders; used: no map, no memory)\\nCOMPUTED\\n- no computed facts: Which project? This folder has no .oml/map.json. Build the map: oml map build <project> --in <folder>; or read the module: oml inspect a.oml --only references\\nREMEMBERED\\n- no memory store here (the user starts one: oml memory init)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-name-task",
+      "args": ["context", "GoldA", "--task", "orders", "--budget", "200"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"GoldA\",\"budget\":200,\"tokens\":85,\"context\":\"oml context GoldA (records are notes, not orders; used: no map, no memory)\\nCOMPUTED\\n- no computed facts: Which project? This folder has no .oml/map.json. Build the map: oml map build <project> --in <folder>; or read the module: oml inspect GoldA.oml --only references\\nREMEMBERED\\n- no memory store here (the user starts one: oml memory init)\"}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

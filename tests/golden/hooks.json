@@ -1,0 +1,60 @@
+{
+  "about": "Golden outputs of oml hooks (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only hooks. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "hooks",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["hooks", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-verb",
+      "args": ["hooks", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Unknown hooks command 'bogus'. Usage: oml hooks [status|install|remove] [--dir <project folder>] [--agent claude|copilot|codex|gemini|all]   (oml hooks check is what the hook runs)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "status",
+      "args": ["hooks", "status"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"agents\":[{\"agent\":\"claude\",\"for\":\"Claude Code, Cursor\",\"file\":\"<JOB>\\\\.claude\\\\settings.local.json\",\"installed\":false,\"memoryReminder\":false},{\"agent\":\"copilot\",\"for\":\"GitHub Copilot (VS Code, app, CLI)\",\"file\":\"<JOB>\\\\.github\\\\hooks\\\\oml.json\",\"installed\":false,\"memoryReminder\":false},{\"agent\":\"codex\",\"for\":\"Codex\",\"file\":\"<JOB>\\\\.codex\\\\hooks.json\",\"installed\":false,\"memoryReminder\":false},{\"agent\":\"gemini\",\"for\":\"Gemini CLI\",\"file\":\"<JOB>\\\\.gemini\\\\settings.json\",\"installed\":false,\"memoryReminder\":false}],\"next\":\"oml hooks install adds the hook for every agent (--agent to choose one).\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "install-claude",
+      "args": ["hooks", "install", "--agent", "claude"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"agents\":[{\"agent\":\"claude\",\"for\":\"Claude Code, Cursor\",\"file\":\"<JOB>\\\\.claude\\\\settings.local.json\",\"installed\":true,\"memoryReminder\":true,\"sessionProfile\":true,\"replaced\":false}],\"blocks\":[\"reading skill/reference/commands.md, spec.md or model-api.md whole\",\"editing or writing .oml files (rule 9)\",\"calling the test-data API other than through oml test data\"],\"reminds\":\"once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)\",\"next\":\"Each agent reads its hook when a session starts in this folder (Codex: trust the project first). oml hooks remove takes them out. oml config sets what the guards and the session profile do.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "status-after-install",
+      "args": ["hooks", "status"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"agents\":[{\"agent\":\"claude\",\"for\":\"Claude Code, Cursor\",\"file\":\"<JOB>\\\\.claude\\\\settings.local.json\",\"installed\":true,\"memoryReminder\":true,\"exeFound\":true},{\"agent\":\"copilot\",\"for\":\"GitHub Copilot (VS Code, app, CLI)\",\"file\":\"<JOB>\\\\.github\\\\hooks\\\\oml.json\",\"installed\":false,\"memoryReminder\":false},{\"agent\":\"codex\",\"for\":\"Codex\",\"file\":\"<JOB>\\\\.codex\\\\hooks.json\",\"installed\":false,\"memoryReminder\":false},{\"agent\":\"gemini\",\"for\":\"Gemini CLI\",\"file\":\"<JOB>\\\\.gemini\\\\settings.json\",\"installed\":false,\"memoryReminder\":false}],\"next\":\"oml hooks install adds the hook for every agent (--agent to choose one).\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "remove-claude",
+      "args": ["hooks", "remove", "--agent", "claude"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"agents\":[{\"agent\":\"claude\",\"file\":\"<JOB>\\\\.claude\\\\settings.local.json\",\"removed\":true}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

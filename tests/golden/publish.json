@@ -1,0 +1,29 @@
+{
+  "about": "Golden outputs of oml publish (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only publish. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "publish",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["publish", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml publish <Module | file.oml> [--close]   (1-Click Publish through Service Studio)\r\n",
+        "oml publish --in <folder> --order <order.json>   (publish many modules in that order; stops at the first failure)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["publish"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml publish <Module | file.oml> [--close]   (1-Click Publish through Service Studio)\r\n",
+        "oml publish --in <folder> --order <order.json>   (publish many modules in that order; stops at the first failure)\r\n"
+      ]
+    }
+  ],
+  "skipped": [
+    { "what": "publish <Module>", "why": "needs a running Service Studio and an environment" }
+  ]
+}

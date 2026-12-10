@@ -1,0 +1,60 @@
+{
+  "about": "Golden outputs of oml agents (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only agents. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "agents",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["agents", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force] [--retired]   (the review agent per harness; edited files stay; --retired: the old lane agent files; tiers: cheap, mid)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-unknown-verb",
+      "args": ["agents", "bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"Unknown agents command 'bogus'. Usage: oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force] [--retired]   (tiers: cheap, mid)\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "status",
+      "args": ["agents", "status"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"version\":\"<OML-VERSION>\",\"agents\":[{\"agent\":\"claude\",\"for\":\"Claude Code\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".claude/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"copilot\",\"for\":\"GitHub Copilot (VS Code, app, CLI)\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".github/agents/oml-review.agent.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"codex\",\"for\":\"Codex\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".codex/agents/oml-review.toml\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"gemini\",\"for\":\"Gemini CLI\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".gemini/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"qwen\",\"for\":\"Qwen Code\",\"roles\":[{\"role\":\"oml-review\",\"file\":\".qwen/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"cursor\",\"for\":\"Cursor\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".cursor/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]}],\"stale\":0,\"edited\":0,\"next\":\"No agent files yet: oml agents install --agent claude|copilot|codex|gemini|qwen|cursor.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "install-claude",
+      "args": ["agents", "install", "--agent", "claude"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"written\":1,\"files\":[{\"agent\":\"claude\",\"role\":\"oml-review\",\"file\":\".claude/agents/oml-review.md\",\"result\":\"written\"}],\"warnings\":[\"Claude Code: tool lists are not a boundary; run oml hooks install --agent claude\"],\"notes\":[\"These files hold no machine path; commit them. A file you edit stays yours: oml agents install keeps it (--force replaces it), and a file without oml's marker is never touched.\",\"A model id is written only where it is verified (Claude Code: haiku); every other file, Copilot's included, runs on the session's model. Set one with oml config set agents.models.<harness>.<cheap|mid> \\\"<id>\\\" or --model <tier>=<id>.\"],\"next\":\"Start the harness in this folder. One agent does the work and loads oml-data, oml-logic or oml-ui as skills (oml doc <name>); oml-review reviews a merged result. oml agents status shows what is installed, oml agents remove takes the files out.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "status-after-install",
+      "args": ["agents", "status"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"version\":\"<OML-VERSION>\",\"agents\":[{\"agent\":\"claude\",\"for\":\"Claude Code\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".claude/agents/oml-review.md\",\"installed\":true,\"version\":\"<OML-VERSION>\",\"state\":\"current\"}]},{\"agent\":\"copilot\",\"for\":\"GitHub Copilot (VS Code, app, CLI)\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".github/agents/oml-review.agent.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"codex\",\"for\":\"Codex\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".codex/agents/oml-review.toml\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"gemini\",\"for\":\"Gemini CLI\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".gemini/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"qwen\",\"for\":\"Qwen Code\",\"roles\":[{\"role\":\"oml-review\",\"file\":\".qwen/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]},{\"agent\":\"cursor\",\"for\":\"Cursor\",\"hooks\":false,\"roles\":[{\"role\":\"oml-review\",\"file\":\".cursor/agents/oml-review.md\",\"installed\":false,\"state\":\"missing\"}]}],\"stale\":0,\"edited\":0}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "remove-claude",
+      "args": ["agents", "remove", "--agent", "claude"],
+      "exit": 0,
+      "stdout": [
+        "{\"folder\":\"<JOB>\",\"removed\":1,\"files\":[{\"agent\":\"claude\",\"role\":\"oml-review\",\"file\":\".claude/agents/oml-review.md\",\"result\":\"removed\"}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

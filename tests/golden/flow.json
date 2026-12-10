@@ -1,0 +1,33 @@
+{
+  "about": "Golden outputs of oml flow (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only flow. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "flow",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["flow", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml flow <module.oml> <Action>   (one flow as a graph: nodes, their positions and what they do, connectors; callers: oml map uses)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["flow"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml flow <module.oml> <Action>   (one flow as a graph: nodes, their positions and what they do, connectors; callers: oml map uses)\r\n"
+      ]
+    },
+    {
+      "id": "ok",
+      "args": ["flow", "{a}", "SumCustomerOrders"],
+      "exit": 0,
+      "stdout": [
+        "{\"element\":\"SumCustomerOrders\",\"kind\":\"UserAction\",\"nodes\":[{\"id\":\"Start\",\"name\":\"Start\",\"kind\":\"Start\",\"x\":3196,\"y\":800},{\"id\":\"GetOrders\",\"name\":\"GetOrders\",\"kind\":\"DataSet\",\"x\":3196,\"y\":2743,\"detail\":\"aggregate\"},{\"id\":\"Loop\",\"name\":\"Loop\",\"kind\":\"ForEach\",\"x\":3196,\"y\":4571,\"detail\":\"for each GetOrders.List\"},{\"id\":\"Add\",\"name\":\"Add\",\"kind\":\"Assign\",\"x\":5253,\"y\":4571,\"detail\":\"Sum = Sum + GetOrders.List.Current.Order.Total\"},{\"id\":\"SetCount\",\"name\":\"SetCount\",\"kind\":\"Assign\",\"x\":3196,\"y\":6400,\"detail\":\"Count = GetOrders.Count\"},{\"id\":\"End\",\"name\":\"End\",\"kind\":\"End\",\"x\":3196,\"y\":8229}],\"edges\":[{\"from\":\"Start\",\"to\":\"GetOrders\",\"kind\":\"Sequence\"},{\"from\":\"GetOrders\",\"to\":\"Loop\",\"kind\":\"Sequence\"},{\"from\":\"Loop\",\"to\":\"Add\",\"kind\":\"Cycle\"},{\"from\":\"Loop\",\"to\":\"SetCount\",\"kind\":\"Sequence\"},{\"from\":\"Add\",\"to\":\"Loop\",\"kind\":\"Sequence\"},{\"from\":\"SetCount\",\"to\":\"End\",\"kind\":\"Sequence\"}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

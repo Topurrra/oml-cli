@@ -1,0 +1,104 @@
+{
+  "about": "Golden outputs of oml inspect (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only inspect. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "inspect",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["inspect", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent,content,images,scripts,resources,themes,locales,translations,folders] [--history] [--changed-since <yyyy-mm-dd>]\r\n",
+        "oml inspect --in <folder> [--recursive] [--own] [--only ...]   (every .oml in the folder in one process: {modules:[{file,...}]}, a broken file gives an error entry)\r\n",
+        "oml inspect <module.oml> --stats [--own]   (how many of each element kind)\r\n",
+        "oml inspect --header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)\r\n",
+        "oml inspect --header --diff <a.oml> <b.oml>   (which header fields differ)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["inspect"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent,content,images,scripts,resources,themes,locales,translations,folders] [--history] [--changed-since <yyyy-mm-dd>]\r\n",
+        "oml inspect --in <folder> [--recursive] [--own] [--only ...]   (every .oml in the folder in one process: {modules:[{file,...}]}, a broken file gives an error entry)\r\n",
+        "oml inspect <module.oml> --stats [--own]   (how many of each element kind)\r\n",
+        "oml inspect --header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)\r\n",
+        "oml inspect --header --diff <a.oml> <b.oml>   (which header fields differ)\r\n"
+      ]
+    },
+    {
+      "id": "err-missing-file",
+      "args": ["inspect", "{mods}/nofile.oml"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"File not found: <JOB>\\\\mods\\\\nofile.oml\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-own",
+      "args": ["inspect", "{a}", "--own"],
+      "exit": 0,
+      "stdout": [
+        "{\"name\":\"GoldA\",\"module\":{\"key\":\"<KEY>\",\"javaScript\":\"\",\"isUserProvider\":false,\"isMultiTenant\":false,\"dbms\":\"All\",\"icon\":{\"size\":<N>},\"settings\":{\"useCookies\":true,\"usesCache\":false,\"useDefaultThemeExceptionHandler\":false,\"jQueryVersion\":\"JQuery183\",\"defaultTransition\":\"SlideFromRight\",\"webScreenRenderingMode\":\"HTML5\",\"mandatoryInput\":\"Required field!\",\"invalidText\":\"Text expected!\",\"invalidInteger\":\"Integer expected!\",\"invalidDecimal\":\"Decimal expected!\",\"invalidCurrency\":\"Currency expected!\",\"invalidDate\":\"Date expected!\",\"invalidTime\":\"Time expected!\",\"invalidDateTime\":\"DateTime expected!\",\"invalidEmail\":\"Email expected!\",\"invalidPhone\":\"Phone Number expected!\",\"invalidNumericPassword\":\"Numeric Password expected!\",\"upgradeComplete\":\"Your application has been updated to the latest version.\",\"upgradeFailed\":\"An error occurred while trying to update the app. If you want to retry the update, restart the app.\",\"upgradeFailedOnDataModel\":\"An error occurred while trying to update the app. If you want to retry the update, restart the app. If the problem persists you can reinstall, but all local data will be lost.\",\"upgradeFailedOnResources\":\"An error occurred while trying to update the app. If you want to retry the update, restart the app.\",\"upgradeRequired\":\"Your application needs to be updated. Tap here to update.\",\"upgradeRequiredWithDataLoss\":\"Your application needs to be updated. Unsaved data will be lost. Tap here to update.\"}},\"kind\":\"CrossDevice\",\"ui\":\"Reactive\",\"defaultScreen\":\"Orders\",\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":true}]},{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":2,\"mandatory\":false}]}],\"serverActions\":[{\"name\":\"CreateOrderFor\",\"public\":false,\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"},{\"name\":\"Total\",\"type\":\"Decimal\"}],\"outputs\":[{\"name\":\"OrderId\",\"type\":\"Order Identifier\"}]},{\"name\":\"SumCustomerOrders\",\"public\":false,\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"}],\"outputs\":[{\"name\":\"Sum\",\"type\":\"Decimal\"},{\"name\":\"Count\",\"type\":\"Integer\"}]}],\"clientActions\":[{\"name\":\"FormatTotal\",\"public\":false,\"inputs\":[{\"name\":\"Value\",\"type\":\"Decimal\"}],\"outputs\":[{\"name\":\"Label\",\"type\":\"Text\"}]}],\"screens\":[{\"flow\":\"MainFlow\",\"name\":\"Orders\",\"public\":false,\"inputs\":[\"CustomerId\"],\"roles\":[\"Registered\"]}],\"siteProperties\":[{\"name\":\"TenantId\",\"type\":\"Tenant Identifier\",\"multiTenant\":\"Inherited\",\"description\":\"Current Tenant identifier generated by the Platform.\"},{\"name\":\"TenantName\",\"type\":\"Text\",\"multiTenant\":\"Inherited\",\"description\":\"Current Tenant name used by Service Center to identify the tenant.\"}],\"exceptions\":[{\"name\":\"InvalidOrder\"}],\"uiFlows\":[{\"name\":\"MainFlow\",\"kind\":\"MobileFlow\"}],\"otherContent\":[{\"kind\":\"AnonymousStructure\",\"name\":\"Attachment Record\"},{\"kind\":\"AnonymousStructure\",\"name\":\"Customer Record\"},{\"kind\":\"AnonymousStructure\",\"name\":\"Order Record\"},{\"kind\":\"AnonymousStructure\",\"name\":\"User Record\"},{\"kind\":\"Structure\",\"name\":\"Attachment\"}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-only",
+      "args": ["inspect", "{a}", "--only", "entities,actions"],
+      "exit": 0,
+      "stdout": [
+        "{\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":true}]},{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":2,\"mandatory\":false}]}],\"serverActions\":[{\"name\":\"CreateOrderFor\",\"public\":false,\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"},{\"name\":\"Total\",\"type\":\"Decimal\"}],\"outputs\":[{\"name\":\"OrderId\",\"type\":\"Order Identifier\"}]},{\"name\":\"SumCustomerOrders\",\"public\":false,\"inputs\":[{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\"}],\"outputs\":[{\"name\":\"Sum\",\"type\":\"Decimal\"},{\"name\":\"Count\",\"type\":\"Integer\"}]}],\"clientActions\":[{\"name\":\"FormatTotal\",\"public\":false,\"inputs\":[{\"name\":\"Value\",\"type\":\"Decimal\"}],\"outputs\":[{\"name\":\"Label\",\"type\":\"Text\"}]}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-stats",
+      "args": ["inspect", "{a}", "--stats", "--own"],
+      "exit": 0,
+      "stdout": [
+        "{\"total\":260,\"byType\":{\"ParsedExpression\":52,\"GenericInputParameter\":19,\"Sequence\":15,\"GenericOutputParameter\":14,\"Assignment\":7,\"Assign\":6,\"ListType\":6,\"End\":5,\"EntityAttribute\":5,\"Start\":5,\"SystemException\":5,\"AnonymousStructure\":4,\"AnonymousStructureAttribute\":4,\"Text\":4,\"Argument\":3,\"EventHandler\":3,\"StructureAttribute\":3,\"UserRaisableSystemException\":3,\"AddSource\":2,\"CheckRole\":2,\"ClientScreenActionFlow\":2,\"CombineSources\":2,\"CreateEntity\":2,\"CreateOrUpdateEntity\":2,\"CustomPlaceholderWidget\":2,\"DataSource\":2,\"DeleteEntity\":2,\"Entity\":2,\"EntityIdentifierType\":2,\"ExecuteAction\":2,\"Expression\":2,\"Filter\":2,\"GenericType\":2,\"GetEntity\":2,\"GetEntityForUpdate\":2,\"If\":2,\"IfBranch\":2,\"LocalVariable\":2,\"SiteProperty\":2,\"SystemRole\":2,\"UpdateEntity\":2,\"UserAction\":2,\"AttributeSort\":1,\"BinaryData\":1,\"Boolean\":1,\"Button\":1,\"ClientActionFlow\":1,\"Container\":1,\"Currency\":1,\"Cycle\":1,\"DataSet\":1,\"Date\":1,\"DateTime\":1,\"Decimal\":1,\"Email\":1,\"EntityIdentifier\":1,\"EntityIdentifierGenericType\":1,\"False\":1,\"ForEach\":1,\"HeaderCell\":1,\"Input\":1,\"Integer\":1,\"LongInteger\":1,\"LongIntegerEntityIdentifier\":1,\"LongIntegerEntityIdentifierGenericType\":1,\"Object\":1,\"OnAfterFetch\":1,\"OnDestroy\":1,\"OnInitialize\":1,\"OnReady\":1,\"OnRender\":1,\"PhoneNumber\":1,\"PreviousScreen\":1,\"RaiseError\":1,\"RecordGenericType\":1,\"RecordListGenericType\":1,\"RowCell\":1,\"SerializableInputParameter\":1,\"SystemStructure\":1,\"TableRecords\":1,\"TextEntityIdentifier\":1,\"TextEntityIdentifierGenericType\":1,\"Time\":1,\"True\":1,\"UnknownList\":1,\"UnknownRecord\":1,\"UnknownRecordList\":1,\"UserException\":1,\"WebFlow\":1,\"WebScreen\":1,\"WebScreenDataSet\":1}}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-header",
+      "args": ["inspect", "--header", "{a}"],
+      "exit": 0,
+      "stdout": [
+        "{\"path\":\"<JOB>\\\\mods\\\\a.oml\",\"info\":{\"Format\":0,\"Name\":\"GoldA\",\"Description\":\"\",\"Version\":\"<SS-VERSION>\",\"LastUpgradeVersion\":\"<SS-VERSION>\",\"Key\":\"hf1wZYFyIESMEvYM1Wi9Gg\",\"ContentHash\":\"tSjznucr9iprcmxxcTmcZA\",\"GeneralHash\":\"M6x9pT2WIl6L6b3Z8Rmo_w\",\"Signature\":\"Nre0GuEFbD9n3VQBk5kM+uCCelo=\",\"ElementsOrderVersion\":\"J7pB0r6rRF5GhEoPIwOswg\",\"CompilationUnitsListVersion\":\"lKBuadjRq+J4uX2b_eYZ8w\",\"Valid\":true,\"NeedsRecover\":false,\"ESpaceType\":\"CrossDevice\",\"ProductId\":\"\",\"ProductName\":\"\",\"LastChangedBy\":\"\",\"LastModifiedUtc\":\"<TIME>\",\"IsTemplatesBundle\":false,\"ModelFeatures\":\"ModelFeature_CrossDeviceKind&elem;Reactive Web&elem;False,ModelFeature_OutSystems_Plugin_NRWidgets_MobileTableRecords&elem;Reactive Web - Table Widget&elem;False\",\"HasLuvUpgrade\":true,\"Note\":\"OML11\",\"Summary\":\"OML11 GoldA@<SS-VERSION> key=hf1wZYFyIESMEvYM1Wi9Gg\"},\"ui\":\"Reactive\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-header-option",
+      "args": ["inspect", "--header", "{a}", "--bogus"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"inspect --header does not take --bogus; it takes module files, --in <folder>, or --diff <a> <b>.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-header-diff",
+      "args": ["inspect", "--header", "--diff", "{a}", "{a2}"],
+      "exit": 0,
+      "stdout": [
+        "{\"a\":\"<JOB>\\\\mods\\\\a.oml\",\"b\":\"<JOB>\\\\mods\\\\a2.oml\",\"same\":false,\"differing\":[{\"field\":\"contentHash\",\"left\":\"tSjznucr9iprcmxxcTmcZA\",\"right\":\"0HgAOlZTBRcERqQn0+FW3w\"},{\"field\":\"generalHash\",\"left\":\"M6x9pT2WIl6L6b3Z8Rmo_w\",\"right\":\"gCKcZ4iNvb2dXjO634Sk5w\"},{\"field\":\"signature\",\"left\":\"Nre0GuEFbD9n3VQBk5kM+uCCelo=\",\"right\":\"7bfbpqKrHZHDJctkE1Sl4pIKT4A=\"},{\"field\":\"lastModifiedUtc\",\"left\":\"<TIME>\",\"right\":\"<TIME>\"}]}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-in-folder",
+      "args": ["inspect", "--in", "{mods}", "--own", "--only", "entities"],
+      "exit": 0,
+      "stdout": [
+        "{\"modules\":[{\"file\":\"a.oml\",\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":true}]},{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":2,\"mandatory\":false}]}]},{\"file\":\"a2.oml\",\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":true}]},{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"CustomerId\",\"type\":\"Customer Identifier\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":2,\"mandatory\":false}]}]},{\"file\":\"blank.oml\"},{\"file\":\"rest.oml\",\"entities\":[{\"name\":\"Order\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Total\",\"type\":\"Decimal\",\"length\":37,\"decimals\":8,\"mandatory\":false}]}]},{\"file\":\"sql.oml\",\"entities\":[{\"name\":\"Customer\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Name\",\"type\":\"Text\",\"length\":100,\"mandatory\":false}]}]},{\"file\":\"svc.oml\",\"entities\":[{\"name\":\"Item\",\"public\":false,\"attributes\":[{\"name\":\"Id\",\"type\":\"Long Integer\",\"mandatory\":true},{\"name\":\"Label\",\"type\":\"Text\",\"length\":50,\"mandatory\":false}]}]}]}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}

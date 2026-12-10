@@ -1,0 +1,42 @@
+{
+  "about": "Golden outputs of oml tidy (stdout, stderr, exit code, normalised). Check: pwsh tests/golden-check.ps1. Re-record on purpose: pwsh tests/golden-check.ps1 -Update -Only tidy. The normaliser rules are in the header of tests/golden-check.ps1.",
+  "command": "tidy",
+  "cases": [
+    {
+      "id": "help",
+      "args": ["tidy", "--help"],
+      "exit": 0,
+      "stdout": [
+        "oml tidy <module.oml> [<staged-out.oml>] [--flows <pattern>[,<pattern>...]]   (redraws whole flows, no spec file: apply with tidyFlows; no --flows: every flow; no staged path: in place)\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-no-args",
+      "args": ["tidy"],
+      "exit": 2,
+      "stdout": [],
+      "stderr": [
+        "oml tidy <module.oml> [<staged-out.oml>] [--flows <pattern>[,<pattern>...]]   (redraws whole flows, no spec file: apply with tidyFlows; no --flows: every flow; no staged path: in place)\r\n"
+      ]
+    },
+    {
+      "id": "ok",
+      "args": ["tidy", "{a}", "{out}/tidy.oml"],
+      "exit": 0,
+      "stdout": [
+        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy.oml --md <new .md> and show it; ask before oml install.\",\"tidied\":5,\"baselineErrors\":0}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-flows",
+      "args": ["tidy", "{a}", "{out}/tidy2.oml", "--flows", "SumCustomerOrders"],
+      "exit": 0,
+      "stdout": [
+        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy2.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy2.oml --md <new .md> and show it; ask before oml install.\",\"tidied\":1,\"baselineErrors\":0}\r\n"
+      ],
+      "stderr": []
+    }
+  ]
+}
