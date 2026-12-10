@@ -50,8 +50,6 @@ static class ReadStore
         return Convert.ToHexString(SHA256.HashData(stream)).ToLowerInvariant();
     }
 
-    // ---- writing ----
-
     // One element's describe answer and the names it is served under.
     internal sealed record Described(IReadOnlyList<string> Aliases, string Json);
 
@@ -132,10 +130,10 @@ static class ReadStore
                 if (string.Equals(stores[i].FullName, Path.GetFullPath(written), StringComparison.OrdinalIgnoreCase)) continue;
                 var length = stores[i].Length;
                 try { stores[i].Delete(); count--; total -= length; }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // in use: it stays and the next write retries
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // pruning is best effort; the store folder is a cache
     }
 
     // The store folder's files and bytes, for oml store status.
@@ -149,7 +147,7 @@ static class ReadStore
     internal static void Remove(string module)
     {
         foreach (var part in new[] { DescribePart, FindPart })
-            try { File.Delete(FileFor(module, part)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { File.Delete(FileFor(module, part)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a store that stays is rebuilt on the next read
     }
 
     // Adds describe answers to the module file's describe store: kept with the answers already there when that store was
@@ -167,8 +165,6 @@ static class ReadStore
             if (d.Aliases.Where(taken.Add).ToList() is { Count: > 0 } fresh) { all.Add(new Described(fresh, d.Json)); added = true; }
         if (added) Write(module, Producer(serviceStudioDir), stamp, moduleName, all, null);
     }
-
-    // ---- reading ----
 
     // A fresh store part, opened. Null when there is none, or it is stale or damaged.
     internal static Entry? Open(string module, string serviceStudioDir, string part)
@@ -308,8 +304,6 @@ static class ReadStore
             return found;
         }
     }
-
-    // ---- serving ----
 
     // The launcher's fast path, before a warm worker or Core: describe and find --text answered from fresh stores, the
     // output printed as Core's Emit prints it. Null: not this command, an option the store does not hold, or a module

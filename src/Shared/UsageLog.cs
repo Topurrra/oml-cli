@@ -7,7 +7,7 @@ using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Shared;
 
-// Local usage log, on by default since 1.15 (oml learn and memory recall learn from it): it writes
+// Local usage log, on by default (oml learn and memory recall learn from it): it writes
 // %LOCALAPPDATA%\oml-cli\usage.jsonl (Locations.UsageLog); usage.log off in the project configuration turns it off. At 20 MB
 // the file moves to usage.jsonl.1 (one older file is kept), so it never grows without end. One JSON line per command,
 // and per step inside `oml batch`:
@@ -179,7 +179,7 @@ static class UsageLog
         if (json is not JsonObject o) yield break;
         if (memoryRecall && exitCode == 0)
         {
-            var ids = new[] { "hits", "traps" }.SelectMany(k => o[k] as JsonArray ?? []).OfType<JsonObject>()
+            var ids = ((o["hits"] as JsonArray) ?? []).Concat((o["traps"] as JsonArray) ?? []).OfType<JsonObject>()
                 .Select(h => h["id"] is JsonValue v && v.TryGetValue<int>(out var id) ? id : -1).Where(id => id >= 0).Distinct().ToArray();
             if (ids.Length > 0) yield return ("recalled", new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()));
             if (ids.Length > 0 && ProjectFolder is { } folder) yield return ("proj", ProjectKey(folder));
@@ -266,7 +266,7 @@ static class UsageLog
         return message.Length <= MaxMessage ? message : message[..MaxMessage];
     }
 
-    // ---- reading the log (log summary, memory usefulness, oml learn) ----
+    // Reading the log: log summary, memory usefulness, oml learn.
 
     internal sealed record Row(int Line, DateTime Ts, string Cmd, int Exit, long Ms, string? Module, string? Error, bool InRun,
         string? Session, string[] Opts, int[] Recalled, string? Query, string? SpecKey, string? Topic)
@@ -275,7 +275,7 @@ static class UsageLog
         public string Group { get; set; } = "";
         // The project a memory recall ran in (hashed, see ProjectKey); null on older lines and on other commands.
         public string? Proj { get; init; }
-        // The oml version that wrote the line ("2.6.0"); null on lines written before 2.6.0 added it: those count as older.
+        // The oml version that wrote the line ("2.6.0"); null on older lines, which count as older than any version.
         public string? Version { get; init; }
     }
 

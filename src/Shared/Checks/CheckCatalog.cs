@@ -471,7 +471,7 @@ static class CheckInput
         return new(rules, ignores);
     }
 
-    static IEnumerable<JsonElement> Items(JsonElement root, string key, Func<string, CheckInputError> bad)
+    static List<JsonElement> Items(JsonElement root, string key, Func<string, CheckInputError> bad)
     {
         if (!root.TryGetProperty(key, out var value)) return [];
         if (value.ValueKind != JsonValueKind.Array) throw bad($"\"{key}\" must be an array.");

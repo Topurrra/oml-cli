@@ -43,8 +43,6 @@ public static class Expressions
         return parser.Run().Ok ? parser.Literal : null;
     }
 
-    // ---- lexer ----
-
     enum TokenKind { End, Ident, String, Int, Decimal, Date, Time, DateTime, Keyword, Op, Open, Close, OpenSquare, CloseSquare, OpenBrace, CloseBrace, Dot, Comma, Colon }
 
     readonly record struct Token(TokenKind Kind, string Text, int Start, int End)
@@ -234,7 +232,7 @@ public static class Expressions
         }
     }
 
-    // ---- parser (recursive descent, precedence climbing) ----
+    // The parser: recursive descent with precedence climbing.
 
     sealed class Parser
     {

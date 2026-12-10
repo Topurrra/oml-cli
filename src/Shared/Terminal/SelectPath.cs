@@ -74,8 +74,6 @@ internal static class SelectPath
     static string Error(string message) => JsonOutput.Serialize(new { error = message });
     static string Write(JsonNode? node) => node is null ? "null" : JsonOutput.Write(node.Parent is null ? node : node.DeepClone());
 
-    // ---- Parsing ----
-
     enum Kind { Name, Index, All, Filter, Pick }
 
     sealed record Segment(Kind Kind, int Start, string Name = "", int Index = 0, string[]? Names = null, string[]? Field = null, bool Negate = false, string Value = "");
@@ -216,8 +214,6 @@ internal static class SelectPath
         }
         return new Segment(Kind.Pick, start, Names: [.. names]);
     }
-
-    // ---- Evaluation ----
 
     // The value the path selects in a parsed output. A projection keeps its items in Items (Fresh: just made by [*] or a filter).
     sealed record State(JsonNode? Node, List<JsonNode?>? Items, bool Fresh);
