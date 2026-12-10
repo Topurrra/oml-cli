@@ -128,8 +128,6 @@ static class MemoryBench
 
     static string Cap(string s) => char.ToUpperInvariant(s[0]) + s[1..];
 
-    // ---- quality -------------------------------------------------------------------------------------------------
-
     // `oml memory bench --quality <fixture.json> [--details]`: recall quality on a fixed set of records and questions, in
     // memory (no store is written). The fixture holds "records" (module, kind, text, elements, why, tags) and "queries"
     // (q, expect = the 1-based record number that answers it, a list of them, or null when nothing does, and set = tune

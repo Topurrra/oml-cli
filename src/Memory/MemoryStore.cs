@@ -1,7 +1,4 @@
-using System.Globalization;
-using OmlCli.CodeHost;
 using OmlMemory.Adapters.OutSystems;
-using OmlMemory.Contradiction;
 using OmlMemory.Engine;
 using OmlMemory.Models;
 using OmlMemory.Security;
@@ -70,8 +67,6 @@ sealed class MemStore : IDisposable
     }
 
     static MemStore Track(MemStore s) { (opened ??= []).Add(s); return s; }
-
-    // ---- the file and the engine ---------------------------------------------------------------------------------
 
     MemoryWalStore? wal;
     OmlMemoryEngine? engine;
@@ -209,8 +204,6 @@ sealed class MemStore : IDisposable
         using (held) return body();
     }
 
-    // ---- the whole file, checked -----------------------------------------------------------------------------------
-
     public sealed record Problem(int Id, string What);
 
     (List<MemRecord> Records, List<Problem> Problems, int Total, long TailBytes)? scanned;
@@ -289,8 +282,6 @@ sealed class MemStore : IDisposable
         return state;
     }
 
-    // ---- records ---------------------------------------------------------------------------------------------------
-
     // The engine's record as oml's: module = scope, elements = entities. A retraction keeps its reason as its text (the engine
     // writes "retracted <id>" there and the reason in why; 2.2.2 stored the reason as the text).
     // The tombstone the engine's legacy import puts where memory.log lost a record.
@@ -330,8 +321,6 @@ sealed class MemStore : IDisposable
     };
 
     public static string Date(string ts) => ts.Length >= 10 ? ts[..10] : ts;
-
-    // ---- the search index ----------------------------------------------------------------------------------------
 
     // "ok" when the engine's index is there, else what the next command does about it.
     public string IndexState() => !Directory.Exists(IndexPath) || !File.Exists(Path.Combine(IndexPath, "sync.meta")) ? "missing: the next recall builds it" : "ok";

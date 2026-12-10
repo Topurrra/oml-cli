@@ -85,8 +85,6 @@ static partial class MemoryCommand
         return files.Count == 0 ? [] : Evidence.Load(files, since);
     }
 
-    // ---- status ----
-
     static int DreamStatus(MemStore store, ParsedOptions o)
     {
         var mark = ReadMark(store);
@@ -105,8 +103,6 @@ static partial class MemoryCommand
         });
         return 0;
     }
-
-    // ---- element names of modules ----
 
     // The module files that element names are checked against: --module (files, comma-separated), else <Name>.oml for each
     // module a record names, found in the project folder up to 3 levels deep (the shallowest, then by path). Repo-wide
@@ -209,8 +205,6 @@ static partial class MemoryCommand
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { /* what was read stands */ }
         return modules;
     }
-
-    // ---- prepare ----
 
     sealed record Pair(MemRecord Older, MemRecord Newer, string Relation);
 
@@ -394,8 +388,6 @@ static partial class MemoryCommand
         Then run: oml memory dream --import ops.json
 
         """.Replace("\r\n", "\n");
-
-    // ---- import ----
 
     static int DreamImport(MemStore store, string file, ModuleCheck modules)
     {
