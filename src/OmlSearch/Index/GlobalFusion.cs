@@ -1,5 +1,4 @@
 using OmlSearch.Models;
-using OmlSearch.Query;
 
 namespace OmlSearch.Index;
 
