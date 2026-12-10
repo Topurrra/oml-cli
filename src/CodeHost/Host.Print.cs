@@ -1,20 +1,11 @@
-using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCodeMode.Errors;
-using OmlCodeMode.Models;
-using OmlCodeMode.Policy;
-using OmlCodeMode.Runtime;
-using OmlCodeMode.Sandbox;
 
 namespace OmlCli.CodeHost;
 
 internal sealed partial class Host
 {
-    // -- what the caller sees: runtime.py _payload and select, cli.py _finish ----------------------------------------
-
+    // What the caller sees: runtime.py _payload and select, cli.py _finish.
     int Print(Record record, Options o, JsonNode? liveResult = null, JsonObject? liveStats = null)
     {
         var payload = o.Select.Count > 0 ? Select(record, o.Select, o.Full, liveResult) : Payload(record, o.Full, liveResult, liveStats);
@@ -41,77 +32,92 @@ internal sealed partial class Host
     {
         var payload = new JsonObject { ["status"] = view.Status, ["executionId"] = view.Id };
         var end = view.End ?? new JsonObject();
-        var budget = (long)Limit("max_result_chars");
         switch (view.Status)
         {
-            case "completed":
-            {
-                var omitted = end["result_omitted"] is JsonValue ro && ro.TryGetValue<bool>(out var om) && om;
-                var result = omitted && liveResult is not null ? liveResult : end["result"]?.DeepClone();
-                if (omitted && liveResult is null)
-                {
-                    payload["result"] = null;
-                    payload["resultOmitted"] = $"the result was {end["result_chars"]?.ToJsonString() ?? "0"} chars, too large to keep in the log";
-                }
-                else if (full || budget == 0) payload["result"] = result;
-                else
-                {
-                    var (shown, cut, total) = PyJson.BudgetResult(result, budget < 0 ? 0 : budget);
-                    payload["result"] = shown?.DeepClone();
-                    if (cut)
-                    {
-                        payload["resultTruncated"] = true;
-                        payload["resultChars"] = total;
-                        payload["resultShape"] = PyJson.ShapeOf(result);
-                        payload["hint"] = $"The result was cut to {Math.Max(0, budget)} chars; the whole value is kept. Read a part of it with: {Cmd("get", view.Id, "--select", "result.KEY")}    Next time return less: filter, slice or aggregate in the program.";
-                    }
-                }
-                if (end["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr) payload["resultIsRepr"] = true;
-                payload["verification"] = view.Verification;
-                break;
-            }
-            case "paused":
-                payload["pending"] = new JsonArray(view.Pending.Select(p => (JsonNode?)new JsonObject
-                {
-                    // Whole: the person approves exactly what runs (OmlCodeMode's own pending view cuts at 2,000 characters).
-                    ["seq"] = p["seq"]?.DeepClone(),
-                    ["tool"] = p["name"]?.DeepClone(),
-                    ["args"] = p["args"]?.DeepClone(),
-                    ["rule"] = p["rule"]?.DeepClone(),
-                }).ToArray());
-                payload["hint"] = $"Paused before a call that needs approval; nothing pending has run. A human approves with '{Cmd("approve", view.Id)}', or refuses with the same command and 'reject' in place of 'approve'. Fetch the outcome afterwards by passing this executionId instead of code.";
-                break;
-            case "rejected":
-                payload["error"] = new JsonObject
-                {
-                    ["type"] = "Rejected",
-                    ["message"] = "a human rejected this execution" + (PyJson.Str(end["reason"]) is { Length: > 0 } reason ? ": " + reason : ""),
-                    ["hint"] = "Calls that ran before the pause stay applied.",
-                };
-                break;
-            case "error":
-            {
-                payload["error"] = end["error"]?.DeepClone() ?? new JsonObject { ["type"] = "Error", ["message"] = "failed" };
-                var kept = end["vars"] as JsonObject ?? new JsonObject();
-                var omittedVars = end["vars_omitted"] as JsonArray ?? [];
-                if (kept.Count > 0 || omittedVars.Count > 0)
-                {
-                    var variables = new JsonObject();
-                    foreach (var (name, value) in kept.OrderBy(p => p.Key, StringComparer.Ordinal)) variables[name] = PyJson.ShapeOf(value, 2, 8);
-                    foreach (var item in omittedVars) if (item is JsonObject io) variables[PyJson.Str(io["name"]) ?? io["name"]?.ToJsonString() ?? ""] = $"not kept: {io["chars"]?.ToJsonString()} chars";
-                    payload["variables"] = variables;
-                    payload["hint"] = "The program's top-level variables at the failure were kept. Read one with: " + Cmd("get", view.Id, "--select", "variables.NAME");
-                }
-                var done = view.Calls.Values.Count(c => PyJson.Str(c["kind"]) == "tool" && PyJson.Str(c["state"]) == "applied");
-                if (done > 0 && PyJson.Str((end["error"] as JsonObject)?["type"]) != "Rejected")
-                    payload["hint"] = ((PyJson.Str(payload["hint"]) ?? "") + $" {done} tool call(s) completed before the failure. To continue without repeating them, fix the program and run it again with --reuse {view.Id}.").Trim();
-                break;
-            }
+            case "completed": AddCompleted(payload, view, end, full, liveResult); break;
+            case "paused": AddPending(payload, view); break;
+            case "rejected": AddRejected(payload, end); break;
+            case "error": AddFailure(payload, view, end); break;
             case "running":
                 payload["progress"] = Progress(view);
                 payload["hint"] = "Still running. Wait for it with: " + Cmd("wait", view.Id, "--timeout", "60") + "    To stop it, use cancel in place of wait.";
                 break;
         }
+        AddNotes(payload, view, end, liveStats);
+        return payload;
+    }
+
+    void AddCompleted(JsonObject payload, Record view, JsonObject end, bool full, JsonNode? liveResult)
+    {
+        var budget = (long)Limit("max_result_chars");
+        var omitted = end["result_omitted"] is JsonValue ro && ro.TryGetValue<bool>(out var om) && om;
+        var result = omitted && liveResult is not null ? liveResult : end["result"]?.DeepClone();
+        if (omitted && liveResult is null)
+        {
+            payload["result"] = null;
+            payload["resultOmitted"] = $"the result was {end["result_chars"]?.ToJsonString() ?? "0"} chars, too large to keep in the log";
+        }
+        else if (full || budget == 0) payload["result"] = result;
+        else
+        {
+            var (shown, cut, total) = PyJson.BudgetResult(result, budget < 0 ? 0 : budget);
+            payload["result"] = shown?.DeepClone();
+            if (cut)
+            {
+                payload["resultTruncated"] = true;
+                payload["resultChars"] = total;
+                payload["resultShape"] = PyJson.ShapeOf(result);
+                payload["hint"] = $"The result was cut to {Math.Max(0, budget)} chars; the whole value is kept. Read a part of it with: {Cmd("get", view.Id, "--select", "result.KEY")}    Next time return less: filter, slice or aggregate in the program.";
+            }
+        }
+        if (end["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr) payload["resultIsRepr"] = true;
+        payload["verification"] = view.Verification;
+    }
+
+    static void AddPending(JsonObject payload, Record view)
+    {
+        payload["pending"] = new JsonArray(view.Pending.Select(p => (JsonNode?)new JsonObject
+        {
+            // Whole: the person approves exactly what runs (OmlCodeMode's own pending view cuts at 2,000 characters).
+            ["seq"] = p["seq"]?.DeepClone(),
+            ["tool"] = p["name"]?.DeepClone(),
+            ["args"] = p["args"]?.DeepClone(),
+            ["rule"] = p["rule"]?.DeepClone(),
+        }).ToArray());
+        payload["hint"] = $"Paused before a call that needs approval; nothing pending has run. A human approves with '{Cmd("approve", view.Id)}', or refuses with the same command and 'reject' in place of 'approve'. Fetch the outcome afterwards by passing this executionId instead of code.";
+    }
+
+    static void AddRejected(JsonObject payload, JsonObject end)
+    {
+        payload["error"] = new JsonObject
+        {
+            ["type"] = "Rejected",
+            ["message"] = "a human rejected this execution" + (PyJson.Str(end["reason"]) is { Length: > 0 } reason ? ": " + reason : ""),
+            ["hint"] = "Calls that ran before the pause stay applied.",
+        };
+    }
+
+    static void AddFailure(JsonObject payload, Record view, JsonObject end)
+    {
+        payload["error"] = end["error"]?.DeepClone() ?? new JsonObject { ["type"] = "Error", ["message"] = "failed" };
+        var kept = end["vars"] as JsonObject ?? new JsonObject();
+        var omittedVars = end["vars_omitted"] as JsonArray ?? [];
+        if (kept.Count > 0 || omittedVars.Count > 0)
+        {
+            var variables = new JsonObject();
+            foreach (var (name, value) in kept.OrderBy(p => p.Key, StringComparer.Ordinal)) variables[name] = PyJson.ShapeOf(value, 2, 8);
+            foreach (var item in omittedVars) if (item is JsonObject io) variables[PyJson.Str(io["name"]) ?? io["name"]?.ToJsonString() ?? ""] = $"not kept: {io["chars"]?.ToJsonString()} chars";
+            payload["variables"] = variables;
+            payload["hint"] = "The program's top-level variables at the failure were kept. Read one with: " + Cmd("get", view.Id, "--select", "variables.NAME");
+        }
+        var done = view.Calls.Values.Count(c => PyJson.Str(c["kind"]) == "tool" && PyJson.Str(c["state"]) == "applied");
+        if (done > 0 && PyJson.Str((end["error"] as JsonObject)?["type"]) != "Rejected")
+            payload["hint"] = ((PyJson.Str(payload["hint"]) ?? "") + $" {done} tool call(s) completed before the failure. To continue without repeating them, fix the program and run it again with --reuse {view.Id}.").Trim();
+    }
+
+    // The warnings, standing approvals, logs and stats that every status carries.
+    void AddNotes(JsonObject payload, Record view, JsonObject end, JsonObject? liveStats)
+    {
         var warnings = (end["warnings"] as JsonArray ?? []).Select(w => w?.DeepClone()).ToList();
         if (view.PolicyChanged) warnings.Add("The policy changed between the start of this execution and its approval. Calls made after the approval were decided under the policy as it was then; a deny rule beats an approval.");
         if (warnings.Count > 0) payload["warnings"] = new JsonArray(warnings.ToArray());
@@ -130,7 +136,6 @@ internal sealed partial class Host
         if (PyJson.IsInteger(end["logs_dropped"], out var dropped) && dropped != 0) payload["logsDroppedChars"] = dropped;
         // The pass that just ran says its own stats (a pause has no end entry); get reads them from the end.
         if ((liveStats ?? end["stats"] as JsonObject) is { Count: > 0 } stats) payload["stats"] = stats.DeepClone();
-        return payload;
     }
 
     static JsonObject Progress(Record view)
@@ -163,7 +168,7 @@ internal sealed partial class Host
         if (select.Count == 1 && select[0].Contains(',') && view.Status != "running")
         {
             try { var one = SelectOne(view, select[0].Trim(), full, liveResult); if (one.ContainsKey("select")) return one; }
-            catch (HostError e) when (e.Type == "NotFound") { }
+            catch (HostError e) when (e.Type == "NotFound") { /* no such path as a whole: the comma separates several paths */ }
         }
         if (paths.Count == 1) return SelectOne(view, paths[0], full, liveResult);
         var values = new JsonObject();
