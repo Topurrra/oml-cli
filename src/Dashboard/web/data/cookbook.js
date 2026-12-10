@@ -1,4 +1,4 @@
-// Command cookbook: every oml command with a realistic example. Keep it in step with the usage text in src/Core/CliUsage.cs:
+// Command cookbook: every oml command with a realistic example. Keep it in step with the usage text in src/Shared/CliUsage.cs:
 // tests/dashboard-check.ps1 fails when a command of `oml --help` is missing here.
 export const cookbook = [
   { group: 'Start and check', items: [
