@@ -44,8 +44,12 @@ sealed partial class CdpEngine
             }
             try { await FramePaths(); } catch (Exception e) when (e is CdpException or QaFailure) { }
         }
-        while (!cancel.IsCancellationRequested && Alive)
-            if (recorded.TryTake(out var payload, 150)) return JsonElement.Parse(payload);
+        try
+        {
+            while (!cancel.IsCancellationRequested && Alive)
+                if (recorded.TryTake(out var payload, 150, cancel)) return JsonElement.Parse(payload);
+        }
+        catch (OperationCanceledException) { } // the caller stopped waiting: no click, as when the token is seen between polls
         return null;
     }
 

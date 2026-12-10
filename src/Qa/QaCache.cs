@@ -307,7 +307,9 @@ static class QaCache
         return problems;
     }
 
-    internal static string States(JsonObject a) => (a["frame"]?.GetValue<string>() is { } f ? $" (in frame {f})" : "") + string.Concat(new[] { "checked", "selected", "expanded", "pressed", "disabled" }.Where(k => a[k] is not null).Select(k => $" [{k}]"))
+    static readonly string[] StateKeys = ["checked", "selected", "expanded", "pressed", "disabled"];
+
+    internal static string States(JsonObject a) => (a["frame"]?.GetValue<string>() is { } f ? $" (in frame {f})" : "") + string.Concat(StateKeys.Where(k => a[k] is not null).Select(k => $" [{k}]"))
         + (a["value"]?.GetValue<string>() is { } v ? $" (value \"{v}\")" : "");
 
     public static async Task<JsonNode?> Snapshot(CdpEngine cdp) => JsonNode.Parse((await cdp.Anchors("data-testid")).GetRawText());

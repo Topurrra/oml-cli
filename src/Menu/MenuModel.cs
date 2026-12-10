@@ -144,10 +144,12 @@ internal static class MenuModel
             .Select(f => (Path.GetRelativePath(cwd, f), Safe(() => Directory.GetLastWriteTime(f), DateTime.MinValue)))
             .OrderByDescending(x => x.Item2).ThenBy(x => x.Item1, StringComparer.OrdinalIgnoreCase).ToList();
 
-    static IEnumerable<string> Bases(string cwd) => new[] { cwd }.Concat(new[] { "modules", "staged" }.Select(d => Path.Combine(cwd, d)).Where(Directory.Exists));
+    static readonly string[] BaseFolders = ["modules", "staged"];
+
+    static IEnumerable<string> Bases(string cwd) => new[] { cwd }.Concat(BaseFolders.Select(d => Path.Combine(cwd, d)).Where(Directory.Exists));
 
     // A folder that cannot be read lists nothing: never an exception on a person's screen.
-    static IEnumerable<string> Safe(Func<IEnumerable<string>> list)
+    static List<string> Safe(Func<IEnumerable<string>> list)
     {
         try { return list().ToList(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }

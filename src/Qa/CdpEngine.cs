@@ -370,7 +370,10 @@ sealed partial class CdpEngine : IQaEngine
         try
         {
             await Activate(at);
-            if (await Task.WhenAny(opened.Task, Task.Delay(Math.Max(1, waitMs))) != opened.Task)
+            using var delay = new CancellationTokenSource();
+            var first = await Task.WhenAny(opened.Task, Task.Delay(Math.Max(1, waitMs), delay.Token));
+            delay.Cancel();
+            if (first != opened.Task)
                 throw new QaFailure($"The control opened no file chooser within {waitMs} ms of the click. Target the file input itself (css:input[type=file], label:, testid:) or the control that opens the chooser.");
             Input();
             await Cdp.SendTo(session, "DOM.setFileInputFiles", new { files, backendNodeId = opened.Task.Result });

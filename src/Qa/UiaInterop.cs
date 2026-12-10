@@ -62,45 +62,46 @@ static class Uia
 [ComImport, Guid("30cbe57d-d9d0-452a-ab13-7ac5ac4825ee"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUIAutomation
 {
-    void _CompareElements();
-    void _CompareRuntimeIds();
-    void _GetRootElement();
+    // The Unused* members are vtable slots oml never calls. COM binds by declaration order, so they keep their place.
+    void UnusedCompareElements();
+    void UnusedCompareRuntimeIds();
+    void UnusedGetRootElement();
     IUIAutomationElement ElementFromHandle(IntPtr hwnd);
-    void _ElementFromPoint();
-    void _GetFocusedElement();
-    void _GetRootElementBuildCache();
-    void _ElementFromHandleBuildCache();
-    void _ElementFromPointBuildCache();
-    void _GetFocusedElementBuildCache();
-    void _CreateTreeWalker();
-    void _ControlViewWalker();
-    void _ContentViewWalker();
-    void _RawViewWalker();
-    void _RawViewCondition();
-    void _ControlViewCondition();
-    void _ContentViewCondition();
+    void UnusedElementFromPoint();
+    void UnusedGetFocusedElement();
+    void UnusedGetRootElementBuildCache();
+    void UnusedElementFromHandleBuildCache();
+    void UnusedElementFromPointBuildCache();
+    void UnusedGetFocusedElementBuildCache();
+    void UnusedCreateTreeWalker();
+    void UnusedControlViewWalker();
+    void UnusedContentViewWalker();
+    void UnusedRawViewWalker();
+    void UnusedRawViewCondition();
+    void UnusedControlViewCondition();
+    void UnusedContentViewCondition();
     IUIAutomationCacheRequest CreateCacheRequest();
     IUIAutomationCondition CreateTrueCondition();
-    void _CreateFalseCondition();
+    void UnusedCreateFalseCondition();
     IUIAutomationCondition CreatePropertyCondition(int propertyId, [MarshalAs(UnmanagedType.Struct)] object value);
-    void _CreatePropertyConditionEx();
-    void _CreateAndCondition();
-    void _CreateAndConditionFromArray();
-    void _CreateAndConditionFromNativeArray();
-    void _CreateOrCondition();
-    void _CreateOrConditionFromArray();
-    void _CreateOrConditionFromNativeArray();
-    void _CreateNotCondition();
-    void _AddAutomationEventHandler();
-    void _RemoveAutomationEventHandler();
+    void UnusedCreatePropertyConditionEx();
+    void UnusedCreateAndCondition();
+    void UnusedCreateAndConditionFromArray();
+    void UnusedCreateAndConditionFromNativeArray();
+    void UnusedCreateOrCondition();
+    void UnusedCreateOrConditionFromArray();
+    void UnusedCreateOrConditionFromNativeArray();
+    void UnusedCreateNotCondition();
+    void UnusedAddAutomationEventHandler();
+    void UnusedRemoveAutomationEventHandler();
     void AddPropertyChangedEventHandlerNativeArray(IUIAutomationElement element, int scope, IUIAutomationCacheRequest? request,
         IUIAutomationPropertyChangedEventHandler handler, [MarshalAs(UnmanagedType.LPArray)] int[] properties, int count);
-    void _AddPropertyChangedEventHandler();
-    void _RemovePropertyChangedEventHandler();
+    void UnusedAddPropertyChangedEventHandler();
+    void UnusedRemovePropertyChangedEventHandler();
     void AddStructureChangedEventHandler(IUIAutomationElement element, int scope, IUIAutomationCacheRequest? request, IUIAutomationStructureChangedEventHandler handler);
-    void _RemoveStructureChangedEventHandler();
-    void _AddFocusChangedEventHandler();
-    void _RemoveFocusChangedEventHandler();
+    void UnusedRemoveStructureChangedEventHandler();
+    void UnusedAddFocusChangedEventHandler();
+    void UnusedRemoveFocusChangedEventHandler();
     void RemoveAllEventHandlers();
 }
 
@@ -125,10 +126,10 @@ public interface IUIAutomationCacheRequest
 {
     void AddProperty(int propertyId);
     void AddPattern(int patternId);
-    void _Clone();
-    void _GetTreeScope();
+    void UnusedClone();
+    void UnusedGetTreeScope();
     void SetTreeScope(int scope);
-    void _GetTreeFilter();
+    void UnusedGetTreeFilter();
     void SetTreeFilter(IUIAutomationCondition filter);
 }
 
@@ -143,21 +144,21 @@ public interface IUIAutomationElementArray
 public interface IUIAutomationElement
 {
     void SetFocus();
-    void _GetRuntimeId();
+    void UnusedGetRuntimeId();
     IUIAutomationElement? FindFirst(int scope, IUIAutomationCondition condition);
     IUIAutomationElementArray? FindAll(int scope, IUIAutomationCondition condition);
-    void _FindFirstBuildCache();
-    void _FindAllBuildCache();
+    void UnusedFindFirstBuildCache();
+    void UnusedFindAllBuildCache();
     IUIAutomationElement BuildUpdatedCache(IUIAutomationCacheRequest request);
     [return: MarshalAs(UnmanagedType.Struct)] object? GetCurrentPropertyValue(int propertyId);
-    void _GetCurrentPropertyValueEx();
+    void UnusedGetCurrentPropertyValueEx();
     [return: MarshalAs(UnmanagedType.Struct)] object? GetCachedPropertyValue(int propertyId);
-    void _GetCachedPropertyValueEx();
-    void _GetCurrentPatternAs();
-    void _GetCachedPatternAs();
+    void UnusedGetCachedPropertyValueEx();
+    void UnusedGetCurrentPatternAs();
+    void UnusedGetCachedPatternAs();
     [return: MarshalAs(UnmanagedType.IUnknown)] object? GetCurrentPattern(int patternId);
-    void _GetCachedPattern();
-    void _GetCachedParent();
+    void UnusedGetCachedPattern();
+    void UnusedGetCachedParent();
     IUIAutomationElementArray? GetCachedChildren();
 }
 

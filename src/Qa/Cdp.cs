@@ -56,7 +56,9 @@ sealed class Cdp : IDisposable
         try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, stop.Token); }
         finally { sendLock.Release(); }
         var wait = Limit > 0 && !quiet ? Math.Min(timeoutMs, Limit) : timeoutMs;
-        var done = await Task.WhenAny(reply.Task, Task.Delay(wait));
+        using var delay = new CancellationTokenSource();
+        var done = await Task.WhenAny(reply.Task, Task.Delay(wait, delay.Token));
+        delay.Cancel();
         pending.TryRemove(id, out _);
         if (done != reply.Task)
         {

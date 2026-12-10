@@ -360,7 +360,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             {
                 if (hasUntil && (problem = await Holds(until)) is null) return "until";
                 if (clock.ElapsedMilliseconds > limit) throw new QaFailure($"handoff {what}: not done in {limit} ms ({problem ?? "Enter was not pressed"}).");
-                if (pressed.IsCompleted) await Task.Delay(500); else await Task.WhenAny(pressed, Task.Delay(500));
+                if (pressed.IsCompleted) await Task.Delay(500); else await Task.WhenAny(pressed, Task.Delay(500, stop.Token));
             }
         }
         finally { stop.Cancel(); }

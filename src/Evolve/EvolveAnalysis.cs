@@ -211,7 +211,7 @@ sealed class EvolveAnalysis
     static JsonObject StatsJson(Evidence.Stats s) => new() { ["count"] = s.Count, ["failureRate"] = s.FailureRate, ["medianTurns"] = Turns(s) };
 
     // Null when the command never passed: there is no number of turns to a pass.
-    static JsonNode? Turns(Evidence.Stats s) => s.MedianTurns == 0 ? null : JsonValue.Create(s.MedianTurns);
+    static JsonValue? Turns(Evidence.Stats s) => s.MedianTurns == 0 ? null : JsonValue.Create(s.MedianTurns);
 
     // ---- Markdown for people ----
 

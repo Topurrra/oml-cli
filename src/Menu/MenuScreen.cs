@@ -39,14 +39,14 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
     int Rows => Math.Max(8, size().Height - 1);
     static bool IsQuit(ConsoleKeyInfo k) => k.Key == ConsoleKey.C && (k.Modifiers & ConsoleModifiers.Control) != 0;
     static string Dim(string t) => TerminalColors.Paint(t, TerminalColors.Dim);
-    string Fit(string t, int n) => TerminalRender.Clip(t, Math.Max(1, n));
+    static string Fit(string t, int n) => TerminalRender.Clip(t, Math.Max(1, n));
     static string Pad(string t, int n) => t.Length >= n ? t : t + new string(' ', n - t.Length);
 
     // ---------------------------------------------------------------- drawing
 
     // Redraws this screen where it was: up to its first line, each line cleared and written, anything below erased.
     // caretRow puts the cursor on that line at column caretCol (a text input); null leaves it below the last line.
-    void Draw(IReadOnlyList<string> lines, int? caretRow = null, int caretCol = 0)
+    void Draw(List<string> lines, int? caretRow = null, int caretCol = 0)
     {
         var sb = new StringBuilder();
         if (up > 0) sb.Append(CultureInfo.InvariantCulture, $"\x1b[{up}A");
@@ -162,7 +162,7 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         }
     }
 
-    List<string> ListLines(string title, IReadOnlyList<Item> shown, PickState st, string hint, string status, bool statusBad, bool ticks)
+    List<string> ListLines(string title, List<Item> shown, PickState st, string hint, string status, bool statusBad, bool ticks)
     {
         var cols = Cols;
         var lines = new List<string> { TerminalColors.BoldText(Fit(title, cols)) };
