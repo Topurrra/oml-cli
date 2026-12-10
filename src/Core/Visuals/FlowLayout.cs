@@ -143,8 +143,6 @@ static partial class FlowLayout
                 yield return (target, link.GetType().Name);
     }
 
-    // ---------- steps ----------
-
     internal readonly record struct Steps(double Row, double Col, int HandlerGap)
     {
         public double R => Row * Grid;
@@ -207,8 +205,6 @@ static partial class FlowLayout
     // Whether y is half a step off the grid, as Studio's Start at 800 is.
     static bool HalfOff(int y) => Math.Abs(Math.Abs(y / Grid - Math.Floor(y / Grid)) - 0.5) * Grid <= 2;
 
-    // ---------- labels (as `oml flow` names a node; widths as the gallery's renderer measures them) ----------
-
     internal static string LabelOf(IFlowNode n) => Model.NameOf(n) is { Length: > 0 } name ? name : ElementPaths.Kind(n);
 
     static double TextWidth(string s, double size = 11)
@@ -269,8 +265,6 @@ static partial class FlowLayout
 
     static bool Hit((double x0, double y0, double x1, double y1) a, (double x0, double y0, double x1, double y1) b)
         => !(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0);
-
-    // ---------- whole-flow layout (new flows, tidyFlows) ----------
 
     // A flow's nodes in flow order: a walk from each Start, then each exception handler (by node key), following Edges in
     // their fixed order; then the nodes no walk reaches (comments too), by node key. The model lists a flow's nodes in
@@ -345,8 +339,6 @@ static partial class FlowLayout
         return 0;
     }
 
-    // ---------- an End per path where a shared End sits far away ----------
-
     // An End that several paths reach, placed two or more columns or three or more rows from one of them, draws a long
     // line across the flow; the owner's pick: "we can use more than 1 End node if needed". Each far path gets its own
     // End (the near ones keep the old End; when all are far, the nearest does). Only plain logic-flow Ends without a
@@ -390,8 +382,6 @@ static partial class FlowLayout
                 || Boxes(n, n.HorizontalPosition, n.VerticalPosition).Any(b => Hit(b, box)))
             || placed.Any(b => Hit(b, box));
     }
-
-    // ---------- new comments next to the node they annotate ----------
 
     // A comment the spec ties to a node (the node that follows it in the spec's flow list): comment key -> node key.
     // Filled by the builder while it builds, read once by the layout at the end of the apply.

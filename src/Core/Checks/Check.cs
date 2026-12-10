@@ -281,7 +281,7 @@ static class Check
             ["severity"] = x.Severity,
             ["options"] = new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
         });
-        // "allRules": true turns on every rule that is on in the catalog (the ones added after 2.2.2); a rule's own "enabled" still wins.
+        // "allRules": true turns on every rule that is on in the catalog; a rule's own "enabled" still wins.
         var document = new JsonObject { ["schema"] = 1, ["allRules"] = false, ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()), ["ignore"] = new JsonArray() };
         try { Write(path, document.ToJsonString(JsonOutput.EscapedIndented)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError(e.Message, 2); }

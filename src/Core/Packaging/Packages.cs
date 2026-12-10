@@ -39,8 +39,6 @@ static class Packages
         return use(solution.Applications.ToArray(), solution.Modules.Concat(solution.Applications.SelectMany(a => a.Modules)).GroupBy(m => m.Key.ToString()).Select(g => g.First()).ToArray());
     }
 
-    // ---- fast manifest path (no model) ----
-
     static bool IsPackage(string path) => Path.GetExtension(path).Equals(".oap", StringComparison.OrdinalIgnoreCase)
         || Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase);
 
@@ -114,8 +112,6 @@ static class Packages
         }
         return files.ToArray();
     }
-
-    // ---- app check ----
 
     internal static object Check(string path, List<string> options)
     {
