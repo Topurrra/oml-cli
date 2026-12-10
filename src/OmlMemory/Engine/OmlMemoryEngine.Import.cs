@@ -1,18 +1,13 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
 using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
-using OmlMemory.Security;
 using OmlMemory.Storage;
-using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
 
@@ -134,7 +129,8 @@ public sealed partial class OmlMemoryEngine
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch { /* ignore */ }
+                // Best-effort cleanup of our own temp file; the real error is already in flight.
+                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
         }
     }

@@ -74,7 +74,7 @@ internal sealed class RerankCache(AnalyzerMode mode)
     }
 
     /// <summary>The token ids of the text the index embeds for the record (see <see cref="Model2VecEmbedder.TokenizeIds"/>), kept on the entry.</summary>
-    public int[] TokenIds(Entry e, Model2VecEmbedder embedder)
+    public static int[] TokenIds(Entry e, Model2VecEmbedder embedder)
     {
         if (ReferenceEquals(e.TokenOwner, embedder) && e.TokenIds is { } have) return have;
         var buf = new int[Model2VecEmbedder.MaxEmbedTokens];

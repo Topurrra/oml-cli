@@ -34,7 +34,7 @@ public sealed partial class OmlMemoryEngine
         public int[] Terms = [];
     }
 
-    private RecordIds ClaimIdsOf(RecordAnalysis an, TokenIdTable table)
+    private static RecordIds ClaimIdsOf(RecordAnalysis an, TokenIdTable table)
     {
         var ids = an.Ids ??= new RecordIds();
         if (ids.ClaimGen == table.Generation) return ids;

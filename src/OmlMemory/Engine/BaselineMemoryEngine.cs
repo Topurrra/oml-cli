@@ -307,7 +307,6 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
         var wideTop = Math.Min(Math.Max(top * 3, top), 60);
         var res = index.Search(query, wideTop);
 
-        // Apply contradiction override deduplication (newer overrides older overlapping contradicting record)
         var kept = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>();
         foreach (var hit in res.Hits.OrderByDescending(static h => int.Parse(h.Document.Id[1..], System.Globalization.CultureInfo.InvariantCulture)))
         {
@@ -400,7 +399,6 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             throw new MemoryException($"Record {seq} not found or failed integrity verification.", 1);
         }
 
-        // Walk back to root, then walk forward following superseding links
         var root = seq;
         while (bySeq.TryGetValue(root, out var cur) && cur.Supersedes >= 0 && bySeq.ContainsKey(cur.Supersedes))
         {

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -10,11 +9,9 @@ using OmlMemory.Contradiction;
 using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
-using OmlMemory.Security;
 using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
-using OmlSearch.Text;
 
 namespace OmlMemory.Engine;
 
@@ -234,7 +231,6 @@ public sealed partial class OmlMemoryEngine
             if (rerank) ApplyRerank(scored, query, at, scope, kind, maxSeq, search);
             else ApplyChatLevers(scored, query, at, scope, kind);
 
-            // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates)
             var kept = ResolveOverrides(scored, query, at);
 
             var finalHits = kept
@@ -520,7 +516,7 @@ public sealed partial class OmlMemoryEngine
                             if (best.Record.Kind == MemoryKinds.Trap) trapWanted = false;
                         }
 
-                        // Ranked highest first, so the first score is the maximum (as Values.Max() was).
+                        // Ranked highest first, so the first score is the maximum.
                         var maxGraph = Math.Max(1e-9, graphScores[0].Score);
                         var bySeqIdx = new Dictionary<int, int>(scored.Count);
                         for (var si = 0; si < scored.Count; si++)

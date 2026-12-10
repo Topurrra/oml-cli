@@ -1,18 +1,14 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
-using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Security;
 using OmlMemory.Storage;
-using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
 
@@ -46,7 +42,8 @@ public sealed partial class OmlMemoryEngine
         }
         catch
         {
-            // Dispose must not throw
+            // Kept broad on purpose: any failure while flushing must not stop the handles below from closing, and
+            // Dispose must not throw. The WAL is the source of truth, so a missed snapshot or index flush is rebuilt.
         }
 
         CloseSnapHandle();
@@ -92,7 +89,7 @@ public sealed partial class OmlMemoryEngine
             }
             catch
             {
-                // a warm-up only
+                // Kept broad: an unhandled exception on this background thread would end the process, and a warm-up is optional.
             }
         })
         { IsBackground = true }.Start();
@@ -131,8 +128,7 @@ public sealed partial class OmlMemoryEngine
 
         if (okMeta)
         {
-            // Chain-head verification rationale (Item A):
-            // Each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively back to
+            // Chain-head verification: each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively back to
             // frame 0. An attacker who edits an earlier frame and recomputes every following hash alters
             // the final frame's hash (LastHash), while an un-rechained in-place edit changes the WAL
             // mtime (or fails full chain verification on scan). Reading ONLY the boundary frame at
@@ -153,7 +149,7 @@ public sealed partial class OmlMemoryEngine
                 }
             }
 
-            // Growth since the snapshot (item 45): the tail is scanned and the prefix trusted ONLY when the WAL's length
+            // Growth since the snapshot: the tail is scanned and the prefix trusted ONLY when the WAL's length
             // and mtime equal the seal this engine (or another engine, under the WAL lock) wrote after its last append,
             // i.e. the growth was ours. A same-size in-place edit of an earlier frame changes the mtime, so it fails
             // this test and falls through to the full verified scan below. The threat model is at WalSeal in MemoryWalStore.
@@ -248,7 +244,7 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    // Seal bookkeeping for this engine's own WAL writes (item 45). The engine only seals when the WAL is exactly the
+    // Seal bookkeeping for this engine's own WAL writes. The engine only seals when the WAL is exactly the
     // verified state it last knew: checked under the WAL lock just before it writes, so a file edited behind its back
     // is never sealed over.
     private long _trustLen = -1;
@@ -562,7 +558,7 @@ public sealed partial class OmlMemoryEngine
 
         var snap = new SnapshotState
         {
-            // The snapshot is stamped with the WAL state this engine VERIFIED or wrote itself (item 45), never with a
+            // The snapshot is stamped with the WAL state this engine VERIFIED or wrote itself, never with a
             // fresh stat: a WAL edited behind this engine's back must not be blessed by a snapshot written from
             // the older in-memory state. With no trusted stat the mtime is -1, which never matches, so the next open
             // scans the WAL in full.

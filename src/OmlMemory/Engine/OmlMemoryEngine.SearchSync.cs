@@ -1,16 +1,11 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
 using OmlMemory.Extraction;
-using OmlMemory.Graph;
 using OmlMemory.Models;
-using OmlMemory.Security;
 using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
@@ -201,7 +196,7 @@ public sealed partial class OmlMemoryEngine
     /// <summary>How this engine's search index analyzes text; memory's own matching (overlap, coverage, contradiction) follows it.</summary>
     private AnalyzerMode Mode => _options.SearchOptions.Analyzer;
 
-    private SearchOptions BuildSearchOptions(MemoryOptions options) =>
+    private static SearchOptions BuildSearchOptions(MemoryOptions options) =>
         options.SearchOptions with { Reranker = null };
 
     // The sync stamp names everything that changes what the persistent index holds, so a store indexed under other
@@ -221,8 +216,9 @@ public sealed partial class OmlMemoryEngine
             var model = lines.Length > 1 ? lines[1].Trim() : "";
             return (seq, model);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // An unreadable stamp means "unknown": the index is re-synced.
             return (-1, "");
         }
     }

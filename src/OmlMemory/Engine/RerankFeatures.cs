@@ -122,7 +122,7 @@ internal static class RerankFeatures
             for (var c = 0; c < n; c++)
             {
                 entries[c] = cache.Get(recs[c]);
-                if (useCache) tokenIds![c] = cache.TokenIds(entries[c], m2v!);
+                if (useCache) tokenIds![c] = RerankCache.TokenIds(entries[c], m2v!);
             }
         }
 

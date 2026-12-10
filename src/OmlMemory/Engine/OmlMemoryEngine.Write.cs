@@ -1,18 +1,13 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Numerics;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
-using OmlMemory.Security;
 using OmlMemory.Storage;
-using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
 
@@ -492,8 +487,8 @@ public sealed partial class OmlMemoryEngine
             else if (mine is not null && mySig is not null)
             {
                 // Two necessary conditions, cheapest first: a record whose signature is already made is tested on it
-                // (two ANDs) before the token count; otherwise the count-only early exits run first (as before the
-                // prefilter). The signature is made the second time a record passes them: it pays off only for a record
+                // (two ANDs) before the token count; otherwise the count-only early exits run first.
+                // The signature is made the second time a record passes them: it pays off only for a record
                 // that new texts are compared with again and again (chat turns in one scope), not for a one-off check.
                 var an = Analysis(r);
                 var tokens = an.ClaimTokens;
