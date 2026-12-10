@@ -140,7 +140,7 @@ static class PluginExport
             return Fail("oml's skill folder was not found next to oml (skill/SKILL.md).", 2);
         var ownName = SkillName(File.ReadAllText(Path.Combine(skillFolder, "SKILL.md"))) ?? "outsystems-oml";
         skillNames.Add(ownName);
-        // What the skill needs: SKILL.md, the rules, the conductor page, the references and the recipes. Not the agents' sources
+        // What the skill needs: SKILL.md, the rules, the domain skills, the references and the recipes. Not the agents' sources
         // (the plugin has its own agents), not the project's AGENTS.md, not the frontend skills (oml doc <name> prints them).
         foreach (var file in Directory.EnumerateFiles(skillFolder, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
         {

@@ -177,7 +177,7 @@ The `skill/` folder holds instructions, rules, recipes and references. Keep it a
 | Claude Code | Copy `skill/` to `%USERPROFILE%\.claude\skills\outsystems-oml\`, or put `@AGENTS.md` in the project's `CLAUDE.md`. |
 | Other agents | Give them `skill/AGENTS.md` or `skill/SKILL.md` as instructions. |
 
-The default load (`SKILL.md` and `rules.md`) is about 3.3k tokens. Optional: a strong model leads cheap worker agents with [skill/architect.md](skill/architect.md).
+The default load (`SKILL.md` and `rules.md`) is about 3k tokens. Per area, load a domain skill: `oml doc oml-data`, `oml-logic` or `oml-ui`.
 
 ### Fewer calls, fewer tokens
 
