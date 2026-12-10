@@ -636,7 +636,7 @@ internal static class PptParser
                         if (cleaned.Length > 0) inlines.Add(new Inline.Text(cleaned, runStyle));
                     }
                     runStyle = style;
-                    runText.Append(rune.ToString());
+                    runText.Append(rune);
                 }
 
                 int width = rune.Utf16SequenceLength;

@@ -137,7 +137,7 @@ internal sealed class Tex
             var folded = FoldAlnum(r);
             if (folded is { } f && f.Variant != Variant.Plain)
             {
-                if (pending is { } p && p.V == f.Variant) p.Run.Append(f.Base.ToString());
+                if (pending is { } p && p.V == f.Variant) p.Run.Append(f.Base);
                 else
                 {
                     Flush();
@@ -231,7 +231,7 @@ internal sealed class Tex
     private void AppendRune(Rune r)
     {
         if (r.Value <= 0xFFFF) _out.Append((char)r.Value);
-        else _out.Append(r.ToString());
+        else _out.Append(r);
     }
 
     /// Rust char::is_whitespace (the White_Space property); .NET also counts

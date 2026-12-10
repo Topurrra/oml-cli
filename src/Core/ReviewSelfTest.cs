@@ -65,12 +65,12 @@ static class ReviewSelfTest
                 IFlowNodeSignature Node(string name) => (IFlowNodeSignature)work.Nodes.Single(n => Model.NameOf(n) == name);
                 var (start, first, second, big) = (Node("Start"), Node("First"), Node("Second"), Node("Big"));
                 Set(start, "Target", second); Set(second, "Target", first); Set(first, "Target", big);
-                Reflect.Plan(m, big, "Condition", JsonDocument.Parse("\"Amount > 200\"").RootElement).apply();
+                Reflect.Plan(m, big, "Condition", JsonElement.Parse("\"Amount > 200\"")).apply();
                 ((IObjectSignature)ElementPaths.Resolve(m, "Work/Amount")).Delete();                                    // rule 3: a parameter
                 // A static record's value: it shares its key with the entity's attribute.
                 var record = ((System.Collections.IEnumerable)Reflect.Get(ElementPaths.Resolve(m, "Status"), "Records")!).Cast<object>().Single(r => Reflect.Get(r, "Identifier")?.ToString() == "Open");
                 var label = ((System.Collections.IEnumerable)Reflect.Get(record, "AttributeValues")!).Cast<object>().Single(v => Model.NameOf(Reflect.Get(v, "Attribute")!) == "Label");
-                Reflect.Plan(m, label, "Value", JsonDocument.Parse("\"\\\"Opened\\\"\"").RootElement).apply();
+                Reflect.Plan(m, label, "Value", JsonElement.Parse("\"\\\"Opened\\\"\"")).apply();
                 // Rule 4: a public block gets a new event, and its optional event becomes mandatory.
                 var card = ElementPaths.Resolve(m, "Card");
                 Set(((System.Collections.IEnumerable)Reflect.Get(card, "Events")!).Cast<object>().Single(), "IsMandatory", true);

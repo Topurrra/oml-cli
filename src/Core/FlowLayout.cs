@@ -1087,18 +1087,18 @@ static class FlowLayout
             if (ps.Count != 3 || ps.Any(p => cell[p] is null || fig.ContainsKey(p) || halfRow.ContainsKey(p))) return false;
             if (ps.Select(p => cell[p]!.Value.c).Distinct().Count() != 3) return false;
             var byCol = ps.ToDictionary(p => cell[p]!.Value.c);
-            if (byCol.Count != 3 || !byCol.ContainsKey(c) || !byCol.ContainsKey(c + 1) || !byCol.ContainsKey(c + 2)) return false;
+            if (byCol.Count != 3 || !byCol.TryGetValue(c, out var value) || !byCol.ContainsKey(c + 1) || !byCol.ContainsKey(c + 2)) return false;
             var m = cell[byCol[c + 1]]!.Value;
-            var row = Math.Max(m.r + 1, Math.Max(cell[byCol[c]]!.Value.r, cell[byCol[c + 2]]!.Value.r));
+            var row = Math.Max(m.r + 1, Math.Max(cell[value]!.Value.r, cell[byCol[c + 2]]!.Value.r));
             for (var rr = m.r + 1; rr <= row; rr++) if (occ.ContainsKey((c + 1, rr))) return false;
-            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            foreach (var p in new[] { value, byCol[c + 2] })
             {
                 var (pc, pr) = cell[p]!.Value;
                 if (pr == row) continue;
                 if (outs[p].Count != 1 || isIf[p] || isLoop[p] || preds[p].Any(q => cell[q] is not { } qc || qc.c != pc || qc.r >= pr)) return false;
                 if (occ.Keys.Any(k => k.c == pc && k.r > pr)) return false;
             }
-            foreach (var p in new[] { byCol[c], byCol[c + 2] })
+            foreach (var p in new[] { value, byCol[c + 2] })
             {
                 var at = cell[p]!.Value;
                 if (at.r == row) continue;

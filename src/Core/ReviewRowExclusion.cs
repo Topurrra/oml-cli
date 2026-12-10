@@ -98,7 +98,7 @@ static class ReviewRowExclusion
     {
         var result = new List<(string, string)>();
         var text = Squash(statement);
-        if (Regex.Matches(text, @"\bSELECT\b", RegexOptions.IgnoreCase).Count != 1 || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase)) return result;
+        if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase) != 1 || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase)) return result;
         var entities = LeftJoin.Matches(text).Select(m => m.Groups["e"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (entities.Count == 0) return result;
         var where = Regex.Matches(text, @"\bWHERE\b", RegexOptions.IgnoreCase);

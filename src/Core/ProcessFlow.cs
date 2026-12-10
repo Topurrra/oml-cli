@@ -147,9 +147,9 @@ partial class Builder
                         .SelectMany(k => Outgoing(from).Where(c => Outcome(c).Equals(OutcomeOf(k, name), StringComparison.OrdinalIgnoreCase)).Select(TargetOf))
                     : s.TryGetProperty("next", out var next) && Names(next).Contains(name, StringComparer.OrdinalIgnoreCase)
                         ? Elements(Reflect.Get(from, "Targets")) : [];
-                if (goes.FirstOrDefault(n => n is not null && IsKind(n, "end") && !nodes.Values.Contains(n)) is { } end) return end;
+                if (goes.FirstOrDefault(n => n is not null && IsKind(n, "end") && !nodes.ContainsValue(n)) is { } end) return end;
             }
-            return ProcessNodes(process).FirstOrDefault(n => IsKind(n, "end") && !nodes.Values.Contains(n));
+            return ProcessNodes(process).FirstOrDefault(n => IsKind(n, "end") && !nodes.ContainsValue(n));
         }
         foreach (var s in specs.OrderBy(IsEnd))   // Ends last: they are found from the nodes that go to them
         {

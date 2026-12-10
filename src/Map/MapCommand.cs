@@ -988,7 +988,7 @@ static partial class MapCommand
         var next = new List<string>();
         if (flow is not null) next.Add($"oml flow {FileOf(map, d.module)} {Quote(path)}");
         next.Add($"oml map brief --module {d.module}");
-        foreach (var target in Each(flow?.Flow["calls"]).Where(c => S(c["type"]) == "action" && !S(c["module"]).StartsWith("(")).Take(2))
+        foreach (var target in Each(flow?.Flow["calls"]).Where(c => S(c["type"]) == "action" && !S(c["module"]).StartsWith('(')).Take(2))
             next.Add($"oml map impact {S(target["module"])}.{S(target["target"])}");
         return Print(map, new JsonObject
         {

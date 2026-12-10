@@ -197,7 +197,7 @@ partial class Builder
                     {
                         // A Switch branch: the new node goes on that condition's connector.
                         var successor = outgoing[0].to;
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
+                        EditOne(JsonElement.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })), label);
                         Flow(owner, [node.Clone()], label, condition, "Target", successor);
                     }
                     else
@@ -205,7 +205,7 @@ partial class Builder
                         var connector = new[] { "next", "true", "false", "cycle", "otherwise" }.First(c => ConnectorProperty(c) == property);
                         var actionPath = ElementPaths.PathTo(m, owner) ?? throw new ModelError("the action holding the node has no exact path");
                         var fromPath = ElementPaths.PathTo(owner, from) ?? throw new ModelError("the node before it has no exact path; give it a unique name");
-                        EditOne(JsonDocument.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })).RootElement, label);
+                        EditOne(JsonElement.Parse(JsonSerializer.Serialize(new { op = "delete", element = ElementPaths.PathTo(m, target) ?? Required("element") })), label);
                         using var insert = JsonDocument.Parse($$"""{"op":"insertNodes","action":{{JsonSerializer.Serialize(actionPath)}},"after":{{JsonSerializer.Serialize(fromPath)}},"connector":"{{connector}}","flow":[{{node.GetRawText()}}]}""");
                         EditOne(insert.RootElement.Clone(), label);
                     }
@@ -455,7 +455,7 @@ partial class Builder
                         if (count != 1)
                             throw new ModelError($"{p.Name}: find matches {count} times in its text (it must match once); give a longer find, or set the whole value");
                         var replaced = current.Replace(wanted, replaceWith.GetString() ?? "");
-                        var root = JsonDocument.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [p.Name] = replaced })).RootElement.Clone();
+                        var root = JsonElement.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [p.Name] = replaced }));
                         p = root.EnumerateObject().First();
                     }
                     rules.Set(target, p.Name, p.Value);

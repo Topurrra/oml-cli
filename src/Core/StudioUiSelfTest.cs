@@ -22,7 +22,7 @@ static class StudioUiSelfTest
         Check(StudioTabs.Pick([T(0, "OUI"), T(5, "OUI")], "OUI").refusal is { } twin && twin.Contains("tab 0 \"OUI\"") && twin.Contains("tab 5 \"OUI\""), "two tabs with the label are named");
         Check(StudioTabs.CheckAfter("A", ["A", "B"], ["B"]) is null, "the module closed");
         Check(StudioTabs.CheckAfter("A", ["A", "B"], ["A", "B"])?.Contains("still open") == true, "the module stayed open");
-        Check(StudioTabs.CheckAfter("A", ["A", "B"], [])?.Contains("B") == true, "another module closed");
+        Check(StudioTabs.CheckAfter("A", ["A", "B"], [])?.Contains('B') == true, "another module closed");
         var scan = JsonNode.Parse("""{"windows":[{"window":9,"tabs":[{"index":0,"label":"OUI"},{"index":1,"label":null}]}]}""");
         Check(StudioTabs.Read(scan) is [{ Window: 9, Label: "OUI" }, { Index: 1, Label: null }], "scan result");
         // Service Studio with a window and no module tab: an empty list, not an error; no process or no window: an error naming which.

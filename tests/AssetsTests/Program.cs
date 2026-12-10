@@ -6,6 +6,8 @@ using System.Text;
 using SkiaSharp;
 using Svg.Skia;
 
+namespace AssetsTests;
+
 public static class Program
 {
     public static int Main(string[] args)
@@ -40,7 +42,7 @@ public static class AssetChecks
     static void P32(byte[] b, int p, uint n) => BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(p), n);
     static void P16(byte[] b, int p, int n) => BinaryPrimitives.WriteUInt16BigEndian(b.AsSpan(p), (ushort)n);
     static int Align(int n) => (n + 3) & ~3;
-    static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
+    static void Check(bool condition, string message) { if (!condition) throw new InvalidOperationException(message); }
     static uint Sum(byte[] b)
     {
         uint result = 0;
@@ -232,7 +234,7 @@ public static class AssetChecks
         else if (args[0] == "oldico") OldIcons(args[1]);
         else if (args[0] == "alphapng") AlphaPng(args[1], int.Parse(args[2]), int.Parse(args[3]), byte.Parse(args[4]));
         else if (args[0] == "hugeclaim") HugeClaim(args[1]);
-        else throw new Exception("Unknown asset test mode");
+        else throw new InvalidOperationException("Unknown asset test mode");
     }
 
     // A PNG decodes as is; an SVG is drawn at `scale` times its own size, or at the given pixel size.
@@ -240,10 +242,10 @@ public static class AssetChecks
     {
         if (!path.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
         {
-            var decoded = SKBitmap.Decode(path) ?? throw new Exception("Cannot decode " + path);
+            var decoded = SKBitmap.Decode(path) ?? throw new InvalidOperationException("Cannot decode " + path);
             using (decoded) return decoded.Copy(SKColorType.Rgba8888)!;
         }
-        using var svg = new SKSvg(); var picture = svg.Load(path) ?? throw new Exception("Svg.Skia cannot load " + path);
+        using var svg = new SKSvg(); var picture = svg.Load(path) ?? throw new InvalidOperationException("Svg.Skia cannot load " + path);
         var b = picture.CullRect;
         if (width == 0) { width = (int)Math.Ceiling(b.Width * scale); height = (int)Math.Ceiling(b.Height * scale); }
         var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);

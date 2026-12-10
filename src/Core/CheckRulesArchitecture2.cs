@@ -93,8 +93,8 @@ static partial class Architecture
         {
             index[v] = low[v] = index.Count; stack.Push(v); active.Add(v);
             foreach (var w in graph[v])
-                if (!index.ContainsKey(w)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
-                else if (active.Contains(w)) low[v] = Math.Min(low[v], index[w]);
+                if (!index.TryGetValue(w, out var value)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
+                else if (active.Contains(w)) low[v] = Math.Min(low[v], value);
             if (low[v] != index[v]) return;
             var group = new List<string>();
             string x;

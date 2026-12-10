@@ -114,12 +114,12 @@ namespace ServiceStudioBridge.Layout
                 var pos = 0; var prefix = "";
                 while (true) {
                     var room = LINE_MAX - prefix.Length;
-                    if (s.Length - pos <= room) { wrapped.Add(prefix + s.Substring(pos)); break; }
+                    if (s.Length - pos <= room) { wrapped.Add(string.Concat(prefix, s.AsSpan(pos))); break; }
                     var cut = -1;
                     for (var b = pos + room; b > pos && cut < 0; b--) if (s[b] == ' ' && b > mark && !quoted[b] && 2 * (b - pos) >= room) cut = b;
                     for (var b = pos + room; b > pos && cut < 0; b--) if (s[b] == ' ' && b > mark) cut = b;
                     for (var b = pos + room + 1; b < s.Length && cut < 0; b++) if (s[b] == ' ') cut = b;
-                    if (cut < 0) { wrapped.Add(prefix + s.Substring(pos)); break; }
+                    if (cut < 0) { wrapped.Add(string.Concat(prefix, s.AsSpan(pos))); break; }
                     wrapped.Add(prefix + s.Substring(pos, cut - pos).TrimEnd(' '));
                     pos = cut; while (pos < s.Length && s[pos] == ' ') pos++;
                     if (pos >= s.Length) break;
@@ -324,7 +324,7 @@ namespace ServiceStudioBridge.Layout
                 var body = code.Select(n => {
                     var cycle = n.Kind == NodeKind.ForEach && n.Targets.Count > 0 ? n.Targets[0] : null;
                     var next = n.Kind == NodeKind.ForEach && n.Targets.Count > 1 ? n.Targets[1] : null;
-                    return cycle != null && next != null && ix.ContainsKey(cycle) ? ix[cycle] : -1;
+                    return cycle != null && next != null && ix.TryGetValue(cycle, out var value) ? value : -1;
                 }).ToArray();
 
                 // 2. Roots, in placement order: Start, exception handlers (left to right),

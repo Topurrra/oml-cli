@@ -24,7 +24,7 @@ static class Locations
             var folders = ServiceStudioFolders;
             return folders.FirstOrDefault(f => File.Exists(Path.Combine(f, "OutSystems.Model.V1.dll")))
                 ?? folders.FirstOrDefault(f => File.Exists(Path.Combine(f, "ServiceStudio.exe")))
-                ?? folders.FirstOrDefault() ?? @"C:\Program Files\OutSystems\Service Studio 11\Service Studio";
+                ?? (folders is [var first, ..] ? first : @"C:\Program Files\OutSystems\Service Studio 11\Service Studio");
         }
     }
 

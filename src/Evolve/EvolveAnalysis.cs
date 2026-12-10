@@ -88,7 +88,7 @@ sealed class EvolveAnalysis
     // The retries grouped by command, failure message and option change, when the change repeats.
     public List<(string Cmd, string Message, string? Change, List<Evidence.Retry> Items)> RetryGroups() =>
         Retries.Where(r => r.Last.Error is not null).GroupBy(r => (r.Last.Cmd, r.Last.Error!, Evidence.Change(r.Added, r.Removed)))
-            .Where(g => g.Count() >= MinRetries || g.Key.Item3 is not null && g.Count() >= 1 && Repeated.Any(f => f.Cmd == g.Key.Cmd && f.Message == g.Key.Item2))
+            .Where(g => g.Count() >= MinRetries || g.Key.Item3 is not null && g.Any() && Repeated.Any(f => f.Cmd == g.Key.Cmd && f.Message == g.Key.Item2))
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key.Cmd, StringComparer.Ordinal)
             .Select(g => (g.Key.Cmd, g.Key.Item2, g.Key.Item3, g.ToList())).ToList();
 

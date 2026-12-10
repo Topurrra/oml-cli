@@ -13,17 +13,17 @@ public class NoOp : DispatchProxy
         typeof(DispatchProxy).GetMethod(nameof(Create), 2, Type.EmptyTypes)!
             .MakeGenericMethod(t, typeof(NoOp)).Invoke(null, null)!);
 
-    protected override object? Invoke(MethodInfo? method, object?[]? args)
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
-        if (method is null) return null;
-        if (method.Name == "DoWithContext" && args is { Length: > 1 })
+        if (targetMethod is null) return null;
+        if (targetMethod.Name == "DoWithContext" && args is { Length: > 1 })
             return args[1] switch
             {
                 Action a => Run(a),
                 Delegate f => f.DynamicInvoke(),
                 _ => null,
             };
-        var r = method.ReturnType;
+        var r = targetMethod.ReturnType;
         if (r == typeof(void)) return null;
         if (r.IsInterface && r != typeof(IDisposable) && !r.IsGenericType) return For(r);
         if (r.IsGenericType && r.GetGenericTypeDefinition() == typeof(IEnumerable<>))

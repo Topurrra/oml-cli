@@ -92,14 +92,14 @@ static class TestDataModule
             if (kind is null) throw new CliError($"--entity {text}: '{part}' is not Kind=Action. Kinds: {string.Join(", ", Kinds)}.", 2);
             named[kind] = part[(eq + 1)..];
         }
-        if (!named.ContainsKey("Delete")) throw new CliError($"--entity {text}: a Delete wrapper is required, so cleanup can remove what a test created.", 2);
+        if (!named.TryGetValue("Delete", out var value)) throw new CliError($"--entity {text}: a Delete wrapper is required, so cleanup can remove what a test created.", 2);
         if (!named.ContainsKey("Create") && !named.ContainsKey("CreateOrUpdate")) throw new CliError($"--entity {text}: name a Create or a CreateOrUpdate wrapper.", 2);
         var record = entity.Name;
         var id = entity.Name + " Identifier";
         string? Input(string kind, string type) => named.TryGetValue(kind, out var a) ? Param(m, a, "InputParameters", type, $"{a} ({kind}) has no input of type {type}.") : null;
         string? Output(string kind, string type) => named.TryGetValue(kind, out var a) ? Param(m, a, "OutputParameters", type, $"{a} ({kind}) has no output of type {type}, so the test cannot know what it created.") : null;
         var creator = named.ContainsKey("Create") ? "Create" : "CreateOrUpdate";
-        return new Wrappers(entity.Name, named.GetValueOrDefault("Create"), named.GetValueOrDefault("CreateOrUpdate"), named.GetValueOrDefault("Update"), named["Delete"], named.GetValueOrDefault("Get"),
+        return new Wrappers(entity.Name, named.GetValueOrDefault("Create"), named.GetValueOrDefault("CreateOrUpdate"), named.GetValueOrDefault("Update"), value, named.GetValueOrDefault("Get"),
             Input(creator, record)!, Output(creator, id), named.ContainsKey("Update") ? Input("Update", record) : named.ContainsKey("CreateOrUpdate") ? Input("CreateOrUpdate", record) : null,
             Input("Delete", id)!, Input("Get", id), Output("Get", record));
     }

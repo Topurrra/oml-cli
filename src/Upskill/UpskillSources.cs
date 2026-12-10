@@ -206,8 +206,8 @@ internal static class UpskillSources
                 var n = slash.Groups[1].Value; f.Slash[n] = f.Slash.GetValueOrDefault(n) + 1;
                 if (text.Length <= n.Length + 1) return;   // a bare "/clear" is no prompt
             }
-            var images = imageParts + Regex.Matches(text, @"\[Image #\d+\]").Count;
-            var pastes = Regex.Matches(text, @"\[Pasted text #\d+").Count;
+            var images = imageParts + Regex.Count(text, @"\[Image #\d+\]");
+            var pastes = Regex.Count(text, @"\[Pasted text #\d+");
             f.Prompts.Add(new UPrompt(ts, f.Harness, f.Session, text, images, pastes));
         }
         catch (RegexMatchTimeoutException) { f.Prompts.Add(new UPrompt(ts, f.Harness, f.Session, raw.Trim(), imageParts, 0)); }

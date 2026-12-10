@@ -181,7 +181,7 @@ partial class Builder(IESpace m, IModelServices services, List<string> created, 
         ?? throw new ModelError($"unknown node kind '{kind}' (see 'oml spec model-types \"OutSystems.Model.Logic.Nodes.I*Node\"'){SpecHelp.Hint(kind, NodeKinds())}");
 
     static IEnumerable<string> NodeKinds() => Reflect.Types(typeof(OutSystems.Model.Logic.Nodes.IActionNode).Assembly)
-        .Where(t => t.IsInterface && t.Namespace == "OutSystems.Model.Logic.Nodes" && t.Name.StartsWith("I") && t.Name.EndsWith("Node"))
+        .Where(t => t.IsInterface && t.Namespace == "OutSystems.Model.Logic.Nodes" && t.Name.StartsWith('I') && t.Name.EndsWith("Node"))
         .Select(t => char.ToLowerInvariant(t.Name[1]) + t.Name[2..^4]).Where(k => k.Length > 0).Append("triggerEvent").Distinct();
 
     // A node of this action by its path (ForEach[1], or Action/ForEach[1]): how a node without a name of its own is linked.

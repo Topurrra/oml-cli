@@ -47,7 +47,7 @@ static class QaLocator
     // The steps for the page and the attribute that holds the test id. Throws QaUsage with the grammar when the text is not one.
     public static (JsonArray Steps, string TestIdAttribute) Compile(string target, int? nth = null)
     {
-        var steps = target.TrimStart().StartsWith('{') ? FromJson(JsonDocument.Parse(target).RootElement, target) : FromText(target);
+        var steps = target.TrimStart().StartsWith('{') ? FromJson(JsonElement.Parse(target), target) : FromText(target);
         if (nth is { } n) steps.Add(new JsonObject { ["k"] = "nth", ["n"] = n, ["src"] = "nth:" + n });
         var attr = "data-testid";
         foreach (var s in steps.OfType<JsonObject>())

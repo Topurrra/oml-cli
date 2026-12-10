@@ -171,7 +171,7 @@ static class QaCommand
     internal static JsonElement ReadQaFile(string file)
     {
         if (!File.Exists(file)) throw new QaUsage($"No browser script at {file}.");
-        try { return JsonDocument.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }).RootElement; }
+        try { return JsonElement.Parse(File.ReadAllText(file), new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
         catch (JsonException e) { throw new QaUsage($"{file} is not valid JSON: {e.Message}"); }
     }
 
@@ -186,7 +186,7 @@ static class QaCommand
         {
             var text = args[2].TrimStart().StartsWith('{') ? args[2] : File.Exists(args[2]) ? File.ReadAllText(args[2])
                 : throw new QaUsage($"browser raw: {args[2]} is not a JSON object or a .json file.");
-            try { parameters = JsonDocument.Parse(text).RootElement.Clone(); }
+            try { parameters = JsonElement.Parse(text); }
             catch (JsonException e) { throw new QaUsage($"browser raw: the parameters are not valid JSON: {e.Message}"); }
             if (parameters.ValueKind != JsonValueKind.Object) throw new QaUsage("browser raw: the parameters are a JSON object, such as {\"expression\": \"document.title\"}.");
         }

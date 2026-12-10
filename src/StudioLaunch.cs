@@ -218,7 +218,7 @@ static partial class StudioLaunch
     static int? ParentId(IntPtr process)
     {
         var basic = new BasicInformation();
-        return NtQueryInformationProcess(process, 0, ref basic, Marshal.SizeOf<BasicInformation>(), out _) == 0 ? (int)basic.InheritedFromUniqueProcessId : null;
+        return NtQueryInformationProcess(process, 0, ref basic, Marshal.SizeOf<BasicInformation>(), out _) == 0 ? unchecked((int)basic.InheritedFromUniqueProcessId) : null;
     }
 
     // `earlier` was started before (or with) `later`.
@@ -250,7 +250,7 @@ static partial class StudioLaunch
 
     static string? CommandLine(IntPtr process)
     {
-        NtQueryInformationProcess(process, CommandLineInformation, IntPtr.Zero, 0, out var length);
+        _ = NtQueryInformationProcess(process, CommandLineInformation, IntPtr.Zero, 0, out var length);
         if (length <= 0 || length > 1 << 20) return null;
         var buffer = Marshal.AllocHGlobal(length);
         try

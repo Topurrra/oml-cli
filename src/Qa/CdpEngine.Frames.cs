@@ -188,7 +188,7 @@ sealed partial class CdpEngine
     static string N(double v) => v.ToString("R", CultureInfo.InvariantCulture);
     static string Src(JsonArray steps, int at) => steps[at - 1]?["src"]?.GetValue<string>() ?? "frame";
 
-    static JsonElement Element(JsonNode node) => JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+    static JsonElement Element(JsonNode node) => JsonElement.Parse(node.ToJsonString());
 
     static JsonElement Failed(string counts, string error) =>
         Element(new JsonObject { ["found"] = 0, ["how"] = "e2e", ["counts"] = counts, ["error"] = error });

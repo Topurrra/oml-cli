@@ -1734,9 +1734,9 @@ static partial class StudioBridge
         {
             if (!takesName && flags.Contains("--all") == options.ContainsKey("--app")) throw new BridgeError("pull takes a module name, --app <Name>[,<Name>...] or --all. " + Usage);
             if (flags.Contains("--no-prefix") && !flags.Contains("--all")) throw new BridgeError("--no-prefix goes with --all: it pulls every application although project.prefix is set. " + Usage);
-            if (!options.ContainsKey("--out")) throw new BridgeError((takesName ? "pull needs --out <file.oml>. " : "pull --app or --all needs --out <folder>. ") + Usage);
+            if (!options.TryGetValue("--out", out var value)) throw new BridgeError((takesName ? "pull needs --out <file.oml>. " : "pull --app or --all needs --out <folder>. ") + Usage);
             // Refused before any call to oml studio.
-            var isFile = options["--out"].EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
+            var isFile = value.EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
             if (takesName && !isFile) throw new BridgeError("--out must be an .oml file (pull --app or --all takes a folder).");
             if (!takesName && isFile) throw new BridgeError("With --app or --all, --out is a folder: each module goes to <folder>/<App>/<Module>.oml.");
             VersionArg(options.GetValueOrDefault("--version"), allowNumber: takesName);

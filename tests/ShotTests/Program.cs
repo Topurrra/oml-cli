@@ -4,7 +4,9 @@ using System.IO.Compression;
 using OmlCli;
 using OmlCli.Qa;
 
-// unit            the PNG reader and writer (every filter type, RGB and RGBA, refusals) and the pixel compare
+namespace ShotTests;
+
+// unit           the PNG reader and writer (every filter type, RGB and RGBA, refusals) and the pixel compare
 // decode <png>... PNGs a browser wrote (CDP): read, written again, read back the same
 // bench           the time to compare two 1440x900 screenshots (median of 5)
 public static class Program

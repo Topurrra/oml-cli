@@ -478,7 +478,7 @@ static class DocSearch
         // Exact names win: every spec key and every warning id, searched alone, gives an entry of that name first.
         foreach (var d in Corpus.Where(d => d.Kind is "warning" or "key" && !Glossary(d)))
             foreach (var n in d.Names)
-                if (Fresh.Ask(n, 1).Hits.FirstOrDefault()?.Document is not { } first || !first.Names.Contains(n, StringComparer.OrdinalIgnoreCase))
+                if (Fresh.Ask(n, 1).Hits is not [{ Document: { } first }, ..] || !first.Names.Contains(n, StringComparer.OrdinalIgnoreCase))
                     problems.Add($"'{n}' alone does not give an entry named {n} first");
         // Synonym words: a stem of 3 letters or less from a longer word meets unrelated words (logged -> log), and a
         // stop word is never searched.

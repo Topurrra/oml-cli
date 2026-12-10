@@ -106,7 +106,7 @@ static class TestScaffold
             flow,
             screens = screens.Select(s => new { screen = s.name, action = s.action, scenarios = s.scenarios }),
             framework = kit.Report,
-            todo = Regex.Matches(spec["screens"]!.ToJsonString(), "TODO").Count,
+            todo = Regex.Count(spec["screens"]!.ToJsonString(), "TODO"),
             notes,
             next = new[]
             {
