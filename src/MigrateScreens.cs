@@ -1,4 +1,4 @@
-// KEYS OF `oml export` READ HERE. Source of truth: src/Core/Export.cs (E, line numbers) and Describe.WidgetFacts (D). Check both sides against this table.
+// KEYS OF `oml export` READ HERE. Source of truth: src/Core/Specs/Export.cs (E, line numbers) and Describe.WidgetFacts (D). Check both sides against this table.
 // The compact JSON drops null, empty arrays and {} (JsonOutput.Prune): EVERY key may be absent, absent = null/empty. Values are TEXT (expressions as typed:
 // "\"x\"", True), a JSON boolean only where marked (bool).
 // element  kind Screen|Block|Email, name, flow, path, moduleKind Traditional|Mobile|Reactive, title (expr), subject (Email, expr), styleSheet, javaScript (expr),

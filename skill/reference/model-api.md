@@ -192,7 +192,7 @@ Both providers live in `OutSystems.Model.DependenciesProviders` in `ServiceStudi
 Use `Providers.Instance.Register<T>(provider, id)`.
 Use the default value of the `Providers.Get` parameter as the default id.
 A `DispatchProxy` can return no-op interface results and run `ITracer.DoWithContext` callbacks.
-See `src/Core/NoOp.cs` and `Model.Services`.
+See `src/Core/Models/NoOp.cs` and `Model.Services`.
 
 Initialize the V1 runtime:
 
@@ -744,7 +744,7 @@ Service Studio's `Runtime.LoadAssemblies` returns nothing headless.
 4. Use descriptors for plugin widgets. Even after registration, `CreateWidget<NRWidgets.IContainer>` fails.
 5. Use typed factories for built-ins: `IIfWidget`, `ITextWidget`, and `IMobileBlockInstanceWidget`.
 
-See `src/Core/Model.cs`.
+See `src/Core/Models/Model.cs`.
 
 `PluginProvider.Implementations` enumerates every registered descriptor.
 Known GUIDs for this generation, useful for authoring from scratch:
@@ -1062,15 +1062,15 @@ Unless stated otherwise, build-specific behavior below applies to Service Studio
 | File | Purpose |
 |---|---|
 | `src/Program.cs` | Runtime checks and load context that prefers Service Studio libraries. |
-| `src/Core/Model.cs` | Providers, runtime Init, type resolution, and validation helpers. |
-| `src/Core/SelfTest.cs` | Per-build compatibility probe and cached pass (the engine tests that need Service Studio: `tests/OmlCli.Tests/WithStudio`). |
-| `src/Core/NoOp.cs` | Generic no-op logger and tracer providers. |
-| `src/Core/Apply.cs` | Data phase, scratch save/reopen, logic phase, baseline comparison, staged save/reopen. |
-| `src/Core/Builder.cs` | Actions, nodes, connectors, arguments, aggregates, screens, blocks, widgets, and events. |
-| `src/Core/Reflect.cs` | Interface-first members, name-matched setters, and Refs lookup. |
-| `src/Core/Inspect.cs` | Module summary, census, and tree. |
-| `src/Core/Api.cs` | Installed API and widget discovery. |
-| `src/Core/Cli.cs` | Commands, staged paths, and installation with backup/restore. |
+| `src/Core/Models/Model.cs` | Providers, runtime Init, type resolution, and validation helpers. |
+| `src/Core/Commands/SelfTest.cs` | Per-build compatibility probe and cached pass (the engine tests that need Service Studio: `tests/OmlCli.Tests/WithStudio`). |
+| `src/Core/Models/NoOp.cs` | Generic no-op logger and tracer providers. |
+| `src/Core/Specs/Apply.cs` | Data phase, scratch save/reopen, logic phase, baseline comparison, staged save/reopen. |
+| `src/Core/Authoring/Builder.cs` | Actions, nodes, connectors, arguments, aggregates, screens, blocks, widgets, and events. |
+| `src/Core/Models/Reflect.cs` | Interface-first members, name-matched setters, and Refs lookup. |
+| `src/Core/Inspection/Inspect.cs` | Module summary, census, and tree. |
+| `src/Core/Inspection/Api.cs` | Installed API and widget discovery. |
+| `src/Core/Commands/Cli.cs` | Commands, staged paths, and installation with backup/restore. |
 
 Extend this host for new spec shapes. Reuse its bootstrap and build checks.
 

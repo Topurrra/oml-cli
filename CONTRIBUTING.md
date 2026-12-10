@@ -156,7 +156,7 @@ The `web/` folder:
 
 Keep every file under 400 lines. Embedded files must be plain ASCII (`encoding-check`). A new subfolder needs its own `EmbeddedResource` line in `src/OmlCli.csproj`.
 
-How a command runs: `Oml(...)` queues it on one worker thread. Launcher commands (`doctor`, `spec`, `font`, `log`) run with `Console.Out` captured; model commands go through `Cli.Capture` in Core (`src/Core/Commands.Run.cs`), which is `oml batch`'s step runner with modules kept open between calls. Core refuses any command that is not on its `DashboardAllowed` list, as a second lock behind the API.
+How a command runs: `Oml(...)` queues it on one worker thread. Launcher commands (`doctor`, `spec`, `font`, `log`) run with `Console.Out` captured; model commands go through `Cli.Capture` in Core (`src/Core/Commands/Commands.Run.cs`), which is `oml batch`'s step runner with modules kept open between calls. Core refuses any command that is not on its `DashboardAllowed` list, as a second lock behind the API.
 
 To add a page:
 
@@ -217,7 +217,7 @@ $f = 'docs\architecture-demo.html'
 (Get-Content -Raw $f).Replace('<header><div class="mark"', '<header><a href="index.html" style="color:inherit;text-underline-offset:3px">Back to oml</a><div class="mark"') | Set-Content -NoNewline -Encoding utf8 $f
 ```
 
-The page and `src/Core/ArchitectureLayout.cs` run the same layout algorithm, one in JavaScript and one in C#. Change them together: `tests/architecture-page-check.ps1` compares their edge crossings for the sample and for a generated 100-module sample. `tests/architecture-baseline.json` stores the crossings the sample and the generated 100-module and 300-module portfolios (`tests/architecture-synthetic.ps1`) may not exceed; if a change lowers them, lower the baseline by hand.
+The page and `src/Core/Checks/ArchitectureLayout.cs` run the same layout algorithm, one in JavaScript and one in C#. Change them together: `tests/architecture-page-check.ps1` compares their edge crossings for the sample and for a generated 100-module sample. `tests/architecture-baseline.json` stores the crossings the sample and the generated 100-module and 300-module portfolios (`tests/architecture-synthetic.ps1`) may not exceed; if a change lowers them, lower the baseline by hand.
 
 GitHub Pages serves `docs/` from `main`. Configure Settings → Pages → Deploy from a branch → main, /docs.
 
@@ -228,7 +228,18 @@ GitHub Pages serves `docs/` from `main`. Configure Settings → Pages → Deploy
 | `src/` | C# launcher, project files, and shared version settings. |
 | `src/Dashboard/` | `oml dashboard`: the local web server, its API and the embedded page (`web/`). |
 | `src/Memory/` | `oml memory` (launcher only): `MemoryFormat.cs` (the 850-byte record and the hash chain), `MemoryStore.cs` (log, lock, repair, the `memory.idx` cache), `MemorySecrets.cs` (contradictions: the engine's LexicalContradictionDetector), `MemoryCommand.cs`, `MemoryBench.cs`. |
-| `src/Core/` | Typed model host, spec builders, inspection, validation, architecture, self-test, and CLI commands. |
+| `src/Core/` | `OmlCli.Core.dll`: everything that touches Service Studio's model. A folder is a namespace (`OmlCli.Core.<Folder>`); `OmlCli.Core.Models` is a global using. |
+| `src/Core/Commands/` | `Cli` (the dispatch table and the `Commands.*.cs` handlers), the entry point the launcher calls (`CoreEntry`), the self-test, the crash test, `--timings` and the warm-worker side. |
+| `src/Core/Models/` | Loading and reading a model: `Model`, `Reflect`, element paths, history, module header and settings, name clashes, the platform guard. |
+| `src/Core/Inspection/` | Read-only commands: `inspect`, `describe`, `find`, `query`, the module search and the read store, the map build, the model API list, flow graphs. |
+| `src/Core/Authoring/` | `Builder`, one partial class over many files: data, logic, flows, screens, REST, SQL, emails, tests. A partial class stays in one folder, so these files cannot be split by topic. |
+| `src/Core/Specs/` | Spec in and out: `Apply`, `Export`, edits helpers, templates and scaffolding, content, references, static entities, test scaffolds. |
+| `src/Core/Checks/` | `oml check`: the rules, production rules, the architecture view and the pages (`check-template.html`, `architecture-template.html`). |
+| `src/Core/Reviews/` | `oml review`: change list, packet, report and `review-template.html`. |
+| `src/Core/StudioLink/` | The Core side of Service Studio: tabs, push, compare, guards, tool errors. |
+| `src/Core/Packaging/` | Packages and their manifest, publish order and batch, OpenAPI. |
+| `src/Core/Visuals/` | Flow layout, image assets, tracing and SVG. |
+| `src/Shared/` | `OmlCli.Shared.dll`, used by the launcher and Core: output, locations, usage text; one namespace per folder (`Checks`, `Search`, `Studio`, `Terminal`). |
 | `tests/` | JSON fixtures, and PowerShell regression checks. |
 | `skill/` | The agent skill: `SKILL.md` (on demand), `AGENTS.md` (always-on instructions for any agent; keep its rules and its "Writing to the user" block the same as `rules.md` and `SKILL.md`, `doc-check` compares them), `rules.md`, `recipes/`, and `reference/`. |
 | `docs/` | The website, served by GitHub Pages. |
