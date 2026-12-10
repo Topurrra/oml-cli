@@ -54,7 +54,7 @@ Three variants by default; five only when asked. Write down a name and an axis p
 
 ## 4. Build the previews into the real page
 
-Ask for the DEV URL of the screen that will hold the piece (or the closest existing screen). Each variant is a CSS file and, when the structure changes, an HTML file for the widget that holds the piece. Use the real widget names and real content: app-shaped text, plausible names and the number of items the screen really carries. Lorem ipsum and three rows make every structure look good.
+Take the DEV URL of the screen that will hold the piece (or the closest existing screen) from the request or `testing.devUrl` (`oml config`). Each variant is a CSS file and, when the structure changes, an HTML file for the widget that holds the piece. Use the real widget names and real content: app-shaped text, plausible names and the number of items the screen really carries. Lorem ipsum and three rows make every structure look good.
 
 For each variant, one screenshot:
 

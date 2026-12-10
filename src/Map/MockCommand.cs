@@ -212,7 +212,7 @@ static class MockCommand
             project = map.Project, folder = outDir, methods = methods.Count, personas = personasOut, files = written.Count,
             linked = groupsUsed.Select(g => new { group = g.Key, usedBy = g.Value.Distinct().ToArray() }).ToArray(),
             personasFile = personasFile ?? Path.Combine(outDir, "personas.json"),
-            hint = personasFile is null ? $"Linked values are synthetic. To use real test data, copy {Path.Combine(outDir, "personas.json")}, put the dev test values in it (ask the user), and run again with --personas <file>." : null,
+            hint = personasFile is null ? $"Linked values are synthetic. To use real test data, copy {Path.Combine(outDir, "personas.json")}, put the dev test values in it, and run again with --personas <file>." : null,
         });
         return 0;
     }

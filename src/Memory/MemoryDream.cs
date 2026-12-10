@@ -361,7 +361,7 @@ static partial class MemoryCommand
         2. Elements that no longer exist: retract the record, or supersede it with the new name if the packet or the user gives it. Never guess a name.
         3. Failures that repeat: add the suggested trap when the cause is clear. A trap that still repeats: supersede it with a clearer fix.
         4. Records that did not help: retract one only when it is wrong or useless.
-        5. Near-duplicates: keep one (supersede the newest with the merged text, retract the others). Contradictions: keep the true one and retract the other. If you cannot tell which is true, leave both and ask the user.
+        5. Near-duplicates: keep one (supersede the newest with the merged text, retract the others). Contradictions: keep the true one and retract the other. If you cannot tell which is true, leave both and name them in your summary.
 
         Fewer, clearer records are better. When unsure, do nothing. Do not invent facts that are not in the packet.
 

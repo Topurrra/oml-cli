@@ -46,7 +46,7 @@ Never present a plausible value as measured. A platform guess is inferred: give 
 
 ## From a screenshot, it is a reconstruction
 
-Without the page there is no code: you propose how it could be built, and you say so. When the page is live, ask for the URL. From an image:
+Without the page there is no code: you propose how it could be built, and you say so. When the page is live, take its URL from `testing.devUrl` (`oml config`) or the request. From an image:
 
 - **Exact:** colors (sample the pixels with a script on the image file) and the contrast between sampled colors.
 - **Ratios only:** sizes, spacing, radii, borders. The capture scale is unknown, so never report px. Where body text is visible, assume it is 16 px, express the rest as multiples, and say you assumed it.

@@ -73,7 +73,7 @@ Store text in natural case and set case with `text-transform`, so a redesign doe
 
 ## Inputs at 16 px on phones
 
-Safari on iPhone zooms the page when an input's text is under 16 px. Size inputs at 16 px on phones: `.phone .my-form input { font-size: 1rem; }`. A design that must show smaller text there needs a transform workaround: ask before you build it.
+Safari on iPhone zooms the page when an input's text is under 16 px. Size inputs at 16 px on phones: `.phone .my-form input { font-size: 1rem; }`. A design that must show smaller text there needs a transform workaround: build it and list it in the report.
 
 ## Size floors
 

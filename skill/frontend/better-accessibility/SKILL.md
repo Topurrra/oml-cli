@@ -88,7 +88,7 @@ Decorative: `alt=""`. Informative: the meaning. Functional (the image is the but
 
 ## Structure is navigation
 
-Every screen has a title. Headings are HTML Elements with tag `h1` to `h6` that describe their sections; `oml browser page` reports a missing `h1` and skipped levels. Turning on `EnableAccessibilityFeatures` on the layout helps every screen; it is a layout change, so ask the user first.
+Every screen has a title. Headings are HTML Elements with tag `h1` to `h6` that describe their sections; `oml browser page` reports a missing `h1` and skipped levels. Turning on `EnableAccessibilityFeatures` on the layout helps every screen; it is a layout change, so list it in the report.
 
 ## Survive zoom and reflow
 

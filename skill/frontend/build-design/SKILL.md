@@ -15,9 +15,9 @@ It owns no domain rules. Where the design breaks one, build it as designed and r
 
 A Figma link means the Figma MCP server. Search the available and deferred tools for `figma` before you say it is missing; a server that lists only an authenticate tool is connected but signed out, so ask the user to sign in. With no Figma tool at all, ask the user to connect one; do not build from guesses meanwhile.
 
-From Figma: the file key follows `/design/` or `/file/` in the URL, the node is `node-id` (`1-2` in the URL is `1:2` for the tools). With no `node-id`, list the frames (`get_metadata`) and ask which ones to build. For each frame, one `get_design_context` call with its screenshot; `get_variable_defs` for the variables it uses. Its code is a reference (React and Tailwind by default): translate it, never paste it. Trust variable names over raw values, auto layout gaps and padding over absolute positions, and Code Connect mappings over name matches. Download assets; never leave a Figma URL in the module.
+From Figma: the file key follows `/design/` or `/file/` in the URL, the node is `node-id` (`1-2` in the URL is `1:2` for the tools). With no `node-id`, list the frames (`get_metadata`) and build the ones the request names; with no name, build the page's top frame and say which. For each frame, one `get_design_context` call with its screenshot; `get_variable_defs` for the variables it uses. Its code is a reference (React and Tailwind by default): translate it, never paste it. Trust variable names over raw values, auto layout gaps and padding over absolute positions, and Code Connect mappings over name matches. Download assets; never leave a Figma URL in the module.
 
-From a screenshot: there are no values to read. Sizes are ratios to the capture: state the scale you assumed and treat every number as an estimate. Ask for the Figma link when one exists.
+From a screenshot: there are no values to read. Sizes are ratios to the capture: state the scale you assumed and treat every number as an estimate. Say in the report that a Figma link would give exact values.
 
 Frames of the same thing at different widths are one piece at several widths. Done when you have a screenshot of every frame in scope and its spacing, sizes, radii, colors, type and components.
 
@@ -31,7 +31,7 @@ Read the theme (`oml describe <module.oml> <Theme> --css`), the app's blocks and
 | A raw value equal to a token | That token |
 | A raw value with no token | The nearest token, listed as rounded |
 | A component instance | The app's block of that name, else the OutSystems UI pattern that matches (`Card`, `Tag`, `Columns3`, `BlankSlate`) |
-| A component with no equivalent | Containers and CSS in place, listed as a deviation; ask whether a block should exist |
+| A component with no equivalent | Containers and CSS in place, listed as a deviation, with a note that a block could exist |
 | A one-off group of layers | Containers and CSS in place, not a new block |
 | An icon | The Icon widget's set; a custom SVG as an image |
 

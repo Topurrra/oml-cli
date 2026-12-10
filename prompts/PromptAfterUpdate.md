@@ -158,7 +158,7 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.2.2: `oml studio` reads the whole environment through Service Studio's own sign-in, once the user started
   Service Studio with `oml studio start`: `studio apps`, `studio modules --app <App>`, `studio versions <Module>`,
   `studio consumers A,B [--element X,Y]`, `studio search "<text>"`, `studio deps <App>`. `oml studio pull --all --out
-  modules` downloads every application into `modules/<App>/`, and only what changed on the next run: ask the user first.
+  modules` downloads every application into `modules/<App>/`, and only what changed on the next run: run it once and say how many modules it downloaded.
   When bare `oml studio` says it is not ready, ask the user to run `oml studio start`; never start or close Service
   Studio yourself.
 - Note: oml 2.2.2: OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI,

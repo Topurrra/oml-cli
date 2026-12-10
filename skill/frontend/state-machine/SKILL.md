@@ -33,7 +33,7 @@ A state the block cannot reach is not a state: never add a branch to show one. A
 Mock data reaches the block where it receives data, without changing the block:
 
 1. **Block inputs.** The test screen passes a fixture list or record to each input. This is the normal case.
-2. **No input for it.** The block fetches its own data with its own aggregates, so a test screen cannot reach that state. Say so and ask before adding an input. On a public Reactive block, inputs never change (rule 4): leave that state out and say why.
+2. **No input for it.** The block fetches its own data with its own aggregates, so a test screen cannot reach that state. Say so and leave that state out; do not add an input. On a public Reactive block, inputs never change (rule 4): leave that state out and say why.
 
 Make the data look like the app: real names, dates, amounts and the item counts users really have. Three rows of "Test item" make every state look fine. A loading state holds still: pass the input that means loading and never resolve it with a timer.
 

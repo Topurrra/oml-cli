@@ -40,7 +40,7 @@ static class EvolveProposals
         foreach (var f in a.Repeated)
         {
             var fix = groups.FirstOrDefault(g => g.Cmd == f.Cmd && g.Message == f.Message);
-            var after = fix.Items is null ? " It never passed later in the log: ask the user before you try again."
+            var after = fix.Items is null ? " It never passed later in the log: change the input or the command before you try again, and say what you changed."
                 : fix.Change is not null ? $" It passed after: {fix.Change}."
                 : " It passed after the input was changed: read the message and change the input; do not run it unchanged.";
             lessons.Add(new Lesson($"fail|{f.Cmd}|{f.Message}", Family(f.Cmd), "Known failures",

@@ -509,7 +509,7 @@ static class ProjectConfig
         if (url.Length > 0) lines.Add($"DEV URL of the app: {url}" + (v.On("testing.ask") ? "" : ". Build screen URLs from it."));
         else if (!v.On("testing.ask")) lines.Add("There is no DEV URL: skip the checks that need a running page and say so.");
         lines.Add(Author(v, detectAuthor) is { Length: > 0 } author ? $"Author for what you create: {author}."
-            : "No author name could be found (the author setting, the Windows user name). Before the first change, ask the user which author name to write on what you create, then run oml config set author \"<name>\".");
+            : "No author name could be found (the author setting, the Windows user name). Before the first change, ask the user which author name to write on what you create (once), then run oml config set author \"<name>\". With no answer, go on and do not ask again.");
         if (!v.On("ask.producerChoice")) lines.Add("When exactly one producer element matches, use it without asking; say which one you used.");
 
         if (v.On("lane.fast"))
@@ -688,10 +688,10 @@ static class ProjectConfig
                 "Ask the user to fix the file (oml config show names the problem) or to do this step in Service Studio or the environment's own pages. An agent must not change this file.");
         if (gate.Key == "docs.library")
             return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)}, so {gate.Command} is not run: the downloaded OutSystems docs are not searched.", gate.Key,
-                $"Search oml's own docs without --library (oml doc --search \"<words>\"), or ask the user. Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
+                $"Search oml's own docs without --library (oml doc --search \"<words>\"). Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
         if (gate.Key is "memory.recall" or "memory.write")
             return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)}, so {gate.Command} is not run: " + (gate.Key == "memory.recall" ? "project memory is not recalled." : "nothing is saved to project memory."), gate.Key,
-                (gate.Key == "memory.recall" ? "Work without the project memory, or ask the user. " : "Do not save records; tell the user what you would have kept. ")
+                (gate.Key == "memory.recall" ? "Work without the project memory. " : "Do not save records; tell the user what you would have kept. ")
                 + $"Only the user turns it on ({TurnOnCommand(v, gate.Key)}); an agent must not change this setting.");
         if (gate.Key.StartsWith("context.", StringComparison.Ordinal))
             return new GateRefusal($"{gate.Key} is off {Where(v, gate.Key)} (it is off by default), so {gate.Command} is not run: no project context is added on its own.", gate.Key,
