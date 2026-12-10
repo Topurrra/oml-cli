@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Text;
 using OmlDoc.Package;
 
 namespace OmlDoc.Formats.Pdf;

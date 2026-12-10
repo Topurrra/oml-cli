@@ -188,9 +188,9 @@ public sealed class Package : IDisposable
                 cfb.TryGetEntryInfo("EncryptedPackage", out _))
                 return ConvertException.Encrypted();
         }
-        catch
+        catch (Exception)
         {
-            // Not a readable CFB; fall through to the legacy-format diagnosis.
+            // Not a readable CFB (OpenMcdf throws several types); fall through to the legacy-format diagnosis.
         }
         return ConvertException.Malformed(
             "OLE compound document where an OOXML package was expected (legacy binary format?)");

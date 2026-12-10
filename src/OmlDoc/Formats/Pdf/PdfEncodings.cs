@@ -202,7 +202,7 @@ internal static class PdfEncodings
     {
         Shared.CodePages.EnsureRegistered();
         try { return Encoding.GetEncoding(cp); }
-        catch { return Encoding.Latin1; }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException) { return Encoding.Latin1; }
     }
 
     private static Dictionary<string, string> BuildAgl() => new(StringComparer.Ordinal)

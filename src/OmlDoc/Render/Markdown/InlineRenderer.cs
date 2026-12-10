@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Text;
 using OmlDoc.Model;
-using OmlDoc.Shared;
 
 namespace OmlDoc.Render.Markdown;
 

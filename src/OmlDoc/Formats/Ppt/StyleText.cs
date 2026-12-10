@@ -1,5 +1,3 @@
-using OmlDoc.Shared;
-
 namespace OmlDoc.Formats.Ppt;
 
 internal readonly record struct ParaProps(int Count, ushort Depth, bool? Bullet);

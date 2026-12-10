@@ -1,6 +1,6 @@
 namespace OmlDoc.Formats.Pdf;
 
-/// P10: tables without rules. Rules that work on the text runs before lines and cells are built.
+/// Tables without rules. Rules that work on the text runs before lines and cells are built.
 internal static partial class PdfLayout
 {
     /// A run that holds a blank wider than any word space (a tab stop drawn as one string: "14664576   45182539.6")

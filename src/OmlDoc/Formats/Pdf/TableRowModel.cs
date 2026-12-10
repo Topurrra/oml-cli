@@ -1,6 +1,6 @@
 namespace OmlDoc.Formats.Pdf;
 
-/// A small gradient-boosted tree model (P8b) that tells, for one text line of a table without rules, whether it
+/// A small gradient-boosted tree model that tells, for one text line of a table without rules, whether it
 /// starts a new row or carries on the cells of the row above (a wrapped cell). The features come from the text layer
 /// only (cell text, which columns are filled, line pitch, type size); no rule and no image. Every feature is an
 /// integer and the trees compare and add integers, so the result is the same on every run and every machine.

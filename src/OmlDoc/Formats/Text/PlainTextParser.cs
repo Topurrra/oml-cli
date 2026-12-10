@@ -1,6 +1,5 @@
 using System.Text;
 using OmlDoc.Model;
-using OmlDoc.Shared;
 
 namespace OmlDoc.Formats.PlainText;
 

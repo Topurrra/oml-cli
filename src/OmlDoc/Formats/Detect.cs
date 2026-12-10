@@ -45,8 +45,9 @@ internal static class Detect
                 pkg.Dispose();
                 return (null, null);
             }
-            catch
+            catch (Exception)
             {
+                // A probe: whatever makes the archive unreadable, the answer is "no known format".
                 pkg?.Dispose();
                 return (null, null);
             }
@@ -137,8 +138,9 @@ internal static class Detect
             }
             return isMsg ? Format.Msg : null;
         }
-        catch
+        catch (Exception)
         {
+            // A probe: OpenMcdf throws several types for a damaged container, all meaning "no known format".
             return null;
         }
     }
@@ -150,8 +152,9 @@ internal static class Detect
             using var pkg = Package.Open(bytes);
             return DetectZipFromOpen(pkg);
         }
-        catch
+        catch (Exception)
         {
+            // A probe: an unreadable archive is "no known format".
             return null;
         }
     }
@@ -213,8 +216,9 @@ internal static class Detect
 
             return null;
         }
-        catch
+        catch (Exception)
         {
+            // A probe: a damaged part while sniffing is "no known format", not an error.
             return null;
         }
     }

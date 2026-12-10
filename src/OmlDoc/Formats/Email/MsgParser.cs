@@ -104,9 +104,9 @@ internal static class MsgParser
                 string? disp = FormatSender(name, addr);
                 if (!string.IsNullOrEmpty(disp)) list.Add(disp);
             }
-            catch
+            catch (Exception)
             {
-                // Skip unreadable recipient storage.
+                // One damaged recipient storage (OpenMcdf throws several types) must not hide the others.
             }
         }
         return list.Count == 0 ? null : string.Join(", ", list);
@@ -131,9 +131,9 @@ internal static class MsgParser
                 assets.Add(mime, name, data);
                 attachments.Add((name, mime, data.Length));
             }
-            catch
+            catch (Exception)
             {
-                // Skip unreadable attachment storage.
+                // One damaged attachment storage must not hide the others.
             }
         }
     }
@@ -158,12 +158,9 @@ internal static class MsgParser
             }
             return read == buf.Length ? buf : buf[..read];
         }
-        catch (ConvertException)
+        catch (Exception e) when (e is not ConvertException)
         {
-            throw;
-        }
-        catch
-        {
+            // A damaged stream reads as absent; the resource-limit error above still propagates.
             return null;
         }
     }

@@ -107,8 +107,9 @@ public static class Binary
         {
             stream = ole.OpenStream(name);
         }
-        catch
+        catch (Exception)
         {
+            // OpenMcdf throws several types for an absent or damaged directory entry; all mean the part is missing.
             throw ConvertException.MissingPart(name);
         }
         using (stream)
