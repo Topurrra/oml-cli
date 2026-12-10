@@ -319,28 +319,8 @@ public static partial class Cli
         var storable = !js && !css && !history && searchIn.Count == 0 && depth == 1 && outFile is null && !Timings.Enabled;
         if (storable && ReadStore.DescribeAnswer(args.ToArray(), Model.ServiceStudioDir) is { } stored) return Emit(stored);
         using var open = Open(args[1]); var module = open.Module;
-        if (js)
-        {
-            var bodies = names.Select(n => Describe.JavaScript(module, n)).ToList();
-            if (outFile is not null)
-            {
-                File.WriteAllText(outFile, bodies[0].javaScript, new System.Text.UTF8Encoding(false));
-                return Emit(new { bodies[0].element, bodies[0].kind, @out = Path.GetFullPath(outFile), chars = bodies[0].javaScript.Length });
-            }
-            return Emit(bodies.Count == 1 ? bodies[0] : bodies);
-        }
-        if (css)
-        {
-            var sheets = names.Select(n => Describe.StyleSheet(module, n)).ToList();
-            // --out: the plain CSS in a file to edit and give back as {"file": ...}; the answer names it without the sheet.
-            if (outFile is not null)
-            {
-                var one = sheets[0];
-                File.WriteAllText(outFile, one.styleSheet, new System.Text.UTF8Encoding(false));
-                return Emit(new { one.element, one.kind, @out = Path.GetFullPath(outFile), chars = one.styleSheet.Length });
-            }
-            return Emit(sheets.Count == 1 ? sheets[0] : sheets);
-        }
+        if (js) return DescribeJs(module, names, outFile);
+        if (css) return DescribeCss(module, names, outFile);
         // One name keeps the single-object shape and fails as before; several give an array, a bad name an error entry.
         if (names.Count == 1)
         {
@@ -353,6 +333,30 @@ public static partial class Cli
         Emit(results);
         if (storable) ReadStoreBuild.Learn(module, args[1], names, results);
         return results.Any(r => r is Describe.DescribeError) ? 1 : 0;
+    }
+
+    static int DescribeJs(OutSystems.Model.IESpace module, List<string> names, string? outFile)
+    {
+        var bodies = names.Select(n => Describe.JavaScript(module, n)).ToList();
+        if (outFile is not null)
+        {
+            File.WriteAllText(outFile, bodies[0].javaScript, new System.Text.UTF8Encoding(false));
+            return Emit(new { bodies[0].element, bodies[0].kind, @out = Path.GetFullPath(outFile), chars = bodies[0].javaScript.Length });
+        }
+        return Emit(bodies.Count == 1 ? bodies[0] : bodies);
+    }
+
+    static int DescribeCss(OutSystems.Model.IESpace module, List<string> names, string? outFile)
+    {
+        var sheets = names.Select(n => Describe.StyleSheet(module, n)).ToList();
+        // --out: the plain CSS in a file to edit and give back as {"file": ...}; the answer names it without the sheet.
+        if (outFile is not null)
+        {
+            var one = sheets[0];
+            File.WriteAllText(outFile, one.styleSheet, new System.Text.UTF8Encoding(false));
+            return Emit(new { one.element, one.kind, @out = Path.GetFullPath(outFile), chars = one.styleSheet.Length });
+        }
+        return Emit(sheets.Count == 1 ? sheets[0] : sheets);
     }
 
     // describe --sql: the whole SQL statements of the named SQL nodes, or of every SQL node inside the named actions, screens or blocks, as

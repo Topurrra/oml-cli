@@ -176,33 +176,7 @@ static class SelfTest
             File.WriteAllText(spec, Spec);
             var (code, report) = Apply.Execute(blank, spec, Path.Combine(dir, "built.oml"));
             if (code != 0) failures.Add("apply: " + System.Text.Json.JsonSerializer.Serialize(report));
-            else
-            {
-                using var built = Model.Load(Path.Combine(dir, "built.oml"));
-                var order = built.Entities.SingleOrDefault(e => e.Name == "Order");
-                var fk = order?.Attributes.SingleOrDefault(a => a.Name == "CustomerId");
-                if (fk is null || Model.Describe(built, fk.DataType) != "Customer Identifier")
-                    failures.Add("Order.CustomerId did not round-trip as 'Customer Identifier'");
-                // A generic identifier type on Id validates but is not what Service Studio creates; keep Id a real type.
-                if (order?.IdentifierAttribute?.DataType is var idType && !ReferenceEquals(idType, built.LongIntegerType)
-                    && Model.Describe(built, idType) != "Long Integer")
-                    failures.Add($"Order.Id is '{Model.Describe(built, idType)}', expected 'Long Integer'");
-                var twice = ElementPaths.Resolve(built, "Twice");
-                if (ElementPaths.Resolve(twice, "RememberN") is not OutSystems.Model.Logic.Nodes.IAssignNode
-                    || twice.Children.Any(n => Model.NameOf(n) == "Temporary"))
-                    failures.Add("edited nodes did not round-trip");
-                if (ElementPaths.Resolve(built, "MainFlow/Orders/CaptionText") is not OutSystems.Model.UI.IWidgetSignature)
-                    failures.Add("added widget missing after reopen");
-                // A Button/Link seeds its own Text; spec children must replace it, not render after it ("linkGo").
-                static IEnumerable<IObjectSignature> Walk(IObjectSignature o) => new[] { o }.Concat(ElementPaths.Children(o).SelectMany(Walk));
-                foreach (var button in Walk(built).Where(o => ElementPaths.Kind(o) == "Button"))
-                    if (Walk(button).Count(o => ElementPaths.Kind(o) == "Text") != 1)
-                        failures.Add("a Button kept its seeded Text next to the spec's children");
-                if (built.ServerActions.Count(a => a.Name == "FetchOrder") != 1)
-                    failures.Add("FetchOrder missing or duplicated after reopen");
-                if (!built.MobileFlows.Any(f => f.Nodes.Any(n => Model.NameOf(n) == "Orders")))
-                    failures.Add("screen Orders missing after reopen");
-            }
+            else CheckBuilt(Path.Combine(dir, "built.oml"), failures);
 
             using (var module = Model.Load(blank))
                 foreach (var missing in MissingNamedTypes(module.GetType().Assembly))
@@ -218,7 +192,7 @@ static class SelfTest
             try { Directory.SetCurrentDirectory(folder); } catch (IOException) { Directory.SetCurrentDirectory(Path.GetTempPath()); }
             Isolate?.Invoke(false);
             foreach (var (v, value) in savedMirrors) InternalEnv.Set(v, value);
-            try { Directory.Delete(dir, recursive: true); } catch (IOException) { }
+            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } // best effort: a scratch folder left behind is temp data
         }
 
         if (failures.Count == 0)
@@ -227,6 +201,35 @@ static class SelfTest
             if (!Passed(build)) File.AppendAllLines(store, new[] { build });
         }
         return (failures.Count == 0 ? 0 : 1, new { serviceStudio = build, passed = failures.Count == 0, failures });
+    }
+
+    // What the spec built must survive a save and a reopen.
+    static void CheckBuilt(string builtFile, List<string> failures)
+    {
+        using var built = Model.Load(builtFile);
+        var order = built.Entities.SingleOrDefault(e => e.Name == "Order");
+        var fk = order?.Attributes.SingleOrDefault(a => a.Name == "CustomerId");
+        if (fk is null || Model.Describe(built, fk.DataType) != "Customer Identifier")
+            failures.Add("Order.CustomerId did not round-trip as 'Customer Identifier'");
+        // A generic identifier type on Id validates but is not what Service Studio creates; keep Id a real type.
+        if (order?.IdentifierAttribute?.DataType is var idType && !ReferenceEquals(idType, built.LongIntegerType)
+            && Model.Describe(built, idType) != "Long Integer")
+            failures.Add($"Order.Id is '{Model.Describe(built, idType)}', expected 'Long Integer'");
+        var twice = ElementPaths.Resolve(built, "Twice");
+        if (ElementPaths.Resolve(twice, "RememberN") is not OutSystems.Model.Logic.Nodes.IAssignNode
+            || twice.Children.Any(n => Model.NameOf(n) == "Temporary"))
+            failures.Add("edited nodes did not round-trip");
+        if (ElementPaths.Resolve(built, "MainFlow/Orders/CaptionText") is not OutSystems.Model.UI.IWidgetSignature)
+            failures.Add("added widget missing after reopen");
+        // A Button/Link seeds its own Text; spec children must replace it, not render after it ("linkGo").
+        static IEnumerable<IObjectSignature> Walk(IObjectSignature o) => new[] { o }.Concat(ElementPaths.Children(o).SelectMany(Walk));
+        foreach (var button in Walk(built).Where(o => ElementPaths.Kind(o) == "Button"))
+            if (Walk(button).Count(o => ElementPaths.Kind(o) == "Text") != 1)
+                failures.Add("a Button kept its seeded Text next to the spec's children");
+        if (built.ServerActions.Count(a => a.Name == "FetchOrder") != 1)
+            failures.Add("FetchOrder missing or duplicated after reopen");
+        if (!built.MobileFlows.Any(f => f.Nodes.Any(n => Model.NameOf(n) == "Orders")))
+            failures.Add("screen Orders missing after reopen");
     }
 
     // The Service Studio types oml reaches by name, not through the compiled API, so a build that renamed one fails here and
