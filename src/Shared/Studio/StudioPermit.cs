@@ -196,8 +196,6 @@ static partial class StudioLaunch
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"Could not write the permit {file}: {e.Message}"; }
     }
 
-    // ---- The effect on rule 1 ----
-
     // The environment of the permit that covered the launch this thread is making (set by FileRefusal and StartRefusal, read
     // by LogPermitLaunch once the launch happens), or null.
     [ThreadStatic] static string? permitLaunchHost;
@@ -233,8 +231,6 @@ static partial class StudioLaunch
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // the log is a record only: a launch is never held back by it
     }
-
-    // ---- The environment of a launch ----
 
     static string StudioHome => Locations.StudioHome;
     static string EnvironmentRecord => Path.Combine(StudioHome, "environment.json");

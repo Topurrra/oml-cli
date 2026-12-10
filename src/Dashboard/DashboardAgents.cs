@@ -8,7 +8,7 @@ namespace OmlCli;
 
 // The agent pages' reads and the one write a person makes there:
 // - the three ready prompts, read from prompts/ next to the skill (the repository, or the release zip);
-// - the project memory, read straight from .oml/memory/memory.wal (memory.log of 2.2.2 and earlier) (records, never the index);
+// - the project memory, read straight from .oml/memory/memory.wal (records, never the index);
 // - an edit of one memory record: `oml memory add <text> --supersedes <id>` (memory is append-only, the old record stays
 //   in the history), and `oml memory retract <id> --why`. Both are refused when the project's memory.write is off, and a
 //   text that looks like a secret is refused here before oml memory checks it again;
@@ -16,8 +16,6 @@ namespace OmlCli;
 //   the map that already reads that folder), so a person never types a map command.
 static partial class Dashboard
 {
-    // ---- ready prompts ----
-
     // The file names without .md: the prompts check reads every source file for the old root paths of these files.
     static readonly (string id, string name)[] PromptFiles = [("first", "FirstPrompt"), ("update", "PromptAfterUpdate"), ("continue", "ContinuePrompt")];
 
@@ -57,8 +55,6 @@ static partial class Dashboard
         }
         return new Reply(200, new JsonObject { ["prompts"] = list, ["folder"] = folder });
     }
-
-    // ---- project memory ----
 
     static string MemoryFolder(string? typed) => ProjectDir(typed) ?? CodeMode.ProjectRoot(Environment.CurrentDirectory);
 
@@ -171,8 +167,6 @@ static partial class Dashboard
         var why = MemoryText(body, "why", "the reason", true);
         return Wrap(await Oml("memory", "retract", old.Id, "--why", why, "--src", "dashboard", "--dir", dir));
     }
-
-    // ---- the Impact page's map ----
 
     // The map that already reads the module's folder (or the module, or a folder above it), else a new one named after
     // the folder. Either way `oml map build` runs: a known map reads only the files that changed since it was built.

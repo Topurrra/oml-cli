@@ -59,7 +59,7 @@ static partial class Dashboard
         });
     }
 
-    // ---- media next to the walkthrough: GET /dif-media?key=&md=<the .md file>&path=<relative path> ----
+    // Media next to the walkthrough: GET /dif-media?key=&md=<the .md file>&path=<relative path>.
     const long MaxMediaBytes = 50L * 1024 * 1024;
     static readonly Dictionary<string, string> MediaTypes = new(StringComparer.OrdinalIgnoreCase)
     {

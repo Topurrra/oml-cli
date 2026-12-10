@@ -14,8 +14,6 @@ namespace OmlCli;
 //   staged-output records, the doc cache or anything in the work folder.
 static partial class Dashboard
 {
-    // ---- the project picker ----
-
     // The folder the dashboard started in, when it is (inside) a project.
     static string? StartProject() => ProjectConfig.RootOf(Environment.CurrentDirectory);
 
@@ -68,8 +66,7 @@ static partial class Dashboard
         if (ProjectConfig.RootOf(folder ?? Environment.CurrentDirectory) is { } root && File.Exists(ProjectConfig.ReadPathIn(root))) RecentProjects.Add(root);
     }
 
-    // ---- presets: `oml config presets` and `oml config preset <name> [--dry-run]` ----
-
+    // Presets: `oml config presets` and `oml config preset <name> [--dry-run]`.
     static readonly Regex PresetName = new("^[a-z][a-z0-9-]{0,30}$");
 
     // An oml without the command answers "Unknown ... command": the page then shows a quiet note instead of the presets.
@@ -93,8 +90,6 @@ static partial class Dashboard
         var r = await PersonConfig(args);
         return Wrap(r, new JsonObject { ["available"] = !Unknown(r) });
     }
-
-    // ---- clearing oml's own logs ----
 
     static readonly string[] ClearableLogs = ["usage", "code"];
 

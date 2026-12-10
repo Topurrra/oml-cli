@@ -54,8 +54,7 @@ static partial class Dashboard
         return path;
     }
 
-    // ---- Review (the review fence of an agent's change walkthrough) ----
-
+    // The review fence of an agent's change walkthrough.
     static async Task<Reply> ReviewModules(JsonObject body)
     {
         var (before, after) = (ModuleFile(body, "before"), ModuleFile(body, "after"));
@@ -68,7 +67,6 @@ static partial class Dashboard
         return Wrap(r, await ReviewFiles(folder, md, html, notes));
     }
 
-    // The files of a review.
     static async Task<JsonObject> ReviewFiles(string folder, string md, string html, string notes)
     {
         var extra = Report(html, null);
@@ -80,8 +78,7 @@ static partial class Dashboard
         return extra;
     }
 
-    // ---- Search and Docs (launcher commands: no Service Studio) ----
-
+    // Search and Docs: launcher commands, no Service Studio.
     static async Task<Reply> SearchDocs(JsonObject body)
     {
         var q = Words(Str(body, "q"), "what to search for");
@@ -111,8 +108,6 @@ static partial class Dashboard
             return new Reply(200, new JsonObject { ["code"] = 0, ["output"] = "```json\n" + text.TrimEnd() + "\n```", ["cli"] = "type " + open.Replace('/', '\\') });
         throw new BadInput($"This result cannot be opened here: {open}");
     }
-
-    // ---- Explorer additions ----
 
     static async Task<Reply> FindText(JsonObject body) =>
         Wrap(await Oml([.. Timed(body, ["find", ModuleFile(body), "--text", Words(Str(body, "text"), "words to search for"), "--top", Number(body, "top", 1, 50, 10).ToString(CultureInfo.InvariantCulture)])]));

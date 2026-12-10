@@ -346,8 +346,6 @@ static partial class Dashboard
         await stream.CopyToAsync(response.OutputStream);
     }
 
-    // ---- commands ----
-
     // Every command runs on this one thread, one at a time: they share Console.Out, and Service Studio's model is not
     // meant for parallel use. Long commands make the next ones wait; the page shows them as running.
     static readonly BlockingCollection<Action> Queue = new();

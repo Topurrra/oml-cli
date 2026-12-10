@@ -31,8 +31,7 @@ static partial class Dashboard
         return new Reply(200, new JsonObject { ["recipes"] = list });
     }
 
-    // ---- the project settings (.oml/oml-config.json) ----
-    // `oml config show` and `oml config set`: the only settings file the dashboard writes, one key at a time, with the
+    // The project settings (.oml/oml-config.json): `oml config show` and `oml config set`: the only settings file the dashboard writes, one key at a time, with the
     // checks of oml config itself (unknown keys, kinds, ranges, locked settings). Never a login or a token: none is a setting.
     // The page passes the picked project as --dir (DashboardSettings.cs: the picker, init and presets).
 
@@ -77,8 +76,6 @@ static partial class Dashboard
     // it, and only a dashboard a person started passes it (startedByPerson). The command line shown on the page leaves it out.
     static async Task<Result> PersonConfig(List<string> args) =>
         (await Oml(startedByPerson ? [.. args, "--from-dashboard", ProjectConfig.DashboardToken] : [.. args])) with { Cli = CliText(args) };
-
-    // ---- agent activity ----
 
     // Every line of the usage log, newest first: all of them with ?scope=all, else those that named a module of this
     // project (see ProjectModules). allCount says how many lines all projects have, for the switch.

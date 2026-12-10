@@ -155,8 +155,6 @@ static partial class Dashboard
         return extra;
     }
 
-    // ---- getting modules: a folder, a package, an upload ----
-
     static readonly string[] ModuleTypes = [".oml", ".oap"];
     static readonly TimeSpan FolderTimeLimit = TimeSpan.FromSeconds(10);
 

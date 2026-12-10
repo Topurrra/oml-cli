@@ -8,8 +8,6 @@ namespace OmlCli;
 // program logs in <project>\.oml\codemode\executions. Approving a program stays in the person's own terminal.
 static partial class Dashboard
 {
-    // ---- Home: one cheap look at everything, no login and no Service Studio ----
-
     // all: count every project's commands (?scope=all); else only those on a module of this project. allToday is the
     // count of all projects either way, so the page can say what the switch would show.
     static Reply Overview(bool all = false)
@@ -47,8 +45,7 @@ static partial class Dashboard
         return new Reply(200, body);
     }
 
-    // ---- code mode: the programs in <project>\.oml\codemode\executions, read only ----
-
+    // The code mode programs in <project>\.oml\codemode\executions, read only.
     static Reply CodePrograms(string? typed)
     {
         var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");

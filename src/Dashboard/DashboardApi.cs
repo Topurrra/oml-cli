@@ -127,8 +127,6 @@ static partial class Dashboard
         catch (JsonException) { throw new BadInput("The request is not valid JSON."); }
     }
 
-    // ---- checked input ----
-
     static string? Str(JsonObject body, string name) => body[name] is JsonValue v && v.TryGetValue<string>(out var s) && s.Trim().Length > 0 ? s.Trim() : null;
 
     // A path a person typed or pasted. Windows "Copy as path" adds quotes; a leading dash would read as an option.
@@ -189,8 +187,6 @@ static partial class Dashboard
         if (text.Length > 200 || !NamePattern.IsMatch(text)) throw new BadInput($"'{text}' is not a valid OutSystems name. Use letters, digits and _, or * as a wildcard.");
         return text;
     }
-
-    // ---- pages ----
 
     static Reply Info()
     {
