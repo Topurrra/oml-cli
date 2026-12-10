@@ -556,6 +556,60 @@ try {
     Set-State $mods
     Write-Host 'ok   studio-addin: OutSystems applications: --all skips them (exit 0), --app and pull <Module> pull them marked protected, apply in place refuses; Independent Modules pulled'
 
+    # 12b. project.prefix: pull --all pulls only the applications whose name starts with it (not case sensitive, a comma list);
+    #      --all --no-prefix pulls every one; --app is never filtered; the modules of the other applications are not "notListed";
+    #      a prefix nothing matches exits 1 with the fix; unset is the old behaviour; oml studio apps marks the project's ones.
+    $pfx = @(
+        [ordered]@{ Name = 'CibCore'; Key = 'k-cib-a'; App = 'CIB_A'; Version = 1; Published = 1; Fixture = '' },
+        [ordered]@{ Name = 'CibWeb'; Key = 'k-cib-b'; App = 'cib_B'; Version = 1; Published = 1; Fixture = '' },
+        [ordered]@{ Name = 'OtherMod'; Key = 'k-other'; App = 'Other'; Version = 1; Published = 1; Fixture = '' })
+    Set-State $pfx
+    $pfxProject = Join-Path $Tmp 'prefix-project'
+    Set-TestConfig $pfxProject @{ 'output.format' = 'json' }
+    # (c) unset: today's behaviour, no prefix fields.
+    $all3 = Join-Path $Tmp 'pfx-all'
+    $r = Studio @('pull', '--all', '--out', $all3)
+    Assert ($r.modules -eq 3 -and $r.downloaded -eq 3 -and $null -eq $r.prefix -and $null -eq $r.applicationsSkippedByPrefix -and $null -eq $r.note) "prefix unset: pull --all as before: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $o = & $Oml config set project.prefix CIB --dir $pfxProject 2> $stderr
+    Assert ($LASTEXITCODE -eq 0 -and (($o -join "`n") | ConvertFrom-Json).value -eq 'CIB') "config set project.prefix CIB: $o"
+    Set-Location $pfxProject
+    # (a) prefix CIB: only the CIB applications, the prefix fields, Other not notListed (its module is in the manifest of $all3).
+    $r = Studio @('pull', '--all', '--out', $all3)
+    Assert ($r.modules -eq 2 -and $r.downloaded -eq 0 -and $r.unchanged -eq 2 -and $r.prefix -eq 'CIB' -and $r.applicationsSkippedByPrefix -eq 1 -and $r.note -match '--all --no-prefix pulls every application$' -and $null -eq $r.notListed) "prefix CIB: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $only = Join-Path $Tmp 'pfx-only'
+    $r = Studio @('pull', '--all', '--out', $only)
+    Assert ($r.modules -eq 2 -and $r.downloaded -eq 2 -and (($r.applications.name | Sort-Object) -join ',') -eq 'CIB_A,cib_B' -and (Test-Path -LiteralPath (Join-Path $only 'CIB_A/CibCore.oml')) -and -not (Test-Path -LiteralPath (Join-Path $only 'Other'))) "prefix CIB pulls only the CIB applications: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('apps')
+    $rows = @{}; foreach ($x in @($r.applications)) { $rows[$x.name] = $x.project }
+    Assert ($rows['CIB_A'] -eq $true -and $rows['cib_B'] -eq $true -and $null -eq $rows['Other']) "studio apps marks the project's applications: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # (b) --no-prefix: every application.
+    $r = Studio @('pull', '--all', '--no-prefix', '--out', (Join-Path $Tmp 'pfx-no'))
+    Assert ($r.modules -eq 3 -and $r.downloaded -eq 3 -and $null -eq $r.prefix) "--all --no-prefix pulls all three: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('pull', '--no-prefix', '--app', 'Other', '--out', (Join-Path $Tmp 'pfx-bad')) 2
+    Assert ($r.error -match '--no-prefix goes with --all') "--no-prefix needs --all: $($r | ConvertTo-Json -Compress)"
+    # (e) --app is never filtered.
+    $r = Studio @('pull', '--app', 'Other', '--out', (Join-Path $Tmp 'pfx-app'))
+    Assert ($r.modules -eq 1 -and $r.downloaded -eq 1 -and $r.applications[0].name -eq 'Other' -and $null -eq $r.prefix) "--app Other with the prefix set: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # A comma list, not case sensitive.
+    $o = & $Oml config set project.prefix "cbs, other" --dir $pfxProject 2> $stderr
+    $r = Studio @('pull', '--all', '--out', (Join-Path $Tmp 'pfx-list'))
+    Assert ($r.modules -eq 1 -and $r.prefix -eq 'cbs,other' -and $r.applicationsSkippedByPrefix -eq 2) "prefix list: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    # (d) a prefix nothing matches: exit 1 with the fix, nothing pulled.
+    $o = & $Oml config set project.prefix ZZZ --dir $pfxProject 2> $stderr
+    $noMatch = Join-Path $Tmp 'pfx-none'
+    $r = Studio @('pull', '--all', '--out', $noMatch) 1
+    Assert ($r.error -match 'No application starts with the project prefix ZZZ' -and $r.error -match 'CIB_A' -and $r.error -match 'oml config set project.prefix <prefix>' -and $r.error -match '--all --no-prefix' -and -not (Test-Path -LiteralPath $noMatch)) "no match: $($r | ConvertTo-Json -Compress)"
+    # (f) the setting refuses an empty value and an empty entry, with the fix.
+    foreach ($bad in @('', '  ', 'CIB,,CBS')) {
+        $o = & $Oml config set project.prefix $bad --dir $pfxProject 2> $stderr
+        Assert ($LASTEXITCODE -eq 2 -and ($o -join "`n") -match 'project.prefix' -and ($o -join "`n") -match 'prefix|empty entry') "config set project.prefix '$bad' is refused: $o"
+    }
+    $o = & $Oml config --dir $pfxProject 2> $stderr
+    Assert (($o -join "`n") -match 'Project prefix: ZZZ') "the profile names the prefix: $o"
+    Set-Location $Tmp
+    Set-State $mods
+    Write-Host 'ok   studio-addin: project.prefix: --all pulls only the matching applications (prefix fields, other modules not notListed), --no-prefix all, --app never filtered, no match exits 1 with the fix, empty refused, apps marks them'
+
     # 11. The applications file reaches oml map build: modules grouped by application (this part loads modules).
     $pulled = Join-Path $Tmp 'map-pull'
     $mods = @($mods | Where-Object { $_.Fixture }); $mods[1].App = 'Shop: Main*.'; Set-State $mods

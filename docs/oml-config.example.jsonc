@@ -162,6 +162,11 @@
   // The name written as creator and last modifier of what oml creates or changes in this project. Empty: oml uses your Windows user name (unless it is user, admin or administrator), and asks only when there is none.
   "author": "",
 
+  "project": {
+    // The name prefix of this project's applications, such as CIB (several: CIB,CBS). oml studio pull --all pulls only the applications whose name starts with it (not case sensitive); --all --no-prefix pulls every application, and --app <Name> is never filtered. Empty: no filter. A whole-environment "pull all" is then oml studio pull --all --out modules.
+    "prefix": ""
+  },
+
   "outsystems": {
     // Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost).
     "mcpServer": "",

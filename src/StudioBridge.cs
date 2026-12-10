@@ -25,7 +25,7 @@ static partial class StudioBridge
     // one gets this command's error, as JSON under --json).
     internal static readonly string[] CoreVerbs = CliUsage.StudioCoreVerbs;
     internal const string Usage = "oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
-        + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all --out <folder> [--version published|latest]; "
+        + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; "
         + "apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; "
         + "exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered";
     internal static string OmlVersion => typeof(StudioBridge).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
@@ -67,7 +67,7 @@ static partial class StudioBridge
             var status = client.Status();
             var result = verb switch
             {
-                "apps" => Apps(client, One("--filter"), limit),
+                "apps" => Apps(client, One("--filter"), limit, ProjectPrefixes()),
                 "modules" => Modules(client, One("--app"), One("--filter"), limit),
                 "versions" => Versions(client, positional!, limit),
                 "consumers" when positional!.Contains(',') || One("--element") is { } e && e.Contains(',') => ConsumersMany(client, positional, One("--element"), One("--kind"), limit),
@@ -79,7 +79,7 @@ static partial class StudioBridge
                 "api" => Api(client, positional!),
                 "changes" => Changes(client, One("--since"), One("--app"), limit),
                 "pull" when positional is not null => PullOne(client, positional, One("--version"), One("--out")!),
-                _ => PullMany(client, flags.Contains("--all") ? null : One("--app")!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), One("--version") ?? "published", One("--out")!),
+                _ => PullMany(client, flags.Contains("--all") ? null : One("--app")!.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries), One("--version") ?? "published", One("--out")!, prefixes: flags.Contains("--all") && !flags.Contains("--no-prefix") ? ProjectPrefixes() : null),
             };
             var (output, code) = result;
             output["environment"] ??= status.Host;
@@ -179,12 +179,19 @@ static partial class StudioBridge
         return $"Service Studio runs oml studio {(running is { Length: > 0 } ? running : "of an unknown version")}, older than this oml ({OmlVersion}): close Service Studio and start it again with oml studio start.";
     }
 
-    static (JsonObject, int) Apps(Client client, string? filter, int? limit)
+    // project.prefix of the project's config: the prefixes oml studio pull --all keeps (null: none set, no filter).
+    static string[]? ProjectPrefixes() =>
+        ProjectConfig.Load(null).Get("project.prefix").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) is { Length: > 0 } p ? p : null;
+
+    static bool HasPrefix(string app, string[] prefixes) => prefixes.Any(p => app.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+
+    static (JsonObject, int) Apps(Client client, string? filter, int? limit, string[]? prefixes = null)
     {
         var a = Args(("filter", filter), ("limit", limit));
         var page = Page.Of(client.Call("apps", "listApplications", a));
         var rows = page.Items.Select(x => (JsonNode)Row(
             ("name", Text(x, "Name")), ("kind", Text(x, "ApplicationKind")), ("key", Text(x, "Key")),
+            ("project", prefixes is not null && HasPrefix(Text(x, "Name"), prefixes) ? true : null),
             ("modules", Prop(x, "Modules") is JsonArray m ? m.DeepClone() : null))).ToArray();
         var o = page.Header(rows.Length);
         o["applications"] = new JsonArray(rows);
@@ -1112,7 +1119,7 @@ static partial class StudioBridge
     // the file it replaces (the module's last version, pulled by oml), null when there is none.
     sealed record Replacing(string Name, string App, int? Version, string Rel, string? OldRel, string? OldFull);
 
-    static (JsonObject, int) PullMany(Client client, string[]? apps, string version, string outArg, Action<Replacing>? beforeReplace = null, List<string>? unchangedNames = null)
+    static (JsonObject, int) PullMany(Client client, string[]? apps, string version, string outArg, Action<Replacing>? beforeReplace = null, List<string>? unchangedNames = null, string[]? prefixes = null)
     {
         var folder = Path.GetFullPath(outArg);
         if (File.Exists(folder) || folder.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
@@ -1125,7 +1132,25 @@ static partial class StudioBridge
         var warnings = new JsonArray();
         if (page.Total is { } total && total > all.Length) warnings.Add($"The environment has {total} modules; oml studio returned {all.Length}, so the rest were not pulled.");
         JsonNode[] selected;
-        if (apps is null) selected = all;
+        var appRows = AppRows(client);
+        var prefixSkipped = 0;   // applications project.prefix left out of --all (platform applications not counted: --all leaves them out anyway)
+        if (apps is null && prefixes is not null)
+        {
+            selected = all.Where(m => HasPrefix(AppOf(m), prefixes)).ToArray();
+            var others = all.Where(m => !HasPrefix(AppOf(m), prefixes) && ProtectedApp(m, appRows) is null).Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            prefixSkipped = others.Length;
+            if (!selected.Any(m => ProtectedApp(m, appRows) is null))
+            {
+                var shown = string.Join(", ", others.Take(5)) + (others.Length > 5 ? $" and {others.Length - 5} more" : "");
+                var fix = $"oml config set project.prefix <prefix> (the current one is {string.Join(",", prefixes)}), or oml studio pull --all --no-prefix --out {Quote(outArg)} to pull every application";
+                return (new JsonObject
+                {
+                    ["error"] = $"No application starts with the project prefix {string.Join(",", prefixes)}. Applications: {(shown.Length > 0 ? shown : "none")}. Fix: {fix}.",
+                    ["next"] = $"oml config set project.prefix <prefix>; or oml studio pull --all --no-prefix --out {Quote(outArg)}",
+                }, 1);
+            }
+        }
+        else if (apps is null) selected = all;
         else
         {
             var names = all.Select(AppOf).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -1138,7 +1163,6 @@ static partial class StudioBridge
         }
         // OutSystems applications (PlatformApps): --all leaves them out; --app names them, so they are pulled (read only)
         // and marked protected in the manifest and the applications file.
-        var appRows = AppRows(client);
         var protectedApp = selected.ToDictionary(m => m, m => ProtectedApp(m, appRows));
         var protectedSkips = new JsonArray();
         if (apps is null)
@@ -1300,7 +1324,8 @@ static partial class StudioBridge
         WriteApplications(folder, manifest);   // derived from the manifest; a failure here still stops the command (oml watch relies on it)
         // Listed: also the protected modules --all left out, so a file an earlier --app pulled is not "notListed".
         var listed = new HashSet<string>(selected.Select(m => Text(m, "Key") is { Length: > 0 } k ? k : "name:" + Text(m, "Name")));
-        var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null || apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
+        // A prefix pull is like an --app list of the matching applications: modules of other applications are not "notListed".
+        var gone = manifest.Modules.Where(p => !listed.Contains(p.Key) && (apps is null ? prefixes is null || HasPrefix(p.Value?["application"]?.GetValue<string>() ?? "", prefixes) : apps.Contains(p.Value?["application"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase)))
             .Select(p => (JsonNode)(p.Value?["file"]?.GetValue<string>() ?? p.Key)).ToArray();
         var o = new JsonObject
         {
@@ -1309,6 +1334,15 @@ static partial class StudioBridge
                 ("protected", g.Any(m => protectedApp[m] is not null) ? true : null))).ToArray()),
             ["downloaded"] = downloaded.Count, ["unchanged"] = unchanged,
         };
+        if (apps is null && prefixes is not null)
+        {
+            o["prefix"] = string.Join(",", prefixes);
+            if (prefixSkipped > 0)
+            {
+                o["applicationsSkippedByPrefix"] = prefixSkipped;
+                o["note"] = $"project.prefix is {string.Join(",", prefixes)}: {prefixSkipped} application{(prefixSkipped == 1 ? "" : "s")} that do{(prefixSkipped == 1 ? "es" : "")} not start with it {(prefixSkipped == 1 ? "was" : "were")} left out. --all --no-prefix pulls every application";
+            }
+        }
         if (downloaded.Count > 0) o["files"] = downloaded;
         if (moved.Count > 0) o["moved"] = moved;
         if (adopted.Count > 0) o["adopted"] = adopted;
@@ -1316,7 +1350,7 @@ static partial class StudioBridge
         if (manifestProblem is not null)
         {
             o["manifestProblem"] = manifestProblem;
-            o["note"] = "The pulled files are in place. The manifest is not written; run the same pull again after the fix: it continues where it stopped (files with the pulled bytes are adopted).";
+            o["note"] = (o["note"] is { } prefixNote ? prefixNote.GetValue<string>() + ". " : "") + "The pulled files are in place. The manifest is not written; run the same pull again after the fix: it continues where it stopped (files with the pulled bytes are adopted).";
         }   // the protected applications --all leaves out are no problem (exit 0)
         foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
         foreach (var row in nothingToPull) skipped.Add(row!.DeepClone());   // an extension or a module never published: no OML to pull, no problem
@@ -1674,7 +1708,7 @@ static partial class StudioBridge
         if (verb != "pull") flagNames.Add("--refresh");
         if (verb == "uses") flagNames.Add("--no-count");
         if (verb == "check") flagNames.Add("--cached");
-        if (verb == "pull" && !takesName) flagNames.Add("--all");
+        if (verb == "pull" && !takesName) flagNames.AddRange(["--all", "--no-prefix"]);
         string[] every = [.. allowed, .. flagNames];
         var options = new Dictionary<string, string>();
         var flags = new HashSet<string>();
@@ -1699,6 +1733,7 @@ static partial class StudioBridge
         if (verb == "pull")
         {
             if (!takesName && flags.Contains("--all") == options.ContainsKey("--app")) throw new BridgeError("pull takes a module name, --app <Name>[,<Name>...] or --all. " + Usage);
+            if (flags.Contains("--no-prefix") && !flags.Contains("--all")) throw new BridgeError("--no-prefix goes with --all: it pulls every application although project.prefix is set. " + Usage);
             if (!options.ContainsKey("--out")) throw new BridgeError((takesName ? "pull needs --out <file.oml>. " : "pull --app or --all needs --out <folder>. ") + Usage);
             // Refused before any call to oml studio.
             var isFile = options["--out"].EndsWith(".oml", StringComparison.OrdinalIgnoreCase);

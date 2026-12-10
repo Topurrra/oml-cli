@@ -82,6 +82,7 @@ static class ProjectConfig
         new("browser.screenshotMaxHeight", "number", "0", null, "oml browser shrinks a screenshot taller than this many pixels, keeping its shape. 0: no limit. --max-height on a command wins.", Max: 20000, Min: 0),
         new("lane.fast", "bool", "true", null, "Small changes (only CSS values or texts of existing elements) skip the browser check, the review file, the memory step and questions; guidance for agents only."),
         new("author", "text", "", null, "The name written as creator and last modifier of what oml creates or changes in this project. Empty: oml uses your Windows user name (unless it is user, admin or administrator), and asks only when there is none.", Max: 100),
+        new("project.prefix", "text", "", null, "The name prefix of this project's applications, such as CIB (several: CIB,CBS). oml studio pull --all pulls only the applications whose name starts with it (not case sensitive); --all --no-prefix pulls every application, and --app <Name> is never filtered. Empty: no filter. A whole-environment \"pull all\" is then oml studio pull --all --out modules.", Max: 200),
         new("outsystems.mcpServer", "url-local", "", null, "Address of Service Studio's MCP server (O11), such as http://127.0.0.1:41820/mcp. oml publish, pull, references and studio use it; empty means the default port. Only this computer (127.0.0.1 or localhost)."),
         new("outsystems.odcMcpServer", "url", "", null, "Address of the OutSystems MCP server of your ODC tenant, such as https://mytenant.outsystems.dev/mcp. Agents use it for ODC apps; oml itself does not call it."),
         new("code.use", "bool", "true", null, "Agents run a step of three or more oml calls with logic between them as one oml code program. Off: they chain commands and use oml batch."),
@@ -390,6 +391,15 @@ static class ProjectConfig
                 return null;
             default:
                 if (value.Length > s.Max || value.Any(char.IsControl)) return $"a text of at most {s.Max} characters on one line.";
+                if (s.Key == "project.prefix")
+                {
+                    // One prefix or a comma list. Empty is the unset state, so a file may hold it; a person who sets it gives a prefix.
+                    if (value.Length == 0) return fromFile ? null : "give a prefix such as CIB (several: CIB,CBS). To pull every application once, use oml studio pull --all --no-prefix; to remove the prefix, set \"prefix\": \"\" under \"project\" in .oml/oml-config.json.";
+                    var parts = value.Split(',', StringSplitOptions.TrimEntries);
+                    if (parts.Any(p => p.Length == 0)) return "an empty entry in the list: write the prefixes as CIB,CBS, each with at least one character.";
+                    value = string.Join(",", parts.Distinct(StringComparer.OrdinalIgnoreCase));
+                    return null;
+                }
                 // Only when a person sets it: the hooks load this file on every tool call, and the secret patterns are slow to build.
                 if (!fromFile && value.Length > 0 && MemorySecrets.Find(value) is not null) return "this looks like a secret; the config file holds no secrets.";
                 return null;
@@ -528,6 +538,8 @@ static class ProjectConfig
         if (!v.On("docs.library")) lines.Add("Do not search the OutSystems docs library.");
         if (v.Paths("docs.folders") is { Length: > 0 } noteFolders)
             lines.Add($"The user's notes (read-only, never write there): {Join(noteFolders)}. oml doc --search also searches them (each hit names its source), oml memory recall and oml map brief add the top 2 as notes, and oml doc open \"[[Note#Heading]]\" or a hit's path opens one.");
+        if (v.Get("project.prefix") is { Length: > 0 } projectPrefix)
+            lines.Add($"Project prefix: {projectPrefix}. \"Pull all\" is oml studio pull --all --out modules and pulls only the applications whose name starts with it; --all --no-prefix pulls every application.");
         if (!v.On("map.use")) lines.Add("Do not use oml map.");
 
         var off = Commands.Where(c => !v.On(c.Key)).Select(c => c.Command).ToList();
