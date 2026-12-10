@@ -9,7 +9,36 @@ static partial class ScreenTranslator
 {
     internal sealed partial class Run
     {
+        const string SetOutputs = "SetOutputs";
+
         string? DataAction(List<JsonObject> calls, List<JsonObject> comments, List<JsonObject> logic, JsonArray screenAggs)
+        {
+            if (DataShape(calls, logic) is { } shape) return shape;
+            var graph = new PrepGraph(calls);
+            if (calls.Any(n => Connectors.Select(k => S(n[k])).Concat(Objs(n["cases"]).Select(c => S(c["next"]))).Any(t => t is not null && t != "End" && !graph.Has(t))))
+                return "a connector names a node that is not in the Preparation";
+
+            if (DataMoves(calls, logic, out var moved, out var refetch, out var written) is { } unmoved) return unmoved;
+            if (DataReads(graph, calls, logic, moved, out var outputs, out var reads) is { } unread) return unread;
+
+            var renames = DataRenames(graph, written, outputs, out var taken);
+            var hasOutputs = outputs.Count > 0;
+            var mark = (todo: todo.Count, actions: entityActions.Count, server: new SortedDictionary<string, (string, string)>(serverValues, StringComparer.OrdinalIgnoreCase));
+            var an = UniqueAction("Preparation");
+            var flow = DataNodes(graph, calls, moved, renames, hasOutputs, taken, an);
+            if (daProblem is { } problem)
+            {
+                todo.RemoveRange(mark.todo, todo.Count - mark.todo); entityActions.RemoveRange(mark.actions, entityActions.Count - mark.actions);
+                serverValues.Clear(); foreach (var (k, v) in mark.server) serverValues[k] = v;
+                actionNames.Remove(an);
+                return problem;
+            }
+            DataPublish(flow, comments, outputs, reads, renames, an, hasOutputs);
+            DataBackOnScreen(screenAggs, moved, refetch, renames, an);
+            return null;
+        }
+
+        string? DataShape(List<JsonObject> calls, List<JsonObject> logic)
         {
             var bad = logic.Where(n => !DataKinds.Contains(NodeKind(n))).ToList();
             if (bad.Count > 0) return $"{Summary(bad)} cannot run in a data action, which runs on the server and cannot navigate or show a message";
@@ -22,47 +51,56 @@ static partial class ScreenTranslator
             }
             var names = calls.Select(n => S(n["name"])).ToList();
             if (names.Any(Blank) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count) return "its nodes have no unique names";
-            var byName = calls.ToDictionary(n => S(n["name"])!, StringComparer.OrdinalIgnoreCase);
-            var order = names.Select(x => x!).ToList();
-            string Implicit(JsonObject n) { var i = order.FindIndex(x => x.Equals(S(n["name"]), StringComparison.OrdinalIgnoreCase)); return i + 1 < order.Count ? order[i + 1] : "End"; }
-            if (calls.Any(n => Connectors.Select(k => S(n[k])).Concat(Objs(n["cases"]).Select(c => S(c["next"]))).Any(t => t is not null && t != "End" && !byName.ContainsKey(t))))
-                return "a connector names a node that is not in the Preparation";
+            return null;
+        }
 
+        static HashSet<string> RootsIn(IEnumerable<string> texts, HashSet<string> among) => texts.SelectMany(Chains).Select(Root).Where(among.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        // What the logic assigns, which aggregates go into the data action, and which stay but refetch after it.
+        string? DataMoves(List<JsonObject> calls, List<JsonObject> logic, out HashSet<string> moved, out List<string> refetch, out HashSet<string> written)
+        {
+            moved = []; refetch = []; written = [];
             var aggNames = calls.Where(n => NodeKind(n) == "aggregate").Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var logicNames = logic.Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            HashSet<string> RootsIn(IEnumerable<string> texts, HashSet<string> among) => texts.SelectMany(Chains).Select(Root).Where(among.Contains).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // Locals and inputs the logic assigns; Session.X cannot be written from a data action.
             var targets = logic.Where(n => NodeKind(n) == "assign").SelectMany(n => (n["assign"] as JsonObject ?? []).Select(kv => Chains(kv.Key).FirstOrDefault())).OfType<string>().Select(Root).ToList();
             if (targets.FirstOrDefault(t => t.StartsWith("Session.", StringComparison.OrdinalIgnoreCase)) is { } sw) return $"it sets {sw}, which a data action cannot";
             if (targets.FirstOrDefault(t => !varTypes.ContainsKey(t) && !t.Equals("Site", StringComparison.OrdinalIgnoreCase)) is { } unknown) return $"it assigns {unknown}, which is not an input or local of the screen";
-            var written = targets.Where(varTypes.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var wrote = targets.Where(varTypes.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
             // The aggregates that go in: read by the logic, or reading a node's output. The others stay; one that reads an assigned local refetches after.
-            var moved = RootsIn(logic.SelectMany(n => Texts(n)), aggNames);
-            var refetch = new List<string>();
-            foreach (var a in calls.Where(n => NodeKind(n) == "aggregate" && !moved.Contains(S(n["name"])!)))
+            var goes = RootsIn(logic.SelectMany(n => Texts(n)), aggNames);
+            var refetches = new List<string>();
+            foreach (var a in calls.Where(n => NodeKind(n) == "aggregate" && !goes.Contains(S(n["name"])!)))
             {
                 var roots = AggregateExprs(a).SelectMany(Chains).Select(Root).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                if (roots.Any(logicNames.Contains)) moved.Add(S(a["name"])!);
-                else if (roots.Any(written.Contains)) refetch.Add(S(a["name"])!);
+                if (roots.Any(logicNames.Contains)) goes.Add(S(a["name"])!);
+                else if (roots.Any(wrote.Contains)) refetches.Add(S(a["name"])!);
             }
-            foreach (var m in moved)
+            (moved, refetch, written) = (goes, refetches, wrote);
+            foreach (var m in goes)
             {
                 if (paging.Values.Any(p => p.Agg.Equals(m, StringComparison.OrdinalIgnoreCase)) || sorting.Values.Any(s => s.Agg.Equals(m, StringComparison.OrdinalIgnoreCase)))
                     return $"the aggregate {m} pages or sorts a list and its logic reads it";
                 if (afterFills.Any(f => f.agg.Equals(m, StringComparison.OrdinalIgnoreCase)) || forms.Values.Any(f => f.StartsWith(m + ".", StringComparison.OrdinalIgnoreCase)))
                     return $"a form shows a record of the aggregate {m}, which its logic reads";
             }
+            return null;
+        }
 
-            // What the screen reads of the nodes that go in: every text outside the Preparation, and the aggregates that stay.
+        // What the screen reads of the nodes that go in: every text outside the Preparation, and the aggregates that stay.
+        string? DataReads(PrepGraph graph, List<JsonObject> calls, List<JsonObject> logic, HashSet<string> moved,
+            out List<(string Name, string Type, string Value)> outputs, out Dictionary<string, (string Kind, string Record)> reads)
+        {
+            var logicNames = logic.Select(n => S(n["name"])!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var outside = Texts(el["widgets"]).Concat(Texts(el["actions"])).Concat(S(el["title"]) is { } tt ? [tt] : [])
                 .Concat(calls.Where(n => NodeKind(n) == "aggregate" && !moved.Contains(S(n["name"])!)).SelectMany(n => AggregateExprs(n)));
             var inside = moved.Concat(logicNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var outputs = new List<(string Name, string Type, string Value)>();
-            var reads = new Dictionary<string, (string Kind, string Record)>(StringComparer.OrdinalIgnoreCase);
+            outputs = [];
+            reads = new Dictionary<string, (string Kind, string Record)>(StringComparer.OrdinalIgnoreCase);
             foreach (var chain in outside.SelectMany(Chains).Where(c => inside.Contains(c.Split('.')[0])).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
             {
                 var parts = chain.Split('.');
-                var node = byName[parts[0]];
+                var node = graph[parts[0]];
                 var nn = S(node["name"])!;
                 switch (NodeKind(node))
                 {
@@ -89,20 +127,26 @@ static partial class ScreenTranslator
                     default: return $"the screen reads {chain}, a node of the Preparation";
                 }
             }
+            return null;
+        }
 
-            // The data action: the start values of what the logic writes, the nodes (connectors made explicit, around the aggregates that stay),
-            // the outputs the screen reads, then End.
-            var taken = new HashSet<string>(varTypes.Keys.Concat(order).Concat(outputs.Select(o => o.Name)), StringComparer.OrdinalIgnoreCase);
+        // What a local or input the logic assigns is called in the data action: <Name>Value, or a numbered variant when that is taken.
+        // taken collects every name the data action's nodes and outputs use.
+        Dictionary<string, string> DataRenames(PrepGraph graph, HashSet<string> written, List<(string Name, string Type, string Value)> outputs, out HashSet<string> taken)
+        {
+            taken = new HashSet<string>(varTypes.Keys.Concat(graph.Names).Concat(outputs.Select(o => o.Name)), StringComparer.OrdinalIgnoreCase);
             var renames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var w in written.Order(StringComparer.OrdinalIgnoreCase)) { var r = w + "Value"; for (var i = 2; !taken.Add(r); i++) r = w + "Value" + i; renames[w] = r; }
-            string Resolve(string t) { for (var g = 0; g < 200 && t != "End" && NodeKind(byName[t]) == "aggregate" && !moved.Contains(t); g++) t = S(byName[t]["next"]) ?? Implicit(byName[t]); return t; }
-            const string SetOutputs = "SetOutputs";
-            var hasOutputs = outputs.Count > 0;
-            string To(string? t, JsonObject n) { t = Resolve(t ?? Implicit(n)); return t == "End" && hasOutputs ? SetOutputs : t == "End" ? "End" : S(byName[t]["name"])!; }
-            var entry = Resolve(order[0]);
+            return renames;
+        }
 
-            var mark = (todo: todo.Count, actions: entityActions.Count, server: new SortedDictionary<string, (string, string)>(serverValues, StringComparer.OrdinalIgnoreCase));
-            var an = UniqueAction("Preparation");
+        // The data action's nodes: the start values of what the logic writes, then the nodes (connectors made explicit, around the aggregates
+        // that stay). The caller adds the outputs the screen reads, then End.
+        JsonArray DataNodes(PrepGraph graph, List<JsonObject> calls, HashSet<string> moved, Dictionary<string, string> renames, bool hasOutputs, HashSet<string> taken, string an)
+        {
+            string Resolve(string t) { for (var g = 0; g < 200 && t != "End" && NodeKind(graph[t]) == "aggregate" && !moved.Contains(t); g++) t = S(graph[t]["next"]) ?? graph.Implicit(graph[t]); return t; }
+            string To(string? t, JsonObject n) { t = Resolve(t ?? graph.Implicit(n)); return t == "End" && hasOutputs ? SetOutputs : t == "End" ? "End" : S(graph[t]["name"])!; }
+            var entry = Resolve(graph.Start);
             var flow = new JsonArray();
             if (renames.Count > 0)
                 flow.Add(new JsonObject
@@ -146,13 +190,13 @@ static partial class ScreenTranslator
                 }
             }
             finally { daRenames = null; serverSide = false; }
-            if (daProblem is { } problem)
-            {
-                todo.RemoveRange(mark.todo, todo.Count - mark.todo); entityActions.RemoveRange(mark.actions, entityActions.Count - mark.actions);
-                serverValues.Clear(); foreach (var (k, v) in mark.server) serverValues[k] = v;
-                actionNames.Remove(an);
-                return problem;
-            }
+            return flow;
+        }
+
+        // The data action itself: the outputs the screen reads at the end of the flow, the comments, and the action with its outputs.
+        void DataPublish(JsonArray flow, List<JsonObject> comments, List<(string Name, string Type, string Value)> outputs,
+            Dictionary<string, (string Kind, string Record)> reads, Dictionary<string, string> renames, string an, bool hasOutputs)
+        {
             if (hasOutputs)
                 flow.Add(new JsonObject { ["kind"] = "assign", ["name"] = SetOutputs, ["assign"] = new JsonObject(outputs.Select(o => KeyValuePair.Create(o.Name, (JsonNode?)JsonValue.Create(o.Value)))), ["next"] = "End" });
             foreach (var cm in comments) flow.Add(new JsonObject { ["kind"] = "comment", ["text"] = S(cm["text"]) ?? "" });
@@ -166,7 +210,11 @@ static partial class ScreenTranslator
                 ["flow"] = flow,
             };
             foreach (var (k, v) in reads) prepReads[k] = v;
-            // Back on the screen: the moved aggregates go, the locals take the values, the aggregates that read them fetch again.
+        }
+
+        // Back on the screen: the moved aggregates go, the locals take the values, the aggregates that read them fetch again.
+        void DataBackOnScreen(JsonArray screenAggs, HashSet<string> moved, List<string> refetch, Dictionary<string, string> renames, string an)
+        {
             foreach (var a in screenAggs.OfType<JsonObject>().Where(a => moved.Contains(S(a["name"]) ?? "")).ToList()) screenAggs.Remove(a);
             foreach (var m in moved) { aggregates.Remove(m); aggDefs.Remove(m); }
             if (renames.Count > 0 || refetch.Count > 0)
@@ -181,9 +229,8 @@ static partial class ScreenTranslator
                 }
                 for (var i = 0; i < steps.Count; i++) { steps[i]["next"] = i + 1 < steps.Count ? S(steps[i + 1]["name"]) : "End"; hflow.Add(steps[i]); }
                 prepHandler = new JsonObject { ["name"] = UniqueAction(an + "OnAfterFetch"), ["flow"] = hflow };
-                prepAction["onAfterFetch"] = S(prepHandler["name"]);
+                prepAction!["onAfterFetch"] = S(prepHandler["name"]);
             }
-            return null;
         }
 
         static string UniqueIn(HashSet<string> taken, string wanted) { var u = wanted; for (var i = 2; !taken.Add(u); i++) u = wanted + i; return u; }

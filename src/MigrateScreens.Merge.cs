@@ -162,7 +162,34 @@ static partial class ScreenTranslator
             for (var i = 0; i < run.Count; i++)
                 if (NodeReads(run[i], run.Take(i).ToList(), runNames, real, actionVars, outs, made, rr) is { } no) return no;
             var (inputs, args, clientInputs, nodeInputs) = (rr.Inputs, rr.Args, rr.ClientInputs, rr.NodeInputs);
-            // The variables its Assigns write: each one is an input (a branch may leave it as it was) and comes back as the output <Var>Value.
+            var written = RunWrites(run, actionVars, inputs, args);
+            if (RunOutputs(real, run, runNames, outs, out var outputs, out var queries) is { } unread) return unread;
+            var hasQuery = run.Any(IsQuery);
+            var hasLogic = run.Any(x => !IsQuery(x) && S(x["kind"]) != "execute");
+            foreach (var w in written.Keys.ToList())
+            {
+                var o = written[w].output;
+                for (var i = 2; inputs.ContainsKey(o) || outputs.ContainsKey(o) || written.Any(x => x.Key != w && x.Value.output.Equals(o, StringComparison.OrdinalIgnoreCase)); i++) o = w + "Value" + i;
+                written[w] = (written[w].type, o);
+            }
+            var serverName = UniqueServer($"{name}_{an}" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : ""));
+            var callName = an + "OnServer" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : "");
+            var body = ServerBody(run, runNames, nextOf, written, outputs, clientInputs, nodeInputs);
+            var what = (hasQuery ? "queries and server calls" : "server calls") + (hasLogic ? " and the logic between them" : "");
+            var sa = new JsonObject { ["name"] = serverName, ["description"] = $"The {what} of the screen action {an} of {name}, in one request (oml migrate)." };
+            if (inputs.Count > 0) sa["inputs"] = new JsonArray(inputs.Select(kv => (JsonNode?)new JsonObject { ["name"] = kv.Key, ["type"] = kv.Value, ["mandatory"] = false }).ToArray());
+            var allOutputs = outputs.Select(kv => (kv.Key, kv.Value.type)).Concat(written.Values.Select(v => (Key: v.output, v.type))).ToList();
+            if (allOutputs.Count > 0) sa["outputs"] = new JsonArray(allOutputs.Select(o => (JsonNode?)new JsonObject { ["name"] = o.Key, ["type"] = o.type }).ToArray());
+            sa["flow"] = body;
+            serverActions.Add(sa);
+            made[callName] = allOutputs.ToDictionary(o => o.Key, o => o.type, StringComparer.OrdinalIgnoreCase);
+            ReplaceRunByCall(flow, run, serverName, callName, after, inputs, args, written, outputs, queries);
+            return null;
+        }
+
+        // The variables its Assigns write: each one is an input (a branch may leave it as it was) and comes back as the output <Var>Value.
+        SortedDictionary<string, (string type, string output)> RunWrites(List<JsonObject> run, Dictionary<string, string> actionVars, SortedDictionary<string, string> inputs, Dictionary<string, string> args)
+        {
             var written = new SortedDictionary<string, (string type, string output)>(StringComparer.OrdinalIgnoreCase);
             foreach (var n in run.Where(x => S(x["kind"]) == "assign"))
                 foreach (var (k, _) in (JsonObject)n["assign"]!)
@@ -172,9 +199,16 @@ static partial class ScreenTranslator
                         inputs[w] = type; args[w] = w;
                         written[w] = (type, w + "Value");
                     }
-            // What later nodes read of the run: Node.Output of a call, Query.List and Query.Count, each one an output of the server action.
-            var outputs = new SortedDictionary<string, (string node, string output, string type)>(StringComparer.OrdinalIgnoreCase);
-            var queries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // query -> its record ("" when only Count is read)
+            return written;
+        }
+
+        // What later nodes read of the run: Node.Output of a call, Query.List and Query.Count, each one an output of the server action.
+        // Returns why not when one of them cannot be an output.
+        string? RunOutputs(List<JsonObject> real, List<JsonObject> run, HashSet<string> runNames, IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> outs,
+            out SortedDictionary<string, (string node, string output, string type)> outputs, out Dictionary<string, string> queries)
+        {
+            outputs = new SortedDictionary<string, (string node, string output, string type)>(StringComparer.OrdinalIgnoreCase);
+            queries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // query -> its record ("" when only Count is read)
             foreach (var n in real.Where(x => !run.Contains(x)))
                 foreach (var text in Strings(n))
                     foreach (var chain in Chains(text))
@@ -200,19 +234,16 @@ static partial class ScreenTranslator
                             return $"a later node reads {chain}, an output whose type is not known here";
                         outputs[$"{nn}_{ok}"] = (nn, ok, type);
                     }
-            var hasQuery = run.Any(IsQuery);
-            var hasLogic = run.Any(x => !IsQuery(x) && S(x["kind"]) != "execute");
-            foreach (var w in written.Keys.ToList())
-            {
-                var o = written[w].output;
-                for (var i = 2; inputs.ContainsKey(o) || outputs.ContainsKey(o) || written.Any(x => x.Key != w && x.Value.output.Equals(o, StringComparison.OrdinalIgnoreCase)); i++) o = w + "Value" + i;
-                written[w] = (written[w].type, o);
-            }
-            var serverName = UniqueServer($"{name}_{an}" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : ""));
-            var callName = an + "OnServer" + (index > 1 ? index.ToString(CultureInfo.InvariantCulture) : "");
-            string FreeName(string wanted, IEnumerable<string> taken) { var nm = wanted; for (var i = 2; taken.Contains(nm, StringComparer.OrdinalIgnoreCase); i++) nm = wanted + i; return nm; }
-            // The server action: the access check, the written variables taken from the inputs, the nodes (their names and connectors kept; a
-            // connector out of the run goes to the outputs), the outputs.
+            return null;
+        }
+
+        static string FreeName(string wanted, IEnumerable<string> taken) { var nm = wanted; for (var i = 2; taken.Contains(nm, StringComparer.OrdinalIgnoreCase); i++) nm = wanted + i; return nm; }
+
+        // The server action's flow: the access check, the written variables taken from the inputs, the nodes (their names and connectors kept; a
+        // connector out of the run goes to the outputs), the outputs.
+        JsonArray ServerBody(List<JsonObject> run, HashSet<string> runNames, Func<JsonObject, string> nextOf, SortedDictionary<string, (string type, string output)> written,
+            SortedDictionary<string, (string node, string output, string type)> outputs, HashSet<string> clientInputs, List<(string node, string output, string input)> nodeInputs)
+        {
             var exit = outputs.Count > 0 ? "SetOutputs" : "End";
             string Map(string? t) => t is not null && runNames.Contains(t) ? t : exit;
             var initName = written.Count > 0 ? FreeName("TakeInputs", runNames) : null;
@@ -246,16 +277,14 @@ static partial class ScreenTranslator
             }
             if (outputs.Count > 0)
                 body.Add(new JsonObject { ["kind"] = "assign", ["name"] = "SetOutputs", ["assign"] = new JsonObject(outputs.Select(kv => KeyValuePair.Create(kv.Key, (JsonNode?)JsonValue.Create($"{kv.Value.node}.{kv.Value.output}")))), ["next"] = "End" });
-            var what = (hasQuery ? "queries and server calls" : "server calls") + (hasLogic ? " and the logic between them" : "");
-            var sa = new JsonObject { ["name"] = serverName, ["description"] = $"The {what} of the screen action {an} of {name}, in one request (oml migrate)." };
-            if (inputs.Count > 0) sa["inputs"] = new JsonArray(inputs.Select(kv => (JsonNode?)new JsonObject { ["name"] = kv.Key, ["type"] = kv.Value, ["mandatory"] = false }).ToArray());
-            var allOutputs = outputs.Select(kv => (kv.Key, kv.Value.type)).Concat(written.Values.Select(v => (Key: v.output, v.type))).ToList();
-            if (allOutputs.Count > 0) sa["outputs"] = new JsonArray(allOutputs.Select(o => (JsonNode?)new JsonObject { ["name"] = o.Key, ["type"] = o.type }).ToArray());
-            sa["flow"] = body;
-            serverActions.Add(sa);
-            made[callName] = allOutputs.ToDictionary(o => o.Key, o => o.type, StringComparer.OrdinalIgnoreCase);
-            // The client action: one call where the run was (then the written variables copied back); connectors to the run's first node and
-            // reads of its outputs follow.
+            return body;
+        }
+
+        // The client action: one call where the run was (then the written variables copied back); connectors to the run's first node and
+        // reads of its outputs follow.
+        void ReplaceRunByCall(JsonArray flow, List<JsonObject> run, string serverName, string callName, string after, SortedDictionary<string, string> inputs, Dictionary<string, string> args,
+            SortedDictionary<string, (string type, string output)> written, SortedDictionary<string, (string node, string output, string type)> outputs, Dictionary<string, string> queries)
+        {
             var call = new JsonObject { ["kind"] = "execute", ["name"] = callName, ["action"] = serverName };
             if (inputs.Count > 0) call["args"] = new JsonObject(inputs.Keys.Select(k => KeyValuePair.Create(k, (JsonNode?)JsonValue.Create(args[k]))));
             JsonObject? back = null;
@@ -279,7 +308,6 @@ static partial class ScreenTranslator
                 if (queries.Count > 0) ReplaceQueryReads(n, queries, callName);
                 if (callReads.Count > 0) ReplaceReads(n, callReads, callName);
             }
-            return null;
         }
 
         // Query.List (and Query.List.Current.<Record>) -> Call.Query_List (.Current), Query.Count -> Call.Query_Count, in every expression of a node.

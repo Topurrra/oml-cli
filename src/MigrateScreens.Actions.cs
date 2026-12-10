@@ -465,6 +465,7 @@ static partial class ScreenTranslator
             }
 
             public string Start => order[0];
+            public IReadOnlyList<string> Names => order;
             public JsonObject this[string name] => byName[name];
             public bool Has(string name) => byName.ContainsKey(name);
 
