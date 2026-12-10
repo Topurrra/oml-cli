@@ -55,6 +55,15 @@
         "{\"files\":[{\"file\":\"<JOB>\\\\out\\\\openapi.json\",\"operationCount\":1,\"schemaCount\":4,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"paths./orders/{Id}.post.summary\",\"paths./orders/{Id}.post.description\",\"paths./orders/{Id}.post.parameters[0].description\",\"paths./orders/{Id}.post.parameters[1].description\",\"paths./orders/{Id}.post.parameters[2].description\",\"paths./orders/{Id}.post.requestBody.description\",\"paths./orders/{Id}.post.requestBody.content.application/json.example.City\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Total\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Items[0].Temperature\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Label\",\"paths./orders/{Id}.post.responses.200.headers.X-Trace.description\",\"tags[0].description\",\"externalDocs.url\"]}]}\r\n"
       ],
       "stderr": []
+    },
+    {
+      "id": "ok-all-apis-in-name-order",
+      "args": ["openapi", "{rest}", "--out", "{out}/all"],
+      "exit": 0,
+      "stdout": [
+        "{\"files\":[{\"file\":\"<JOB>\\\\out\\\\all\\\\GoldRest.OrdersApi.openapi.json\",\"operationCount\":1,\"schemaCount\":4,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"servers[0].url\",\"servers[0].description\",\"paths./orders/{Id}.post.summary\",\"paths./orders/{Id}.post.description\",\"paths./orders/{Id}.post.parameters[0].description\",\"paths./orders/{Id}.post.parameters[1].description\",\"paths./orders/{Id}.post.parameters[2].description\",\"paths./orders/{Id}.post.requestBody.description\",\"paths./orders/{Id}.post.requestBody.content.application/json.example.City\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Total\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Items[0].Temperature\",\"paths./orders/{Id}.post.responses.200.content.application/json.example.Label\",\"paths./orders/{Id}.post.responses.200.headers.X-Trace.description\",\"tags[0].description\",\"externalDocs.url\"]},{\"file\":\"<JOB>\\\\out\\\\all\\\\GoldRest.PublicApi.openapi.json\",\"operationCount\":1,\"schemaCount\":1,\"placeholders\":[\"info.description\",\"info.version\",\"info.contact.name\",\"info.contact.email\",\"info.contact.url\",\"info.license.name\",\"info.license.url\",\"info.termsOfService\",\"servers[0].url\",\"servers[0].description\",\"paths./Ping.get.summary\",\"paths./Ping.get.description\",\"tags[0].description\",\"externalDocs.url\"]}]}\r\n"
+      ],
+      "stderr": []
     }
   ]
 }

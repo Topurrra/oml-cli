@@ -46,6 +46,24 @@
         "{\"module\":\"<JOB>\\\\mods\\\\a.oml\",\"type\":\"Entity\",\"kind\":\"OBJECT\",\"fields\":[\"ModelAPICode: String (scope)\",\"CreatedBy: String\",\"CreatedByAgent: String\",\"CreatedByTool: CreatedByTool\",\"Description: String\",\"ExposeProcessEvents: Boolean\",\"ExposeReadOnly: Boolean\",\"Folder: StringLikeGraphType_1\",\"IdentifierAttribute: StringLikeGraphType_1\",\"IsActiveAttribute: StringLikeGraphType_1\",\"IsMultiTenant: BooleanWithInheritance\",\"IsRestrictedInQueries: Boolean\",\"Label: String\",\"LabelAttribute: StringLikeGraphType_1\",\"LabelPlural: String\",\"LastModifiedBy: String\",\"LastModifiedByAgent: String\",\"LastModifiedByTool: CreatedByTool\",\"LastModifiedDate: DateTime\",\"ModifiedByAgents: [String]\",\"ModifiedByTools: CreatedByTool\",\"OrderByAttribute: StringLikeGraphType_1\",\"Public: Boolean\",\"Shareable: Boolean\",\"ShowTenantIdentifier: Boolean\",\"UpdateBehavior: UpdateEntityBehaviorType\",\"UseTranslations: Boolean\",\"Attributes: [IEntityAttribute] (name, globalKey, limit)\",\"EntityKind: EntityKind\",\"GetAction: IEntityActionSignature\",\"Hidden: Boolean\",\"HideCreateEntity: Boolean\",\"HideCreateOrUpdateAllEntity: Boolean\",\"HideCreateOrUpdateEntity: Boolean\",\"HideDeleteAllEntity: Boolean\",\"HideDeleteEntity: Boolean\",\"HideGetEntity: Boolean\",\"HideGetEntityForUpdate: Boolean\",\"HideUpdateEntity: Boolean\",\"IsClientEntity: Boolean\",\"LastMergedBy: String\",\"LastMergedDate: DateTime\",\"LogicalDatabase: String\",\"Name: String\",\"OriginalDescription: String\",\"OriginalShowTenantIdentifier: Boolean\",\"IdentifierType: ITypesIdentifierType\",\"Key: StringLikeGraphType_1\",\"GlobalKey: StringLikeGraphType_1\",\"IsDisabled: Boolean\",\"UniqueId: ID\",\"ReadableIdentifier: String\",\"AllDescendants: [IModelObject] (ofType, name, globalKey, limit)\"]}\r\n"
       ],
       "stderr": []
+    },
+    {
+      "id": "ok-entities-in-name-order",
+      "args": ["query", "{a}", "Root { Entities { Name Attributes { Name } } }"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"<JOB>\\\\mods\\\\a.oml\",\"data\":{\"Root\":{\"Entities\":[{\"Name\":\"Customer\",\"Attributes\":[{\"Name\":\"Id\"},{\"Name\":\"Name\"}]},{\"Name\":\"Order\",\"Attributes\":[{\"Name\":\"Id\"},{\"Name\":\"CustomerId\"},{\"Name\":\"Total\"}]}]}},\"chars\":173}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-sets-in-name-order",
+      "args": ["query", "{rest}", "Root { Integrations { Name } SiteProperties { Name } Structures { Name } }"],
+      "exit": 0,
+      "stdout": [
+        "{\"module\":\"<JOB>\\\\mods\\\\rest.oml\",\"data\":{\"Root\":{\"Integrations\":[{\"Name\":\"OrdersApi\"},{\"Name\":\"PublicApi\"},{\"Name\":\"Weather\"}],\"SiteProperties\":[{\"Name\":\"TenantId\"},{\"Name\":\"TenantName\"}],\"Structures\":[{\"Name\":\"ForecastDto\"},{\"Name\":\"ForecastRequest\"},{\"Name\":\"OrderDto\"}]}},\"chars\":234}\r\n"
+      ],
+      "stderr": []
     }
   ]
 }

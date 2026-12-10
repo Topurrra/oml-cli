@@ -32,8 +32,9 @@
 # Nothing else is changed: no sorting, no trimming, no line-ending change.
 # The fixture modules are committed (tests/golden/fixtures): a module made by `oml new` has a random key, and the order of some of
 # oml's output depends on it (a rebuilt module gave `query` and `review` a different order on every run). -RebuildFixtures remakes them
-# (after a Service Studio update, say), then -Update re-records every golden. Where oml's own output is not stable even on one fixture
-# (the order of a set: `new --templates`, `map data` of an entity in two modules, `openapi` without --api), the case is not recorded.
+# (after a Service Studio update, say), then -Update re-records every golden. Lists that the model keeps as sets (entities,
+# structures, REST APIs, a template's references) are put in name order by oml; tests/order-check.ps1 runs them in six processes.
+# `new --templates` lists this machine's templates, so it is not recorded here.
 param([string]$Oml, [string]$Tmp, [switch]$Update, [switch]$RebuildFixtures, [string[]]$Only, [int]$Throttle = 8)
 $ErrorActionPreference = 'Stop'
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))

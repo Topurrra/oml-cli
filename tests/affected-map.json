@@ -7,7 +7,7 @@
       "sql.json", "delete.json", "static.json", "logic.json", "block.json", "service.json", "datamodel.json", "edits.json", "queries.json", "scaffold.json", "rest.json", "platform.json", "web.json", "references.json",
       "logic-check", "rules-check-1", "rules-check-2", "rules-check-3", "rules-check-4", "sql-delete-check", "names-check", "references-check", "queries-check", "reapply-check", "reuse-check", "public-check", "clash-check",
       "model-ops-check", "ui-update-check", "data-check", "rest-check", "openapi-check", "improvements-check", "edits-check", "flowlayout-check", "tidy-check", "inspect-check", "inspect-only-check", "describe-check",
-      "export-check", "query-check", "paths-check", "readers-check", "unreadable-check", "history-check", "turns-check", "run-check", "batch-check", "traditional-check", "inplace-check", "content-check", "validate-check",
+      "export-check", "query-check", "order-check", "paths-check", "readers-check", "unreadable-check", "history-check", "turns-check", "run-check", "batch-check", "traditional-check", "inplace-check", "content-check", "validate-check",
       "corpus-check", "packages-check", "check-check", "review-check", "selftest"
     ],
     "routing": ["commands-check", "aliases-check", "doc-check", "crash-check", "badinput-check", "terminal-check", "mcp-check", "log-check", "config-check", "setup-check", "select-check", "out-check", "selftest"],
