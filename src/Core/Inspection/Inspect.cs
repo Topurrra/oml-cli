@@ -23,6 +23,9 @@ static class Inspect
     // Every section key of the module's output (name and kind are always there).
     static readonly string[] ModuleKeys = ["module", "content", "defaultScreen", "entities", "staticEntities", "structures", "serverActions", "serviceActions", "clientActions", "restClients", "restServices", "screens", "blocks", "timers", "processes", "sessionVariables", "roles", "siteProperties", "exceptions", "uiFlows", "references", "otherContent"];
 
+    static readonly string[] SystemRoles = ["AnonymousRole", "RegisteredRole"];
+    static readonly string[] RefProperties = ["SourceBlock", "Action", "Handler", "Destination", "Exception", "DataSource", "Source", "Parameter", "Email", "OnExceptionHandler", "GlobalExceptionHandler", "Image"];
+
     public static object Module(IESpace m, History.View h, HashSet<string>? only = null)
     {
         bool want(string key) => only is null || only.Contains(key);
@@ -184,7 +187,7 @@ static class Inspect
         foreach (var key in new[] { "Images", "Scripts", "Resources", "MobileThemes", "WebThemes", "Locales", "MobileFlows", "WebFlows" })
             Mark(key, () => Content.Items(m, key));
         // The built-in exceptions and roles are part of every module.
-        foreach (var key in Refs.SystemExceptions.Concat(new[] { "AnonymousRole", "RegisteredRole" }))
+        foreach (var key in Refs.SystemExceptions.Concat(SystemRoles))
             if (Reflect.Get(m, key) is { } builtIn) listed.Add(builtIn);
         var candidates = new List<IObjectSignature>();
         void Gather(string what, Func<IEnumerable<IObjectSignature>> read) =>
@@ -267,7 +270,7 @@ static class Inspect
         .Concat(m.WebFlows.SelectMany(f => f.Nodes.Where(s => s is IScreenSignature || IsBlock(s)).Select(s => (f.Name, (IObjectSignature)s))));
 
     // inputs stays a list of names; inputDescriptions maps a name to its description and is there only when one exists.
-    static object ScreenRow(string flow, IObjectSignature s, History.View h)
+    static Dictionary<string, object?> ScreenRow(string flow, IObjectSignature s, History.View h)
     {
         var inputs = Describe.List(s, "InputParameters").ToArray();
         var row = new Dictionary<string, object?>
@@ -459,7 +462,7 @@ static class Inspect
             text = o is IExpression e ? e.Text : Reflect.Get(o, "Text") as string,
             targetWidget = Ref(o, "TargetWidget") is { } labelled ? Model.NameOf(labelled) : null, // a Label's input
             // What an execute node, event handler, lifecycle event, refresh or argument points at.
-            @ref = new[] { "SourceBlock", "Action", "Handler", "Destination", "Exception", "DataSource", "Source", "Parameter", "Email", "OnExceptionHandler", "GlobalExceptionHandler", "Image" }
+            @ref = RefProperties
                 .Select(p => Ref(o, p))
                 .Where(v => v is not null).Select(v => Model.NameOf(v!)).FirstOrDefault() ?? (FieldMappings.Is(o) ? FieldMappings.Field(o) : null), // a field mapping points at its target field
             source = ConnectorName(o, "SourceNode"),

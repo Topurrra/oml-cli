@@ -82,129 +82,136 @@ static class Content
     // changed: UI settings replaced on existing elements (an existing theme's styleSheet).
     public static void Before(IESpace m, Spec spec, List<string> created, List<string> existing, List<string> changed, List<string> problems)
     {
-        foreach (var copy in spec.Copy ?? new()) Attempt($"copy from {copy.From}", problems, () =>
-        {
-            using var source = Model.Load(Path.GetFullPath(copy.From));
-            var selected = copy.Elements.Select(p => ElementPaths.Resolve(source, p) is var e && ElementPaths.Referenced(e)
-                ? throw new ModelError($"'{p}' in {copy.From} is an element of a module that it references; copy it from that producer module") : e).ToArray();
-            if (selected.Length == 0) throw new ModelError("elements must not be empty");
-            // Rule 2: a pasted entity is a new table here, without the production data of the original.
-            if (selected.SelectMany(ProductionRules.Walk).OfType<OutSystems.Model.Data.IEntitySignature>().FirstOrDefault() is { } entity)
-                throw new ModelError(ProductionRules.Forbidden($"'{Model.NameOf(entity)}' is an entity: a copy of it makes a new, empty table in this module, and its data stays in {Path.GetFileName(copy.From)}.", "Reference the entity from its module instead (\"references\"), and copy the other elements."));
-            foreach (var item in selected)
-                if (Refs.All(m).FirstOrDefault(x => x.owner == ((OutSystems.Model.Applications.IModule)m).Name
-                    && item.GetInterface().IsInstanceOfType(x.element) && Model.NameOf(x.element) == Model.NameOf(item)).element is IObjectSignature held)
-                    throw new ModelError($"copy {Model.NameOf(item)}: the name is taken by {NameClash.Describe(held)}; oml does not replace or rename it. Rename or remove one of them first.");
-            var missing = MissingReferences(source, m, selected);
-            if (missing.Length > 0) throw new ModelError($"copy needs missing references: {string.Join(", ", missing)}; add them explicitly with references");
-            var referencesBefore = m.References.SelectMany(r => ModuleReferences.Elements(r))
-                .Select(e => e.GlobalKey).ToHashSet();
-            IObjectSignature destination = m;
-            if (copy.Into is not null || selected.Any(IsScreen))
-            {
-                var into = copy.Into ?? "MainFlow";
-                destination = (IObjectSignature)(Items(m, WebUi.IsTraditional(m) ? "WebFlows" : "MobileFlows").FirstOrDefault(f => Model.NameOf(f) == into)
-                    ?? Reflect.Call(m, WebUi.IsTraditional(m) ? "CreateWebFlow" : "CreateMobileFlow", into, Model.Services().NewKey())!);
-                CheckName(destination, into, problems);
-            }
-            try
-            {
-                var pasted = new List<IObjectSignature>();
-                foreach (var group in selected.GroupBy(IsScreen).OrderBy(g => g.Key))
-                {
-                    var payload = (byte[])Reflect.Call(source, "Serialize", (object)group.ToArray())!;
-                    pasted.AddRange((IEnumerable<IObjectSignature>)Reflect.Call(m, "DeserializeInto", payload, group.Key ? destination : m)!);
-                }
-
-                foreach (var item in pasted) created.Add($"copied {ElementPaths.Kind(item)} {Model.NameOf(item)}");
-                foreach (var group in selected.GroupBy(Model.NameOf))
-                    if (pasted.Count(p => Model.NameOf(p) == group.Key) != group.Count())
-                        problems.Add($"copy {group.Key}: model renamed or did not paste requested element; pasted: {string.Join(", ", pasted.Select(Model.NameOf))}");
-                foreach (var reference in m.References)
-                {
-                    var added = ModuleReferences.Elements(reference).Where(e => !referencesBefore.Contains(e.GlobalKey)).ToList();
-                    if (added.Count > 0) problems.Add($"copy needs missing references from {reference.Name}: {string.Join(", ", added.Select(Model.NameOf))}; add them explicitly with references");
-                }
-            }
-            catch (Exception e) when (e is NotImplementedException || e.Message.Contains("Not implemented", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("IPP", StringComparison.OrdinalIgnoreCase))
-            {
-                // Service Studio's paste checks the activation codes of both modules (IP protection: ClipboardManager.IPPCanPaste,
-                // ServerLicensingInfo.CheckLocalForeignCodes). They differ when the modules come from different infrastructures
-                // (a personal environment and a company one), and Service Studio then shows a message and refuses the paste;
-                // headless there is no dialog, so it throws "not implemented".
-                throw new ModelError($"Service Studio refuses this paste: {Path.GetFileName(copy.From)} and this module come from different infrastructures (their activation codes differ), and copy-paste between infrastructures is blocked by IP protection, in Service Studio too. Copy between modules of the same infrastructure, or rebuild the elements from a spec (oml apply) in this module. ({e.Message})");
-            }
-        });
+        foreach (var copy in spec.Copy ?? new()) Attempt($"copy from {copy.From}", problems, () => CopyElements(m, copy, created, problems));
         foreach (var group in new[] { (spec.Images, "Images", "image"), (spec.Scripts, "Scripts", "script"), (spec.Resources, "Resources", "resource") })
-            foreach (var file in group.Item1 ?? new()) Attempt($"{group.Item3} {file.Name}", problems, () =>
-            {
-                if (Items(m, group.Item2).FirstOrDefault(x => Model.NameOf(x) == file.Name) is { } found)
-                {
-                    // As for other elements: public may be given; ProductionRules lists public to private as breaking (rule 4).
-                    if (file.Public is { } makePublic) Set(found, "Public", makePublic);
-                    // A script's code is UI: the spec's file replaces it when it differs. The saved module keeps the
-                    // code without comments and blank lines, so both sides are compared that way (and without line endings).
-                    if (group.Item3 == "script" && System.IO.File.ReadAllText(file.File) is var code
-                        && !Reuse.SameText(Reuse.Code(Reflect.Get(found, "JavaScript") as string), Reuse.Code(code)))
-                    {
-                        Set(found, "JavaScript", code);
-                        changed.Add($"javaScript of script {file.Name}");
-                    }
-                    if (group.Item3 == "image") Localize(m, found, file, changed);
-                    existing.Add($"{group.Item3} {file.Name}");
-                    return;
-                }
-                object item = group.Item3 switch
-                {
-                    "image" => Reflect.Call(m, "CreateImage", System.IO.File.ReadAllBytes(file.File), Path.GetFileName(file.File), file.Name, Model.Services().NewKey())!,
-                    "resource" => Reflect.Call(m, "CreateResource", System.IO.File.ReadAllBytes(file.File), file.Name, Model.Services().NewKey())!,
-                    _ => Reflect.Call(m, "CreateScript", file.Name, Model.Services().NewKey())!,
-                };
-                if (group.Item3 == "script") Set(item, "JavaScript", System.IO.File.ReadAllText(file.File));
-                if (file.Public is { } isPublic) Set(item, "Public", isPublic);
-                if (group.Item3 == "image") Localize(m, item, file, null);
-                CheckName(item, file.Name, problems);
-                created.Add($"{group.Item3} {Model.NameOf(item)}");
-            });
-        foreach (var theme in spec.Themes ?? new()) Attempt($"theme {theme.Name}", problems, () =>
+            foreach (var file in group.Item1 ?? new()) Attempt($"{group.Item3} {file.Name}", problems, () => ContentFile(m, group.Item3, group.Item2, file, created, existing, changed, problems));
+        foreach (var theme in spec.Themes ?? new()) Attempt($"theme {theme.Name}", problems, () => ContentTheme(m, theme, created, existing, changed, problems));
+    }
+
+    static void CopyElements(IESpace m, CopySpec copy, List<string> created, List<string> problems)
+    {
+        using var source = Model.Load(Path.GetFullPath(copy.From));
+        var selected = copy.Elements.Select(p => ElementPaths.Resolve(source, p) is var e && ElementPaths.Referenced(e)
+            ? throw new ModelError($"'{p}' in {copy.From} is an element of a module that it references; copy it from that producer module") : e).ToArray();
+        if (selected.Length == 0) throw new ModelError("elements must not be empty");
+        // Rule 2: a pasted entity is a new table here, without the production data of the original.
+        if (selected.SelectMany(ProductionRules.Walk).OfType<OutSystems.Model.Data.IEntitySignature>().FirstOrDefault() is { } entity)
+            throw new ModelError(ProductionRules.Forbidden($"'{Model.NameOf(entity)}' is an entity: a copy of it makes a new, empty table in this module, and its data stays in {Path.GetFileName(copy.From)}.", "Reference the entity from its module instead (\"references\"), and copy the other elements."));
+        foreach (var item in selected)
+            if (Refs.All(m).FirstOrDefault(x => x.owner == ((OutSystems.Model.Applications.IModule)m).Name
+                && item.GetInterface().IsInstanceOfType(x.element) && Model.NameOf(x.element) == Model.NameOf(item)).element is IObjectSignature held)
+                throw new ModelError($"copy {Model.NameOf(item)}: the name is taken by {NameClash.Describe(held)}; oml does not replace or rename it. Rename or remove one of them first.");
+        var missing = MissingReferences(source, m, selected);
+        if (missing.Length > 0) throw new ModelError($"copy needs missing references: {string.Join(", ", missing)}; add them explicitly with references");
+        var referencesBefore = m.References.SelectMany(r => ModuleReferences.Elements(r))
+            .Select(e => e.GlobalKey).ToHashSet();
+        IObjectSignature destination = m;
+        if (copy.Into is not null || selected.Any(IsScreen))
         {
-            var web = WebUi.IsTraditional(m);
-            var item = Items(m, web ? "WebThemes" : "MobileThemes").FirstOrDefault(x => Model.NameOf(x) == theme.Name);
-            // A styleSheet is CSS text or the path of a file (relative to the spec's folder, or else the working folder).
-            // A value that looks like a path but names no file would be stored as the CSS itself.
-            if (theme.StyleSheet is { } given && !File.Exists(given) && given.IndexOfAny(['{', '}', ';', ' ', '\n']) < 0 && (given.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || given.IndexOfAny(['/', '\\']) >= 0))
-                throw new ModelError($"styleSheet '{given}' looks like a file path, but there is no such file in the spec's folder or the working folder; give CSS text, or {{ \"file\": \"relative/path.css\" }}");
-            var css = theme.StyleSheet is null ? null : File.Exists(theme.StyleSheet) ? File.ReadAllText(theme.StyleSheet) : theme.StyleSheet;
-            if (item is not null)
+            var into = copy.Into ?? "MainFlow";
+            destination = (IObjectSignature)(Items(m, WebUi.IsTraditional(m) ? "WebFlows" : "MobileFlows").FirstOrDefault(f => Model.NameOf(f) == into)
+                ?? Reflect.Call(m, WebUi.IsTraditional(m) ? "CreateWebFlow" : "CreateMobileFlow", into, Model.Services().NewKey())!);
+            CheckName(destination, into, problems);
+        }
+        try
+        {
+            var pasted = new List<IObjectSignature>();
+            foreach (var group in selected.GroupBy(IsScreen).OrderBy(g => g.Key))
             {
-                // A style sheet and a base theme are UI: what the spec gives replaces the theme's; what it leaves out stays.
-                if (css is not null)
-                {
-                    // A theme made with Theme Editor: the model puts Theme Editor's part before any text set, and the
-                    // style sheet read back (describe --css) holds it. A spec made from that text holds it too: drop it
-                    // there, and compare with what the model will hold (that part, then the spec's CSS).
-                    var current = Reflect.Get(item, "StyleSheet") as string ?? "";
-                    var editor = ThemeEditorPart(current);
-                    css = Reuse.WithoutPrefix(css, editor);
-                    var result = editor + css;
-                    if (!Reuse.SameText(current, result) && Reuse.Css(current) != Reuse.Css(result)) { Set(item, "StyleSheet", css); changed.Add($"styleSheet of theme {theme.Name}"); }
-                }
-                if (theme.BaseTheme is { } newBase && Reflect.Property(item, "BaseTheme", true) is { } baseProperty
-                    && Refs.Find(m, newBase, baseProperty.PropertyType) is var target && !ReferenceEquals(target, baseProperty.GetValue(item)))
-                { baseProperty.SetValue(item, target); changed.Add($"baseTheme of theme {theme.Name}"); }
-                existing.Add($"theme {theme.Name}");
-                return;
+                var payload = (byte[])Reflect.Call(source, "Serialize", (object)group.ToArray())!;
+                pasted.AddRange((IEnumerable<IObjectSignature>)Reflect.Call(m, "DeserializeInto", payload, group.Key ? destination : m)!);
             }
-            item = Reflect.Call(m, web ? "CreateWebTheme" : "CreateMobileTheme", theme.Name, Model.Services().NewKey())!;
-            Set(item, "StyleSheet", css ?? "");
-            if (theme.BaseTheme is { } parent)
+
+            foreach (var item in pasted) created.Add($"copied {ElementPaths.Kind(item)} {Model.NameOf(item)}");
+            foreach (var group in selected.GroupBy(Model.NameOf))
+                if (pasted.Count(p => Model.NameOf(p) == group.Key) != group.Count())
+                    problems.Add($"copy {group.Key}: model renamed or did not paste requested element; pasted: {string.Join(", ", pasted.Select(Model.NameOf))}");
+            foreach (var reference in m.References)
             {
-                var prop = Reflect.Property(item, "BaseTheme", true)!;
-                prop.SetValue(item, Refs.Find(m, parent, prop.PropertyType));
+                var added = ModuleReferences.Elements(reference).Where(e => !referencesBefore.Contains(e.GlobalKey)).ToList();
+                if (added.Count > 0) problems.Add($"copy needs missing references from {reference.Name}: {string.Join(", ", added.Select(Model.NameOf))}; add them explicitly with references");
             }
-            CheckName(item, theme.Name, problems);
-            created.Add($"theme {Model.NameOf(item)}");
-        });
+        }
+        catch (Exception e) when (e is NotImplementedException || e.Message.Contains("Not implemented", StringComparison.OrdinalIgnoreCase) || e.Message.Contains("IPP", StringComparison.OrdinalIgnoreCase))
+        {
+            // Service Studio's paste checks the activation codes of both modules (IP protection: ClipboardManager.IPPCanPaste,
+            // ServerLicensingInfo.CheckLocalForeignCodes). They differ when the modules come from different infrastructures
+            // (a personal environment and a company one), and Service Studio then shows a message and refuses the paste;
+            // headless there is no dialog, so it throws "not implemented".
+            throw new ModelError($"Service Studio refuses this paste: {Path.GetFileName(copy.From)} and this module come from different infrastructures (their activation codes differ), and copy-paste between infrastructures is blocked by IP protection, in Service Studio too. Copy between modules of the same infrastructure, or rebuild the elements from a spec (oml apply) in this module. ({e.Message})");
+        }
+    }
+
+    // kind is "image", "script" or "resource"; list is the module property that holds them.
+    static void ContentFile(IESpace m, string kind, string list, ContentFileSpec file, List<string> created, List<string> existing, List<string> changed, List<string> problems)
+    {
+        if (Items(m, list).FirstOrDefault(x => Model.NameOf(x) == file.Name) is { } found)
+        {
+            // As for other elements: public may be given; ProductionRules lists public to private as breaking (rule 4).
+            if (file.Public is { } makePublic) Set(found, "Public", makePublic);
+            // A script's code is UI: the spec's file replaces it when it differs. The saved module keeps the
+            // code without comments and blank lines, so both sides are compared that way (and without line endings).
+            if (kind == "script" && System.IO.File.ReadAllText(file.File) is var code
+                && !Reuse.SameText(Reuse.Code(Reflect.Get(found, "JavaScript") as string), Reuse.Code(code)))
+            {
+                Set(found, "JavaScript", code);
+                changed.Add($"javaScript of script {file.Name}");
+            }
+            if (kind == "image") Localize(m, found, file, changed);
+            existing.Add($"{kind} {file.Name}");
+            return;
+        }
+        object item = kind switch
+        {
+            "image" => Reflect.Call(m, "CreateImage", System.IO.File.ReadAllBytes(file.File), Path.GetFileName(file.File), file.Name, Model.Services().NewKey())!,
+            "resource" => Reflect.Call(m, "CreateResource", System.IO.File.ReadAllBytes(file.File), file.Name, Model.Services().NewKey())!,
+            _ => Reflect.Call(m, "CreateScript", file.Name, Model.Services().NewKey())!,
+        };
+        if (kind == "script") Set(item, "JavaScript", System.IO.File.ReadAllText(file.File));
+        if (file.Public is { } isPublic) Set(item, "Public", isPublic);
+        if (kind == "image") Localize(m, item, file, null);
+        CheckName(item, file.Name, problems);
+        created.Add($"{kind} {Model.NameOf(item)}");
+    }
+
+    static void ContentTheme(IESpace m, ThemeSpec theme, List<string> created, List<string> existing, List<string> changed, List<string> problems)
+    {
+        var web = WebUi.IsTraditional(m);
+        var item = Items(m, web ? "WebThemes" : "MobileThemes").FirstOrDefault(x => Model.NameOf(x) == theme.Name);
+        // A styleSheet is CSS text or the path of a file (relative to the spec's folder, or else the working folder).
+        // A value that looks like a path but names no file would be stored as the CSS itself.
+        if (theme.StyleSheet is { } given && !File.Exists(given) && given.IndexOfAny(['{', '}', ';', ' ', '\n']) < 0 && (given.EndsWith(".css", StringComparison.OrdinalIgnoreCase) || given.IndexOfAny(['/', '\\']) >= 0))
+            throw new ModelError($"styleSheet '{given}' looks like a file path, but there is no such file in the spec's folder or the working folder; give CSS text, or {{ \"file\": \"relative/path.css\" }}");
+        var css = theme.StyleSheet is null ? null : File.Exists(theme.StyleSheet) ? File.ReadAllText(theme.StyleSheet) : theme.StyleSheet;
+        if (item is not null)
+        {
+            // A style sheet and a base theme are UI: what the spec gives replaces the theme's; what it leaves out stays.
+            if (css is not null)
+            {
+                // A theme made with Theme Editor: the model puts Theme Editor's part before any text set, and the
+                // style sheet read back (describe --css) holds it. A spec made from that text holds it too: drop it
+                // there, and compare with what the model will hold (that part, then the spec's CSS).
+                var current = Reflect.Get(item, "StyleSheet") as string ?? "";
+                var editor = ThemeEditorPart(current);
+                css = Reuse.WithoutPrefix(css, editor);
+                var result = editor + css;
+                if (!Reuse.SameText(current, result) && Reuse.Css(current) != Reuse.Css(result)) { Set(item, "StyleSheet", css); changed.Add($"styleSheet of theme {theme.Name}"); }
+            }
+            if (theme.BaseTheme is { } newBase && Reflect.Property(item, "BaseTheme", true) is { } baseProperty
+                && Refs.Find(m, newBase, baseProperty.PropertyType) is var target && !ReferenceEquals(target, baseProperty.GetValue(item)))
+            { baseProperty.SetValue(item, target); changed.Add($"baseTheme of theme {theme.Name}"); }
+            existing.Add($"theme {theme.Name}");
+            return;
+        }
+        item = Reflect.Call(m, web ? "CreateWebTheme" : "CreateMobileTheme", theme.Name, Model.Services().NewKey())!;
+        Set(item, "StyleSheet", css ?? "");
+        if (theme.BaseTheme is { } parent)
+        {
+            var prop = Reflect.Property(item, "BaseTheme", true)!;
+            prop.SetValue(item, Refs.Find(m, parent, prop.PropertyType));
+        }
+        CheckName(item, theme.Name, problems);
+        created.Add($"theme {Model.NameOf(item)}");
     }
 
     static bool IsScreen(IObjectSignature item) => item is OutSystems.Model.UI.IScreenSignature or OutSystems.Model.UI.IBlockSignature;

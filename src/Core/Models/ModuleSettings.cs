@@ -6,6 +6,8 @@ namespace OmlCli.Core.Models;
 
 static class ModuleSettings
 {
+    static readonly string[] ThemeLists = ["MobileThemes", "WebThemes"];
+
     internal static object Inspect(IESpace m) => new
     {
         key = ((OutSystems.Model.Applications.IModule)m).Key.ToString(),
@@ -78,7 +80,7 @@ static class ModuleSettings
                         ?? throw new ModelError("Default theme is not writable");
                     var name = p.Value.GetString();
                     var candidates = new[] { (object)m }.Concat(m.References).SelectMany(o =>
-                        new[] { "MobileThemes", "WebThemes" }.SelectMany(key => Reflect.Get(o, key) is System.Collections.IEnumerable items ? items.Cast<object>() : Array.Empty<object>()));
+                        ThemeLists.SelectMany(key => Reflect.Get(o, key) is System.Collections.IEnumerable items ? items.Cast<object>() : Array.Empty<object>()));
                     var hits = candidates.Where(t => property.PropertyType.IsInstanceOfType(t) && Model.NameOf(t) == name).Distinct().ToArray();
                     if (hits.Length != 1) throw new ModelError($"Theme '{name}' not found or ambiguous");
                     property.SetValue(m, hits[0]);

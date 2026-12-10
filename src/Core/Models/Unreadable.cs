@@ -45,7 +45,7 @@ sealed class Unreadable : IDisposable
         string label;
         labeling = true; // a getter that throws while the label is built is not recorded again
         try { label = part(); }
-        catch (Exception) { label = "?"; }
+        catch (Exception) { label = "?"; }   // the label of an unreadable part may itself be unreadable
         finally { labeling = false; }
         c.all.Add(new Item(label, $"{e.GetType().Name}: {e.Message}") { Section = section });
     }

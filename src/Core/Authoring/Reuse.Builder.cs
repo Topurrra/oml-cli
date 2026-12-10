@@ -132,15 +132,7 @@ partial class Builder
         if (WebUi.IsTraditional(m) && WebLifecycleProblem(s) is { } web) { problems.Add($"{label}: {web}"); return; }
         SetPublic(screen, s.Public);
         var changed = new List<string>();
-        var wire = new Dictionary<string, string>(); // lifecycle handlers the module does not set yet: new logic, set as addParts sets them
-        foreach (var (key, evt, handler) in new[] { ("onInitialize", "OnInitialize", s.OnInitialize), ("onReady", "OnReady", s.OnReady), ("onRender", "OnRender", s.OnRender),
-                     ("onDestroy", "OnDestroy", s.OnDestroy), ("onParametersChanged", "OnParametersChanged", s.OnParametersChanged) })
-            if (handler is not null && Reflect.Property(screen, evt) is not null)
-            {
-                var now = Reflect.Get(screen, evt) is { } lifecycle && Reflect.Get(lifecycle, "Destination") is { } target ? Model.NameOf(target) : null;
-                if (now is null) { wire[evt] = handler; Change($"{key} of {label} -> {handler}"); }
-                else if (now != handler) changed.Add(key);
-            }
+        var wire = ReuseLifecycle(screen, s, label, changed);
         if (s.Access is { } access && !SameAccess(screen, access)) changed.Add("access");
         if (s.IsDefault && !(WebUi.IsTraditional(m) ? IsDefaultEntry(screen) && Reflect.Get(m, "DefaultScreen") is null : ReferenceEquals(Reflect.Get(m, "DefaultScreen"), screen)))
         {
@@ -149,6 +141,42 @@ partial class Builder
             else changed.Add("isDefault");
         }
         if (changed.Count > 0) problems.Add(Reuse.Changed(label, changed, "Change it with edits: set (lifecycle handlers, default screen), setAccess."));
+        ReuseStyleAndTitle(screen, s, label, raw);
+
+        ReuseVariables(screen, label, raw, ("inputs", "InputParameters", "CreateInputParameter", s.Inputs), ("locals", "LocalVariables", "CreateLocalVariable", s.Locals));
+        var path = Model.NameOf(screen);
+        var at = ElementPaths.PathTo(m, (IObjectSignature)screen) ?? path; // for the hints below: a path edits accept
+        var (actions, dataActions, aggregates, events) = ReuseParts(screen, s, label, raw, path);
+        if (actions.Count + dataActions.Count + aggregates.Count + events.Count + wire.Count > 0)
+        {
+            ScreenParts(screen, new ScreenSpec(s.Name, s.Flow, Actions: actions, DataActions: dataActions, Aggregates: aggregates, Events: events,
+                OnInitialize: wire.GetValueOrDefault("OnInitialize"), OnReady: wire.GetValueOrDefault("OnReady"), OnRender: wire.GetValueOrDefault("OnRender"),
+                OnDestroy: wire.GetValueOrDefault("OnDestroy"), OnParametersChanged: wire.GetValueOrDefault("OnParametersChanged")), label);
+            // Listed as created so that --describe-created describes them (the screen or block's own path).
+            created.AddRange(aggregates.Select(a => $"aggregate {path}/{a.GetProperty("name").GetString()}"));
+            created.AddRange(dataActions.Select(d => $"dataAction {path}/{d.Name}"));
+            created.AddRange(actions.Select(a => $"screenAction {path}/{a.Name}"));
+        }
+        ReuseNotCompared(s, label, at);
+    }
+
+    // The lifecycle handlers the module does not set yet (new logic, set as addParts sets them); a different one is a change.
+    Dictionary<string, string> ReuseLifecycle(object screen, ScreenSpec s, string label, List<string> changed)
+    {
+        var wire = new Dictionary<string, string>();
+        foreach (var (key, evt, handler) in new[] { ("onInitialize", "OnInitialize", s.OnInitialize), ("onReady", "OnReady", s.OnReady), ("onRender", "OnRender", s.OnRender),
+                     ("onDestroy", "OnDestroy", s.OnDestroy), ("onParametersChanged", "OnParametersChanged", s.OnParametersChanged) })
+            if (handler is not null && Reflect.Property(screen, evt) is not null)
+            {
+                var now = Reflect.Get(screen, evt) is { } lifecycle && Reflect.Get(lifecycle, "Destination") is { } target ? Model.NameOf(target) : null;
+                if (now is null) { wire[evt] = handler; Change($"{key} of {label} -> {handler}"); }
+                else if (now != handler) changed.Add(key);
+            }
+        return wire;
+    }
+
+    void ReuseStyleAndTitle(object screen, ScreenSpec s, string label, System.Text.Json.Nodes.JsonObject? raw)
+    {
         if (s.StyleSheet is not null && !Reuse.SameText(Reflect.Get(screen, "StyleSheet") as string, s.StyleSheet) && Reuse.Css(Reflect.Get(screen, "StyleSheet") as string) != Reuse.Css(s.StyleSheet))
         {
             Queue(label, m, screen, "StyleSheet", JsonSerializer.SerializeToElement(s.StyleSheet));
@@ -162,10 +190,12 @@ partial class Builder
         }
         if (s.RequiredScripts is { Count: > 0 })
             Try($"{label}.requiredScripts", () => { if (OmlCli.Core.Specs.Content.RequireScripts(m, screen, s.RequiredScripts) > 0) Change($"requiredScripts of {label}"); });
+    }
 
-        ReuseVariables(screen, label, raw, ("inputs", "InputParameters", "CreateInputParameter", s.Inputs), ("locals", "LocalVariables", "CreateLocalVariable", s.Locals));
-        var path = Model.NameOf(screen);
-        var at = ElementPaths.PathTo(m, (IObjectSignature)screen) ?? path; // for the hints below: a path edits accept
+    // The spec's parts the screen lacks, to be built; the ones it has are compared (ReuseFlow, ReuseAggregate) or updated here.
+    (List<ActionSpec> actions, List<DataActionSpec> dataActions, List<JsonElement> aggregates, List<EventSpec> events) ReuseParts(
+        object screen, ScreenSpec s, string label, System.Text.Json.Nodes.JsonObject? raw, string? path)
+    {
         var actions = new List<ActionSpec>();
         foreach (var a in s.Actions ?? new())
             if (Elements(Reflect.Get(screen, "ScreenActions")).FirstOrDefault(x => Model.NameOf(x) == a.Name) is { } old)
@@ -193,18 +223,12 @@ partial class Builder
                 existing.Add($"event {path}.{e.Name}");
             }
             else events.Add(e);
-        if (actions.Count + dataActions.Count + aggregates.Count + events.Count + wire.Count > 0)
-        {
-            ScreenParts(screen, new ScreenSpec(s.Name, s.Flow, Actions: actions, DataActions: dataActions, Aggregates: aggregates, Events: events,
-                OnInitialize: wire.GetValueOrDefault("OnInitialize"), OnReady: wire.GetValueOrDefault("OnReady"), OnRender: wire.GetValueOrDefault("OnRender"),
-                OnDestroy: wire.GetValueOrDefault("OnDestroy"), OnParametersChanged: wire.GetValueOrDefault("OnParametersChanged")), label);
-            // Listed as created so that --describe-created describes them (the screen or block's own path).
-            created.AddRange(aggregates.Select(a => $"aggregate {path}/{a.GetProperty("name").GetString()}"));
-            created.AddRange(dataActions.Select(d => $"dataAction {path}/{d.Name}"));
-            created.AddRange(actions.Select(a => $"screenAction {path}/{a.Name}"));
-        }
+        return (actions, dataActions, aggregates, events);
+    }
 
-        // Not compared: each names the edit op that changes it.
+    // Not compared: each names the edit op that changes it.
+    void ReuseNotCompared(ScreenSpec s, string label, string? at)
+    {
         static string Keys(params (bool given, string key)[] keys) => string.Join(" and ", keys.Where(k => k.given).Select(k => k.key));
         if (Keys((s.Widgets is { Count: > 0 }, "widgets"), (s.Layout is not null, "layout")) is { Length: > 0 } content)
             NotChanged(label, content, $"edits: replaceWidgets with \"at\": \"{at}\" (all its widgets) or a widget path, or addWidgets");

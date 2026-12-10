@@ -179,47 +179,7 @@ static class ModelCoverage
             var isElement = objectSignature.IsAssignableFrom(t);
             foreach (var m in members)
             {
-                var entry = new JsonObject { ["member"] = m.name, ["kind"] = m.kind, ["signature"] = m.signature };
-                var keys = new SortedSet<string>(StringComparer.Ordinal);
-                if (calls.TryGetValue(m.info, out var users)) foreach (var u in users) keys.Add(u);
-                var outOfScope = m.change ? OutOfScope(m.name) : null;
-                // Called by name: a method through Reflect.Call or CallGeneric; a property where oml writes one by name.
-                if (m.change && outOfScope is null && names.TryGetValue(m.name, out var uses))
-                    foreach (var u in uses.Where(u => Means(u, t, m.kind == "property", isElement) && (m.kind == "method" || u.writesProperty))) keys.Add(u.keys + " (by name)");
-                // The generic set (Reflect.Plan): any element a path reaches.
-                string? setGap = null;
-                if (m.change && isElement && outOfScope is null)
-                {
-                    if (m.kind == "property" && m.writable)
-                    {
-                        if (SetConverts(((PropertyInfo)m.info).PropertyType, referable) is { } gap) setGap = gap;
-                        else keys.Add("edits.set");
-                    }
-                    else if (m.kind == "method" && m.name.StartsWith("Set", StringComparison.Ordinal) && m.info is MethodInfo mi
-                             && !mi.IsGenericMethodDefinition && mi.GetParameters() is [{ } p] && (p.ParameterType == typeof(string) || p.ParameterType == typeof(bool)))
-                        keys.Add("edits.set");
-                    // The generic add (Builder.AddOp): a Create* factory of an element whose arguments Reflect.Convert takes
-                    // (a new key is made for an IKey); a generic Create*<T>() with T the type to make.
-                    else if (m.kind == "method" && m.name.StartsWith("Create", StringComparison.Ordinal) && m.info is MethodInfo factory
-                             && factory.GetParameters().All(x => x.ParameterType == typeof(OutSystems.Model.IKey) || SetConverts(x.ParameterType, referable) is null))
-                        keys.Add("edits.add");
-                }
-                // The generic move (Builder.Position): the order operations of an ordered list.
-                if (t.IsGenericTypeDefinition && t.Name == "ISequence`1" && m.name.StartsWith("Move", StringComparison.Ordinal)) keys.Add("edits.move");
-                var rule = rules.FirstOrDefault(r => r.member == (m.name.StartsWith("Set", StringComparison.Ordinal) && m.kind == "method" && m.name.Length > 3 ? m.name[3..] : m.name)
-                    && (r.iface == "*" || t.Name == r.iface || t.Name == r.iface + "Signature" || t.GetInterfaces().Any(i => i.Name == r.iface || i.Name == r.iface + "Signature")));
-                string status;
-                if (!m.change) status = "read-only";
-                else if (outOfScope is not null) status = "out-of-scope";
-                else if (keys.Count > 0) status = "covered";
-                else if (rule.member is not null) status = "rule";
-                else status = "not-covered";
-                entry["status"] = status;
-                if (keys.Count > 0) entry["keys"] = new JsonArray(keys.Select(k => (JsonNode?)k).ToArray());
-                if (rule.member is not null && m.change)
-                    entry[status == "covered" ? "existingRule" : "rule"] = $"rule {rule.rule}: {rule.why}";
-                if (status == "not-covered") entry["reason"] = setGap ?? (isElement ? "no spec key calls it" : "not an element: no element path reaches it");
-                if (status == "out-of-scope") entry["reason"] = outOfScope;
+                var (entry, status) = MemberEntry(t, m, isElement, calls, names, rules, referable);
                 list.Add(entry);
                 var area = Area(t);
                 if (!totals.TryGetValue(area, out var c)) totals[area] = c = new();
@@ -261,6 +221,54 @@ static class ModelCoverage
             ["total"] = Counts(total),
             ["types"] = types,
         };
+    }
+
+    // One member's coverage entry and its status: read-only, out-of-scope, covered, rule or not-covered.
+    static (JsonObject entry, string status) MemberEntry(Type t, Member m, bool isElement, Dictionary<MemberInfo, HashSet<string>> calls, Dictionary<string, List<NameUse>> names,
+        List<(string iface, string member, int rule, string why)> rules, List<Type> referable)
+    {
+        var entry = new JsonObject { ["member"] = m.name, ["kind"] = m.kind, ["signature"] = m.signature };
+        var keys = new SortedSet<string>(StringComparer.Ordinal);
+        if (calls.TryGetValue(m.info, out var users)) foreach (var u in users) keys.Add(u);
+        var outOfScope = m.change ? OutOfScope(m.name) : null;
+        // Called by name: a method through Reflect.Call or CallGeneric; a property where oml writes one by name.
+        if (m.change && outOfScope is null && names.TryGetValue(m.name, out var uses))
+            foreach (var u in uses.Where(u => Means(u, t, m.kind == "property", isElement) && (m.kind == "method" || u.writesProperty))) keys.Add(u.keys + " (by name)");
+        // The generic set (Reflect.Plan): any element a path reaches.
+        string? setGap = null;
+        if (m.change && isElement && outOfScope is null)
+        {
+            if (m.kind == "property" && m.writable)
+            {
+                if (SetConverts(((PropertyInfo)m.info).PropertyType, referable) is { } gap) setGap = gap;
+                else keys.Add("edits.set");
+            }
+            else if (m.kind == "method" && m.name.StartsWith("Set", StringComparison.Ordinal) && m.info is MethodInfo mi
+                     && !mi.IsGenericMethodDefinition && mi.GetParameters() is [{ } p] && (p.ParameterType == typeof(string) || p.ParameterType == typeof(bool)))
+                keys.Add("edits.set");
+            // The generic add (Builder.AddOp): a Create* factory of an element whose arguments Reflect.Convert takes
+            // (a new key is made for an IKey); a generic Create*<T>() with T the type to make.
+            else if (m.kind == "method" && m.name.StartsWith("Create", StringComparison.Ordinal) && m.info is MethodInfo factory
+                     && factory.GetParameters().All(x => x.ParameterType == typeof(OutSystems.Model.IKey) || SetConverts(x.ParameterType, referable) is null))
+                keys.Add("edits.add");
+        }
+        // The generic move (Builder.Position): the order operations of an ordered list.
+        if (t.IsGenericTypeDefinition && t.Name == "ISequence`1" && m.name.StartsWith("Move", StringComparison.Ordinal)) keys.Add("edits.move");
+        var rule = rules.FirstOrDefault(r => r.member == (m.name.StartsWith("Set", StringComparison.Ordinal) && m.kind == "method" && m.name.Length > 3 ? m.name[3..] : m.name)
+            && (r.iface == "*" || t.Name == r.iface || t.Name == r.iface + "Signature" || t.GetInterfaces().Any(i => i.Name == r.iface || i.Name == r.iface + "Signature")));
+        string status;
+        if (!m.change) status = "read-only";
+        else if (outOfScope is not null) status = "out-of-scope";
+        else if (keys.Count > 0) status = "covered";
+        else if (rule.member is not null) status = "rule";
+        else status = "not-covered";
+        entry["status"] = status;
+        if (keys.Count > 0) entry["keys"] = new JsonArray(keys.Select(k => (JsonNode?)k).ToArray());
+        if (rule.member is not null && m.change)
+            entry[status == "covered" ? "existingRule" : "rule"] = $"rule {rule.rule}: {rule.why}";
+        if (status == "not-covered") entry["reason"] = setGap ?? (isElement ? "no spec key calls it" : "not an element: no element path reaches it");
+        if (status == "out-of-scope") entry["reason"] = outOfScope;
+        return (entry, status);
     }
 
     static void Bump(Dictionary<string, int> c, string k) => c[k] = c.GetValueOrDefault(k) + 1;
@@ -335,7 +343,7 @@ static class ModelCoverage
             foreach (var p in SafeProperties(t)) Visit(p.PropertyType);
             foreach (var m in SafeMethods(t))
             {
-                try { Visit(m.ReturnType); } catch (Exception) { }
+                try { Visit(m.ReturnType); } catch (Exception) { } // a return type that cannot load on this build: reflection throws many kinds
                 if (m.IsGenericMethodDefinition) foreach (var g in m.GetGenericArguments()) Visit(g);
             }
         }
@@ -343,6 +351,7 @@ static class ModelCoverage
     }
 
     const BindingFlags Declared = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+    // Reflection over a type whose dependencies do not load throws TypeLoadException, FileNotFoundException and others: such a type has no members here.
     static PropertyInfo[] SafeProperties(Type t) { try { return t.GetProperties(Declared); } catch (Exception) { return []; } }
     static MethodInfo[] SafeMethods(Type t) { try { return t.GetMethods(Declared).Where(m => !m.IsSpecialName).ToArray(); } catch (Exception) { return []; } }
 
@@ -360,7 +369,7 @@ static class ModelCoverage
         }
     }
 
-    static string Signature(Func<string> f) { try { return f(); } catch (Exception) { return "?"; } }
+    static string Signature(Func<string> f) { try { return f(); } catch (Exception) { return "?"; } } // a signature type that cannot load
 
     // A name oml uses as a string (Reflect.Call, CallGeneric, Reflect.Property), with the static type of the object it
     // is used on when the IL shows it (the value loaded just before the string), and the keys of the calling code.
@@ -396,7 +405,7 @@ static class ModelCoverage
                         if (s.Length is > 2 and < 60 && s.All(char.IsLetterOrDigit) && char.IsUpper(s[0]))
                             used.Add((s, i > 0 ? Receiver(method, code[i - 1]) : null));
                     }
-                    catch (Exception) { }
+                    catch (Exception) { } // a string token that does not resolve: not a name oml uses
                     continue;
                 }
                 if (op.OperandType != OperandType.InlineMethod) continue;
@@ -450,7 +459,7 @@ static class ModelCoverage
             return method.Module.ResolveMethod(token, method.DeclaringType!.IsGenericType ? method.DeclaringType.GetGenericArguments() : null,
                 method.IsGenericMethod ? method.GetGenericArguments() : null);
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return null; } // a token into a module or type that does not load: the call is unknown
     }
 
     // The static type of the value an instruction loads, when it is a Model API interface.
@@ -472,7 +481,7 @@ static class ModelCoverage
             else if (name is "call" or "callvirt") type = (ResolveMethod(method, (int)load.operand) as MethodInfo)?.ReturnType;
             else if (name is "castclass" or "isinst" or "unbox.any") type = method.Module.ResolveType((int)load.operand);
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return null; } // an unresolvable token: no static receiver type
         return type is not null && type.IsInterface && IsApi(type) ? type : null;
     }
 
@@ -495,7 +504,7 @@ static class ModelCoverage
     static IEnumerable<(OpCode op, long operand)> Instructions(MethodBase method)
     {
         byte[]? il;
-        try { il = method.GetMethodBody()?.GetILAsByteArray(); } catch (Exception) { yield break; }
+        try { il = method.GetMethodBody()?.GetILAsByteArray(); } catch (Exception) { yield break; } // a body that cannot be read counts as no instructions
         if (il is null) yield break;
         for (var i = 0; i < il.Length;)
         {

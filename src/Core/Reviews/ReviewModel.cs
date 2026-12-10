@@ -24,9 +24,10 @@ static class ReviewModel
         public readonly SortedDictionary<string, string> Props = new(StringComparer.Ordinal);
         public readonly List<(string label, string target)> Next = new(); // a flow node's connectors: label -> target node key
         public bool IsNode, IsWidget;
+        static readonly string[] MainProps = ["Identifier", "Condition", "Value", "Attribute", "Source", "Variable", "Text", "SourceBlock", "Action", "Destination"];
         public string Label => Name ?? Main ?? Kind;
         // What an unnamed element is about: a filter's condition, a sort's attribute, a widget's value.
-        public string? Main => new[] { "Identifier", "Condition", "Value", "Attribute", "Source", "Variable", "Text", "SourceBlock", "Action", "Destination" }
+        public string? Main => MainProps
             .Select(p => Props.GetValueOrDefault(p)).FirstOrDefault(v => !string.IsNullOrEmpty(v));
     }
 

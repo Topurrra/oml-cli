@@ -10,49 +10,17 @@ static class Finder
 {
     public static object Find(string name, string? modulePath, List<string> searchIn)
     {
-        var pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        // Sorted at the end: the model lists a module's elements in an order that changes between loads.
-        var matches = new List<(int source, string module, string name, string kind, string path, string file, object row)>();
+        var matcher = new Matcher(name);
         var problems = new List<object>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var modules = new HashSet<string>();
-        // A whole name that finds nothing (Dispatch when the module has DispatchRpc): the names that start with or contain
-        // it, offered as close names, never as matches.
-        var exact = !name.Contains('*');
-        // Nested elements (below the top level) match an exact name and any wildcard with a literal part (Get*, *Popup); a bare
-        // '*' keeps its meaning, the top-level list, so it does not dump every node of the module.
-        var deep = exact || name.Trim('*').Length > 0;
-        var close = new List<(string module, string name, string kind, bool starts)>();
-        void Near(string owner, object element, string n)
-        {
-            if (!exact || n.Length == name.Length || n.IndexOf(name, StringComparison.OrdinalIgnoreCase) is var at && at < 0) return;
-            close.Add((owner, n, Kind(element), at == 0));
-        }
         using var unreadable = new Unreadable();
-        void Add(Func<object> row, string owner, object element, string source)
-        {
-            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () =>
-                {
-                    var r = row();
-                    matches.Add((Array.IndexOf(Sources, source), owner, Model.NameOf(element) ?? "", Kind(element), Field(r, "path"), Field(r, "file"), r));
-                })) return;
-            modules.Add(owner);
-        }
 
         if (modulePath is not null)
         {
             var path = Path.GetFullPath(modulePath);
             seen.Add(path);
-            using var borrowed = Model.Borrow(path); var m = borrowed.Module;
-            var own = ((OutSystems.Model.Applications.IModule)m).Name;
-            var all = Unreadable.Try("elements of " + own, () => Refs.All(m).ToArray(), []);
-            foreach (var (owner, element) in all)
-                if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
-                    Add(() => Row(m, owner, element, owner == own ? "this module" : "referenced", path), owner, element, owner == own ? "this module" : "referenced");
-                else if (Model.NameOf(element) is { } other) Near(owner, element, other);
-            if (deep)
-                foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Where(c => c.owner == own).Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
-                    Add(() => Row(m, own, element, "this module", path, nested: true), own, element, "this module");
+            using var borrowed = Model.Borrow(path);
+            matcher.Walk(borrowed.Module, path, false, (owner, own) => owner == own ? "this module" : "referenced");
         }
 
         foreach (var file in searchIn.SelectMany(Files))
@@ -61,23 +29,81 @@ static class Finder
             try
             {
                 using var m = Model.Load(file); // a folder scan: do not keep every file open
-                var own = ((OutSystems.Model.Applications.IModule)m).Name;
-                var all = Unreadable.Try("elements of " + own, () => Refs.All(m).Where(c => c.owner == own).ToArray(), []);
-                foreach (var (owner, element) in all)
-                    if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
-                        Add(() => Row(m, owner, element, "producer file", file), owner, element, "producer file");
-                    else if (Model.NameOf(element) is { } other) Near(owner, element, other);
-                if (deep)
-                    foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
-                        Add(() => Row(m, own, element, "producer file", file, nested: true), own, element, "producer file");
+                matcher.Walk(m, file, true, (_, _) => "producer file");
             }
             catch (Exception e) when (e is CliError or ModelError or InvalidOperationException or IOException or NotSupportedException)
             {
                 problems.Add(new { file, error = e.Message });
             }
         }
+        return Result(matcher, modulePath, searchIn, problems, unreadable);
+    }
 
-        var near = matches.Count > 0 ? [] : close.DistinctBy(c => (c.module, c.name, c.kind))
+    // The matches of one search over any number of modules.
+    sealed class Matcher
+    {
+        internal readonly string Name;
+        readonly Regex pattern;
+        // A whole name that finds nothing (Dispatch when the module has DispatchRpc): the names that start with or contain
+        // it, offered as close names, never as matches.
+        internal readonly bool Exact;
+        // Nested elements (below the top level) match an exact name and any wildcard with a literal part (Get*, *Popup); a bare
+        // '*' keeps its meaning, the top-level list, so it does not dump every node of the module.
+        readonly bool deep;
+        // Sorted at the end: the model lists a module's elements in an order that changes between loads.
+        internal readonly List<(int source, string module, string name, string kind, string path, string file, object row)> Matches = [];
+        internal readonly HashSet<string> Modules = [];
+        internal readonly List<(string module, string name, string kind, bool starts)> Close = [];
+
+        internal Matcher(string name)
+        {
+            Name = name;
+            pattern = new Regex("^" + Regex.Escape(name).Replace(@"\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            Exact = !name.Contains('*');
+            deep = Exact || name.Trim('*').Length > 0;
+        }
+
+        void Near(string owner, object element, string n)
+        {
+            if (!Exact || n.Length == Name.Length || n.IndexOf(Name, StringComparison.OrdinalIgnoreCase) is var at && at < 0) return;
+            Close.Add((owner, n, Kind(element), at == 0));
+        }
+
+        void Add(Func<object> row, string owner, object element, string source)
+        {
+            if (!Unreadable.Try(owner + "." + Model.NameOf(element), () =>
+                {
+                    var r = row();
+                    Matches.Add((Array.IndexOf(Sources, source), owner, Model.NameOf(element) ?? "", Kind(element), Field(r, "path"), Field(r, "file"), r));
+                })) return;
+            Modules.Add(owner);
+        }
+
+        // The elements of one module that match: its own and, with ownOnly false, those of its references.
+        internal void Walk(IESpace m, string file, bool ownOnly, Func<string, string, string> sourceOf)
+        {
+            var own = ((OutSystems.Model.Applications.IModule)m).Name;
+            var all = Unreadable.Try("elements of " + own, () => ownOnly ? Refs.All(m).Where(c => c.owner == own).ToArray() : Refs.All(m).ToArray(), []);
+            foreach (var (owner, element) in all)
+                if (Model.NameOf(element) is { } n && pattern.IsMatch(n))
+                {
+                    var source = sourceOf(owner, own);
+                    Add(() => Row(m, owner, element, source, file), owner, element, source);
+                }
+                else if (Model.NameOf(element) is { } other) Near(owner, element, other);
+            if (deep)
+                foreach (var element in Unreadable.Try("nested elements of " + own, () => Nested(m, all.Where(c => c.owner == own).Select(c => c.element)).Where(e => pattern.IsMatch(Model.NameOf(e)!)).ToArray(), []))
+                {
+                    var source = sourceOf(own, own);
+                    Add(() => Row(m, own, element, source, file, nested: true), own, element, source);
+                }
+        }
+    }
+
+    static System.Text.Json.Nodes.JsonObject Result(Matcher found, string? modulePath, List<string> searchIn, List<object> problems, Unreadable unreadable)
+    {
+        var (name, matches, modules, exact) = (found.Name, found.Matches, found.Modules, found.Exact);
+        var near = matches.Count > 0 ? [] : found.Close.DistinctBy(c => (c.module, c.name, c.kind))
             .OrderBy(c => !c.starts).ThenBy(c => c.name.Length).ThenBy(c => c.name, StringComparer.OrdinalIgnoreCase).ThenBy(c => c.name, StringComparer.Ordinal).ThenBy(c => c.module, StringComparer.Ordinal).ThenBy(c => c.kind, StringComparer.Ordinal)
             .ToList();
         string Where() => string.Join(" ", (modulePath is null ? [] : new[] { Quote(modulePath) }).Concat(searchIn.Select(i => "--in " + Quote(i))));

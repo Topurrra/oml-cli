@@ -259,8 +259,11 @@ partial class Builder
     // The model stores group and index names in ASCII (it turns "Função" into "Funcao"), so oml asks for ASCII names.
     internal static bool IsName(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$");
 
+    static readonly string[] DataSourceLists = ["ScreenAggregates", "DataActions"];
+    static readonly string[] OutputLists = ["GroupByAttributes", "AggregateAttributes", "CalculatedAttributes", "CalculatedAttributesInGroupBy"];
+
     static IEnumerable<string> OutputNames(object db) =>
-        new[] { "GroupByAttributes", "AggregateAttributes", "CalculatedAttributes", "CalculatedAttributesInGroupBy" }
+        OutputLists
             .SelectMany(key => Elements(Reflect.Get(db, key))).Select(o => Model.NameOf(o)).OfType<string>();
 
     /// The output name of a group: the attribute name of a plain path (Order.CustomerId -> CustomerId), else the
@@ -296,7 +299,7 @@ partial class Builder
                 var preparation = Reflect.Get(screen, "Preparation") is IObjectSignature prep
                     ? Elements(Reflect.Get(prep, "Nodes")).OfType<IObjectSignature>().Where(n => Reflect.Property(n, "AsDatabaseAggregate") is not null || n is OutSystems.Model.Logic.Nodes.ISQLNode)
                     : [];
-                var sources = new[] { "ScreenAggregates", "DataActions" }.SelectMany(key =>
+                var sources = DataSourceLists.SelectMany(key =>
                     Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>() : Enumerable.Empty<object>()).Concat(preparation);
                 Set(node, "DataSource", sources.SingleOrDefault(s => Model.NameOf(s) == name)
                     ?? throw new ModelError($"no data source '{name}' in owning screen '{Model.NameOf(screen)}'"));

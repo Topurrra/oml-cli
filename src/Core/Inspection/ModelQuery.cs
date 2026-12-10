@@ -284,8 +284,6 @@ static class ModelQuery
         return longest;
     }
 
-    // ---------------------------------------------------------------- safety
-
     // The query engine compiles a @filter condition into a C# predicate and runs it in the tool's process, so any C# would run.
     // Only a small subset passes: the object `_` and its properties, literals, comparisons and logic, and a few string methods.
     // An @ofType type name is compiled too, so it must be a plain name. Returns why a query is refused, or null.

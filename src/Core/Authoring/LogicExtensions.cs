@@ -11,6 +11,8 @@ record OnExceptionSpec(string Name = "OnException", string Flow = "MainFlow", Li
 
 partial class Builder
 {
+    static readonly string[] SystemEventNames = ["OnApplicationReady", "OnApplicationResume", "OnSessionStart", "OnBeginWebRequest"];
+
     public void LogicExtensions(Spec spec)
     {
         ModuleVariables(spec.ClientVariables, true);
@@ -37,7 +39,7 @@ partial class Builder
         });
         foreach (var (key, destination) in spec.SystemEvents ?? new()) Try("systemEvents." + key, () =>
         {
-            var property = new[] { "OnApplicationReady", "OnApplicationResume", "OnSessionStart", "OnBeginWebRequest" }
+            var property = SystemEventNames
                 .SingleOrDefault(n => n.Equals(key, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ModelError($"unknown system event '{key}'");
             var client = property is "OnApplicationReady" or "OnApplicationResume";

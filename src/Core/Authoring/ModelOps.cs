@@ -57,6 +57,7 @@ static class ModelTypes
         return keys;
     }
 
+    // Reflection over a Service Studio type can throw a load error of any kind (a missing dependency): the type then lists nothing.
     static PropertyInfo[] SafeProperties(Type t) { try { return t.GetProperties(); } catch (Exception) { return []; } }
     static MethodInfo[] SafeMethods(Type t) { try { return t.GetMethods(); } catch (Exception) { return []; } }
 
@@ -258,7 +259,7 @@ partial class Builder
     }
 
     // Moves an element within the ordered list of its parent that holds it. False when the edit names no position.
-    bool Position(IObjectSignature element, JsonElement edit)
+    static bool Position(IObjectSignature element, JsonElement edit)
     {
         var before = Text(edit, "before");
         var after = Text(edit, "after");
@@ -273,7 +274,7 @@ partial class Builder
                 : p.PropertyType.GetInterfaces().FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition().Name == "ISequence`1");
             if (seqType is null) continue;
             object? sequence;
-            try { sequence = p.GetValue(parent); } catch (Exception) { continue; }
+            try { sequence = p.GetValue(parent); } catch (Exception) { continue; }   // a getter of any kind may throw on a proxy: not this property
             if (sequence is not System.Collections.IEnumerable items || !items.Cast<object>().Contains(element)) continue;
             var siblings = items.Cast<object>().ToList();
             object Sibling(string name) => siblings.FirstOrDefault(s => !ReferenceEquals(s, element) && Model.NameOf(s) == name)

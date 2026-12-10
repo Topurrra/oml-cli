@@ -27,7 +27,7 @@ public static partial class Cli
             Run(serviceStudioDir, ["inspect", blank, "--own"]);
             Run(serviceStudioDir, ["validate", blank]);
         }
-        catch (Exception) { }   // only a head start: the commands work without it
+        catch (Exception) { }   // only a head start: the commands work without it. Broad on purpose: the model API throws many kinds
         finally
         {
             Console.SetOut(output);

@@ -159,6 +159,8 @@ partial class Builder
         Defer(node, ($"serverAction {action.Name}/attachments", () => Reflect.Call(node, "SetAttachments", "Attachments")));
     }
 
+    static readonly string[] SendInputs = ["From", "To"];
+
     object SendAction(object email)
     {
         var type = email.GetType();
@@ -166,7 +168,7 @@ partial class Builder
                    ?? "Send" + Model.NameOf(email);
         if (m.ServerActions.FirstOrDefault(a => a.Name == name) is { } found)
             return ElementPaths.Children(found).Any(x => ReferenceEquals(Reflect.Get(x, "EmailScreen"), email))
-                   && new[] { "From", "To" }.All(i => found.InputParameters.Any(p => p.Name == i)) ? found
+                   && SendInputs.All(i => found.InputParameters.Any(p => p.Name == i)) ? found
                 : throw new ModelError($"server action '{name}' exists but is not oml's send action for email '{Model.NameOf(email)}' (one that sends it, with inputs From and To)."
                     + " A send action made by Service Studio's own command has no From and To inputs. Rename that action in Service Studio, or give the email another name.");
         var inputs = Elements(Reflect.Get(email, "InputParameters")).ToList();

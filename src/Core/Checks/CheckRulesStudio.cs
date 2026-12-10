@@ -12,7 +12,8 @@ static partial class CheckRules
     // What a rule below needs from Run: the module, its objects and flows, Studio's warnings, and the way to report.
     sealed record Scope(IESpace M, string Module, List<Hit> Hits, List<IObjectSignature> All, List<Flow> Flows,
         IValidationMessage[] Studio, Action<string, Action> Try, AddHit Add,
-        Dictionary<IObjectSignature, List<IObjectSignature>> ScreenParts, Func<string, string, int> Option);
+        Dictionary<IObjectSignature, List<IObjectSignature>> ScreenParts, Func<string, string, int> Option,
+        Func<string, bool> Enabled, bool Reactive, bool Traditional, List<Fingerprint> Prints);
 
     // The rules that read Studio's warnings (so Run asks for them when one of these is on).
     static readonly string[] StudioRuleIds = ["js-node-too-large", "javascript-injection", "ldap-filter-injection", "deprecated-feature",

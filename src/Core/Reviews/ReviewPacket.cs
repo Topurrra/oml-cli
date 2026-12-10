@@ -33,8 +33,6 @@ static class ReviewPacket
     static bool IsExpression(string key) => ExpressionKeys.Contains(key) || key.StartsWith("set ", StringComparison.Ordinal)
         || key.StartsWith("argument ", StringComparison.Ordinal) || key.StartsWith("attribute ", StringComparison.Ordinal);
 
-    // ---- The packet ----
-
     internal static Packet Compute(IESpace before, IESpace after, Snapshot a, Snapshot b, bool texts = true)
     {
         var (objectsA, objectsB) = (Objects(before), Objects(after));
@@ -141,7 +139,7 @@ static class ReviewPacket
         {
             IObjectSignature[] children;
             try { children = ElementPaths.Children(stack.Pop()).ToArray(); }
-            catch (System.Reflection.TargetInvocationException) { continue; }
+            catch (System.Reflection.TargetInvocationException) { continue; } // an element whose children cannot be read has none to list
             foreach (var c in children)
                 if (c is not IReference && all.TryAdd(c.GlobalKey.ToString()!, c)) stack.Push(c);
         }
@@ -166,6 +164,7 @@ static class ReviewPacket
         return cache[key] = path;
     }
 
+    // A path the model cannot work out for an odd element: null, and the caller falls back to the element's label.
     static string? Safe(Func<string?> f)
     {
         try { return f(); }
@@ -180,8 +179,6 @@ static class ReviewPacket
 
     static string Squash(string text) => Regex.Replace(text, @"\s+", " ").Trim();
     static string Cut(string text) => text; // whole: the reviewer judges logic it can read
-
-    // ---- --prepare ----
 
     internal static int Prepare(string beforePath, string afterPath, string folder)
     {
@@ -288,8 +285,6 @@ static class ReviewPacket
 
     static string Code(string value) => value.Length == 0 ? "(none)" : "`" + Cut(Squash(value)).Replace("`", "'") + "`";
     static string Count(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
-
-    // ---- --import ----
 
     // The reviewer's answer: a JSON array of findings, or an object with a "findings" array.
     internal static JsonArray ReadFindings(string path)

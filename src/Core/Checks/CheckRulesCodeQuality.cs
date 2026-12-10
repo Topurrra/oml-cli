@@ -51,18 +51,28 @@ static partial class CheckRules
 
     static void CodeQualityRules(Scope s)
     {
+        ScreenAccessQualityRules(s);
+        LogicQualityRules(s);
+        QueryQualityRules(s);
+        InterfaceQualityRules(s);
+        ViewStateRules(s);
+        MobileQualityRules(s);
+    }
+
+    // The text of every expression in a flow's nodes.
+    static string[] Texts(Flow f) => f.Nodes.SelectMany(n => ModuleReferences.Descendants(n).OfType<IExpression>().Select(Text)).Where(t => t.Length > 0).ToArray();
+
+    static bool IsMobile(Scope s) => s.M.Kind.ToString() == "Mobile";
+
+    // Security: screens open to Anonymous, and system entities (User and the like) read by their aggregates.
+    static void ScreenAccessQualityRules(Scope s)
+    {
         var m = s.M;
-        var kind = m.Kind.ToString();
-        var mobile = kind == "Mobile";
-        var reactive = kind is "CrossDevice" or "Mobile" || kind.Contains("Library", StringComparison.OrdinalIgnoreCase);
-        var traditional = kind is "WebResponsive" or "Web";
         var screens = s.All.OfType<IScreenSignature>().Where(x => !Inspect.IsBlock(x)).ToList();
-        var expressions = new Lazy<CountExpressions>(() => new CountExpressions(s.All));
         bool HasRole(IScreenSignature screen, object? role) => role is not null && List(screen, "Roles").Any(r => ReferenceEquals(r, role));
         var anonymous = Reflect.Get(m, "AnonymousRole");
         var registered = Reflect.Get(m, "RegisteredRole");
 
-        // Security: screens open to Anonymous, and system entities (User and the like) read by their aggregates.
         s.Try("anonymous-screen", () =>
         {
             foreach (var screen in screens.Where(x => HasRole(x, anonymous))) s.Add("anonymous-screen", screen, $"{Name(screen)} allows the Anonymous role.");
@@ -91,8 +101,10 @@ static partial class CheckRules
                     s.Add("visible-disabled-button", button, $"{Name(button)} is visible and its Enabled is {enabled}.");
             }
         });
+    }
 
-        // Logic.
+    static void LogicQualityRules(Scope s)
+    {
         s.Try("reminder-comment", () =>
         {
             foreach (var c in s.All.Where(o => IsComment(o) || o is ICommentNode)) if (Reflect.Get(c, "IsReminder") is true) s.Add("reminder-comment", c, Reflect.Get(c, "Text") as string is { Length: > 0 } t ? "Reminder: " + t.Trim() : null);
@@ -120,8 +132,13 @@ static partial class CheckRules
             var disabled = s.All.Count(o => o is IFlowNode { IsDisabled: true });
             if (disabled > limit) s.Hits.Add(new("too-much-disabled-code", s.Module, "", $"{disabled} elements are disabled (limit {limit})."));
         });
+    }
 
-        // Queries: .Count of a query and aggregates that feed each other.
+    // Queries: .Count of a query and aggregates that feed each other.
+    static void QueryQualityRules(Scope s)
+    {
+        var m = s.M;
+        var expressions = new Lazy<CountExpressions>(() => new CountExpressions(s.All));
         var queries = new Lazy<(HashSet<string> Aggregates, HashSet<string> Sql)>(() => (
             s.All.Where(o => IsQuery(o) && o is not ISQLNode).Select(Name).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal),
             s.All.OfType<ISQLNode>().Select(n => Name((IObjectSignature)n)).Where(n => n.Length > 0).ToHashSet(StringComparer.Ordinal)));
@@ -143,7 +160,7 @@ static partial class CheckRules
         s.Try("server-timeout-long", () =>
         {
             var limit = s.Option("server-timeout-long", "maxSeconds");
-            if (!reactive) return;
+            if (!s.Reactive) return;
             if (Reflect.Get(m, "ServerRequestTimeout") is int module && module > limit)
                 s.Hits.Add(new("server-timeout-long", s.Module, "", $"The module's server request timeout is {module} s (limit {limit} s)."));
             foreach (var o in s.All.Where(o => o is not IReference && HasProperty(o, "ServerRequestTimeout")))
@@ -168,8 +185,13 @@ static partial class CheckRules
                         s.Add("chained-aggregates", b, $"{Name(b)} filters on the result of {hit.Groups[1].Value}.");
                 }
         });
+    }
 
-        // UI and files.
+    // UI and files.
+    static void InterfaceQualityRules(Scope s)
+    {
+        var m = s.M;
+        var mobile = IsMobile(s);
         s.Try("inline-css", () =>
         {
             foreach (var o in s.All.Where(o => HasProperty(o, "ExtendedProperties")))
@@ -179,7 +201,7 @@ static partial class CheckRules
         });
         s.Try("screen-css", () =>
         {
-            if (!reactive) return;
+            if (!s.Reactive) return;
             foreach (var o in s.All.Where(IsScreenOrBlock))
                 if (Reflect.Get(o, "StyleSheet") is string css && css.Trim().Length > 0) s.Add("screen-css", o, $"{Name(o)} has {css.Length} characters of CSS in its own style sheet.");
         });
@@ -201,13 +223,15 @@ static partial class CheckRules
             foreach (var resource in List(m, "Resources").OfType<IObjectSignature>())
                 if ((Reflect.Get(resource, "ResourceContent") as byte[])?.LongLength is { } size && size > bytes) s.Add("large-resource", resource, $"{Name(resource)} is {size / 1024} KB (limit {bytes / 1024} KB).");
         });
+    }
 
-        // Traditional Web: what a screen action reads from the preparation is kept in the page's ViewState.
+    // Traditional Web: what a screen action reads from the preparation is kept in the page's ViewState.
+    static void ViewStateRules(Scope s)
+    {
         IEnumerable<Flow> ScreenActions() => s.Flows.Where(f => f.Screen is not null && Implements(f.Owner, "IScreenAction"));
-        string[] Texts(Flow f) => f.Nodes.SelectMany(n => ModuleReferences.Descendants(n).OfType<IExpression>().Select(Text)).Where(t => t.Length > 0).ToArray();
         s.Try("viewstate-query-data", () =>
         {
-            if (!traditional) return;
+            if (!s.Traditional) return;
             foreach (var f in ScreenActions())
             {
                 var preparation = s.Flows.Where(p => ReferenceEquals(p.Screen, f.Screen) && Implements(p.Owner, "Preparation")).SelectMany(p => p.Nodes)
@@ -220,7 +244,7 @@ static partial class CheckRules
         });
         s.Try("viewstate-large-input", () =>
         {
-            if (!traditional) return;
+            if (!s.Traditional) return;
             foreach (var f in ScreenActions())
             {
                 var large = List(f.Screen!, "InputParameters").Concat(List(f.Screen!, "LocalVariables")).OfType<IObjectSignature>()
@@ -236,14 +260,17 @@ static partial class CheckRules
             foreach (var o in s.All.Where(o => HasProperty(o, "EscapeContent")))
                 if (Reflect.Get(o, "EscapeContent") is false && InlineScript.IsMatch(Text(Reflect.Get(o, "Value")))) s.Add("inline-javascript", o, $"{Name(o)} writes script text into the page.");
         });
+    }
 
-        // Mobile.
+    static void MobileQualityRules(Scope s)
+    {
+        var mobile = IsMobile(s);
         s.Try("local-fetch-lifecycle", () =>
         {
             if (!mobile) return;
             var events = new HashSet<object>();
             foreach (var o in s.All.Where(o => IsScreenOrBlock(o) || o is IAggregate || o is OutSystems.Model.UI.Mobile.IDataAction))
-                foreach (var key in new[] { "OnInitialize", "OnReady", "OnRender" })
+                foreach (var key in LifecycleEvents)
                     if (Reflect.Property(o, key) is not null && Reflect.Get(o, key) is { } e && Reflect.Get(e, "Destination") is { } handler) events.Add(handler);
             foreach (var f in s.Flows.Where(f => f.Client && events.Contains(f.Owner)))
             {
@@ -261,7 +288,7 @@ static partial class CheckRules
         });
         s.Try("complex-splash-screen", () =>
         {
-            if (!mobile || Reflect.Get(m, "SplashScreen") is not IObjectSignature splash || !s.ScreenParts.TryGetValue(splash, out var parts)) return;
+            if (!mobile || Reflect.Get(s.M, "SplashScreen") is not IObjectSignature splash || !s.ScreenParts.TryGetValue(splash, out var parts)) return;
             var limit = s.Option("complex-splash-screen", "maxBlocks");
             var server = parts.OfType<IAggregate>().Where(a => !a.IsClientSide).Select(Name).Concat(parts.OfType<OutSystems.Model.UI.Mobile.IDataAction>().Select(Name))
                 .Concat(parts.Where(p => p is IFlowNodeSignature && p is not IRefreshDataNode && ServerCall(p)).Select(p => Name(Reflect.Get(p, "Action")!))).Distinct().Order(StringComparer.Ordinal).ToList();

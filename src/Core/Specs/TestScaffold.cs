@@ -90,16 +90,7 @@ static class TestScaffold
         };
         var text = spec.ToJsonString(JsonOutput.RelaxedIndented)
             .Replace("\r\n", "\n") + "\n";
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        // CreateNew also refuses a file created after the check above. UTF-8 without BOM, LF.
-        try
-        {
-            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
-            writer.Write(text);
-        }
-        catch (IOException) when (File.Exists(path))
-        { throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2); }
+        WriteNew(path, text);
 
         notes.Add("Exceptions are found in each action's own flow only (Raise Exception nodes); exceptions that its called actions raise are not listed.");
         notes.Add("A user exception of another module cannot be referenced, so exception scenarios catch AllExceptions and check the message where the raise uses a text literal.");
@@ -125,6 +116,20 @@ static class TestScaffold
                 $"oml review {moduleName}.oml {staged} --md {moduleName}.review.md",
             },
         };
+    }
+
+    static void WriteNew(string path, string text)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        // CreateNew also refuses a file created after the check above. UTF-8 without BOM, LF.
+        try
+        {
+            using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+            using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            writer.Write(text);
+        }
+        catch (IOException) when (File.Exists(path))
+        { throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2); }
     }
 
     static JsonNode Node(object value) => JsonSerializer.SerializeToNode(value)!;
@@ -255,16 +260,18 @@ static class TestScaffold
         }
     }
 
+    static (string name, string action, List<string> scenarios, JsonNode spec) Screen(Target t, Framework kit, string flow, string producer, List<string> notes) =>
+        new ScreenBuilder(t, kit, flow, producer).Build(notes);
+
     // One screen per action: a happy path, one scenario per raised user exception, one per mandatory input that can be empty.
-    static (string name, string action, List<string> scenarios, JsonNode spec) Screen(Target t, Framework kit, string flow, string producer, List<string> notes)
+    sealed class ScreenBuilder(Target t, Framework kit, string flow, string producer)
     {
-        var qualified = producer + "." + t.Name;
-        notes.AddRange(t.Parameters.Select(p => p.Note).OfType<string>().Select(n => $"{t.Name}: {n}."));
-        var locals = new List<object>();
-        var actions = new List<object>();
+        readonly string qualified = producer + "." + t.Name;
+        readonly List<object> locals = [];
+        readonly List<object> actions = [];
         // A heading: blocks of another module have no look of their own on a test screen, so the screen shows what it tests.
-        var widgets = new List<object> { new { type = "Text", text = t.Name + " tests" } };
-        var scenarios = new List<string>();
+        readonly List<object> widgets = [new { type = "Text", text = t.Name + " tests" }];
+        readonly List<string> scenarios = [];
 
         void Local(string name, string type) => locals.Add(new { name, type });
         object Assert(string name, string condition, string message) => new
@@ -324,45 +331,50 @@ static class TestScaffold
             new { kind = "assign", name = "KeepError", assign = new Dictionary<string, string> { [c + "_Raised"] = "True", [c + "_Message"] = "OnError.ExceptionMessage" }, next = "End" },
         ];
 
-        // Happy path: Then checks that each output was set; the checks are TODO until they compare expected values.
-        const string happy = "HappyPath";
-        var given = Given(happy, null);
-        foreach (var o in t.Outputs) Local($"{happy}_{o.Name}", o.Type);
-        var when = new List<object> { new { kind = "execute", name = "Call" + t.Name, action = qualified, args = Args(happy) } };
-        if (t.Outputs.Count > 0)
-            when.Add(new { kind = "assign", name = "KeepResults", assign = t.Outputs.ToDictionary(o => $"{happy}_{o.Name}", o => $"Call{t.Name}.{o.Name}") });
-        var checks = t.Outputs.Select(o => Assert("Check" + o.Name, o.Check == "" ? "False /* TODO: check " + o.Name + " */" : $"{happy}_{o.Name}{o.Check} /* TODO: compare with the expected value */", o.Name + " was returned")).ToList();
-        if (checks.Count == 0) checks.Add(Assert("CheckEffect", $"False /* TODO: check what {t.Name} changed */", t.Name + " ran without an error"));
-        Scenario(happy, $"{t.Name}: happy path", "Given valid inputs (TODO: real test values)", $"When {t.Name} is called",
-            t.Outputs.Count > 0 ? "Then " + string.Join(", ", t.Outputs.Select(o => o.Name)) + " are returned" : $"Then {t.Name} has its effect",
-            given, when.ToArray(), checks.ToArray());
-
-        foreach (var (exception, message) in t.Raises)
+        public (string name, string action, List<string> scenarios, JsonNode spec) Build(List<string> notes)
         {
-            var c = "Raises" + exception;
-            given = Given(c, null);
-            Local(c + "_Raised", "Boolean"); Local(c + "_Message", "Text");
-            var then = new List<object> { Assert("CheckRaised", c + "_Raised", t.Name + " raised an exception") };
-            if (message is not null) then.Add(Assert("CheckMessage", $"{c}_Message = {message}", $"The message is {message}"));
-            Scenario(c, $"{t.Name} raises {exception}", $"Given inputs that make {t.Name} raise {exception} (TODO: values)", $"When {t.Name} is called",
-                $"Then {exception} is raised", given, CatchingWhen(c), then.ToArray());
-        }
+            notes.AddRange(t.Parameters.Select(p => p.Note).OfType<string>().Select(n => $"{t.Name}: {n}."));
 
-        foreach (var input in t.Inputs.Where(p => p.Empty is not null))
-        {
-            var c = "Empty" + input.Name;
-            given = Given(c, input.Name);
-            Local(c + "_Raised", "Boolean"); Local(c + "_Message", "Text");
-            Scenario(c, $"{t.Name} refuses an empty {input.Name}", $"Given an empty {input.Name}", $"When {t.Name} is called", $"Then {t.Name} refuses it",
-                given, CatchingWhen(c),
-                [Assert("CheckRefused", $"{c}_Raised /* TODO: or check the outputs, if {t.Name} reports this without an exception */", $"{t.Name} refused an empty {input.Name}")]);
-        }
+            // Happy path: Then checks that each output was set; the checks are TODO until they compare expected values.
+            const string happy = "HappyPath";
+            var given = Given(happy, null);
+            foreach (var o in t.Outputs) Local($"{happy}_{o.Name}", o.Type);
+            var when = new List<object> { new { kind = "execute", name = "Call" + t.Name, action = qualified, args = Args(happy) } };
+            if (t.Outputs.Count > 0)
+                when.Add(new { kind = "assign", name = "KeepResults", assign = t.Outputs.ToDictionary(o => $"{happy}_{o.Name}", o => $"Call{t.Name}.{o.Name}") });
+            var checks = t.Outputs.Select(o => Assert("Check" + o.Name, o.Check == "" ? "False /* TODO: check " + o.Name + " */" : $"{happy}_{o.Name}{o.Check} /* TODO: compare with the expected value */", o.Name + " was returned")).ToList();
+            if (checks.Count == 0) checks.Add(Assert("CheckEffect", $"False /* TODO: check what {t.Name} changed */", t.Name + " ran without an error"));
+            Scenario(happy, $"{t.Name}: happy path", "Given valid inputs (TODO: real test values)", $"When {t.Name} is called",
+                t.Outputs.Count > 0 ? "Then " + string.Join(", ", t.Outputs.Select(o => o.Name)) + " are returned" : $"Then {t.Name} has its effect",
+                given, when.ToArray(), checks.ToArray());
 
-        var clash = locals.Select(l => (string)l.GetType().GetProperty("name")!.GetValue(l)!).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
-        if (clash is not null) throw new CliError($"{t.Name}: two test variables would be named '{clash.Key}' (an input or output has the same name as a generated one). Rename it, or write that scenario by hand.", 1);
-        widgets.Add(new { type = "BlockInstance", sourceBlock = kit.Module + ".FinalResult" });
-        var screen = t.Name + "_Tests";
-        return (screen, t.Name, scenarios, Node(new { name = screen, flow, title = Quote(t.Name + " tests"), locals, actions, widgets }));
+            foreach (var (exception, message) in t.Raises)
+            {
+                var c = "Raises" + exception;
+                given = Given(c, null);
+                Local(c + "_Raised", "Boolean"); Local(c + "_Message", "Text");
+                var then = new List<object> { Assert("CheckRaised", c + "_Raised", t.Name + " raised an exception") };
+                if (message is not null) then.Add(Assert("CheckMessage", $"{c}_Message = {message}", $"The message is {message}"));
+                Scenario(c, $"{t.Name} raises {exception}", $"Given inputs that make {t.Name} raise {exception} (TODO: values)", $"When {t.Name} is called",
+                    $"Then {exception} is raised", given, CatchingWhen(c), then.ToArray());
+            }
+
+            foreach (var input in t.Inputs.Where(p => p.Empty is not null))
+            {
+                var c = "Empty" + input.Name;
+                given = Given(c, input.Name);
+                Local(c + "_Raised", "Boolean"); Local(c + "_Message", "Text");
+                Scenario(c, $"{t.Name} refuses an empty {input.Name}", $"Given an empty {input.Name}", $"When {t.Name} is called", $"Then {t.Name} refuses it",
+                    given, CatchingWhen(c),
+                    [Assert("CheckRefused", $"{c}_Raised /* TODO: or check the outputs, if {t.Name} reports this without an exception */", $"{t.Name} refused an empty {input.Name}")]);
+            }
+
+            var clash = locals.Select(l => (string)l.GetType().GetProperty("name")!.GetValue(l)!).GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+            if (clash is not null) throw new CliError($"{t.Name}: two test variables would be named '{clash.Key}' (an input or output has the same name as a generated one). Rename it, or write that scenario by hand.", 1);
+            widgets.Add(new { type = "BlockInstance", sourceBlock = kit.Module + ".FinalResult" });
+            var screen = t.Name + "_Tests";
+            return (screen, t.Name, scenarios, Node(new { name = screen, flow, title = Quote(t.Name + " tests"), locals, actions, widgets }));
+        }
     }
 
     static string Quote(string text) => "\"" + text.Replace("\"", "\"\"") + "\"";

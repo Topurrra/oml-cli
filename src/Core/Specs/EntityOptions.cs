@@ -94,7 +94,6 @@ static class EntityOptions
 
     static T Fail<T>(List<string> problems, string message) { problems.Add(message); return default!; }
 
-    // ---- indexes ----
     // The typed API has no index factory. The entity's EntityIndices collection and its element types come from the
     // installed model, read by reflection; no concrete class is named here.
 
