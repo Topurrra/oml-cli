@@ -54,6 +54,7 @@ try {
     'Menu\MenuApp.cs'         = 'the settings editor shows and changes the values'
     'Menu\MenuTest.cs'        = 'reads back what the settings editor wrote'
     'Project\CreateCommand.cs' = 'writes the profile of a new project'
+    'Project\ProjectCommand.cs' = 'oml project refresh: rewrites the profile file with its values kept (no decision)'
     'Project\ConfigTest.cs'   = 'oml config-test: the writer, the old defaults and the old per-user file over scratch projects (no decision)'
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
     'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'

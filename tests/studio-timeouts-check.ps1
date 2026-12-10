@@ -7,11 +7,13 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'studio-timeouts'
 function Assert($ok, $what) { if (-not $ok) { throw $what } }
-$names = 'OML_STUDIO_PORT', 'OML_STUDIO_HOME', 'OML_STUDIO_URL', 'LOCALAPPDATA'
-$saved = @{}; foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n) }
+$savedLocalAppData = $env:LOCALAPPDATA
 $job = $null; $tokens = @(); $listener = $null
+# The mock's address is the key outsystems.mcpServer of the project config of the folder oml runs in (Set-TestConfig).
+$runDir = Join-Path $Tmp 'run'
+function Use-Port([int]$p) { Set-TestConfig $runDir @{ 'outsystems.mcpServer' = "http://127.0.0.1:$p/mcp" } }
+function In-Run([scriptblock]$block) { Push-Location $runDir; try { & $block } finally { Pop-Location } }
 try {
-  $env:OML_STUDIO_HOME = Join-Path $Tmp 'studio-home'; Remove-Item Env:OML_STUDIO_URL -ErrorAction SilentlyContinue
   $secret = 'SECRET-VALUE-NEVER-READ'
   $readyFile = Join-Path $Tmp 'ready.txt'; $problems = Join-Path $Tmp 'problems.txt'; $calls = Join-Path $Tmp 'calls.txt'
   $started = Start-OnFreePorts 'Studio mock' -Count 2 -Start { param($port)
@@ -45,9 +47,10 @@ try {
   $env:LOCALAPPDATA = $appData
 
   function Run([int]$offset, [string[]]$a) {
-    $env:OML_STUDIO_PORT = "$($port + $offset)"
-    $out = & $Oml @a 2>&1 | Out-String
-    [pscustomobject]@{ Exit = $LASTEXITCODE; Out = $out }
+    Use-Port ($port + $offset)
+    Push-Location $runDir
+    try { $out = & $Oml @a 2>&1 | Out-String; $code = $LASTEXITCODE } finally { Pop-Location }
+    [pscustomobject]@{ Exit = $code; Out = $out }
   }
   function QueryArgs([string]$code) { @('query', 'Orders', "Root { Name } # OMLTOOL:$code", '--live') }
 
@@ -102,11 +105,11 @@ try {
 
   # 5. oml doctor: the timeouts, the publish permission and a port that differs from outsystems.mcpServer; the secret never appears.
   function Doctor-Settings {
-    $text = (& $Oml doctor 2>$null) -join "`n"
+    $text = (In-Run { & $Oml doctor 2>$null }) -join "`n"
     $script:doctorText = $text
     ($text | ConvertFrom-Json).checks | Where-Object { $_.name -eq 'studioSettings' }
   }
-  $env:OML_STUDIO_PORT = "$port"   # the port oml uses: the same as the setting below, or not
+  Use-Port $port   # the port oml uses: the same as the setting below, or not
   Set-Settings -Read 70 -Write 200 -Merge 'false' -McpPort 41999
   $c = Doctor-Settings
   Assert ($c.status -eq 'warn' -and $c.detail -match 'Read 70 s, Write 200 s; oml waits 100 s and 230 s' -and $c.detail -match 'oml publish will need your approval in Service Studio' -and
@@ -123,24 +126,24 @@ try {
   # 6. Connections oml does not make. A bare listener stands for Service Studio: a connection is an accepted socket.
   $free = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $free.Start(); $freePort = $free.LocalEndpoint.Port; $free.Stop()
   $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, $freePort); $listener.Start()
-  $env:OML_STUDIO_PORT = "$freePort"
+  Use-Port $freePort
   # doctor only checks that the port accepts a connection: it sends no MCP message (initialize brings Service Studio to the front).
   $accepting = $listener.AcceptTcpClientAsync()
-  $studioMcp = ((& $Oml doctor 2>$null) -join "`n" | ConvertFrom-Json).checks | Where-Object { $_.name -eq 'studioMcp' }
+  $studioMcp = ((In-Run { & $Oml doctor 2>$null }) -join "`n" | ConvertFrom-Json).checks | Where-Object { $_.name -eq 'studioMcp' }
   Assert ($studioMcp.detail -match 'accepts connections') "doctor studioMcp with a listening port: $($studioMcp | ConvertTo-Json -Compress)"
   Assert ($accepting.Wait(3000)) 'doctor did not connect to the port'
   $stream = $accepting.Result.GetStream(); Start-Sleep -Milliseconds 200
   Assert (-not $stream.DataAvailable) 'doctor sent bytes to the MCP port (an MCP initialize brings Service Studio to the front)'
   $accepting.Result.Dispose()
   # A publish of a .oml file that does not exist is refused before oml connects.
-  $r = & $Oml publish (Join-Path $Tmp 'NoSuchModule.oml') 2>&1 | Out-String
+  $r = In-Run { & $Oml publish (Join-Path $Tmp 'NoSuchModule.oml') 2>&1 | Out-String }
   Assert ($LASTEXITCODE -eq 2 -and $r -match 'File not found') "publish of a missing file: $r"
   Assert (-not $listener.Pending()) 'publish of a missing .oml file connected to Service Studio before it refused'
   Write-Host 'ok   studio timeouts: doctor sends no MCP message; a publish of a missing file never connects'
 
   if (Test-Path $problems) { throw "the Studio mock saw a bad call: $(Get-Content -Raw $problems)" }
 } finally {
-  foreach ($n in $names) { if ($null -eq $saved[$n]) { Remove-Item "Env:$n" -ErrorAction SilentlyContinue } else { [Environment]::SetEnvironmentVariable($n, $saved[$n]) } }
+  $env:LOCALAPPDATA = $savedLocalAppData
   if ($listener) { $listener.Stop() }
   if ($job) { Stop-Job $job -ErrorAction SilentlyContinue; Remove-Job $job -Force -ErrorAction SilentlyContinue }
   $tokens | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }

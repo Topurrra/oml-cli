@@ -16,13 +16,13 @@ static class CliUsage
     public const string Text = """
         Project:
         oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
-        oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the project's profile .oml/oml-config.json, every setting with its value and a comment: what agents do, skip, ask; presets: work styles; example: all settings)
-        oml project refresh [--dir <project>] [--dry-run]   (bring a project up to date with this oml: skill/, AGENTS.md, config file, agent files, hooks; --dry-run lists the changes)
+        oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the profile .oml/oml-config.json: every setting with its value and a comment; presets: work styles; example: all settings)
+        oml project refresh [--dir <project>] [--dry-run]   (update skill/, AGENTS.md, config file, agent files, hooks to this oml; --dry-run lists the changes)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)
         oml agents [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|qwen|cursor|all] [--model <tier>=<id>] [--force]   (the specialist agents oml-data, oml-logic, oml-ui, oml-review as files for each harness; edited files stay; tiers: cheap, mid)
         oml doctor [--text] [--selftest]   (checks the setup and says what to fix)
         oml doctor --install [--text]   (checks for a fresh install: .NET, oml on PATH, Service Studio, the studio add-on, Python for oml code, oml mcp, the MCP config of Copilot and Claude Code; one fix per problem; changes nothing)
-        oml doctor --selftest --show   (the whole self-test report; it also runs by itself on a new Service Studio build)
+        oml doctor --selftest --show   (the whole self-test report; runs by itself on a new Service Studio build)
         oml version
         Read a module:
         oml inspect <module.oml> [--own] [--only entities,structures,actions,screens,blocks,references,timers,roles,processes,rest,static,siteProperties,uiFlows,otherContent,content,images,scripts,resources,themes,locales,translations,folders] [--history] [--changed-since <yyyy-mm-dd>]
