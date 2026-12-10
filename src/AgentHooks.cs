@@ -47,6 +47,7 @@ static class AgentHooks
     ];
     const string Marker = " hooks check", StopMarker = " hooks stop", SessionMarker = " hooks session";
     const int MaxReadLines = 400, MaxGrepLines = 100;
+    static readonly string[] Blocks = ["reading skill/reference/commands.md, spec.md or model-api.md whole", "editing or writing .oml files (rule 9)", "calling the test-data API other than through oml test data"];
 
     static readonly (string File, string Instead)[] BigDocs =
     [
@@ -134,7 +135,7 @@ static class AgentHooks
         {
             folder = dir,
             agents = results,
-            blocks = verb == "install" ? new[] { "reading skill/reference/commands.md, spec.md or model-api.md whole", "editing or writing .oml files (rule 9)", "calling the test-data API other than through oml test data" } : null,
+            blocks = verb == "install" ? Blocks : null,
             reminds = verb == "install" ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)" : null,
             next = verb switch
             {
@@ -158,7 +159,7 @@ static class AgentHooks
     {
         string? reason;
         try { reason = JsonNode.Parse(input) is JsonObject o ? Refusal(o) : null; }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { reason = null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { reason = null; } // input oml cannot read is never a reason to block the agent
         // No decision: an empty JSON object, which Copilot documents for "no decision" and every other agent reads as nothing.
         if (reason is null) { Console.Out.WriteLine("{}"); return 0; }
         Console.Error.WriteLine("oml hook: " + reason);
@@ -198,7 +199,7 @@ static class AgentHooks
                 reason = MemoryReminder(o, DateTime.UtcNow);
             }
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { reason = null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { reason = null; } // a reminder is never worth failing the agent's session end
         if (reason is null) return 0;
         Console.Out.WriteLine(new JsonObject { ["decision"] = gemini ? "deny" : "block", ["reason"] = reason }.ToJsonString());
         return 0;
@@ -217,7 +218,7 @@ static class AgentHooks
             // After the profile: one project line, only where context.session is on (off by default; ContextCommand reads the switch).
             if (ContextCommand.SessionLine(cwd ?? Environment.CurrentDirectory) is { } line) text = text is null ? line : text + "\n" + line;
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { text = null; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { text = null; } // no context line is better than a failed session start
         if (text is null) return 0;
         Console.Out.WriteLine(new JsonObject
         {

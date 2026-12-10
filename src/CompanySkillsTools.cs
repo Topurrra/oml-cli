@@ -25,8 +25,6 @@ static partial class CompanySkills
         ? new(Path.Combine(".claude", "settings.local.json"), ".mcp.json", "mcpServers", false)
         : new(Path.Combine(".github", "hooks", "oml-skills.json"), Path.Combine(".vscode", "mcp.json"), "servers", true);
 
-    // ---- discovery in a source folder
-
     static IEnumerable<string> ToolFiles(string folder)
     {
         foreach (var rel in new[] { ".mcp.json", "mcp.json", Path.Combine(".vscode", "mcp.json"), Path.Combine(".claude", "settings.json"), Path.Combine("hooks", "hooks.json") })
@@ -84,7 +82,7 @@ static partial class CompanySkills
         return [.. found.Values];
     }
 
-    // ---- what the project decided: .oml/skills-sync.json { sources: { <source>: { entries: { <id>: { hash, wrote, state, agent, file } } } } }
+    // What the project decided, in .oml/skills-sync.json { sources: { <source>: { entries: { <id>: { hash, wrote, state, agent, file } } } } }
 
     sealed class ToolRecord(string file, JsonObject root)
     {
@@ -131,15 +129,13 @@ static partial class CompanySkills
     {
         var file = Path.Combine(dir, ".oml", ToolRecordFile);
         try { if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject o) return new(file, o); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { } // an unreadable record starts empty, so every entry is asked again
         return new(file, new JsonObject());
     }
 
     // new: nothing recorded for the id; changed: recorded with another hash; null: decided and unchanged.
     static string? ToolStatus(ToolRecord record, string source, ToolEntry e) =>
         record.Entry(source, e.Id) is not { } r ? "new" : r["hash"]?.ToString() != e.Hash ? "changed" : null;
-
-    // ---- writing into an agent tool's config
 
     sealed record Written(ToolEntry Entry, string Source, bool Ok, string File, string? Why, string Wrote);
 
@@ -203,10 +199,8 @@ static partial class CompanySkills
         return (results, null);
     }
 
-    // ---- showing and asking
-
     // The entries as the person reads them: what each one runs.
-    static void ShowTools(List<(string Source, bool First, List<(ToolEntry E, string Status)> Pending, List<string> Gone)> groups)
+    static void ShowTools(List<ToolGroup> groups)
     {
         foreach (var (source, first, pending, gone) in groups)
         {

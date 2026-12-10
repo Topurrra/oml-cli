@@ -202,8 +202,6 @@ static class Setup
         return 0;
     }
 
-    // ---- the actions the entries call ----
-
     sealed record Outcome(bool Ok, string? Output, string? OpenKind, string? OpenPath, string? Message);
 
     static int RunAction(string[] args)

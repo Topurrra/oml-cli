@@ -175,8 +175,6 @@ static partial class CompanySkills
         if (stale.Count > 0) item["staleNote"] = "These came from this source earlier and are not in it now. They stay installed; remove one with: oml skills remove <name>";
     }
 
-    // ---- what is a skill
-
     enum Found { Skill, Agent, Other }
     static readonly string[] AgentKeys = ["tools", "model", "color", "handoffs", "disallowedTools", "permissionMode", "mcp-servers"];
 
@@ -252,7 +250,7 @@ static partial class CompanySkills
             if (json["sources"] is JsonObject sources) foreach (var (source, one) in sources) Take(source, one?["files"] as JsonObject);
             else if (json["source"]?.GetValue<string>() is { Length: > 0 } old) Take(old, json["files"] as JsonObject);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { } // no readable record: every file counts as new, and the next write replaces it
     }
 
     static void WriteManifest(string root, Dictionary<string, Dictionary<string, string>> states)
@@ -270,7 +268,7 @@ static partial class CompanySkills
 
     // Adds the sources named on this command line to skills.sources (the project's config, the global one outside a project).
     // The ones already there stay as they are. A failure only warns.
-    static JsonNode Remember(ProjectConfig.Setting setting, List<string> configured, List<string> named, JsonObject output)
+    static JsonObject Remember(ProjectConfig.Setting setting, List<string> configured, List<string> named, JsonObject output)
     {
         var root = ProjectConfig.RootOf(null);
         var current = ProjectConfig.Load(null);
@@ -291,17 +289,28 @@ static partial class CompanySkills
         return new JsonObject { ["saved"] = true, ["added"] = Strings(fresh), ["file"] = ProjectConfig.PathIn(root) };
     }
 
-    // ---- hooks and MCP servers: list, ask, write. Returns the exit code this part adds.
-
+    // Hooks and MCP servers: list, ask, write. Returns the exit code this part adds.
     static int Tools(JsonObject output, List<JsonObject> results, Dictionary<string, string> folders, List<string> configured, SyncContext c, bool apply, string? agent, string? dirArg, bool dryRun)
     {
         var start = Path.GetFullPath(dirArg ?? Directory.GetCurrentDirectory());
         if (!Directory.Exists(start)) return ToolsFail(output, $"Folder not found: {start}");
         var dir = ProjectConfig.RootOf(start) ?? start;
         var record = LoadRecord(dir);
-        var groups = new List<(string Source, bool First, List<(ToolEntry E, string Status)> Pending, List<string> Gone)>();
         var idsBySource = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         var extras = new List<(string Source, ToolEntry Entry)>();
+        var groups = ListTools(results, folders, record, apply, agent, idsBySource, extras);
+        var shown = groups.Where(g => g.Pending.Count > 0 || g.Gone.Count > 0).ToList();
+        if (shown.Count == 0 && extras.Count == 0) return 0;
+        return AskAndWriteTools(output, shown, extras, idsBySource, record, dir, configured, apply, agent, dirArg, dryRun);
+    }
+
+    sealed record ToolGroup(string Source, bool First, List<(ToolEntry E, string Status)> Pending, List<string> Gone);
+
+    // Adds each source's hooks and MCP servers to its result item and returns what is pending or gone per source.
+    static List<ToolGroup> ListTools(List<JsonObject> results, Dictionary<string, string> folders, ToolRecord record, bool apply, string? agent,
+        Dictionary<string, HashSet<string>> idsBySource, List<(string Source, ToolEntry Entry)> extras)
+    {
+        var groups = new List<ToolGroup>();
         foreach (var item in results)
         {
             var source = item["source"]!.GetValue<string>();
@@ -324,10 +333,15 @@ static partial class CompanySkills
                 ["gone"] = Strings(gone),
                 ["refused"] = new JsonArray(refused.ToArray()),
             };
-            groups.Add((source, record.Source(source) is null, pending, gone));
+            groups.Add(new(source, record.Source(source) is null, pending, gone));
         }
-        var shown = groups.Where(g => g.Pending.Count > 0 || g.Gone.Count > 0).ToList();
-        if (shown.Count == 0 && extras.Count == 0) return 0;
+        return groups;
+    }
+
+    // Shows what is pending, asks which agent tool gets it (or takes --apply --agent), writes it, and records the decision.
+    static int AskAndWriteTools(JsonObject output, List<ToolGroup> shown, List<(string Source, ToolEntry Entry)> extras, Dictionary<string, HashSet<string>> idsBySource,
+        ToolRecord record, string dir, List<string> configured, bool apply, string? agent, string? dirArg, bool dryRun)
+    {
         var pendingGroups = shown.Where(g => g.Pending.Count > 0).ToList();
         var interactive = Prompt.Person() || ProjectConfig.PersonAtTerminal();
         var dirOption = dirArg is null ? "" : $" --dir \"{dirArg}\"";
@@ -383,10 +397,7 @@ static partial class CompanySkills
                 }
                 output["agent"] = chosen;
             }
-            // Reported once: the entries that left a source are dropped from the record now.
-            foreach (var g in shown.Where(g => g.Gone.Count > 0))
-                if (record.Source(g.Source)?["entries"] is JsonObject es)
-                    foreach (var key in es.Where(e => e.Value?["state"]?.ToString() == "applied" && !idsBySource[g.Source].Contains(e.Key)).Select(e => e.Key).ToList()) es.Remove(key);
+            DropGone(record, shown, idsBySource);
             record.Save();
             if (applied.Count > 0) output["applied"] = applied;
             if (decline) output["hooksAndMcpNote"] = "Nothing installed. These are listed again only when a source changes them.";
@@ -401,13 +412,20 @@ static partial class CompanySkills
         return 0;
     }
 
+    // Reported once: the entries that left a source are dropped from the record now.
+    static void DropGone(ToolRecord record, List<ToolGroup> shown, Dictionary<string, HashSet<string>> idsBySource)
+    {
+        foreach (var g in shown.Where(g => g.Gone.Count > 0))
+            if (record.Source(g.Source)?["entries"] is JsonObject es)
+                foreach (var key in es.Where(e => e.Value?["state"]?.ToString() == "applied" && !idsBySource[g.Source].Contains(e.Key)).Select(e => e.Key).ToList()) es.Remove(key);
+    }
+
     static int ToolsFail(JsonObject output, string message)
     {
         output["hooksAndMcpError"] = message;
         return 2;
     }
 
-    // ---- sources
 
     // A git source: a URL (scheme://, git@host:path, ending .git) or a folder that is a bare repository. A folder is a folder.
     static bool IsGit(string source, out string? problem)
@@ -449,14 +467,16 @@ static partial class CompanySkills
     {
         error = "";
         var info = new ProcessStartInfo("git") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-        foreach (var a in new[] { "-c", "protocol.ext.allow=never" }.Concat(args)) info.ArgumentList.Add(a);
+        info.ArgumentList.Add("-c");
+        info.ArgumentList.Add("protocol.ext.allow=never");
+        foreach (var a in args) info.ArgumentList.Add(a);
         info.Environment["GIT_TERMINAL_PROMPT"] = "0";
         try
         {
             using var process = Process.Start(info)!;
             var stderr = process.StandardError.ReadToEndAsync();
             process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(GitSeconds * 1000)) { try { process.Kill(true); } catch (InvalidOperationException) { } return "timeout"; }
+            if (!process.WaitForExit(GitSeconds * 1000)) { try { process.Kill(true); } catch (InvalidOperationException) { } /* it exited by itself */ return "timeout"; }
             process.WaitForExit();
             error = stderr.GetAwaiter().GetResult();
             return process.ExitCode == 0 ? null : "failed";

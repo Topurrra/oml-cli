@@ -39,16 +39,22 @@ static partial class Doctor
         ProjectConfig.ApplyEnvironment(); // check the Service Studio MCP address this project uses
         var ss = Locations.ServiceStudio;
         var checks = new List<Check>();
+        var context = CheckServiceStudio(checks, ss, out var version);
+        CheckSelfTestAndStudio(checks, context, ss, version, selfTest);
+        CheckEnvironment(checks);
+        return PrintChecks(checks, args.Contains("--text"));
+    }
 
-        // 1. serviceStudio
+    // The serviceStudio, dotnet and model checks. Returns the loaded model context, or null when it did not load.
+    static ServiceStudioContext? CheckServiceStudio(List<Check> checks, string ss, out string? version)
+    {
         var installed = File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll"));
-        var version = installed ? ServiceStudioVersion(ss) : null;
+        version = installed ? ServiceStudioVersion(ss) : null;
         checks.Add(installed
             ? new Check("serviceStudio", "ok", $"Service Studio {version ?? "version unknown"} at {ss}")
             : new Check("serviceStudio", "fail", $"Service Studio not found. Looked in {Locations.ServiceStudioLooked}.",
                 "Install Service Studio 11 from OutSystems in its standard folder (under Program Files)."));
 
-        // 2. dotnet
         var running = Environment.Version;
         var required = installed ? Program.RequiredRuntimeMajor(ss) : null;
         var dotnet = !installed
@@ -61,7 +67,6 @@ static partial class Doctor
                     : new Check("dotnet", "ok", $"Running .NET {running}; Service Studio needs .NET {required} or newer.");
         checks.Add(dotnet);
 
-        // 3. model
         ServiceStudioContext? context = null;
         if (installed && dotnet.Status != "fail")
         {
@@ -79,8 +84,11 @@ static partial class Doctor
             }
         }
         else checks.Add(new Check("model", "skip", "Skipped: needs the Service Studio and .NET checks to pass."));
+        return context;
+    }
 
-        // 4. selfTest
+    static void CheckSelfTestAndStudio(List<Check> checks, ServiceStudioContext? context, string ss, string? version, bool selfTest)
+    {
         var build = ServiceStudioBuild(ss);
         checks.Add(selfTest ? RunSelfTest(context, ss, build)
             : build is null ? new Check("selfTest", "skip", "Service Studio version unknown, so the self-test record cannot be read.")
@@ -89,16 +97,17 @@ static partial class Doctor
                 : new Check("selfTest", "warn", $"Self-test has not run on Service Studio {build} yet.",
                     "Run oml doctor --selftest. The first model command runs it anyway."));
 
-        // 5. studioMcp
         checks.Add(StudioMcp(version));
         if (StudioSettingsCheck() is { } studioSettings) checks.Add(studioSettings);
 
-        // 5b. studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
+        // studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
         // (oml studio status writes it; Service Studio is not asked here). Silent otherwise, and when commands.studio is off.
         if (ProjectConfig.ConcernOf(["doctor"]).AllOn("commands.studio") && StudioBridge.CanaryWarning(version) is { } canary)
             checks.Add(new Check("studioCanary", "warn", canary.Detail, canary.Fix));
+    }
 
-        // 7. browser
+    static void CheckEnvironment(List<Check> checks)
+    {
         var browser = Locations.BrowserPath();
         checks.Add(browser is null
             ? new Check("browser", "warn", "No Edge or Chrome found for oml browser.",
@@ -107,7 +116,6 @@ static partial class Doctor
                 ? $"oml browser uses UI Automation: {policy} (no network or JavaScript-error checks)."
                 : "oml browser uses DevTools.")));
 
-        // 8. path
         var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
@@ -121,25 +129,28 @@ static partial class Doctor
             checks.Add(new Check("hooks", "warn", $"The oml hooks in {string.Join(", ", quoted)} start with a quoted path: GitHub Copilot runs hooks in PowerShell, which cannot run that, so it denies every tool call (hook errored).",
                 "Run: oml hooks install   (rewrites oml's entries; your other settings stay)"));
 
-        // 9. skill: a project's skill/ copy from an older oml misses the newer rules and recipes.
+        // A project's skill/ copy from an older oml misses the newer rules and recipes.
         if (CreateCommand.StaleSkill(Environment.CurrentDirectory) is { } stale)
             checks.Add(new Check("skill", "warn", $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
                 "Run: oml project refresh   (the project's own files in skill/ stay; --dry-run shows what changes)"));
 
-        // 9b. map: this folder's map (.oml/map.json) holds input files read with another map schema (an older oml built it).
+        // This folder's map (.oml/map.json) holds input files read with another map schema (an older oml built it).
         if (MapCommand.OtherSchema(Environment.CurrentDirectory) is { } map)
             checks.Add(new Check("map", "warn",
                 $"The map '{map.Project}' has {map.Old} of {map.Files} input file(s) read with map schema {map.Schemas}; this oml reads schema {map.Current}, so map answers may leave out calls and say to rebuild.",
                 $"Run once: oml map build {map.Project}   (every oml that uses this map should be this version: an older and a newer oml rebuild each other's map in full)"));
 
-        // 10. specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
+        // Specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
         foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(new Check("agents", "warn", detail, fix));
 
-        // 11. an environment variable oml no longer reads (the setting is a key of the project configuration now).
+        // An environment variable oml no longer reads (the setting is a key of the project configuration now).
         foreach (var line in RemovedVariables.Lines()) checks.Add(new Check("ignoredVariable", "warn", line, "Remove the variable from the environment, and set the key with oml config set <key> <value>."));
+    }
 
+    static int PrintChecks(List<Check> checks, bool text)
+    {
         var ok = checks.All(c => c.Status != "fail");
-        if (args.Contains("--text"))
+        if (text)
         {
             foreach (var c in checks)
             {
