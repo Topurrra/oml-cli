@@ -43,71 +43,18 @@ static class AfkReport
         var startedAt = DateTime.TryParse(S(evidence?["startedAt"]), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t)
             ? t : Directory.GetCreationTimeUtc(folder);
 
-        JsonObject Enrich(JsonObject idea)
-        {
-            var e = (JsonObject)idea.DeepClone();
-            var kind = S(idea["kind"]);
-            foreach (var field in new[] { "staged", "review", "preview", "scenarios" }) e[field] = FileInfoOf(root, idea[field]);
-            if (idea["staged"] is not null && idea["module"] is not null)
-                e["installCommand"] = $"oml install {Quote(AfkCommand.Abs(root, S(idea["staged"])))} {Quote(AfkCommand.Abs(root, S(idea["module"])))}";
-            if (e["preview"] is JsonObject pv && pv["exists"]!.GetValue<bool>() && pv["full"] is { } pf && File.Exists(S(pf)) && new FileInfo(S(pf)).Length > PreviewEmbedLimit)
-                pv["note"] = $"not embedded in report.html: {new FileInfo(S(pf)).Length:N0} bytes is over the {PreviewEmbedLimit:N0} byte limit for one-file reports; open {S(pf)}";
-            e["visual"] = idea["visual"] is { } v ? v.DeepClone() : UiKinds.Contains(kind) ? "pending visual check" : null;
-            var missing = new List<string>();
-            if (idea["staged"] is not null)
-            {
-                if (!e["staged"]!["exists"]!.GetValue<bool>()) missing.Add("the staged file is missing on disk");
-                if (idea["review"] is null && idea["verify"] is null) missing.Add("no review file: run oml afk verify");
-                if (idea["verify"] is JsonObject vf)
-                {
-                    if ((vf["introduced"]?.GetValue<int>() ?? 0) > 0) missing.Add($"oml check --diff found {vf["introduced"]} new finding(s)");
-                    foreach (var f in Objects(vf["introducedFindings"])) missing.Add("new finding: " + Finding(f));
-                    foreach (var err in vf["errors"] as JsonArray ?? []) missing.Add(S(err));
-                }
-                if (idea["scenarios"] is null && idea["verify"] is null) missing.Add("no test scenarios: run oml afk verify");
-                if (UiKinds.Contains(kind) && idea["preview"] is null && S(idea["id"]) != "combined") missing.Add("no preview screenshot (oml browser try --screenshot)");
-                if (idea["sees"] is null && S(idea["id"]) != "combined") missing.Add("no 'what a user sees' (--sees)");
-            }
-            e["incomplete"] = new JsonArray(missing.Select(m => (JsonNode?)m).ToArray());
-            return e;
-        }
-
-        var regular = ideas.Where(i => S(i["id"]) != "combined").Select(Enrich).ToList();
-        var combined = ideas.FirstOrDefault(i => S(i["id"]) == "combined") is { } c ? Enrich(c) : null;
+        var regular = ideas.Where(i => S(i["id"]) != "combined").Select(i => Enrich(root, i)).ToList();
+        var combined = ideas.FirstOrDefault(i => S(i["id"]) == "combined") is { } c ? Enrich(root, c) : null;
         var built = regular.Where(i => S(i["status"]) is "built" or "shrunk").ToList();
         var dropped = regular.Where(i => S(i["status"]) == "dropped").ToList();
         var left = regular.Where(i => S(i["status"]) is "not-built" or "candidate").ToList();
 
-        // Safety: a gated command in the window of the run.
         var gated = AfkEvidence.GatedSince(startedAt);
-        var safety = new JsonObject
-        {
-            ["usageLog"] = gated is not null,
-            ["gatedCommands"] = gated ?? new JsonArray(),
-            ["clean"] = gated is not null && gated.Count == 0,
-            ["text"] = gated is null ? "Not checked: there is no usage log (usage.log is off), so a gated command could not be looked for."
-                : gated.Count == 0 ? "Nothing was installed, published or pulled: the usage log has no gated command since the run began."
-                : $"{gated.Count} gated command(s) ran since the run began (listed). The afk rules forbid them: look at each before you go on.",
-        };
+        var safety = SafetySection(gated);
 
         var notes = Objects(data["notes"]).ToList();
-        var notLooked = new JsonArray();
-        foreach (var s in Objects(evidence?["sources"]).Where(s => S(s["status"]) != "ok" || S(s["note"]).Length > 0))
-            notLooked.Add($"{S(s["name"])}: {S(s["status"])}{(S(s["note"]).Length > 0 ? " - " + S(s["note"]) : "")}");
-        foreach (var m in Objects(evidence?["modules"]).Where(m => m["platform"] is not null)) notLooked.Add($"{S(m["name"])}: {S(m["note"])}");
-        foreach (var n in notes.Where(n => S(n["section"]) == "not-looked")) notLooked.Add(S(n["text"]));
-        if (evidence is null) notLooked.Add("evidence: oml afk plan was not run for this folder, so the report has the ideas only.");
-
-        var verified = new JsonObject
-        {
-            ["previewed"] = new JsonArray(built.Where(i => i["preview"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["reviewed"] = new JsonArray(built.Where(i => i["verify"]?["reviewCode"]?.GetValue<int>() == 0 && i["review"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["checkedNoNewFindings"] = new JsonArray(built.Where(i => i["verify"]?["introduced"]?.GetValue<int>() == 0).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["scenarios"] = new JsonArray(built.Where(i => i["scenarios"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["pendingVisualCheck"] = new JsonArray(built.Where(i => S(i["visual"]).Contains("pending")).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["notVerified"] = new JsonArray(built.Where(i => i["verify"] is null).Select(i => (JsonNode?)S(i["id"])).ToArray()),
-            ["notes"] = new JsonArray(notes.Where(n => S(n["section"]) == "verified").Select(n => (JsonNode?)S(n["text"])).ToArray()),
-        };
+        var notLooked = NotLookedAt(evidence, notes);
+        var verified = VerifiedSection(built, notes);
 
         var keep = built.Concat(combined is null ? [] : [combined]).ToList();
         var decisions = new JsonArray();
@@ -161,6 +108,68 @@ static class AfkReport
             ["problems"] = problems,
         };
     }
+
+    static JsonObject Enrich(string root, JsonObject idea)
+    {
+        var e = (JsonObject)idea.DeepClone();
+        var kind = S(idea["kind"]);
+        foreach (var field in new[] { "staged", "review", "preview", "scenarios" }) e[field] = FileInfoOf(root, idea[field]);
+        if (idea["staged"] is not null && idea["module"] is not null)
+            e["installCommand"] = $"oml install {Quote(AfkCommand.Abs(root, S(idea["staged"])))} {Quote(AfkCommand.Abs(root, S(idea["module"])))}";
+        if (e["preview"] is JsonObject pv && pv["exists"]!.GetValue<bool>() && pv["full"] is { } pf && File.Exists(S(pf)) && new FileInfo(S(pf)).Length > PreviewEmbedLimit)
+            pv["note"] = $"not embedded in report.html: {new FileInfo(S(pf)).Length:N0} bytes is over the {PreviewEmbedLimit:N0} byte limit for one-file reports; open {S(pf)}";
+        e["visual"] = idea["visual"] is { } v ? v.DeepClone() : UiKinds.Contains(kind) ? "pending visual check" : null;
+        var missing = new List<string>();
+        if (idea["staged"] is not null)
+        {
+            if (!e["staged"]!["exists"]!.GetValue<bool>()) missing.Add("the staged file is missing on disk");
+            if (idea["review"] is null && idea["verify"] is null) missing.Add("no review file: run oml afk verify");
+            if (idea["verify"] is JsonObject vf)
+            {
+                if ((vf["introduced"]?.GetValue<int>() ?? 0) > 0) missing.Add($"oml check --diff found {vf["introduced"]} new finding(s)");
+                foreach (var f in Objects(vf["introducedFindings"])) missing.Add("new finding: " + Finding(f));
+                foreach (var err in vf["errors"] as JsonArray ?? []) missing.Add(S(err));
+            }
+            if (idea["scenarios"] is null && idea["verify"] is null) missing.Add("no test scenarios: run oml afk verify");
+            if (UiKinds.Contains(kind) && idea["preview"] is null && S(idea["id"]) != "combined") missing.Add("no preview screenshot (oml browser try --screenshot)");
+            if (idea["sees"] is null && S(idea["id"]) != "combined") missing.Add("no 'what a user sees' (--sees)");
+        }
+        e["incomplete"] = new JsonArray(missing.Select(m => (JsonNode?)m).ToArray());
+        return e;
+    }
+
+    // Safety: a gated command in the window of the run.
+    static JsonObject SafetySection(JsonArray? gated) => new()
+    {
+        ["usageLog"] = gated is not null,
+        ["gatedCommands"] = gated ?? new JsonArray(),
+        ["clean"] = gated is not null && gated.Count == 0,
+        ["text"] = gated is null ? "Not checked: there is no usage log (usage.log is off), so a gated command could not be looked for."
+            : gated.Count == 0 ? "Nothing was installed, published or pulled: the usage log has no gated command since the run began."
+            : $"{gated.Count} gated command(s) ran since the run began (listed). The afk rules forbid them: look at each before you go on.",
+    };
+
+    static JsonArray NotLookedAt(JsonObject? evidence, List<JsonObject> notes)
+    {
+        var notLooked = new JsonArray();
+        foreach (var s in Objects(evidence?["sources"]).Where(s => S(s["status"]) != "ok" || S(s["note"]).Length > 0))
+            notLooked.Add($"{S(s["name"])}: {S(s["status"])}{(S(s["note"]).Length > 0 ? " - " + S(s["note"]) : "")}");
+        foreach (var m in Objects(evidence?["modules"]).Where(m => m["platform"] is not null)) notLooked.Add($"{S(m["name"])}: {S(m["note"])}");
+        foreach (var n in notes.Where(n => S(n["section"]) == "not-looked")) notLooked.Add(S(n["text"]));
+        if (evidence is null) notLooked.Add("evidence: oml afk plan was not run for this folder, so the report has the ideas only.");
+        return notLooked;
+    }
+
+    static JsonObject VerifiedSection(List<JsonObject> built, List<JsonObject> notes) => new()
+    {
+        ["previewed"] = new JsonArray(built.Where(i => i["preview"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["reviewed"] = new JsonArray(built.Where(i => i["verify"]?["reviewCode"]?.GetValue<int>() == 0 && i["review"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["checkedNoNewFindings"] = new JsonArray(built.Where(i => i["verify"]?["introduced"]?.GetValue<int>() == 0).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["scenarios"] = new JsonArray(built.Where(i => i["scenarios"]!["exists"]!.GetValue<bool>()).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["pendingVisualCheck"] = new JsonArray(built.Where(i => S(i["visual"]).Contains("pending")).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["notVerified"] = new JsonArray(built.Where(i => i["verify"] is null).Select(i => (JsonNode?)S(i["id"])).ToArray()),
+        ["notes"] = new JsonArray(notes.Where(n => S(n["section"]) == "verified").Select(n => (JsonNode?)S(n["text"])).ToArray()),
+    };
 
     static string E(string? s) => WebUtility.HtmlEncode(s ?? "");
 
