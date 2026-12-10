@@ -1,14 +1,7 @@
 using System.Buffers;
-using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
-using OmlSearch.Storage;
-using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
@@ -29,8 +22,8 @@ public sealed partial class SegmentSearchIndex
     /// <summary>
     /// True when <see cref="CountMatchesCore"/> must return 0 for this query whatever the filters and statistics: no
     /// query word is left after analysis (stop words only, or only excluded words), no prefix, no phrase or required
-    /// word, and no exact-name match is possible. Read from the query text and the header only (S17: a store answers
-    /// such a count without its fan-out).
+    /// word, and no exact-name match is possible. Read from the query text and the header only, so a store answers
+    /// such a count without its fan-out.
     /// </summary>
     internal bool CountCannotMatch(string query)
     {

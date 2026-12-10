@@ -1,13 +1,7 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
-using OmlSearch.Storage;
 using OmlSearch.Text;
 
 namespace OmlSearch.Index;
@@ -89,7 +83,7 @@ public sealed partial class SegmentSearchIndex
         return parsed with { Filters = all };
     }
 
-    private static IReadOnlyList<string>? WarningsOf(ParsedQuery parsed) =>
+    private static List<string>? WarningsOf(ParsedQuery parsed) =>
         parsed.Warnings is { Count: > 0 } w ? w : null;
 
     private SearchResult SearchWithGlobalStatsCore(
@@ -212,7 +206,7 @@ public sealed partial class SegmentSearchIndex
         return Coverage(hits[0].Document, query) < _options.WeakCoverage;
     }
 
-    private bool IsWeakInternal(IReadOnlyList<SearchHit> hits, List<(string Term, string[] Matches)> own)
+    private bool IsWeakInternal(List<SearchHit> hits, List<(string Term, string[] Matches)> own)
     {
         if (hits.Count == 0) return true;
         if (hits[0].Score >= _options.WeakScore) return false;

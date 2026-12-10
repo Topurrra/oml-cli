@@ -1,13 +1,7 @@
 using System.Buffers;
-using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
-using OmlSearch.Storage;
 using OmlSearch.Text;
 
 namespace OmlSearch.Index;
@@ -71,7 +65,6 @@ public sealed partial class SegmentSearchIndex
             else
             {
 
-                // Fuse Lexical + Semantic ranks via Weighted RRF
                 var lexRankByDoc = new Dictionary<int, (int Rank, int Tier, double LexScore)>(candidateDocs.Count);
                 for (var r = 0; r < candidateDocs.Count; r++)
                 {
@@ -122,7 +115,7 @@ public sealed partial class SegmentSearchIndex
             tPhase = QueryProfiler.Start();
         }
 
-        // 5. Decode top candidates lazily and deduplicate by Parent/Open
+        // Candidates are decoded lazily and deduplicated by Parent/Open.
         var rerankCap = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
         var shown = new List<(SearchDocument Doc, int DocId, double Score, int Tier)>(rerankCap);
         var idx = 0;

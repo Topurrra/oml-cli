@@ -1,12 +1,6 @@
-using System.Buffers;
 using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
-using OmlSearch.Domain;
-using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
 using OmlSearch.Storage;
 using OmlSearch.Text;
 
@@ -114,7 +108,6 @@ public sealed partial class SegmentSearchIndex
             }
         }
 
-        // Prefix wildcards (token*)
         foreach (var prefix in parsed.PrefixTerms)
         {
             var lowerPrefix = prefix.ToLowerInvariant();
@@ -430,7 +423,6 @@ public sealed partial class SegmentSearchIndex
         if (lo < 0 || hi > n || lo >= hi) return;
 
         var key = SymLayout.Key(h, dirBits);
-        // Lower bound of key in keys[lo..hi)
         int a = lo, b = hi;
         while (a < b)
         {

@@ -1,14 +1,6 @@
 using System.Buffers;
-using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
-using OmlSearch.Storage;
-using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
@@ -91,7 +83,6 @@ public sealed partial class SegmentSearchIndex
         QueryProfiler.Stop(QueryProfiler.Expand, tPhase);
         tPhase = QueryProfiler.Start();
 
-        // Collect exact-match docs upfront
         var exactMap = _options.Exact
             ? CollectExactMatches(span, parsed.PositiveText)
             : null;
@@ -114,7 +105,6 @@ public sealed partial class SegmentSearchIndex
         var semEarlyLimit = Math.Max(top * 6, 48);
         var semEarly = StartEarlySemantic(span, parsed, semEarlyLimit, excludedDocs is not null || hasPosPhrases || hasFilters);
 
-        // Gather active cursors for all weighted terms + required phrase terms
         var cursorList = new List<TermCursor>(weights.Count);
         var idfByTerm = new Dictionary<int, double>(weights.Count);
 
@@ -189,12 +179,12 @@ public sealed partial class SegmentSearchIndex
         var leftoverScore = double.NaN;
         var leftoverDoc = -1;
 
-        // Most sources keep a few candidates; the list grows when more are kept (S17: a 320-entry list per source and
+        // Most sources keep a few candidates; the list grows when more are kept (a 320-entry list per source and
         // query was most of a search's allocation).
         var candidateDocs = new List<CandidateDoc>(LegacyCapacity ? Math.Min(candidateLimit, _header.DocCount) : Math.Min(Math.Min(candidateLimit, _header.DocCount), 16));
         var seenExact = new HashSet<int>();
 
-        // 1. Score exact-match candidates directly (since their +25/+6/+tier puts them outside term UB)
+        // Exact-match candidates are scored directly: their +25/+6/+tier bonus puts them outside the term upper bounds.
         if (exactMap is { Count: > 0 })
         {
             foreach (var docId in exactMap.Keys)
@@ -231,7 +221,6 @@ public sealed partial class SegmentSearchIndex
                     candidateDocs.Add(new CandidateDoc(docId, exactMap[docId].Tier, score));
                 }
 
-                // Rewind cursors cleanly before WAND scan
                 foreach (var c in cursors)
                 {
                     c.Reset();
@@ -246,7 +235,6 @@ public sealed partial class SegmentSearchIndex
                         !ForceExhaustiveScan && !LegacyWandScan &&
                         !(_options.Hybrid && _options.Embedder is not null && _header.HasVectors);
 
-        // 2. Run Block-Max WAND (or exhaustive DAAT when WAND skipping disabled)
         if (tightWand)
         {
             leftOut = RunExactPath(
@@ -386,7 +374,7 @@ public sealed partial class SegmentSearchIndex
             foreach (var c in candidateDocs) preScores[c.DocId] = c.Score;
         }
 
-        // 3. Apply soft multi-term proximity tie-breaker on top candidates (and single-candidate segments under multi-segment global stats)
+        // Soft multi-term proximity tie-breaker on the top candidates (also a single candidate under global statistics).
         if (proxSlack > 0 &&
             (candidateDocs.Count > 1 || (globalStats is not null && candidateDocs.Count > 0)) &&
             positivePrimaryTerms.Count >= 2)
@@ -401,7 +389,7 @@ public sealed partial class SegmentSearchIndex
             }
         }
 
-        // 4. Sort lexical candidates cleanly (Tier DESC, Score DESC, DocId ASC)
+        // Order: tier descending, score descending, document id ascending.
         candidateDocs.Sort(static (a, b) =>
         {
             var cmp = b.Tier.CompareTo(a.Tier);

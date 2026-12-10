@@ -1,12 +1,6 @@
 using System.Buffers;
-using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
 using OmlSearch.Domain;
 using OmlSearch.Models;
-using OmlSearch.Query;
-using OmlSearch.Semantic;
 using OmlSearch.Storage;
 using OmlSearch.Text;
 
@@ -72,16 +66,16 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Benchmarks: how many pruned scans had to be redone exhaustively (process-wide).</summary>
     internal static long ExactScanFallbacks => Interlocked.Read(ref s_exactScanFallbacks);
 
-    /// <summary>Tests and benchmarks: CountMatches walks every matching document (before S15a).</summary>
+    /// <summary>Tests and benchmarks: CountMatches walks every matching document.</summary>
     internal static bool LegacyCountWalk { get; set; }
 
-    /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size (before S17).</summary>
+    /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size.</summary>
     internal static bool LegacyCapacity { get; set; }
 
-    /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a time (before S17).</summary>
+    /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a time.</summary>
     internal static bool LegacyAdvance { get; set; }
 
-    /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position loop (before S17).</summary>
+    /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position loop.</summary>
     internal static bool LegacySkipPositions { get; set; }
 
     /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in v5.</summary>
@@ -97,7 +91,7 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         }
     }
 
-    /// <summary>Tests: the semantic scan of large segments with a priority queue per shard (the code before S11).</summary>
+    /// <summary>Tests: the semantic scan of large segments with a priority queue per shard.</summary>
     internal static bool LegacySemanticScan { get; set; }
 
     private readonly record struct MinHeapKey(double Score, int DocId) : IComparable<MinHeapKey>
@@ -110,7 +104,7 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         }
     }
 
-    /// <summary>Tests: the ranked hybrid scan of a store's source on one thread (before S11).</summary>
+    /// <summary>Tests: the ranked hybrid scan of a store's source on one thread.</summary>
     internal static bool LegacyDenseScan { get; set; }
 
     private IdMemo? _idMemo;
@@ -125,31 +119,31 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Bytes held by the decoded id cache (0 until the second search with an unkeyed id filter).</summary>
     internal long DecodedIdCacheBytes => Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
 
-    /// <summary>Tests: never remember id filter answers (every document asks the filter, as before S11).</summary>
+    /// <summary>Tests: never remember id filter answers (every document asks the filter).</summary>
     internal static bool DisableIdMemo { get; set; }
 
-    /// <summary>Tests: every pruning bound carries the full proximity bonus (before S13).</summary>
+    /// <summary>Tests: every pruning bound carries the full proximity bonus.</summary>
     internal static bool LegacyProximitySlack { get; set; }
 
-    /// <summary>Tests: the pruned union scan walks WAND pivots as before S13 (no block-max MaxScore).</summary>
+    /// <summary>Tests: the pruned union scan walks WAND pivots (no block-max MaxScore).</summary>
     internal static bool LegacyUnionScan { get; set; }
 
-    /// <summary>Tests: decode posting blocks through bounds-checked spans only (before S13).</summary>
+    /// <summary>Tests: decode posting blocks through bounds-checked spans only.</summary>
     internal static bool SafeDecode { get; set; }
 
-    /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a block (before S15a).</summary>
+    /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a block.</summary>
     internal static bool StorePassedPositions { get; set; }
 
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads (0 = off).</summary>
     internal static int PrefetchAhead = 6;
 
-    /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan (before S13).</summary>
+    /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan.</summary>
     internal static bool LegacyWandScan { get; set; }
 
     private SymTable? _lazySym;
     private readonly object _lazySymLock = new();
 
-    /// <summary>Tests: build every excluded-document set up front as before S12 (no skipping).</summary>
+    /// <summary>Tests: build every excluded-document set up front (no skipping).</summary>
     internal static bool EagerExclusion { get; set; }
 
     /// <summary>A looked-up term and its id (-1: not in this segment); entries are replaced whole, so readers need no lock.</summary>
@@ -167,10 +161,10 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
 
     private const int TermIdMemoSize = 64;
 
-    /// <summary>Tests and benchmarks: every term lookup searches the dictionary (before S15a).</summary>
+    /// <summary>Tests and benchmarks: every term lookup searches the dictionary.</summary>
     internal static bool NoTermIdMemo { get; set; }
 
-    /// <summary>Tests and benchmarks: hits carry their body decoded (before S15a).</summary>
+    /// <summary>Tests and benchmarks: hits carry their body decoded.</summary>
     internal static bool EagerBodies { get; set; }
 
     /// <summary>A semantic scan started before the lexical scan: the query vector and the running shard scan (null when the vector is empty).</summary>

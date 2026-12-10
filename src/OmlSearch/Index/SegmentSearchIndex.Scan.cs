@@ -1,14 +1,5 @@
-using System.Buffers;
-using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-using OmlSearch.Semantic;
-using OmlSearch.Storage;
-using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
@@ -64,7 +55,6 @@ public sealed partial class SegmentSearchIndex
                 break;
             }
 
-            // Find pivot cursor
             var pivotIdx = -1;
             double termSum = 0;
 
@@ -96,7 +86,6 @@ public sealed partial class SegmentSearchIndex
                 pivotIdx++;
             }
 
-            // Block-Max WAND pruning check
             if (canUseWand && heap.Count >= candidateLimit && threshold > 0)
             {
                 double blockUpper = 0;
@@ -117,7 +106,6 @@ public sealed partial class SegmentSearchIndex
                         nextDoc = cursors[pivotIdx + 1].CurrentDocId;
                     }
 
-                    // Advance the cursor among 0..pivotIdx with largest TermMax
                     var bestC = 0;
                     var bestTMax = cursors[0].TermMax;
                     for (var i = 1; i <= pivotIdx; i++)
@@ -141,7 +129,6 @@ public sealed partial class SegmentSearchIndex
 
             if (cursors[0].CurrentDocId == pivotDoc)
             {
-                // All cursors 0..pivotIdx sit on pivotDoc -> evaluate!
                 var excluded = (skipDocIds.Count > 0 && skipDocIds.Contains(pivotDoc)) ||
                                (excludedDocs is not null && excludedDocs.Contains(pivotDoc));
 
@@ -196,7 +183,6 @@ public sealed partial class SegmentSearchIndex
             }
             else
             {
-                // Advance one cursor before pivotDoc up to pivotDoc
                 var bestC = 0;
                 var bestTMax = cursors[0].TermMax;
                 for (var i = 1; i < active && cursors[i].CurrentDocId < pivotDoc; i++)

@@ -1,14 +1,9 @@
 using System.Buffers;
 using System.Buffers.Binary;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
 using OmlSearch.Semantic;
-using OmlSearch.Storage;
-using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
@@ -165,7 +160,7 @@ public sealed partial class SegmentSearchIndex
     private bool SplitSemanticScan => _header.DocCount >= 8192 && !LegacySemanticScan;
 
     /// <summary>
-    /// First half of the semantic scan of a large segment: the same shards as the scan before S11 (one per processor),
+    /// First half of the semantic scan of a large segment: the same shards as the priority-queue scan (one per processor),
     /// so the same candidates (a filtered search keeps the best <paramref name="rawLimit"/> of each shard before
     /// filtering, so the shards decide what survives). Each shard's best are picked by a selection over packed keys
     /// instead of a priority queue, cosines come from the exact integer dot product, and a few workers walk the shards

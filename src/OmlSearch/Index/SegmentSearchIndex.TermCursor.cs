@@ -1,14 +1,8 @@
 using System.Buffers;
 using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Text;
-using OmlSearch.Domain;
 using OmlSearch.Models;
-using OmlSearch.Query;
-using OmlSearch.Semantic;
 using OmlSearch.Storage;
-using OmlSearch.Text;
 
 namespace OmlSearch.Index;
 
@@ -16,7 +10,6 @@ public sealed partial class SegmentSearchIndex
 {
     private sealed partial class TermCursor : IDisposable
     {
-        private readonly byte[] _backingCopy; // unused; we access via Segment pointer OR pass ReadOnlySpan on methods? Wait: span cannot be stored in field, so hold raw offsets and pass span OR store pinned pointer!
         private readonly int _docMetaBase;
         private readonly int _blockIndexBase;
         private readonly int _postingsBase;
@@ -74,7 +67,6 @@ public sealed partial class SegmentSearchIndex
             double idf,
             TermMetaEntry meta)
         {
-            _backingCopy = [];
             fixed (byte* p = segmentSpan)
             {
                 _basePtr = p;
@@ -112,7 +104,6 @@ public sealed partial class SegmentSearchIndex
 
         private unsafe TermCursor(TermCursor src)
         {
-            _backingCopy = [];
             _basePtr = src._basePtr;
             _totalLen = src._totalLen;
             _docMetaBase = src._docMetaBase;
