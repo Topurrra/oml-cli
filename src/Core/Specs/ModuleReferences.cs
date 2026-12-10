@@ -131,7 +131,7 @@ static class ModuleReferences
                             throw new ModelError($"name clash: {NameClash.Taken(imported, Model.NameOf(element)!)}; model renamed the reference to {Model.NameOf(imported)}");
                         created.Add(where);
                     }
-                    catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }
+                    catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }   // the model API throws odd types; each becomes a problem line
                 }
             }
             catch (Exception e) { problems.Add($"{label}: {Reason(e)}"); }
@@ -283,7 +283,7 @@ static class ModuleReferences
                 if (action.Function && Reflect.Property(added, "IsFunction", writable: true) is { } function) function.SetValue(added, true);
                 created.Add(where);
             }
-            catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }
+            catch (Exception e) { problems.Add($"{where}: {Reason(e)}"); }   // the model API throws odd types; each becomes a problem line
         }
     }
 

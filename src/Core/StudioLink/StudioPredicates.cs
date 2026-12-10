@@ -32,7 +32,7 @@ static class StudioPredicates
                 ?? throw new MissingMethodException(n))).ToArray();
             return (new Predicates(parse, Bind(PlatformApps.ApplicationPredicates), Bind(PlatformApps.ModulePredicates)), null);
         }
-        catch (Exception e) { return (null, e.Message); }
+        catch (Exception e) { return (null, e.Message); }   // reflection into Service Studio throws many types; the reason is kept for Unavailable
     }
 
     // Why the predicates cannot be read here (null when they can); for debugging, never shown to the user.

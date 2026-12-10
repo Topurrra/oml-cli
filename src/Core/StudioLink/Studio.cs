@@ -85,7 +85,7 @@ static partial class Studio
         if (!Has("openModule"))
         {
             string? build = null;
-            try { build = Model.InstalledBuild(); } catch (Exception) { /* the message works without it */ }
+            try { build = Model.InstalledBuild(); } catch (Exception) { /* the model API throws odd exception types; the message works without the build */ }
             throw new CliError($"oml studio open needs Service Studio 11.55.99.65452 or later{(build is null ? "" : $"; this one is {build}")}: older builds have no openModule tool in their MCP server. " +
                                $"Ask the user to open {module} in Service Studio with Open from Environment (or to update Service Studio), then continue with oml pull {module}.", 2);
         }
@@ -302,7 +302,7 @@ static partial class Studio
                     flags = StudioCompare.InStudio(errors.Select(e => new StudioCompare.Message(e.Id, e.Message)).ToList(), studio);
                     found = flags.Count(f => f);
                 }
-                catch (Exception e) { failure = Shorten(e.Message); }
+                catch (Exception e) { failure = Shorten(e.Message); }   // best effort, and Studio calls throw odd types: the failure is reported in the result
                 finally { callTimeout = null; }
                 var byMessage = flags is null ? null : errors.Zip(flags).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
                 grouped = Model.Grouped(errors, byMessage is null ? null : e => byMessage[e], pulled);
@@ -447,8 +447,8 @@ static partial class Studio
         }
         finally
         {
-            try { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); } catch (CliError) { }
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); } catch (CliError) { }   // cleanup: the edit session may already be gone
+            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // cleanup of a scratch folder
         }
     }
 
