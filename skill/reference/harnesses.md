@@ -1,6 +1,6 @@
 # Harnesses
 
-How the review agent (`oml-review`) reaches each harness. One agent does the work itself and loads the domain skills `oml doc oml-data`, `oml doc oml-logic` and `oml doc oml-ui` when the task needs them; only the independent review is a separate agent. `oml agents install --agent <harness>` writes the file; the person runs it. Marks: VERIFIED = in the harness's public docs, read 2026-10-22; TO-VERIFY = not tested with oml yet (date of the last manual check: none). Test steps: header of `tests/agents-check.ps1`.
+How the review agent `oml-review` reaches each harness. One agent does the work and loads `oml doc oml-data`, `oml-logic` or `oml-ui` when it needs them; only the independent review is a separate agent. `oml agents install --agent <harness>` writes the file; the person runs it. VERIFIED = in the harness's public docs, read 2026-10-22; TO-VERIFY = not tested with oml yet. Test steps: header of `tests/agents-check.ps1`.
 
 | Harness | File | Model | Effort | Status |
 |---|---|---|---|---|
@@ -18,14 +18,14 @@ Copilot's frontmatter has no documented effort key, so none is written. Codex, G
 | Tier | Effort | Suggested models (not written) | Role |
 |---|---|---|---|
 | mid | medium | MAI Code 2, GPT-6.1 Astra, Grok 4.7, Claude Haiku 5.5 | oml-review |
-| cheap | low | Claude Haiku 5.5, MAI Code 2 Flash, GPT-6 Luna, Gemini Hydrogen | no installed role now; `--model cheap=<id>` is still accepted |
+| cheap | low | Claude Haiku 5.5, MAI Code 2 Flash, GPT-6 Luna | none now |
 
-The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; Copilot and the rest run the session's model until verified. The rest is inherited, or comes from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. `oml-review` should run on another vendor than the model that did the work when the harness offers one: set the `mid` id.
+The tiers are a suggestion, not verified. Only Claude Code's `haiku` is wired; the rest run the session's model, or come from `oml config set agents.models.<harness>.<tier> "<id>"` (only the person sets it: `oml config set` refuses it from an agent route, `oml mcp` included) or `--model <tier>=<id>`. `oml-review` should run on another vendor than the model that did the work when the harness offers one: set the `mid` id.
 
 ## Rules
 
 - Subagents cannot start subagents. The main session does the work and calls `oml-review` once on the merged result.
 - Tool lists in agent files are not a boundary. oml's gates and `oml hooks install` are: install both.
 - A harness that cannot set a model or effort per agent runs the agent with what it gives. Tell the person.
-- No custom agents in a harness: the main session reviews its own result with `oml review` and `oml check`.
-- Files of the earlier lane agents (`oml-data`, `oml-logic`, `oml-ui`) are retired: `oml agents status` lists them and `oml agents remove --retired` removes the unedited ones.
+- No custom agents in a harness: review your own result with `oml review` and `oml check`.
+- Old lane agent files (`oml-data`, `oml-logic`, `oml-ui`) are retired: `oml agents remove --retired` removes the unedited ones.
