@@ -175,7 +175,7 @@ static class UsageLog
         if (!memoryRecall && !search && exitCode == 0) yield break;
         JsonNode? json = null;
         try { json = stdout.Trim().Length == 0 ? null : JsonNode.Parse(stdout); }
-        catch (JsonException) { }
+        catch (JsonException) { } // stdout is text, not JSON: nothing to add
         if (json is not JsonObject o) yield break;
         if (memoryRecall && exitCode == 0)
         {
@@ -228,7 +228,7 @@ static class UsageLog
         if (stdout.Trim().Length > 0)
         {
             try { return Find(JsonNode.Parse(stdout, null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })); }
-            catch (JsonException) { }
+            catch (JsonException) { } // text output: fall through to the stderr/usage check
         }
         var text = stderr.Length > 0 ? stderr : stdout;
         // The usage text is what a wrong command or wrong arguments print; one line says so.

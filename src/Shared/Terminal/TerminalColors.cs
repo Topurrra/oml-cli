@@ -38,7 +38,7 @@ internal static class TerminalColors
             if (!GetConsoleMode(handle, out var mode)) return false;
             return SetConsoleMode(handle, mode | EnableVirtualTerminalProcessing);
         }
-        catch { return false; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return false; } // not Windows
     }
 
     // output.color of the project config (.oml/oml-config.json in this folder or above): auto, always or never. Read
@@ -55,7 +55,10 @@ internal static class TerminalColors
                 return (root?["output"]?["color"] ?? root?["output.color"])?.ToString() ?? "auto";
             }
         }
-        catch (Exception) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // An unreadable or malformed config only means automatic colors.
+        }
         return "auto";
     }
 
