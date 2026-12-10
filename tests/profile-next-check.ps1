@@ -1,8 +1,8 @@
 # Checks that the next step of a command follows the project profile (ProfileSteps): apply with a staged path asks before
 # install by default, says to install now (with the command) when autoApprove.install is on and adds "profile" (the
 # shorter way) to its report, leaves the install to the user when commands.install is off; apply without a staged path
-# changes the module; install and apply in place name the publish when autoApprove.publish is on; and every sentence of
-# the helper under each profile (oml profile-steps-test, for the steps that need a server: publish, references).
+# changes the module; install and apply in place name the publish when autoApprove.publish is on. (Every sentence of
+# the helper under each profile is unit-tested in tests/OmlCli.Tests/Shared/ProfileStepsTests.cs.)
 param([string]$Oml, [string]$Tmp)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -16,11 +16,6 @@ function Oml-Json([string[]]$Arguments) {
   $json = $null; try { $json = ($text -join "`n") | ConvertFrom-Json } catch { }
   [pscustomobject]@{ Code = $LASTEXITCODE; Json = $json; Text = ($text -join "`n") }
 }
-
-# The helper's sentences, with the variables set inside the command.
-$t = & $Oml profile-steps-test 2>&1
-Require ($LASTEXITCODE -eq 0 -and ($t -join "`n") -eq 'ok') "profile-steps-test: $($t -join "`n")"
-Write-Host 'ok   profile steps: each sentence under each profile'
 
 Push-Location $Tmp
 try {
