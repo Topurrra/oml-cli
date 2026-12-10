@@ -91,99 +91,13 @@ static class MockCommand
 
     static int Generate(MapCommand.Facts map, string? one, string? apiName, List<Persona> personas, string outDir, string? personasFile)
     {
-        var methods = new List<Method>();
-        foreach (var f in map.Modules)
-        {
-            var own = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
-            foreach (var s in (f["structures"] as JsonArray)?.OfType<JsonObject>() ?? []) own[S(s["name"])] = s;
-            foreach (var a in (f["restConsumed"] as JsonArray)?.OfType<JsonObject>() ?? [])
-            {
-                var structures = new Dictionary<string, JsonObject>(own, StringComparer.OrdinalIgnoreCase);
-                foreach (var s in (a["structures"] as JsonArray)?.OfType<JsonObject>() ?? []) structures[S(s["name"])] = s;
-                foreach (var m in (a["methods"] as JsonArray)?.OfType<JsonObject>() ?? [])
-                    methods.Add(new Method(S(f["name"]), S(a["name"]), m, a, structures));
-            }
-        }
-        if (one is not null)
-        {
-            var dot = one.IndexOf('.');
-            var (a, m) = dot > 0 ? (one[..dot], one[(dot + 1)..]) : ((string?)null, one);
-            methods = methods.Where(x => string.Equals(x.Name, m, StringComparison.OrdinalIgnoreCase) && (a is null || string.Equals(x.Api, a, StringComparison.OrdinalIgnoreCase))).ToList();
-            if (methods.Select(x => x.Api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) throw new CommandException($"'{one}' is a method of several APIs. Write it as Api.Method.");
-        }
-        else if (apiName is not null) methods = methods.Where(x => string.Equals(x.Api, apiName, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (methods.Count == 0) throw new CommandException(one is not null ? $"No consumed REST method '{one}' in the map." : apiName is not null ? $"No consumed REST API '{apiName}' in the map." : "The map has no consumed REST API.", 1, "List them: oml map overview");
-
-        // Groups of linked values: an API output, the entity attribute it fills and the API input it feeds share one value.
-        var links = map.Links;
-        var group = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string Find(string x) { while (group.TryGetValue(x, out var p) && !string.Equals(p, x, StringComparison.OrdinalIgnoreCase)) x = p; return x; }
-        void Union(string a, string b) { var (ra, rb) = (Find(a), Find(b)); group[ra] = ra; group[rb] = rb; if (!string.Equals(ra, rb, StringComparison.OrdinalIgnoreCase)) group[rb] = ra; }
-        foreach (var l in links) Union(l.From, l.To);
-        // A group's name: its entity attribute when it has one (Customer.ExternalId), else its first API input.
-        var members = group.Keys.GroupBy(Find, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
-        string GroupName(string root) => members[root].Where(x => x.StartsWith("entity:", StringComparison.Ordinal)).Select(x => x["entity:".Length..]).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
-            ?? members[root].Where(x => x.Contains(".in:")).Select(x => x["api:".Length..]).Order(StringComparer.OrdinalIgnoreCase).First();
-        string? GroupOf(string endpoint) => group.ContainsKey(endpoint) ? GroupName(Find(endpoint)) : null;
-
-        // One value per group and persona: the persona's own value when it gives one, else a synthetic id shared by the chain.
-        var personaIndex = personas.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i);
-        // An id-like field gets a code (EI-1001); any other field reads like "Name 1001".
-        string Linked(string groupName, Persona p)
-        {
-            if (p.Values.TryGetValue(groupName, out var v)) return v;
-            var leaf = groupName.Split('.', ':')[^1];
-            var n = 1001 + personaIndex[p.Name];
-            return System.Text.RegularExpressions.Regex.IsMatch(leaf, "(Id|ID|Code|Number|Key|Ref)$") ? $"{Prefix(groupName)}-{n}" : $"{leaf} {n}";
-        }
-
+        var methods = SelectMethods(CollectMethods(map), one, apiName);
+        var values = new ValueGroups(map.Links, personas);
         var written = new List<object>();
         var groupsUsed = new SortedDictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         Directory.CreateDirectory(outDir);
         foreach (var api in methods.GroupBy(m => (m.Module, m.Api)))
-        {
-            var checklist = new StringBuilder();
-            checklist.Append(CultureInfo.InvariantCulture, $"# {api.Key.Api} mocks\n\nFrom module {api.Key.Module}, base URL in the module: {S(api.First().ApiDef["baseUrl"])}\n");
-            checklist.Append("Point the consumed API at the mock in Service Center (the API's effective URL); the module does not change.\n");
-            foreach (var m in api.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
-            {
-                var folder = Path.Combine(outDir, Safe(m.Api), Safe(m.Name));
-                Directory.CreateDirectory(folder);
-                var inputs = (m.Def["inputs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
-                var verb = S(m.Def["verb"]).ToUpperInvariant();
-                checklist.Append(CultureInfo.InvariantCulture, $"\n## {verb} {S(m.Def["url"])}  ({m.Name})\n\n| Persona | Status | Match the request on | Response file |\n|---|---|---|---|\n");
-                foreach (var p in personas)
-                {
-                    // The request values that select this persona's answer: inputs linked to a group.
-                    var match = new List<string>();
-                    // An input the map links to nothing still gets one value per persona, so each persona has its own request.
-                    foreach (var input in inputs.Where(i => S(i["in"]) is "path" or "query"))
-                        if ((GroupOf($"{m.Key}.in:{S(input["name"])}") ?? $"{m.Api}.{m.Name}.{S(input["name"])}") is { } g)
-                        {
-                            var value = Linked(g, p);
-                            var wireName = S(input["wire"]) is { Length: > 0 } w ? w : S(input["name"]);
-                            match.Add($"{wireName}={value} ({S(input["in"])})");
-                            (groupsUsed.TryGetValue(g, out var l) ? l : groupsUsed[g] = []).Add($"{m.Api}.{m.Name} in:{S(input["name"])}");
-                        }
-                    JsonNode? body = p.Status >= 400 ? new JsonObject { ["error"] = p.Status == 404 ? "Not found" : "Internal server error", ["status"] = p.Status }
-                        : Body(m, p, path =>
-                        {
-                            if (GroupOf($"{m.Key}.out:{path}") is not { } g) return null;
-                            (groupsUsed.TryGetValue(g, out var l) ? l : groupsUsed[g] = []).Add($"{m.Api}.{m.Name} out:{path}");
-                            return Linked(g, p);
-                        }, groupsUsed);
-                    var file = Path.Combine(folder, p.Name + ".json");
-                    var text = body?.ToJsonString(JsonOutput.EscapedIndented) ?? "";
-                    if (MemorySecrets.Find(text) is { } secret) throw new CommandException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
-                    File.WriteAllText(file, text + "\n");
-                    checklist.Append(CultureInfo.InvariantCulture, $"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
-                    written.Add(new { api = m.Api, method = m.Name, persona = p.Name, status = p.Status, file, match = match.Count == 0 ? null : match });
-                }
-                var sample = m.Def["sampleRequest"] is JsonValue sr && sr.TryGetValue<string>(out var req) ? req : null;
-                if (sample is not null) checklist.Append(CultureInfo.InvariantCulture, $"\nExample request body (from the module): `{Clip(sample)}`\n");
-            }
-            File.WriteAllText(Path.Combine(outDir, Safe(api.Key.Api), "checklist.md"), checklist.ToString());
-        }
+            WriteApiMocks(api, outDir, personas, values, groupsUsed, written);
         var personasOut = personas.Select(p => new { name = p.Name, items = p.Items, status = p.Status, purpose = p.Purpose.Length > 0 ? p.Purpose : null }).ToArray();
         File.WriteAllText(Path.Combine(outDir, "personas.json"), JsonSerializer.Serialize(personas.Select(p => new
         {
@@ -191,7 +105,7 @@ static class MockCommand
             items = p.Items,
             status = p.Status,
             purpose = p.Purpose,
-            values = groupsUsed.Keys.ToDictionary(g => g, g => Linked(g, p)),
+            values = groupsUsed.Keys.ToDictionary(g => g, g => values.Linked(g, p)),
         }), JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new
         {
@@ -205,6 +119,123 @@ static class MockCommand
             hint = personasFile is null ? $"Linked values are synthetic. To use real test data, copy {Path.Combine(outDir, "personas.json")}, put the dev test values in it, and run again with --personas <file>." : null,
         });
         return 0;
+    }
+
+    static List<Method> CollectMethods(MapCommand.Facts map)
+    {
+        var methods = new List<Method>();
+        foreach (var f in map.Modules)
+        {
+            var own = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in (f["structures"] as JsonArray)?.OfType<JsonObject>() ?? []) own[S(s["name"])] = s;
+            foreach (var a in (f["restConsumed"] as JsonArray)?.OfType<JsonObject>() ?? [])
+            {
+                var structures = new Dictionary<string, JsonObject>(own, StringComparer.OrdinalIgnoreCase);
+                foreach (var s in (a["structures"] as JsonArray)?.OfType<JsonObject>() ?? []) structures[S(s["name"])] = s;
+                foreach (var m in (a["methods"] as JsonArray)?.OfType<JsonObject>() ?? [])
+                    methods.Add(new Method(S(f["name"]), S(a["name"]), m, a, structures));
+            }
+        }
+        return methods;
+    }
+
+    static List<Method> SelectMethods(List<Method> methods, string? one, string? apiName)
+    {
+        if (one is not null)
+        {
+            var dot = one.IndexOf('.');
+            var (a, m) = dot > 0 ? (one[..dot], one[(dot + 1)..]) : ((string?)null, one);
+            methods = methods.Where(x => string.Equals(x.Name, m, StringComparison.OrdinalIgnoreCase) && (a is null || string.Equals(x.Api, a, StringComparison.OrdinalIgnoreCase))).ToList();
+            if (methods.Select(x => x.Api).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1) throw new CommandException($"'{one}' is a method of several APIs. Write it as Api.Method.");
+        }
+        else if (apiName is not null) methods = methods.Where(x => string.Equals(x.Api, apiName, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (methods.Count == 0) throw new CommandException(one is not null ? $"No consumed REST method '{one}' in the map." : apiName is not null ? $"No consumed REST API '{apiName}' in the map." : "The map has no consumed REST API.", 1, "List them: oml map overview");
+        return methods;
+    }
+
+    // Groups of linked values: an API output, the entity attribute it fills and the API input it feeds share one value.
+    sealed class ValueGroups
+    {
+        readonly Dictionary<string, string> group = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, List<string>> members;
+        readonly Dictionary<string, int> personaIndex;
+
+        public ValueGroups(IEnumerable<MapCommand.Link> links, List<Persona> personas)
+        {
+            foreach (var l in links) Union(l.From, l.To);
+            members = group.Keys.GroupBy(Find, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+            personaIndex = personas.Select((p, i) => (p.Name, i)).ToDictionary(x => x.Name, x => x.i);
+        }
+
+        string Find(string x) { while (group.TryGetValue(x, out var p) && !string.Equals(p, x, StringComparison.OrdinalIgnoreCase)) x = p; return x; }
+
+        void Union(string a, string b) { var (ra, rb) = (Find(a), Find(b)); group[ra] = ra; group[rb] = rb; if (!string.Equals(ra, rb, StringComparison.OrdinalIgnoreCase)) group[rb] = ra; }
+
+        // A group's name: its entity attribute when it has one (Customer.ExternalId), else its first API input.
+        string GroupName(string root) => members[root].Where(x => x.StartsWith("entity:", StringComparison.Ordinal)).Select(x => x["entity:".Length..]).Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+            ?? members[root].Where(x => x.Contains(".in:")).Select(x => x["api:".Length..]).Order(StringComparer.OrdinalIgnoreCase).First();
+
+        public string? GroupOf(string endpoint) => group.ContainsKey(endpoint) ? GroupName(Find(endpoint)) : null;
+
+        // One value per group and persona: the persona's own value when it gives one, else a synthetic id shared by the chain.
+        // An id-like field gets a code (EI-1001); any other field reads like "Name 1001".
+        public string Linked(string groupName, Persona p)
+        {
+            if (p.Values.TryGetValue(groupName, out var v)) return v;
+            var leaf = groupName.Split('.', ':')[^1];
+            var n = 1001 + personaIndex[p.Name];
+            return System.Text.RegularExpressions.Regex.IsMatch(leaf, "(Id|ID|Code|Number|Key|Ref)$") ? $"{Prefix(groupName)}-{n}" : $"{leaf} {n}";
+        }
+    }
+
+    static void WriteApiMocks(IGrouping<(string Module, string Api), Method> api, string outDir, List<Persona> personas, ValueGroups values,
+        SortedDictionary<string, List<string>> groupsUsed, List<object> written)
+    {
+        var checklist = new StringBuilder();
+        checklist.Append(CultureInfo.InvariantCulture, $"# {api.Key.Api} mocks\n\nFrom module {api.Key.Module}, base URL in the module: {S(api.First().ApiDef["baseUrl"])}\n");
+        checklist.Append("Point the consumed API at the mock in Service Center (the API's effective URL); the module does not change.\n");
+        foreach (var m in api.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var folder = Path.Combine(outDir, Safe(m.Api), Safe(m.Name));
+            Directory.CreateDirectory(folder);
+            var inputs = (m.Def["inputs"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
+            var verb = S(m.Def["verb"]).ToUpperInvariant();
+            checklist.Append(CultureInfo.InvariantCulture, $"\n## {verb} {S(m.Def["url"])}  ({m.Name})\n\n| Persona | Status | Match the request on | Response file |\n|---|---|---|---|\n");
+            foreach (var p in personas)
+                WritePersonaMock(m, p, folder, outDir, inputs, values, groupsUsed, checklist, written);
+            var sample = m.Def["sampleRequest"] is JsonValue sr && sr.TryGetValue<string>(out var req) ? req : null;
+            if (sample is not null) checklist.Append(CultureInfo.InvariantCulture, $"\nExample request body (from the module): `{Clip(sample)}`\n");
+        }
+        File.WriteAllText(Path.Combine(outDir, Safe(api.Key.Api), "checklist.md"), checklist.ToString());
+    }
+
+    static void WritePersonaMock(Method m, Persona p, string folder, string outDir, List<JsonObject> inputs, ValueGroups values,
+        SortedDictionary<string, List<string>> groupsUsed, StringBuilder checklist, List<object> written)
+    {
+        // The request values that select this persona's answer: inputs linked to a group.
+        var match = new List<string>();
+        // An input the map links to nothing still gets one value per persona, so each persona has its own request.
+        foreach (var input in inputs.Where(i => S(i["in"]) is "path" or "query"))
+            if ((values.GroupOf($"{m.Key}.in:{S(input["name"])}") ?? $"{m.Api}.{m.Name}.{S(input["name"])}") is { } g)
+            {
+                var value = values.Linked(g, p);
+                var wireName = S(input["wire"]) is { Length: > 0 } w ? w : S(input["name"]);
+                match.Add($"{wireName}={value} ({S(input["in"])})");
+                (groupsUsed.TryGetValue(g, out var l) ? l : groupsUsed[g] = []).Add($"{m.Api}.{m.Name} in:{S(input["name"])}");
+            }
+        JsonNode? body = p.Status >= 400 ? new JsonObject { ["error"] = p.Status == 404 ? "Not found" : "Internal server error", ["status"] = p.Status }
+            : Body(m, p, path =>
+            {
+                if (values.GroupOf($"{m.Key}.out:{path}") is not { } g) return null;
+                (groupsUsed.TryGetValue(g, out var l) ? l : groupsUsed[g] = []).Add($"{m.Api}.{m.Name} out:{path}");
+                return values.Linked(g, p);
+            }, groupsUsed);
+        var file = Path.Combine(folder, p.Name + ".json");
+        var text = body?.ToJsonString(JsonOutput.EscapedIndented) ?? "";
+        if (MemorySecrets.Find(text) is { } secret) throw new CommandException($"The mock for {m.Api}.{m.Name} ({p.Name}) holds what looks like a {secret}; it comes from the module's sample response. Nothing was written for it.", 1);
+        File.WriteAllText(file, text + "\n");
+        checklist.Append(CultureInfo.InvariantCulture, $"| {p.Name} | {p.Status} | {(match.Count == 0 ? "(any request)" : string.Join(", ", match))} | `{Path.GetRelativePath(outDir, file).Replace('\\', '/')}` |\n");
+        written.Add(new { api = m.Api, method = m.Name, persona = p.Name, status = p.Status, file, match = match.Count == 0 ? null : match });
     }
 
     static string Clip(string s) => s.Replace("\r", "").Replace("\n", " ");
