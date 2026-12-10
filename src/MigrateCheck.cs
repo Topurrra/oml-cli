@@ -45,25 +45,45 @@ static partial class Migrate
     // The pure part: inspect of both modules, the validate output of the new one, and describe texts by element name.
     internal static JsonObject Check(JsonNode oldI, JsonNode newI, JsonNode validation, IReadOnlyDictionary<string, string> texts)
     {
-        var checks = new JsonArray();
-        void Add(string name, string status, IEnumerable<string> details, string summary)
+        var checks = new JsonArray(ValidationCheck(validation), SignatureCheck(oldI, newI), ScreenCheck(oldI, newI), BlockCheck(oldI, newI), TodoCheck(texts));
+        var statuses = checks.Select(c => c!["status"]!.GetValue<string>()).ToList();
+        return new JsonObject
         {
-            var list = details.ToList();
-            checks.Add(new JsonObject { ["check"] = name, ["status"] = status, ["summary"] = summary, ["details"] = list.Count > 0 ? Arr(list) : null });
-        }
+            ["old"] = S(oldI, "name"),
+            ["new"] = S(newI, "name"),
+            ["ok"] = !statuses.Contains("fail"),
+            ["line"] = string.Join("; ", checks.Select(c => $"{c!["check"]} {c["status"]}")),
+            ["checks"] = checks,
+            ["next"] = statuses.Contains("fail") ? "Fix every failed check in a new staged copy of the new module, then run oml migrate check again."
+                : statuses.Contains("warn") ? "Review each warning; the todos are listed in 4-screens.md of the plan." : "The new module matches the old one on every check. Test it in the browser (oml browser sweep, oml test scenarios).",
+        };
+    }
 
-        // validation
+    static JsonObject CheckEntry(string name, string status, IEnumerable<string> details, string summary)
+    {
+        var list = details.ToList();
+        return new JsonObject { ["check"] = name, ["status"] = status, ["summary"] = summary, ["details"] = list.Count > 0 ? Arr(list) : null };
+    }
+
+    static JsonObject ValidationCheck(JsonNode validation)
+    {
         var errors = P(validation, "errorCount")?.GetValue<int>() ?? Rows(validation, "errors").Length;
         var warnings = P(validation, "warningCount")?.GetValue<int>() ?? 0;
         var errorLines = Rows(validation, "errors").SelectMany(e => Rows(e, "samples").Select(s => $"{S(e, "id")}: {S(s, "message")} {S(s, "detail")}".Trim()));
-        Add("validation", errors > 0 ? "fail" : warnings > 0 ? "warn" : "pass", errorLines, $"{errors} errors, {warnings} warnings in the new module");
+        return CheckEntry("validation", errors > 0 ? "fail" : warnings > 0 ? "warn" : "pass", errorLines, $"{errors} errors, {warnings} warnings in the new module");
+    }
 
-        // signatures of actions in both
+    static Dictionary<string, JsonObject> ByName(JsonNode inspect, string kind) =>
+        Rows(inspect, kind).Where(r => S(r, "name") is not null).GroupBy(r => S(r, "name")!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+    // Signatures of the actions in both modules.
+    static JsonObject SignatureCheck(JsonNode oldI, JsonNode newI)
+    {
         var wrappers = Set(WrappersIn(oldI));
         var sigFails = new List<string>(); var sigWarns = new List<string>(); var compared = 0;
         foreach (var kind in new[] { "serverActions", "serviceActions" })
         {
-            var now = Rows(newI, kind).Where(r => S(r, "name") is not null).GroupBy(r => S(r, "name")!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var now = ByName(newI, kind);
             foreach (var old in Rows(oldI, kind))
             {
                 if (S(old, "name") is not { } n || wrappers.Contains(n) || !now.TryGetValue(n, out var copy)) continue;
@@ -79,36 +99,46 @@ static partial class Migrate
                 }
             }
         }
-        Add("signatures", sigFails.Count > 0 ? "fail" : sigWarns.Count > 0 ? "warn" : "pass", sigFails.Concat(sigWarns),
+        return CheckEntry("signatures", sigFails.Count > 0 ? "fail" : sigWarns.Count > 0 ? "warn" : "pass", sigFails.Concat(sigWarns),
             $"{compared} actions in both modules: {sigFails.Count} broken, {sigWarns.Count} with new inputs");
+    }
 
-        // screens: inputs and roles
+    // Screens in both modules: inputs and roles.
+    static JsonObject ScreenCheck(JsonNode oldI, JsonNode newI)
+    {
         var screenFails = new List<string>(); var screenWarns = new List<string>(); var screensCompared = 0;
-        var newScreens = Rows(newI, "screens").Where(r => S(r, "name") is not null).GroupBy(r => S(r, "name")!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var newScreens = ByName(newI, "screens");
         foreach (var old in Rows(oldI, "screens"))
         {
             if (S(old, "name") is not { } n || !newScreens.TryGetValue(n, out var now)) continue;
             screensCompared++;
             var inputs = Set(Strings(now, "inputs"));
             foreach (var i in Strings(old, "inputs").Where(i => !inputs.Contains(i))) screenFails.Add($"{n}: input {i} is missing (links and destinations pass it)");
-            var (rolesBefore, rolesNow) = (Set(Strings(old, "roles")), Set(Strings(now, "roles")));
-            // Anonymous lets everyone in, Registered every signed-in user; a custom role only its members.
-            bool Open(HashSet<string> roles) => roles.Contains("Anonymous");
-            bool AnyUser(HashSet<string> roles) => Open(roles) || roles.Contains("Registered");
-            if (Open(rolesNow) && !Open(rolesBefore)) screenFails.Add($"{n}: Anonymous can open it now; the old screen needed a login");
-            else if (AnyUser(rolesNow) && !AnyUser(rolesBefore)) screenFails.Add($"{n}: every signed-in user can open it now (Registered); the old screen needed {string.Join(" or ", rolesBefore.Order(StringComparer.Ordinal))}");
-            else if (!AnyUser(rolesBefore))
-                foreach (var r in rolesNow.Where(r => !rolesBefore.Contains(r)).Order(StringComparer.Ordinal)) screenFails.Add($"{n}: role {r} can open it now; it could not before");
-            foreach (var r in rolesBefore.Where(r => !rolesNow.Contains(r)).Order(StringComparer.Ordinal))
-                if (!(r == "Registered" && Open(rolesNow)) && !(r != "Anonymous" && r != "Registered" && AnyUser(rolesNow)))
-                    screenWarns.Add($"{n}: role {r} can no longer open it");
+            CompareRoles(n, Set(Strings(old, "roles")), Set(Strings(now, "roles")), screenFails, screenWarns);
         }
-        Add("screens", screenFails.Count > 0 ? "fail" : screenWarns.Count > 0 ? "warn" : "pass", screenFails.Concat(screenWarns),
+        return CheckEntry("screens", screenFails.Count > 0 ? "fail" : screenWarns.Count > 0 ? "warn" : "pass", screenFails.Concat(screenWarns),
             $"{screensCompared} screens in both modules: {screenFails.Count} problems, {screenWarns.Count} narrower");
+    }
 
-        // blocks: inputs
+    // Anonymous lets everyone in, Registered every signed-in user; a custom role only its members.
+    static void CompareRoles(string screen, HashSet<string> rolesBefore, HashSet<string> rolesNow, List<string> fails, List<string> warns)
+    {
+        static bool Open(HashSet<string> roles) => roles.Contains("Anonymous");
+        static bool AnyUser(HashSet<string> roles) => Open(roles) || roles.Contains("Registered");
+        if (Open(rolesNow) && !Open(rolesBefore)) fails.Add($"{screen}: Anonymous can open it now; the old screen needed a login");
+        else if (AnyUser(rolesNow) && !AnyUser(rolesBefore)) fails.Add($"{screen}: every signed-in user can open it now (Registered); the old screen needed {string.Join(" or ", rolesBefore.Order(StringComparer.Ordinal))}");
+        else if (!AnyUser(rolesBefore))
+            foreach (var r in rolesNow.Where(r => !rolesBefore.Contains(r)).Order(StringComparer.Ordinal)) fails.Add($"{screen}: role {r} can open it now; it could not before");
+        foreach (var r in rolesBefore.Where(r => !rolesNow.Contains(r)).Order(StringComparer.Ordinal))
+            if (!(r == "Registered" && Open(rolesNow)) && !(r != "Anonymous" && r != "Registered" && AnyUser(rolesNow)))
+                warns.Add($"{screen}: role {r} can no longer open it");
+    }
+
+    // Blocks in both modules: inputs.
+    static JsonObject BlockCheck(JsonNode oldI, JsonNode newI)
+    {
         var blockWarns = new List<string>(); var blocksCompared = 0;
-        var newBlocks = Rows(newI, "blocks").Where(r => S(r, "name") is not null).GroupBy(r => S(r, "name")!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var newBlocks = ByName(newI, "blocks");
         foreach (var old in Rows(oldI, "blocks"))
         {
             if (S(old, "name") is not { } n || !newBlocks.TryGetValue(n, out var now)) continue;
@@ -116,24 +146,15 @@ static partial class Migrate
             var inputs = Set(Strings(now, "inputs"));
             foreach (var i in Strings(old, "inputs").Where(i => !inputs.Contains(i))) blockWarns.Add($"{n}: input {i} is missing");
         }
-        Add("blocks", blockWarns.Count > 0 ? "warn" : "pass", blockWarns, $"{blocksCompared} blocks in both modules: {blockWarns.Count} missing inputs");
+        return CheckEntry("blocks", blockWarns.Count > 0 ? "warn" : "pass", blockWarns, $"{blocksCompared} blocks in both modules: {blockWarns.Count} missing inputs");
+    }
 
-        // todos left by the translator
+    // The stubs the translator left.
+    static JsonObject TodoCheck(IReadOnlyDictionary<string, string> texts)
+    {
         var todos = texts.Select(kv => (name: kv.Key, count: Regex.Count(kv.Value, @"TODO migrate", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))).Where(x => x.count > 0)
             .OrderByDescending(x => x.count).ThenBy(x => x.name, StringComparer.Ordinal).ToList();
-        Add("todos", todos.Count > 0 ? "warn" : "pass", todos.Select(t => $"{t.name}: {t.count}"),
+        return CheckEntry("todos", todos.Count > 0 ? "warn" : "pass", todos.Select(t => $"{t.name}: {t.count}"),
             $"{todos.Sum(t => t.count)} TODO migrate stubs in {todos.Count} of {texts.Count} screens and blocks");
-
-        var statuses = checks.Select(c => c!["status"]!.GetValue<string>()).ToList();
-        return new JsonObject
-        {
-            ["old"] = S(oldI, "name"),
-            ["new"] = S(newI, "name"),
-            ["ok"] = !statuses.Contains("fail"),
-            ["line"] = string.Join("; ", checks.Select(c => $"{c!["check"]} {c["status"]}")),
-            ["checks"] = checks,
-            ["next"] = statuses.Contains("fail") ? "Fix every failed check in a new staged copy of the new module, then run oml migrate check again."
-                : statuses.Contains("warn") ? "Review each warning; the todos are listed in 4-screens.md of the plan." : "The new module matches the old one on every check. Test it in the browser (oml browser sweep, oml test scenarios).",
-        };
     }
 }
