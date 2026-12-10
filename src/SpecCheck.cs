@@ -426,7 +426,7 @@ sealed class SpecChecker
         }
         HandlerNames(nodes);
         if (!targets) return;
-        var names = nodes.Select(x => x.name).Concat(new[] { "Start", "End" }).ToHashSet();
+        var names = nodes.Select(x => x.name).Append("Start").Append("End").ToHashSet();
         foreach (var (n, at, _) in nodes)
         {
             foreach (var key in new[] { "next", "true", "false", "cycle", "otherwise" })

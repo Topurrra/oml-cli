@@ -149,7 +149,7 @@ static class SpecSchema
             ops.Add(new JsonObject
             {
                 ["properties"] = properties,
-                ["required"] = new JsonArray(new[] { "op" }.Concat(def.Required).Select(r => (JsonNode)r).ToArray()),
+                ["required"] = new JsonArray(def.Required.Prepend("op").Select(r => (JsonNode)r).ToArray()),
             });
         }
         defs["Edit"] = new JsonObject { ["type"] = "object", ["required"] = new JsonArray("op"), ["oneOf"] = ops };

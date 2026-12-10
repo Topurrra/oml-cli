@@ -59,17 +59,17 @@ static class SpecShapes
         "excelToRecordList", "recordListToExcel", "sendEmail", "triggerEvent", "ajaxRefresh", "attachFile", "assert",
     };
 
-    public static readonly string[] ProcessKinds = { "humanActivity", "automaticActivity", "decision", "end", "start", "wait", "conditionalStart", "executeProcess", "sendEmail", "comment" };
+    public static readonly string[] ProcessKinds = ["humanActivity", "automaticActivity", "decision", "end", "start", "wait", "conditionalStart", "executeProcess", "sendEmail", "comment"];
 
     // Keys a node of this kind cannot be built without (spec.md, "Logic and flows").
     public static readonly Dictionary<string, string[]> NodeRequired = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["execute"] = new[] { "action" },
-        ["if"] = new[] { "condition", "true", "false" },
-        ["destination"] = new[] { "screen" },
-        ["raiseException"] = new[] { "exception" },
-        ["triggerEvent"] = new[] { "event" },
-        ["sendEmail"] = new[] { "email", "from", "to" },
+        ["execute"] = ["action"],
+        ["if"] = ["condition", "true", "false"],
+        ["destination"] = ["screen"],
+        ["raiseException"] = ["exception"],
+        ["triggerEvent"] = ["event"],
+        ["sendEmail"] = ["email", "from", "to"],
     };
 
     // Edit operations (spec.md, "Edits"; the switch in src/Core/Authoring/Edits.cs). Typed: the rest of the keys follow that record.
@@ -77,25 +77,25 @@ static class SpecShapes
 
     public static readonly Dictionary<string, EditOp> EditOps = new()
     {
-        ["addExceptionHandler"] = new(new[] { "action", "flow" }, new string[0]),
-        ["setAccess"] = new(new[] { "screen" }, new string[0], "AccessSpec"),
-        ["insertNodes"] = new(new[] { "action", "after", "flow" }, new[] { "connector", "ifMissing", "branch" }),
-        ["replaceNode"] = new(new[] { "element", "node" }, new string[0]),
-        ["addWidgets"] = new(new[] { "screen", "widgets" }, new[] { "parent", "area", "index" }),
-        ["replaceWidgets"] = new(new[] { "at", "widgets" }, new[] { "area" }),
-        ["addVariables"] = new(new[] { "action" }, new string[0], "ActionSpec"),
-        ["addParts"] = new(new[] { "screen" }, new string[0], "ScreenSpec"),
-        ["set"] = new(new[] { "element", "properties" }, new[] { "type" }),
-        ["add"] = new(new string[0], new[] { "parent", "type", "factory", "name", "args", "properties", "before", "after", "first", "last" }),
-        ["remove"] = new(new[] { "element" }, new string[0]),
-        ["move"] = new(new[] { "element" }, new[] { "before", "after", "first", "last", "index" }),
-        ["rename"] = new(new[] { "element", "to" }, new string[0]),
-        ["delete"] = new(new[] { "element" }, new[] { "allowDataLoss" }),
-        ["addToAggregate"] = new(new[] { "aggregate" }, new[] { "sources", "joins", "filters", "sorts", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated" }),
-        ["setArgs"] = new(new[] { "element", "args" }, new string[0]),
-        ["repoint"] = new(new[] { "element", "action" }, new string[0]),
-        ["rewrite"] = new(new[] { "element", "from", "to" }, new string[0]),
-        ["connect"] = new(new[] { "element" }, new[] { "to", "connector" }),
+        ["addExceptionHandler"] = new(["action", "flow"], []),
+        ["setAccess"] = new(["screen"], [], "AccessSpec"),
+        ["insertNodes"] = new(["action", "after", "flow"], ["connector", "ifMissing", "branch"]),
+        ["replaceNode"] = new(["element", "node"], []),
+        ["addWidgets"] = new(["screen", "widgets"], ["parent", "area", "index"]),
+        ["replaceWidgets"] = new(["at", "widgets"], ["area"]),
+        ["addVariables"] = new(["action"], [], "ActionSpec"),
+        ["addParts"] = new(["screen"], [], "ScreenSpec"),
+        ["set"] = new(["element", "properties"], ["type"]),
+        ["add"] = new([], ["parent", "type", "factory", "name", "args", "properties", "before", "after", "first", "last"]),
+        ["remove"] = new(["element"], []),
+        ["move"] = new(["element"], ["before", "after", "first", "last", "index"]),
+        ["rename"] = new(["element", "to"], []),
+        ["delete"] = new(["element"], ["allowDataLoss"]),
+        ["addToAggregate"] = new(["aggregate"], ["sources", "joins", "filters", "sorts", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated"]),
+        ["setArgs"] = new(["element", "args"], []),
+        ["repoint"] = new(["element", "action"], []),
+        ["rewrite"] = new(["element", "from", "to"], []),
+        ["connect"] = new(["element"], ["to", "connector"]),
     };
 
     // Value type of the non-string keys of an edit.
