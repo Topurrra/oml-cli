@@ -201,7 +201,6 @@ static partial class DocSearch
         SearchOptions? hybridOptions = null; // --mode gated: the words-only engine first, this one (words and meaning) for a weak result
         for (var i = 1; i < args.Length; i++)
         {
-            // hybrid: the full engine plus the bundled model (a bench of the semantic search; "full" stays the words only).
             if (args[i] == "--mode" && i + 1 < args.Length)
             {
                 if (!TryMode(args[++i], ref options, ref hybridOptions)) return 2;

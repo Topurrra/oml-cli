@@ -201,7 +201,6 @@ static class DocNotes
         return hits.Count == 0 ? null : new JsonArray(hits.Take(count).Select(h => (JsonNode)NodeOf(h)).ToArray());
     }
 
-    // ------------------------------------------------------------------ oml doc open
 
     const string OpenUsage = "Usage: oml doc open \"<note path | [[Note name]] | [[Note#Heading]] | path#heading>\"   (a note of docs.folders, whole or one section; its [[links]] are listed with the command that opens each)";
 

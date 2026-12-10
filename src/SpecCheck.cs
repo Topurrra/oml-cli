@@ -187,8 +187,6 @@ sealed class SpecChecker
     }
 
 
-    // ---- typed values ----
-
     void Value(JsonElement v, Type type, string path, string member)
     {
         type = SpecModel.Unwrap(type);
@@ -239,8 +237,6 @@ sealed class SpecChecker
             if (!v.EnumerateObject().Any(p => p.Name.Equals(prop.Json, StringComparison.OrdinalIgnoreCase)))
                 Add(path, $"missing required key '{prop.Json}'");
     }
-
-    // ---- raw JSON members ----
 
     void Raw(JsonElement v, string member, string path)
     {

@@ -16,7 +16,6 @@ static class FrontendSkills
 
     static Dictionary<string, string>? names;
 
-    // name -> resource name
     static Dictionary<string, string> Names => names ??= Build();
 
     static Dictionary<string, string> Build()
