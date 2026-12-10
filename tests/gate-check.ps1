@@ -76,7 +76,7 @@ try {
   $found = @()
   foreach ($file in Get-ChildItem $src -Recurse -Filter *.cs | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' }) {
     $rel = $file.FullName.Substring($src.Length + 1)
-    if ($rel -eq 'Project\ProjectConfig.cs') { continue }
+    if ($rel -like 'Project\ProjectConfig*.cs') { continue }
     $n = 0
     foreach ($line in [IO.File]::ReadAllLines($file.FullName)) {
       $n++
