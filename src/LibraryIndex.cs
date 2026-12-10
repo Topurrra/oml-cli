@@ -35,7 +35,7 @@ static class LibraryIndex
             notes.AddRange(saved);
             return index;
         }
-        catch (Exception) { } // missing, stale, locked or damaged: build it again
+        catch (Exception) { } // broad on purpose: a missing, stale or damaged file can fail in any reader; the index is then built again
         var built = new List<string>();
         var docs = read(folders, built);
         notes.AddRange(built);
@@ -46,7 +46,7 @@ static class LibraryIndex
             System.IO.File.WriteAllText(notesFile, JsonSerializer.Serialize(built.ToArray()));
             return SegmentSearchIndex.OpenFile(file, options, key);
         }
-        catch (Exception) { } // a failed save is ignored
+        catch (Exception) { } // broad on purpose: a cache that cannot be saved only costs speed
         return SegmentSearchIndex.Build(docs, options);
     }
 
@@ -54,6 +54,6 @@ static class LibraryIndex
     public static void Delete()
     {
         foreach (var f in new[] { File, NotesFile, FileOf(true), FileOf(true) + ".notes.json", Path.Combine(Library.Root, "index.bin") })
-            try { if (System.IO.File.Exists(f)) System.IO.File.Delete(f); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { if (System.IO.File.Exists(f)) System.IO.File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a stale file left behind is rebuilt over later
     }
 }

@@ -183,7 +183,7 @@ static class DocRead
         var bytes = ReadBytes(file);
         var cache = Path.Combine(CacheFolder, Converter.ParserVersion + "-" + ParserBuild + "-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
         try { if (File.Exists(cache)) return File.ReadAllText(cache, Encoding.UTF8); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an unreadable cache entry is converted again
         var format = FormatInfo.FromBytes(bytes) ?? FormatInfo.FromPath(file)
             ?? throw ConvertException.Unsupported($"unrecognized file content and extension: {file}");
         var markdown = Converter.ToMarkdownBytes(bytes, format);
@@ -194,8 +194,8 @@ static class DocRead
             File.WriteAllText(temp, markdown, new UTF8Encoding(false));
             File.Move(temp, cache, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // see the comment above: the conversion is still returned
+        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } // best-effort cleanup
         return markdown;
     }
 }

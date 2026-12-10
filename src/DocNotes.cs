@@ -135,7 +135,7 @@ static class DocNotes
                 notes.AddRange(saved);
                 return opened;
             }
-            catch (Exception) { } // missing, stale, locked or damaged: build it again
+            catch (Exception) { } // broad on purpose: a missing, stale or damaged file can fail in any reader; the index is then built again
         }
         var (docs, built) = read.Value;
         notes.AddRange(built);
@@ -150,7 +150,7 @@ static class DocNotes
                 ParallelSegmentBuilder.BuildToFile(all, file, options, key);
                 return SegmentSearchIndex.OpenFile(file, options, key);
             }
-            catch (Exception) { } // a failed save is ignored: the index lives in memory for this call
+            catch (Exception) { } // broad on purpose: a cache that cannot be saved only costs speed; the index lives in memory for this call
         }
         return SegmentSearchIndex.Build(all, options);
     }
@@ -267,7 +267,7 @@ static class DocNotes
         problem = null;
         var withoutExt = name.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? name[..^3] : name;
         string? candidate = null;
-        try { candidate = Path.GetFullPath(name); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { }
+        try { candidate = Path.GetFullPath(name); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { } // not a path: it may still be a wikilink name
         if (candidate is not null && candidate.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && File.Exists(candidate))
         {
             if (!folders.Any(f => Inside(f.Path, candidate)))

@@ -199,7 +199,7 @@ internal static class McpServer
             if (refusal is null && args[0] == "batch") (refusal, useTool, args, temp) = CheckBatch(tool, args);
             if (refusal is not null) { Refuse(id, refusal, useTool); Delete(temp); return; }
         }
-        catch (Exception e) { Refuse(id, e.Message); Delete(temp); return; }
+        catch (Exception e) { Refuse(id, e.Message); Delete(temp); return; }   // broad on purpose: a bad request is refused, never a crash of the server
         if (saveTo is not null) args = OutFile.Strip(args);
 
         Interlocked.Increment(ref pending);
@@ -347,7 +347,7 @@ internal static class McpServer
     static JsonObject Guarded(Func<JsonObject> run)
     {
         try { return run(); }
-        catch (Exception e)
+        catch (Exception e)   // broad on purpose: the call must get its one answer
         {
             var path = e is System.ComponentModel.Win32Exception || CliUsage.PathProblem(e);   // the child oml could not start: the environment
             return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new
@@ -445,7 +445,7 @@ internal static class McpServer
                 code = ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true) ?? Program.Dispatch(args, filtered);
             }
         }
-        catch (Exception e)
+        catch (Exception e)   // broad on purpose: any failure of a command becomes its JSON error, never a crash of the server
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
             // Outside Program.Dispatch's guard (the warm pool, the stop check): oml's own failure, the same rule as that guard.
@@ -575,7 +575,7 @@ internal static class McpServer
             foreach (var file in Directory.EnumerateFiles(folder, "*.json"))
                 if (file != keep && File.GetLastWriteTimeUtc(file) < DateTime.UtcNow.AddDays(-7)) File.Delete(file);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup: an old file stays for the next write
     }
 
     static JsonObject Result(JsonObject envelope, bool isError) => new()
@@ -610,6 +610,6 @@ internal static class McpServer
     static void Delete(string? path)
     {
         if (path is null) return;
-        try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup of a temporary file
     }
 }
