@@ -196,8 +196,12 @@ internal static partial class Studio
     /// deps keeps it), asked several at once until the deadline: Consumers in the candidates' order, NotAsked those not started
     /// before it, Failed each that failed with the reason (never left out in silence).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "Read-only list contract on parameter")]
     private static (List<object> Consumers, List<string> NotAsked, List<string> Failed) ConsumersByDependencies(
-        Connection connection, List<object> candidates, string appId, bool refresh, TimeSpan deadline)
+        Connection connection, IReadOnlyList<object> candidates, string appId, bool refresh, TimeSpan deadline)
     {
         var uses = new bool?[candidates.Count];
         var errors = new string?[candidates.Count];
@@ -445,8 +449,12 @@ internal static partial class Studio
     /// Each application's GetApplicationConsumedAPI answer, or why it failed, in the applications' order; NotAsked names those
     /// not started before the deadline (never left out in silence).
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "Read-only list contract on parameter")]
     private static (List<(object Producer, List<object>? Users, string? Error)> Answers, List<string> NotAsked) ConsumedApis(
-        Connection connection, List<object> applications, bool refresh, TimeSpan deadline)
+        Connection connection, IReadOnlyList<object> applications, bool refresh, TimeSpan deadline)
     {
         var answers = new (object Producer, List<object>? Users, string? Error)?[applications.Count];
         var clock = System.Diagnostics.Stopwatch.StartNew();

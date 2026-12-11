@@ -308,8 +308,12 @@ internal static partial class Studio
     /// and name, missing the flow kinds this build can't read, flows the names asked for (comma-separated; empty: every flow).
     /// A name that matches no flow is refused, before any row is built.
     /// </summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance",
+        "CA1859:Use concrete types when possible for improved performance",
+        Justification = "Read-only list contract on parameter")]
     private static object FlowLayoutAnswer(string module, IReadOnlyList<Flow> model, Func<FlowNode, string> kindOf, Func<FlowNode, string?> nameOf,
-        List<string> missing, string? flows)
+        IReadOnlyList<string> missing, string? flows)
     {
         var only = (flows ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         // Every name must match a flow: a typo next to a good name is refused too, never dropped in silence.
