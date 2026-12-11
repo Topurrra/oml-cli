@@ -42,9 +42,18 @@ sealed class QaNetwork
                 case "Network.requestWillBeSent":
                 {
                     var url = p.GetProperty("request").GetProperty("url").GetString()!;
-                    if (url.StartsWith("data:", StringComparison.Ordinal) || url.StartsWith("blob:", StringComparison.Ordinal)) return;
+                    if (url.StartsWith("data:", StringComparison.Ordinal)
+                        || url.StartsWith("blob:", StringComparison.Ordinal)) return;
                     var id = p.GetProperty("requestId").GetString()!;
-                    var r = new Request { Id = id, Url = url, Method = p.GetProperty("request").GetProperty("method").GetString()!, StartedMs = clock.ElapsedMilliseconds, Seq = ++seq, Call = CallName(url) };
+                    var r = new Request
+                    {
+                        Id = id,
+                        Url = url,
+                        Method = p.GetProperty("request").GetProperty("method").GetString()!,
+                        StartedMs = clock.ElapsedMilliseconds,
+                        Seq = ++seq,
+                        Call = CallName(url)
+                    };
                     requests[id] = r; // a redirect reuses the id: the newest request replaces it
                     if (r.Call is not null) calls.Add(r);
                     lastActivityMs = clock.ElapsedMilliseconds;
@@ -60,7 +69,8 @@ sealed class QaNetwork
                     {
                         ended.Done = true;
                         ended.EndedMs = clock.ElapsedMilliseconds;
-                        if (method == "Network.loadingFailed" && !(p.TryGetProperty("canceled", out var c) && c.GetBoolean()))
+                        if (method == "Network.loadingFailed"
+                            && !(p.TryGetProperty("canceled", out var c) && c.GetBoolean()))
                             ended.Failed = p.GetProperty("errorText").GetString();
                         lastActivityMs = clock.ElapsedMilliseconds;
                     }
@@ -95,8 +105,10 @@ sealed class QaNetwork
         lock (gate)
         {
             var now = clock.ElapsedMilliseconds;
-            var open = requests.Values.Where(r => !r.Done && now - r.StartedMs < stuckMs).Select(r => r.Call ?? Short(r.Url)).ToList();
-            return open.Count == 0 ? "the document did not finish loading" : "still waiting for " + string.Join(", ", open);
+            var open = requests.Values.Where(r => !r.Done && now - r.StartedMs < stuckMs)
+                .Select(r => r.Call ?? Short(r.Url)).ToList();
+            return open.Count == 0 ? "the document did not finish loading" : "still waiting for "
+                + string.Join(", ", open);
         }
     }
 
@@ -104,7 +116,8 @@ sealed class QaNetwork
     public List<Request> CallsSince(int sinceSeq) { lock (gate) return calls.Where(r => r.Seq > sinceSeq).ToList(); }
     public List<Request> FailedSince(int sinceSeq)
     {
-        lock (gate) return requests.Values.Where(r => r.Seq > sinceSeq && (r.Failed is not null || r.Status >= 400)).OrderBy(r => r.Seq).ToList();
+        lock (gate) return requests.Values.Where(r => r.Seq > sinceSeq && (r.Failed is not null || r.Status >= 400))
+            .OrderBy(r => r.Seq).ToList();
     }
 
     internal static string Short(string url)
@@ -122,7 +135,8 @@ sealed class QaNetwork
         {
             var got = await cdp.Send("Network.getResponseBody", new { requestId = r.Id });
             body = got.GetProperty("body").GetString() ?? "";
-            if (got.TryGetProperty("base64Encoded", out var b64) && b64.GetBoolean()) body = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body));
+            if (got.TryGetProperty("base64Encoded", out var b64) && b64.GetBoolean())
+                body = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(body));
         }
         catch (CdpException) { return new CallResult(null, null, "no response body"); }
         try
@@ -130,8 +144,10 @@ sealed class QaNetwork
             using var doc = JsonDocument.Parse(body);
             var root = doc.RootElement;
             string? exception = null;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("exception", out var ex) && ex.ValueKind == JsonValueKind.Object)
-                exception = (ex.TryGetProperty("name", out var n) ? n.GetString() + ": " : "") + (ex.TryGetProperty("message", out var m) ? m.GetString() : ex.ToString());
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("exception", out var ex)
+                && ex.ValueKind == JsonValueKind.Object)
+                exception = (ex.TryGetProperty("name", out var n) ? n.GetString() + ": " : "")
+                    + (ex.TryGetProperty("message", out var m) ? m.GetString() : ex.ToString());
             var data = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("data", out var d) ? d : default;
             return new CallResult(data.ValueKind == JsonValueKind.Undefined ? null : Rows(data, 0), exception, null);
         }

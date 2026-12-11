@@ -6,18 +6,22 @@ using System.Xml;
 
 namespace OmlCli.Qa;
 
-// --junit <file>: the run as JUnit XML for a pipeline. One <testsuite> for the script, one <testcase> per step (name "N. <step>",
-// classname the script's file name): a failed step has <failure>, a step that did not run <skipped>, a step that stops for an agent
-// <failure type="agent">; the soft checks that failed are one more testcase at the end. A run that passed after a failed attempt
-// (--retries) has the suite property flaky=true and a <flakyFailure> on the step that failed. Secrets typed by the script never show.
+// --junit <file>: the run as JUnit XML for a pipeline. One <testsuite> for the script, one <testcase> per step (name
+// "N. <step>", classname the script's file name): a failed step has <failure>, a step that did not run <skipped>, a
+// step that stops for an agent
+// <failure type="agent">; the soft checks that failed are one more testcase at the end. A run that passed after a
+// failed attempt (--retries) has the suite property flaky=true and a <flakyFailure> on the step that failed. Secrets
+// typed by the script never show.
 static class QaJunit
 {
     public sealed record Earlier(int Attempt, JsonArray Steps);
 
-    public static string Build(string script, JsonArray steps, long ms, IReadOnlyList<Earlier> earlier, bool flaky, IReadOnlyCollection<string> secrets)
+    public static string Build(string script, JsonArray steps, long ms, IReadOnlyList<Earlier> earlier, bool flaky,
+        IReadOnlyCollection<string> secrets)
     {
         var cls = Path.GetFileNameWithoutExtension(script);
-        var settings = new XmlWriterSettings { Indent = true, Encoding = new UTF8Encoding(false), OmitXmlDeclaration = false };
+        var settings =
+            new XmlWriterSettings { Indent = true, Encoding = new UTF8Encoding(false), OmitXmlDeclaration = false };
         var sb = new StringBuilder();
         var tests = steps.Count;
         var failures = steps.OfType<JsonObject>().Count(s => s["ok"]?.GetValue<bool>() == false);
@@ -37,8 +41,11 @@ static class QaJunit
             if (flaky || earlier.Count > 0)
             {
                 w.WriteStartElement("properties");
-                w.WriteStartElement("property"); w.WriteAttributeString("name", "flaky"); w.WriteAttributeString("value", flaky ? "true" : "false"); w.WriteEndElement();
-                w.WriteStartElement("property"); w.WriteAttributeString("name", "attempts"); w.WriteAttributeString("value", (earlier.Count + 1).ToString(CultureInfo.InvariantCulture)); w.WriteEndElement();
+                w.WriteStartElement("property"); w.WriteAttributeString("name", "flaky");
+                w.WriteAttributeString("value", flaky ? "true" : "false"); w.WriteEndElement();
+                w.WriteStartElement("property"); w.WriteAttributeString("name", "attempts");
+                w.WriteAttributeString("value", (earlier.Count + 1).ToString(CultureInfo.InvariantCulture));
+                w.WriteEndElement();
                 w.WriteEndElement();
             }
             foreach (var s in steps.OfType<JsonObject>())
@@ -46,9 +53,15 @@ static class QaJunit
                 var n = s["n"]!.GetValue<int>();
                 w.WriteStartElement("testcase");
                 w.WriteAttributeString("classname", cls);
-                w.WriteAttributeString("name", $"{n}. {Clean(s["do"]?.GetValue<string>() ?? (s["skipped"] is not null ? "skipped" : "step"))}");
+                w.WriteAttributeString("name",
+                    $"{n}. {Clean(s["do"]?.GetValue<string>() ?? (s["skipped"] is not null ? "skipped" : "step"))}");
                 w.WriteAttributeString("time", Seconds(s["ms"]?.GetValue<long>() ?? 0));
-                if (s["skipped"] is not null) { w.WriteStartElement("skipped"); w.WriteAttributeString("message", "an earlier step failed"); w.WriteEndElement(); }
+                if (s["skipped"] is not null)
+                {
+                    w.WriteStartElement("skipped");
+                    w.WriteAttributeString("message", "an earlier step failed");
+                    w.WriteEndElement();
+                }
                 else if (s["ok"]?.GetValue<bool>() == false)
                 {
                     var agent = s["agent"] is JsonObject;
@@ -60,7 +73,9 @@ static class QaJunit
                     w.WriteEndElement();
                 }
                 foreach (var e in earlier)
-                    if (e.Steps.OfType<JsonObject>().FirstOrDefault(x => x["n"]?.GetValue<int>() == n && x["ok"]?.GetValue<bool>() == false) is { } was)
+                    if (e.Steps.OfType<JsonObject>()
+                        .FirstOrDefault(x => x["n"]?.GetValue<int>() == n && x["ok"]?.GetValue<bool>() == false)
+                        is { } was)
                     {
                         w.WriteStartElement("flakyFailure");
                         w.WriteAttributeString("message", Clean(First(was["error"]?.GetValue<string>() ?? "failed")));
@@ -83,7 +98,8 @@ static class QaJunit
         return QaTrace.Scrub(sb.ToString(), secrets);
     }
 
-    static string Seconds(long ms) => (ms / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+    static string Seconds(long ms) => (ms / 1000.0)
+        .ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
     static string First(string s) => s.Split('\n')[0];
     // XML 1.0 has no control characters other than tab, line feed and carriage return.
     static string Clean(string s) => Regex.Replace(s, @"[\x00-\x08\x0B\x0C\x0E-\x1F￾￿]", "?");

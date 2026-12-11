@@ -14,7 +14,8 @@ internal interface IKeys { ConsoleKeyInfo Read(); }
 internal sealed class QuitMenu : Exception { }
 
 // Tag carries what the row stands for; Value is a middle column (a setting's value); On is the tick of a tick-list.
-internal sealed record Item(string Label, string About = "", object? Tag = null, string Value = "", bool Dim = false, bool On = false);
+internal sealed record Item(string Label, string About = "", object? Tag = null, string Value = "", bool Dim = false,
+    bool On = false);
 internal sealed record Picked(Item Item, bool Space);
 
 // Kept by the caller across redraws of one list, so a rebuilt list keeps its cursor and its filter.
@@ -78,13 +79,15 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
     }
 
     static List<Item> Shown(IReadOnlyList<Item> items, PickState st, Func<string, IReadOnlyList<Item>>? deep) =>
-        st.Filter.Length == 0 ? items.ToList() : deep is not null ? deep(st.Filter).ToList() : items.Where(i => MenuModel.Match(i.Label + " " + i.Value + " " + i.About, st.Filter)).ToList();
+        st.Filter.Length == 0 ? items.ToList() : deep is not null ? deep(st.Filter).ToList()
+            : items.Where(i => MenuModel.Match(i.Label + " " + i.Value + " " + i.About, st.Filter)).ToList();
 
     // One choice from a list. Arrows or j/k move, Enter or Right chooses, typing filters ("/" first for words that
     // start with j, k or q), Esc or Left clears the filter, then goes back (null); q or Ctrl+C quits. With space,
     // Space chooses too and says so (the settings editor toggles with it). deep: the rows to show for a filter, when
     // they are not just the matching rows (the main list searches every task).
-    public Picked? Pick(string title, IReadOnlyList<Item> items, PickState st, string hint, string status = "", bool statusBad = false, bool space = false, Func<string, IReadOnlyList<Item>>? deep = null)
+    public Picked? Pick(string title, IReadOnlyList<Item> items, PickState st, string hint, string status = "",
+        bool statusBad = false, bool space = false, Func<string, IReadOnlyList<Item>>? deep = null)
     {
         if (!cursor) return PickPlain(title, items, st, status, deep);
         w.Write(Hide);
@@ -158,11 +161,13 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         }
     }
 
-    List<string> ListLines(string title, List<Item> shown, PickState st, string hint, string status, bool statusBad, bool ticks)
+    List<string> ListLines(string title, List<Item> shown, PickState st, string hint, string status, bool statusBad,
+        bool ticks)
     {
         var cols = Cols;
         var lines = new List<string> { TerminalColors.BoldText(Fit(title, cols)) };
-        lines.Add(st.Typing ? TerminalColors.Paint("Filter: " + Fit(st.Filter, cols - 10) + "_", TerminalColors.Cyan) : Dim(Fit(hint, cols)));
+        lines.Add(st.Typing ? TerminalColors.Paint("Filter: " + Fit(st.Filter, cols - 10) + "_", TerminalColors.Cyan)
+            : Dim(Fit(hint, cols)));
         var visible = Math.Max(3, Math.Min(shown.Count, Rows - 5));
         var top = Math.Clamp(st.Cursor - visible / 2, 0, Math.Max(0, shown.Count - visible));
         var lw = Math.Min(30, shown.Select(i => i.Label.Length).DefaultIfEmpty(0).Max());
@@ -170,14 +175,19 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         for (var i = top; i < Math.Min(shown.Count, top + visible); i++)
         {
             var it = shown[i];
-            var left = (i == st.Cursor ? "> " : "  ") + (ticks ? (it.On ? "[x] " : "[ ] ") : "") + Pad(Fit(it.Label, lw), lw) + (vw > 0 ? "  " + Pad(Fit(it.Value, vw), vw) : "");
+            var left = (i == st.Cursor ? "> " : "  ") + (ticks ? (it.On ? "[x] " : "[ ] ") : "")
+                + Pad(Fit(it.Label, lw), lw) + (vw > 0 ? "  " + Pad(Fit(it.Value, vw), vw) : "");
             var about = Fit(it.About, cols - left.Length - 2);
-            lines.Add(i == st.Cursor ? TerminalColors.Paint(left, TerminalColors.Cyan + TerminalColors.Bold) + "  " + Dim(about)
+            lines.Add(i == st.Cursor ? TerminalColors.Paint(left, TerminalColors.Cyan + TerminalColors.Bold) + "  "
+                + Dim(about)
                 : it.Dim ? Dim(left + "  " + about) : left + "  " + Dim(about));
         }
         if (shown.Count == 0) lines.Add(Dim("  Nothing matches. Esc clears the filter."));
-        else if (shown.Count > visible) lines.Add(Dim($"  {top + 1}-{Math.Min(shown.Count, top + visible)} of {shown.Count}"));
-        if (status.Length > 0) lines.Add(TerminalColors.Paint(Fit(status, cols), statusBad ? TerminalColors.Yellow : TerminalColors.Green));
+        else if (shown.Count > visible)
+            lines.Add(Dim($"  {top + 1}-{Math.Min(shown.Count, top + visible)} of {shown.Count}"));
+        if (status.Length > 0)
+            lines.Add(TerminalColors.Paint(Fit(status, cols), statusBad ? TerminalColors.Yellow
+                : TerminalColors.Green));
         return lines;
     }
 
@@ -195,7 +205,8 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
             var avail = Math.Max(8, Cols - prompt.Length - 1);
             var start = Math.Max(0, pos - avail + 1);
             var shown = text.ToString(start, Math.Min(avail, text.Length - start));
-            var lines = header.Take(8).Select(h => Dim(Fit(h, Cols))).Append(prompt + shown).Append(Dim("Enter accepts   Esc cancels   Left, Right, Home, End move")).ToList();
+            var lines = header.Take(8).Select(h => Dim(Fit(h, Cols))).Append(prompt + shown)
+                .Append(Dim("Enter accepts   Esc cancels   Left, Right, Home, End move")).ToList();
             var row = lines.Count - 2;
             Draw(lines, row, prompt.Length + pos - start);
             var k = keys.Read();
@@ -229,7 +240,8 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         }
         w.Write(Hide);
         var cols = Cols;
-        Draw(lines.Select(l => "  " + Fit(l, cols - 2)).Prepend(TerminalColors.BoldText(Fit(title, cols))).Append(Dim(Fit(hint, cols))).ToList());
+        Draw(lines.Select(l => "  " + Fit(l, cols - 2)).Prepend(TerminalColors.BoldText(Fit(title, cols)))
+            .Append(Dim(Fit(hint, cols))).ToList());
         while (true)
         {
             var k = keys.Read();
@@ -270,13 +282,16 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         }
     }
 
-    Picked? PickPlain(string title, IReadOnlyList<Item> items, PickState st, string status, Func<string, IReadOnlyList<Item>>? deep)
+    Picked? PickPlain(string title, IReadOnlyList<Item> items, PickState st, string status, Func<string,
+        IReadOnlyList<Item>>? deep)
     {
         while (true)
         {
             var shown = Shown(items, st, deep);
             w.WriteLine(); w.WriteLine(title);
-            for (var i = 0; i < shown.Count; i++) w.WriteLine($"  {i + 1,2}. {shown[i].Label}{(shown[i].Value.Length > 0 ? "  " + shown[i].Value : "")}  {shown[i].About}");
+            for (var i = 0; i < shown.Count; i++)
+                w.WriteLine(
+                    $"  {i + 1,2}. {shown[i].Label}{(shown[i].Value.Length > 0 ? "  " + shown[i].Value : "")}  {shown[i].About}");
             if (shown.Count == 0) w.WriteLine("  Nothing matches.");
             if (status.Length > 0) w.WriteLine(status);
             var line = ReadPlain("Type a number (Enter goes back, q quits, other words filter): ", [])?.Trim();
@@ -286,7 +301,8 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
                 st.Filter = "";
             }
             else if (line == "q") throw new QuitMenu();
-            else if (int.TryParse(line, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= shown.Count) return new Picked(shown[n - 1], false);
+            else if (int.TryParse(line, CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= shown.Count)
+                return new Picked(shown[n - 1], false);
             else st.Filter = line;
             status = "";
         }
@@ -297,11 +313,13 @@ internal sealed class Screen(TextWriter w, IKeys keys, bool cursor, Func<(int Wi
         while (true)
         {
             w.WriteLine(); w.WriteLine(title);
-            for (var i = 0; i < items.Count; i++) w.WriteLine($"  {i + 1,2}. [{(on[i] ? "x" : " ")}] {items[i].Label}  {items[i].About}");
+            for (var i = 0; i < items.Count; i++)
+                w.WriteLine($"  {i + 1,2}. [{(on[i] ? "x" : " ")}] {items[i].Label}  {items[i].About}");
             var line = ReadPlain("Type a number to tick or untick it (Enter keeps the choice, Esc leaves it): ", []);
             if (line is null) return null;
             if (line.Trim().Length == 0) return on;
-            if (int.TryParse(line.Trim(), CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= items.Count) on[n - 1] = !on[n - 1];
+            if (int.TryParse(line.Trim(), CultureInfo.InvariantCulture, out var n) && n >= 1 && n <= items.Count)
+                on[n - 1] = !on[n - 1];
         }
     }
 }

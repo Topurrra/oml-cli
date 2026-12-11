@@ -12,10 +12,22 @@ sealed class MouseHook : IDisposable
 
     delegate IntPtr HookProc(int code, IntPtr wParam, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] struct Point { public int X, Y; }
-    [StructLayout(LayoutKind.Sequential)] struct MouseInfo { public Point Pt; public int MouseData, Flags, Time; public IntPtr Extra; }
-    [StructLayout(LayoutKind.Sequential)] struct Msg { public IntPtr Hwnd; public int Message; public IntPtr W, L; public int Time; public Point Pt; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct MouseInfo
+    {
+        public Point Pt; public int MouseData, Flags, Time;
+        public IntPtr Extra;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct Msg
+    {
+        public IntPtr Hwnd; public int Message; public IntPtr W, L;
+        public int Time; public Point Pt;
+    }
 
-    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr SetWindowsHookEx(int id, HookProc proc, IntPtr module, int thread);
+    [DllImport("user32.dll", SetLastError = true)]
+    static extern IntPtr SetWindowsHookEx(int id, HookProc proc,
+        IntPtr module, int thread);
     [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
     [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] static extern int GetMessage(out Msg msg, IntPtr hwnd, int min, int max);

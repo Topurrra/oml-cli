@@ -33,14 +33,16 @@ sealed class Cdp : IDisposable
         return cdp;
     }
 
-    // Called on the reader thread for an event of an attached child target (an iframe of another site, see CdpEngine's frames):
-    // the child's session id, the method and the params. Event gets only the page's own events, as before.
+    // Called on the reader thread for an event of an attached child target (an iframe of another site, see CdpEngine's
+    // frames): the child's session id, the method and the params. Event gets only the page's own events, as before.
     public event Action<string, string, JsonElement>? SessionEvent;
 
-    public Task<JsonElement> Send(string method, object? parameters = null, int timeoutMs = 15_000) => SendTo(null, method, parameters, timeoutMs);
+    public Task<JsonElement> Send(string method, object? parameters = null, int timeoutMs = 15_000) =>
+        SendTo(null, method, parameters, timeoutMs);
 
     // For cleanup after a step: false when the browser is already gone or does not answer, so the caller carries on.
-    public async Task<bool> TrySend(string method, object? parameters = null, int timeoutMs = 15_000, string? session = null,
+    public async Task<bool> TrySend(string method, object? parameters = null, int timeoutMs = 15_000,
+        string? session = null,
         bool quiet = false)
     {
         try
@@ -51,10 +53,11 @@ sealed class Cdp : IDisposable
         catch (CdpException) { return false; }
     }
 
-    // A command to the page (session null) or to an attached child target by its session id (flat sessions on this one socket).
-    // quiet: work of oml's own in the background (setting up a frame that attached): neither Limit nor TimedOut apply, so it
-    // never cuts or stops the step that runs meanwhile.
-    public async Task<JsonElement> SendTo(string? session, string method, object? parameters = null, int timeoutMs = 15_000, bool quiet = false)
+    // A command to the page (session null) or to an attached child target by its session id (flat sessions on this one
+    // socket). quiet: work of oml's own in the background (setting up a frame that attached): neither Limit nor
+    // TimedOut apply, so it never cuts or stops the step that runs meanwhile.
+    public async Task<JsonElement> SendTo(string? session, string method, object? parameters = null,
+        int timeoutMs = 15_000, bool quiet = false)
     {
         if (Closed is { } why) throw new CdpException($"{method}: the browser connection is closed ({why}).");
         var id = Interlocked.Increment(ref nextId);
@@ -62,7 +65,8 @@ sealed class Cdp : IDisposable
         pending[id] = reply;
         var message = new JsonObject { ["id"] = id, ["method"] = method };
         if (session is not null) message["sessionId"] = session;
-        if (parameters is not null) message["params"] = parameters as JsonNode ?? JsonSerializer.SerializeToNode(parameters);
+        if (parameters is not null) message["params"] = parameters as JsonNode
+            ?? JsonSerializer.SerializeToNode(parameters);
         var bytes = Encoding.UTF8.GetBytes(message.ToJsonString());
         await sendLock.WaitAsync();
         try { await socket.SendAsync(bytes, WebSocketMessageType.Text, true, stop.Token); }
@@ -80,7 +84,8 @@ sealed class Cdp : IDisposable
         return await reply.Task;
     }
 
-    // How long one Send may wait at most, in ms (0: its own limit): the runner keeps it to what is left of a step's timeout.
+    // How long one Send may wait at most, in ms (0: its own limit): the runner keeps it to what is left of a step's
+    // timeout.
     public volatile int Limit;
     // Set when a Send got no answer in time; the engine sends no more input until the next step (BeginStep).
     public volatile bool TimedOut;
@@ -113,7 +118,9 @@ sealed class Cdp : IDisposable
         {
             if (!pending.TryGetValue(id.GetInt32(), out var reply)) return;
             if (root.TryGetProperty("error", out var error))
-                reply.TrySetException(new CdpException(error.TryGetProperty("message", out var m) ? m.GetString() ?? "error" : error.ToString()));
+                reply.TrySetException(
+                    new CdpException(error.TryGetProperty("message", out var m) ? m.GetString() ?? "error"
+                        : error.ToString()));
             else
                 reply.TrySetResult(root.TryGetProperty("result", out var result) ? result.Clone() : default);
             return;
@@ -121,7 +128,8 @@ sealed class Cdp : IDisposable
         if (root.TryGetProperty("method", out var method))
         {
             var p = root.TryGetProperty("params", out var ps) ? ps.Clone() : default;
-            if (root.TryGetProperty("sessionId", out var s) && s.GetString() is { Length: > 0 } session) SessionEvent?.Invoke(session, method.GetString()!, p);
+            if (root.TryGetProperty("sessionId", out var s) && s.GetString() is { Length: > 0 } session)
+                SessionEvent?.Invoke(session, method.GetString()!, p);
             else Event?.Invoke(method.GetString()!, p);
         }
     }
@@ -129,13 +137,15 @@ sealed class Cdp : IDisposable
     void Fail(string why)
     {
         Closed ??= why;
-        foreach (var reply in pending.Values) reply.TrySetException(new CdpException("The browser connection closed: " + why));
+        foreach (var reply in pending.Values)
+            reply.TrySetException(new CdpException("The browser connection closed: " + why));
     }
 
     public void Dispose()
     {
         stop.Cancel();
-        try { reader?.Wait(1_000); } catch (AggregateException) { /* the reader failed with the socket: Fail() already told every waiter */ }
+        try { reader?.Wait(1_000); }
+        catch (AggregateException) { /* the reader failed with the socket: Fail() already told every waiter */ }
         socket.Dispose();
         stop.Dispose();
     }
@@ -143,7 +153,8 @@ sealed class Cdp : IDisposable
 
 class CdpException(string message) : Exception(message);
 
-// The browser did not answer a call in time: the page hangs (a script that never ends, a dialog that waits for a click).
+// The browser did not answer a call in time: the page hangs (a script that never ends, a dialog that waits for a
+// click).
 sealed class CdpTimeout(string message, int waitedMs) : CdpException(message)
 {
     public int WaitedMs { get; } = waitedMs;

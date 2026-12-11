@@ -14,17 +14,22 @@ static class Uia
     public const int BoundingRectangle = 30001, ControlType = 30003, LocalizedControlType = 30004, Name = 30005,
         HasKeyboardFocus = 30008, IsEnabled = 30010, AutomationId = 30011, ClassName = 30012, HelpText = 30013,
         IsPassword = 30019, IsOffscreen = 30022, IsRequiredForForm = 30025,
-        IsExpandCollapsePatternAvailable = 30028, IsInvokePatternAvailable = 30031, IsScrollItemPatternAvailable = 30035,
+        IsExpandCollapsePatternAvailable = 30028, IsInvokePatternAvailable = 30031,
+        IsScrollItemPatternAvailable = 30035,
         IsSelectionItemPatternAvailable = 30036, IsTogglePatternAvailable = 30041, IsValuePatternAvailable = 30043,
-        ValueValue = 30045, ValueIsReadOnly = 30046, SelectionItemIsSelected = 30079, LegacyState = 30096, AriaRole = 30101;
+        ValueValue = 30045, ValueIsReadOnly = 30046, SelectionItemIsSelected = 30079, LegacyState = 30096,
+        AriaRole = 30101;
 
     // Control type ids (UIA_*ControlTypeId).
     public const int Button = 50000, CheckBox = 50002, ComboBox = 50003, Edit = 50004, Hyperlink = 50005, Image = 50006,
-        ListItem = 50007, MenuItem = 50011, RadioButton = 50013, TabItem = 50019, Text = 50020, Custom = 50025, Group = 50026,
-        DataGrid = 50028, DataItem = 50029, Document = 50030, SplitButton = 50031, Pane = 50033, HeaderItem = 50035, Table = 50036;
+        ListItem = 50007, MenuItem = 50011, RadioButton = 50013, TabItem = 50019, Text = 50020, Custom = 50025,
+        Group = 50026,
+        DataGrid = 50028, DataItem = 50029, Document = 50030, SplitButton = 50031, Pane = 50033, HeaderItem = 50035,
+        Table = 50036;
 
     // Pattern ids (UIA_*PatternId).
-    public const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005, SelectionItemPattern = 10010,
+    public const int InvokePattern = 10000, ValuePattern = 10002, ExpandCollapsePattern = 10005,
+        SelectionItemPattern = 10010,
         TogglePattern = 10015, ScrollItemPattern = 10017, LegacyIAccessiblePattern = 10018;
 
     public const int StateBusy = 0x800; // STATE_SYSTEM_BUSY in LegacyIAccessible.State
@@ -50,7 +55,9 @@ static class Uia
 
     // What a UI Automation call throws when the element or the action is not available: COM errors, and the .NET
     // exceptions that some UIA error codes map to (an element that went away, an action the state does not allow).
-    public static bool Failed(Exception e) => e is COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException or TimeoutException;
+    public static bool Failed(Exception e) =>
+        e is COMException or InvalidOperationException or ArgumentException or UnauthorizedAccessException
+        or TimeoutException;
 
     public static IEnumerable<IUIAutomationElement> Items(IUIAutomationElementArray? array)
     {
@@ -94,11 +101,14 @@ public interface IUIAutomation
     void UnusedCreateNotCondition();
     void UnusedAddAutomationEventHandler();
     void UnusedRemoveAutomationEventHandler();
-    void AddPropertyChangedEventHandlerNativeArray(IUIAutomationElement element, int scope, IUIAutomationCacheRequest? request,
-        IUIAutomationPropertyChangedEventHandler handler, [MarshalAs(UnmanagedType.LPArray)] int[] properties, int count);
+    void AddPropertyChangedEventHandlerNativeArray(IUIAutomationElement element, int scope,
+        IUIAutomationCacheRequest? request,
+        IUIAutomationPropertyChangedEventHandler handler, [MarshalAs(UnmanagedType.LPArray)] int[] properties,
+        int count);
     void UnusedAddPropertyChangedEventHandler();
     void UnusedRemovePropertyChangedEventHandler();
-    void AddStructureChangedEventHandler(IUIAutomationElement element, int scope, IUIAutomationCacheRequest? request, IUIAutomationStructureChangedEventHandler handler);
+    void AddStructureChangedEventHandler(IUIAutomationElement element, int scope, IUIAutomationCacheRequest? request,
+        IUIAutomationStructureChangedEventHandler handler);
     void UnusedRemoveStructureChangedEventHandler();
     void UnusedAddFocusChangedEventHandler();
     void UnusedRemoveFocusChangedEventHandler();
@@ -109,13 +119,15 @@ public interface IUIAutomation
 [ComImport, Guid("e81d1b4e-11c5-42f8-9754-e7036c79f054"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUIAutomationStructureChangedEventHandler
 {
-    void HandleStructureChangedEvent(IUIAutomationElement sender, int changeType, [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] runtimeId);
+    void HandleStructureChangedEvent(IUIAutomationElement sender, int changeType,
+        [MarshalAs(UnmanagedType.SafeArray, SafeArraySubType = VarEnum.VT_I4)] int[] runtimeId);
 }
 
 [ComImport, Guid("40cd37d4-c756-4b0c-8c6f-bddfeeb13b50"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IUIAutomationPropertyChangedEventHandler
 {
-    void HandlePropertyChangedEvent(IUIAutomationElement sender, int propertyId, [MarshalAs(UnmanagedType.Struct)] object newValue);
+    void HandlePropertyChangedEvent(IUIAutomationElement sender, int propertyId,
+        [MarshalAs(UnmanagedType.Struct)] object newValue);
 }
 
 [ComImport, Guid("352ffba8-0973-437c-a61f-f64cafd81df9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -193,7 +205,9 @@ static class Win32
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
     [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, char[] name, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hwnd, char[] name,
+        int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextLength(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, int msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -205,23 +219,31 @@ static class Win32
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-    [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, int usage, out IntPtr bits, IntPtr section, int offset);
+    [DllImport("gdi32.dll")]
+    static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, int usage,
+        out IntPtr bits, IntPtr section, int offset);
     [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
     [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr hdc);
 
     [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)]
-    struct BitmapInfo { public int Size, Width, Height; public short Planes, BitCount; public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant; }
+    struct BitmapInfo
+    {
+        public int Size, Width, Height; public short Planes, BitCount; public int Compression,
+        SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+    }
 
-    // The visible, titled Chromium top-level windows of a process, on the desktop of the calling thread, or on the given desktop.
+    // The visible, titled Chromium top-level windows of a process, on the desktop of the calling thread, or on the
+    // given desktop.
     public static List<IntPtr> BrowserWindows(int pid, IntPtr desktop = default)
     {
         var found = new List<IntPtr>();
         var name = new char[64];
         EnumWindowsProc each = (hwnd, _) =>
         {
-            if (GetWindowThreadProcessId(hwnd, out var owner) != 0 && owner == pid && IsWindowVisible(hwnd) && GetWindowTextLength(hwnd) > 0
+            if (GetWindowThreadProcessId(hwnd, out var owner) != 0 && owner == pid && IsWindowVisible(hwnd)
+                && GetWindowTextLength(hwnd) > 0
                 && new string(name, 0, GetClassName(hwnd, name, name.Length)) == "Chrome_WidgetWin_1")
                 found.Add(hwnd);
             return true;
@@ -231,19 +253,37 @@ static class Win32
         return found;
     }
 
-    // A window on a desktop that is not the one the user works on is never shown to them and takes none of their focus. UI
-    // Automation reaches it from a thread on the user's desktop (measured, see UiaEngine), so the engine's calls stay as they are.
-    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateDesktop(string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
+    // A window on a desktop that is not the one the user works on is never shown to them and takes none of their focus.
+    // UI Automation reaches it from a thread on the user's desktop (measured, see UiaEngine), so the engine's calls
+    // stay as they are.
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern IntPtr CreateDesktop(
+        string name, IntPtr device, IntPtr devmode, int flags, uint access, IntPtr security);
     [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr desktop);
-    [DllImport("user32.dll")] static extern bool EnumDesktopWindows(IntPtr desktop, EnumWindowsProc callback, IntPtr lParam);
+    [DllImport("user32.dll")]
+    static extern bool EnumDesktopWindows(IntPtr desktop, EnumWindowsProc callback,
+        IntPtr lParam);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    static extern bool CreateProcess(string? application, string commandLine, IntPtr processSecurity, IntPtr threadSecurity, bool inherit, int flags, IntPtr environment, string? directory, ref StartupInfo startup, out ProcessInfo info);
+    static extern bool CreateProcess(string? application, string commandLine, IntPtr processSecurity,
+        IntPtr threadSecurity, bool inherit, int flags, IntPtr environment, string? directory, ref StartupInfo startup,
+        out ProcessInfo info);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    struct StartupInfo { public int Size; public string? Reserved, Desktop, Title; public int X, Y, XSize, YSize, XChars, YChars, Fill, Flags; public short ShowWindow, Reserved2; public IntPtr Reserved3, StdIn, StdOut, StdErr; }
-    [StructLayout(LayoutKind.Sequential)] struct ProcessInfo { public IntPtr Process, Thread; public int ProcessId, ThreadId; }
+    struct StartupInfo
+    {
+        public int Size; public string? Reserved, Desktop, Title; public int X, Y, XSize, YSize,
+        XChars, YChars, Fill, Flags; public short ShowWindow, Reserved2; public IntPtr Reserved3, StdIn, StdOut,
+        StdErr;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    struct ProcessInfo
+    {
+        public IntPtr Process, Thread; public int ProcessId,
+        ThreadId;
+    }
 
-    // A new desktop of this window station, named so that it is plainly oml's; zero when Windows refuses (no interactive session).
+    // A new desktop of this window station, named so that it is plainly oml's; zero when Windows refuses (no
+    // interactive session).
     public static IntPtr CreateHiddenDesktop(out string name)
     {
         name = "oml-qa-" + Guid.NewGuid().ToString("N")[..12];
@@ -251,13 +291,15 @@ static class Win32
     }
     public static void DestroyDesktop(IntPtr desktop) { if (desktop != IntPtr.Zero) CloseDesktop(desktop); }
 
-    // Starts a program with its first window on the named desktop; its children start there too. Returns the process id, or 0.
+    // Starts a program with its first window on the named desktop; its children start there too. Returns the process
+    // id, or 0.
     public static int StartOnDesktop(string exe, IEnumerable<string> args, string desktop)
     {
         var line = "\"" + exe + "\" " + string.Join(' ', args.Select(a => "\"" + a.Replace("\"", "\\\"") + "\""));
         var startup = new StartupInfo { Desktop = "WinSta0\\" + desktop };
         startup.Size = Marshal.SizeOf(startup);
-        if (!CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out var info)) return 0;
+        if (!CreateProcess(null, line, IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup,
+            out var info)) return 0;
         CloseHandle(info.Thread);
         CloseHandle(info.Process);
         return info.ProcessId;
@@ -270,7 +312,14 @@ static class Win32
         if (width <= 0 || height <= 0) return null;
         var screen = GetDC(IntPtr.Zero);
         var dc = CreateCompatibleDC(screen);
-        var info = new BitmapInfo { Size = Marshal.SizeOf<BitmapInfo>(), Width = width, Height = -height, Planes = 1, BitCount = 32 };
+        var info = new BitmapInfo
+        {
+            Size = Marshal.SizeOf<BitmapInfo>(),
+            Width = width,
+            Height = -height,
+            Planes = 1,
+            BitCount = 32
+        };
         var bitmap = CreateDIBSection(dc, ref info, 0, out var bits, IntPtr.Zero, 0);
         var old = SelectObject(dc, bitmap);
         try

@@ -20,7 +20,8 @@ static class ImpactText
 
     internal static string T(string key, params object?[] args)
     {
-        if (!table.Value.TryGetValue(key, out var template)) throw new InvalidOperationException($"The impact report has no text '{key}'.");
+        if (!table.Value.TryGetValue(key, out var template))
+            throw new InvalidOperationException($"The impact report has no text '{key}'.");
         return args.Length == 0 ? template : string.Format(CultureInfo.InvariantCulture, template, args);
     }
 
@@ -35,20 +36,28 @@ static class ImpactText
     {
         var list = items.ToList();
         var and = T("list.and");
-        return list.Count switch { 0 => "", 1 => list[0], _ => string.Join(", ", list.Take(list.Count - 1)) + and + list[^1] };
+        return list.Count switch
+        {
+            0 => "",
+            1 => list[0],
+            _ => string.Join(", ", list.Take(list.Count - 1)) + and
+            + list[^1]
+        };
     }
 
     // 3 December 2026, 14:05, in this computer's time.
     internal static string Date(DateTimeOffset when)
     {
         var local = when.ToLocalTime();
-        return T("date", local.Day, T("month." + local.Month), local.Year, local.ToString("HH:mm", CultureInfo.InvariantCulture));
+        return T("date", local.Day, T("month." + local.Month), local.Year,
+            local.ToString("HH:mm", CultureInfo.InvariantCulture));
     }
 
     // A date oml or the platform wrote (ISO); the text as it is when it is not one.
     internal static string Date(string? text) =>
         string.IsNullOrWhiteSpace(text) ? T("unknown")
-        : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d) ? Date(d) : text;
+        : DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var d)
+            ? Date(d) : text;
 
     // Every text, for the page.
     internal static JsonObject All()

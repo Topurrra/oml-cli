@@ -3,15 +3,17 @@ using OmlCli.Project;
 
 namespace OmlCli.Qa;
 
-// Screenshots of oml browser (page, look, try, sweep and run steps), shrunk to --max-width / --max-height (see ScreenshotSize).
-// The browser.screenshotMaxWidth and browser.screenshotMaxHeight settings of the project configuration set a default; the option wins, and 0 means no limit.
-// Each screenshot in the output has "screenshotSize": { width, height, tokens, scaledFrom } next to the file.
+// Screenshots of oml browser (page, look, try, sweep and run steps), shrunk to --max-width / --max-height (see
+// ScreenshotSize). The browser.screenshotMaxWidth and browser.screenshotMaxHeight settings of the project configuration
+// set a default; the option wins, and 0 means no limit. Each screenshot in the output has "screenshotSize": { width,
+// height, tokens, scaledFrom } next to the file.
 static class QaShot
 {
     public readonly record struct Limit(int? Width, int? Height);
     public sealed record Shot(string File, int Width, int Height, int FromWidth, int FromHeight);
 
-    static readonly (string Option, string Key)[] Limits = [("--max-width", "browser.screenshotMaxWidth"), ("--max-height", "browser.screenshotMaxHeight")];
+    static readonly (string Option, string Key)[] Limits =
+        [("--max-width", "browser.screenshotMaxWidth"), ("--max-height", "browser.screenshotMaxHeight")];
 
     // The settings as options, so a running session (which runs in another process) gets the caller's limits.
     public static string[] WithSettings(string[] args)
@@ -29,7 +31,8 @@ static class QaShot
     static int? Read(QaCommand.Settings o, string name)
     {
         if (o.Get(name) is not { } text) return null;
-        if (!int.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 0) throw new QaUsage($"{name} takes a number of pixels; 0 means no limit.");
+        if (!int.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var n) || n < 0)
+            throw new QaUsage($"{name} takes a number of pixels; 0 means no limit.");
         return n == 0 ? null : n;
     }
 
