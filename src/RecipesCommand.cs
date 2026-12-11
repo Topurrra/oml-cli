@@ -8,10 +8,12 @@ namespace OmlCli;
 static class RecipesCommand
 {
     const string Prefix = "OmlCli.recipes.";
-    internal const string Usage = "Usage: oml doc recipes [<name>] [--json]   (no name lists the spec recipes of skill/recipes: name, what it builds, path; a name prints that recipe; oml recipes is the same)";
+    internal const string Usage =
+        "Usage: oml doc recipes [<name>] [--json]   (no name lists the spec recipes of skill/recipes: name, what it builds, path; a name prints that recipe; oml recipes is the same)";
 
     internal static List<string> Names() => typeof(RecipesCommand).Assembly.GetManifestResourceNames()
-        .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal)).Select(n => n[Prefix.Length..^6]).Order(StringComparer.Ordinal).ToList();
+        .Where(n => n.StartsWith(Prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal))
+            .Select(n => n[Prefix.Length..^6]).Order(StringComparer.Ordinal).ToList();
 
     static string Path(string name) => $"skill/recipes/{name}.jsonc";
 
@@ -27,18 +29,28 @@ static class RecipesCommand
     {
         if (args.Contains("--json")) { json = true; args = args.Where(a => a != "--json").ToArray(); }
         if (args is ["--help" or "-h"]) { Console.WriteLine(Usage); return 0; }
-        if (args.Length > 1 || args.Length == 1 && args[0].StartsWith('-')) { Console.Error.WriteLine(Usage); return 2; }
+        if (args.Length > 1 || args.Length == 1 && args[0].StartsWith('-'))
+        {
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
         var names = Names();
         if (args.Length == 0) return List(names, json);
-        var q = SpecDocs.Norm(args[0].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase) ? args[0][..^6] : System.IO.Path.GetFileNameWithoutExtension(args[0]));
+        var q =
+            SpecDocs.Norm(
+                args[0].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase) ? args[0][..^6]
+                    : System.IO.Path.GetFileNameWithoutExtension(args[0]));
         var found = names.Where(n => SpecDocs.Norm(n) == q).ToList();
-        if (found.Count == 0 && q.Length >= 3) found = names.Where(n => SpecDocs.Norm(n).StartsWith(q, StringComparison.Ordinal)).ToList();
+        if (found.Count == 0 && q.Length >= 3)
+            found = names.Where(n => SpecDocs.Norm(n).StartsWith(q, StringComparison.Ordinal)).ToList();
         if (found.Count == 0 && q.Length >= 3) found = names.Where(n => SpecDocs.Norm(n).Contains(q)).ToList();
         if (found.Count != 1)
         {
             var close = found.Count > 1 ? found
-                : names.Select(n => (n, d: SpecDocs.Distance(SpecDocs.Norm(n), q))).OrderBy(x => x.d).ThenBy(x => x.n.Length).Take(3).Select(x => x.n).ToList();
-            Console.Error.WriteLine($"{(found.Count > 1 ? "Several recipes match" : "No recipe named")} '{args[0]}'. Closest: {string.Join(", ", close)}. Run 'oml recipes' for the list.");
+                : names.Select(n => (n, d: SpecDocs.Distance(SpecDocs.Norm(n), q))).OrderBy(x => x.d)
+                    .ThenBy(x => x.n.Length).Take(3).Select(x => x.n).ToList();
+            Console.Error.WriteLine(
+                $"{(found.Count > 1 ? "Several recipes match" : "No recipe named")} '{args[0]}'. Closest: {string.Join(", ", close)}. Run 'oml recipes' for the list.");
             return 2;
         }
         Console.WriteLine(SpecDocs.Resource(Prefix + found[0] + ".jsonc").TrimEnd());
@@ -47,7 +59,10 @@ static class RecipesCommand
 
     static int List(List<string> names, bool json)
     {
-        var rows = names.Select(n => (name: n, description: Description(SpecDocs.Resource(Prefix + n + ".jsonc")), path: Path(n))).ToList();
+        var rows =
+            names.Select(
+                n => (name: n, description: Description(SpecDocs.Resource(Prefix + n + ".jsonc")), path: Path(n)))
+                    .ToList();
         if (json)
         {
             Console.WriteLine(JsonSerializer.Serialize(rows.Select(r => new { r.name, r.description, r.path })));
@@ -55,7 +70,8 @@ static class RecipesCommand
         }
         foreach (var r in rows) Console.WriteLine($"{r.name}  -  {r.description}  ({r.path})");
         Console.WriteLine();
-        Console.WriteLine("oml recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.");
+        Console.WriteLine(
+            "oml recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.");
         return 0;
     }
 }

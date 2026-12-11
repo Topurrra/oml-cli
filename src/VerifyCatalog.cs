@@ -1,8 +1,8 @@
 namespace OmlCli;
 
 // Verification message ids, embedded once as data: the ids the platform can emit (Entity_*, InvalidFlow_*, Expression*,
-// Parser*, Operator*, SQL_* ...). They are not translations and no fix text is shipped; they exist so `oml doc warning` can
-// name a message even when oml has no written page for it, and so the check and validate reports can be
+// Parser*, Operator*, SQL_* ...). They are not translations and no fix text is shipped; they exist so `oml doc warning`
+// can name a message even when oml has no written page for it, and so the check and validate reports can be
 // cross-referenced with the IDE.
 static class VerifyCatalog
 {
@@ -14,7 +14,8 @@ static class VerifyCatalog
         try
         {
             using var stream = typeof(VerifyCatalog).Assembly.GetManifestResourceStream(ResourceName)
-                               ?? throw new InvalidOperationException($"This build has no embedded resource {ResourceName}.");
+                               ?? throw new InvalidOperationException(
+                                   $"This build has no embedded resource {ResourceName}.");
             using var reader = new StreamReader(stream);
             var set = new HashSet<string>(StringComparer.Ordinal);
             foreach (var line in reader.ReadToEnd().Split('\n'))

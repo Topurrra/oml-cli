@@ -6,22 +6,23 @@ using OmlSearch.Semantic.Model2Vec;
 namespace OmlCli;
 
 // The bundled Model2Vec model of the hybrid (semantic) search: models\potion-base-8M.omlv, next to oml.exe.
-// Launcher only (find --text stays on words, see Core/Inspection/ModuleSearch.cs). Offline: the file is read from disk, nothing
-// is downloaded.
+// Launcher only (find --text stays on words, see Core/Inspection/ModuleSearch.cs). Offline: the file is read from disk,
+// nothing is downloaded.
 //
-// search.semantic is off, on or gated, and absolute: when it is off (search.semantic off in the profile), no embedder is
-// ever returned and the model file is never opened, by any route, and no note is made about it.
+// search.semantic is off, on or gated, and absolute: when it is off (search.semantic off in the profile), no embedder
+// is ever returned and the model file is never opened, by any route, and no note is made about it.
 //   on:    every search of oml doc and oml spec ranks by words and meaning (Embedder).
 //   gated: a search ranks by words; only when that result is weak does it run the hybrid search and return that result
-//          (GatedEmbedder, used by DocSearch). Embedder stays null, so every other index is words only and the model file is
-//          not opened until a search is weak.
-// A missing or broken model is not an error: the embedder is null (the old lexical search, exactly) and Note says why, once.
+//          (GatedEmbedder, used by DocSearch). Embedder stays null, so every other index is words only and the model
+//          file is not opened until a search is weak.
+// A missing or broken model is not an error: the embedder is null (the old lexical search, exactly) and Note says why,
+// once.
 static class SemanticModel
 {
     internal enum Mode { Off, Gated, On }
 
-    // How the hybrid search fuses the word and meaning rankings. Pinned to Rrf, the ranking oml measured and shipped with; the engine's own
-    // default is now Linear.
+    // How the hybrid search fuses the word and meaning rankings. Pinned to Rrf, the ranking oml measured and shipped
+    // with; the engine's own default is now Linear.
     internal static HybridFusion Fusion => HybridFusion.Rrf;
 
     // What search.semantic is when nothing says otherwise: the default of the setting.
@@ -40,7 +41,13 @@ static class SemanticModel
         {
             try
             {
-                return ProjectConfig.ConcernOf([]).SaidChoice("search.semantic") switch { "off" => Mode.Off, "gated" => Mode.Gated, "on" => Mode.On, _ => null };
+                return ProjectConfig.ConcernOf([]).SaidChoice("search.semantic") switch
+                {
+                    "off" => Mode.Off,
+                    "gated" => Mode.Gated,
+                    "on" => Mode.On,
+                    _ => null
+                };
             }
             catch (Exception e) when (e is not OutOfMemoryException) { return null; }
         }
@@ -55,8 +62,8 @@ static class SemanticModel
     // True in gated mode: DocSearch asks GatedEmbedder only for a weak result.
     internal static bool Gated => Current == Mode.Gated;
 
-    // The maintainer bench (oml doc --search-bench --mode hybrid or gated) asks for the model when nothing set the switch; a switch that
-    // is off still wins.
+    // The maintainer bench (oml doc --search-bench --mode hybrid or gated) asks for the model when nothing set the
+    // switch; a switch that is off still wins.
     static bool forced;
     internal static ITextEmbedder? ForceEmbedder()
     {
@@ -74,7 +81,11 @@ static class SemanticModel
             var dir = AppContext.BaseDirectory;
             var named = System.IO.Path.Combine(dir, FileName);
             if (File.Exists(named)) return named;
-            try { return Directory.EnumerateFiles(dir, "*.omlv").Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault() ?? named; }
+            try
+            {
+                return Directory.EnumerateFiles(dir, "*.omlv").Order(StringComparer.OrdinalIgnoreCase).FirstOrDefault()
+                    ?? named;
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return named; }
         }
     }
@@ -82,8 +93,8 @@ static class SemanticModel
     // The embedder for SearchOptions.Embedder in every index, or null (off, gated, missing, broken).
     internal static ITextEmbedder? Embedder => Allowed ? Load() : null;
 
-    // The embedder of the gated search's second step, or null (not gated, missing, broken). The model is opened here, on the first
-    // weak result, never before.
+    // The embedder of the gated search's second step, or null (not gated, missing, broken). The model is opened here,
+    // on the first weak result, never before.
     internal static ITextEmbedder? GatedEmbedder => Gated ? Load() : null;
 
     static ITextEmbedder? Load()
@@ -96,12 +107,14 @@ static class SemanticModel
             embedder = null; note = null;
             try
             {
-                if (path is null || !File.Exists(path)) note = $"Semantic search is on but the model file is missing ({path}); searching by words only.";
+                if (path is null || !File.Exists(path))
+                    note = $"Semantic search is on but the model file is missing ({path}); searching by words only.";
                 else embedder = Model2VecEmbedder.LoadFromPath(path);
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                note = $"Semantic search is on but the model file {path} cannot be read ({e.Message}); searching by words only.";
+                note =
+                    $"Semantic search is on but the model file {path} cannot be read ({e.Message}); searching by words only.";
             }
             return embedder;
         }
@@ -129,7 +142,9 @@ static class SemanticModel
         if (e is null) return "lexical";
         long size = 0;
         try { size = new FileInfo(Path!).Length; }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { } // size 0 only changes the key
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
+        { } // size 0 only changes the key
         return $"{e.ModelId}:{e.Dimensions}:{size}";
     }
 }

@@ -4,25 +4,35 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// `oml dashboard --change <file.md>`: a Markdown change walkthrough an agent writes for a person (the idea of diffmap, MIT, rebuilt for
-// OutSystems), shown on the dashboard's Dif page. The page renders the Markdown and three oml fences: `callstack` (rows
-// marked + new, - removed), `review` (oml review of a module and its staged copy, from the model, not the agent) and
-// element links [[Orders.oml#MainFlow/Orders/LoadData]] that open describe. Comments stay in the browser and copy as a
-// list for the agent. The dashboard only reads the file; relative paths in it are read from the file's folder.
+// `oml dashboard --change <file.md>`: a Markdown change walkthrough an agent writes for a person (the idea of diffmap,
+// MIT, rebuilt for OutSystems), shown on the dashboard's Dif page. The page renders the Markdown and three oml fences:
+// `callstack` (rows marked + new, - removed), `review` (oml review of a module and its staged copy, from the model, not
+// the agent) and element links [[Orders.oml#MainFlow/Orders/LoadData]] that open describe. Comments stay in the browser
+// and copy as a list for the agent. The dashboard only reads the file; relative paths in it are read from the file's
+// folder.
 static partial class Dashboard
 {
     const string DifUsage = "oml dashboard --change <file.md> [--port N] [--no-open]";
     const long MaxDifBytes = 2 * 1024 * 1024;
     static string? difFile;
-    // The walkthroughs this dashboard has read (oml dashboard --change, or a path typed on the Dif page): only next to one of them is
-    // a media file served, so the key alone cannot read images next to any Markdown file on the disk.
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> DifOpened = new(StringComparer.OrdinalIgnoreCase);
+    // The walkthroughs this dashboard has read (oml dashboard --change, or a path typed on the Dif page): only next to
+    // one of them is a media file served, so the key alone cannot read images next to any Markdown file on the disk.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> DifOpened =
+        new(StringComparer.OrdinalIgnoreCase);
 
     // `oml dashboard --change <file.md> [--port N] [--no-open]`: the dashboard, opened on the Dif page for that file.
     public static int Dif(string[] args)
     {
-        var file = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal) && !int.TryParse(a, CultureInfo.InvariantCulture, out _));
-        if (file is null || args.Count(a => !a.StartsWith("--", StringComparison.Ordinal) && !int.TryParse(a, CultureInfo.InvariantCulture, out _)) != 1)
+        var file =
+            args.FirstOrDefault(
+                a =>
+                    !a.StartsWith("--", StringComparison.Ordinal)
+                    && !int.TryParse(a, CultureInfo.InvariantCulture, out _));
+        if (file is null
+            || args.Count(
+                a =>
+                    !a.StartsWith("--", StringComparison.Ordinal)
+                    && !int.TryParse(a, CultureInfo.InvariantCulture, out _)) != 1)
         {
             Console.Error.WriteLine($"Usage: {DifUsage}");
             return 2;
@@ -32,7 +42,8 @@ static partial class Dashboard
 
     // Checked when the dashboard starts: an existing Markdown file of at most 2 MB.
     static string? DifProblem(string path) =>
-        !path.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ? $"oml dashboard --change needs a Markdown (.md) file: {path}"
+        !path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            ? $"oml dashboard --change needs a Markdown (.md) file: {path}"
         : !File.Exists(path) ? $"File not found: {path}"
         : new FileInfo(path).Length > MaxDifBytes ? $"{path} is larger than 2 MB." : null;
 
@@ -42,7 +53,15 @@ static partial class Dashboard
         string path;
         if (typed is null)
         {
-            if (difFile is null) return new Reply(200, new JsonObject { ["file"] = null, ["hint"] = "Start it with oml dashboard --change <file.md>, or type the path of a Markdown file." });
+            if (difFile is null)
+                return new Reply(
+                    200,
+                    new JsonObject
+                    {
+                        ["file"] = null,
+                        ["hint"] =
+                            "Start it with oml dashboard --change <file.md>, or type the path of a Markdown file."
+                    });
             path = difFile;
         }
         else path = UserPath(typed, "a Markdown (.md) file");
@@ -80,26 +99,43 @@ static partial class Dashboard
         if (string.IsNullOrWhiteSpace(md) || string.IsNullOrWhiteSpace(rel)) return (400, "Needs md and path.");
         string mdFull;
         try { mdFull = Path.GetFullPath(md); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return (400, "Not a valid walkthrough path."); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return (400, "Not a valid walkthrough path.");
+        }
         if (DifProblem(mdFull) is { } problem) return (404, problem);
         if (!DifOpened.ContainsKey(mdFull)) return (404, "Open the walkthrough on the Dif page first: " + mdFull);
         // Drive letters and streams (':'), absolute and UNC paths (leading slash), NUL and control characters.
-        if (rel.Any(c => c < 32) || rel.Contains(':') || rel.StartsWith('/') || rel.StartsWith('\\')) return (403, "Only a relative path below the walkthrough's folder is served: " + rel);
+        if (rel.Any(c => c < 32) || rel.Contains(':') || rel.StartsWith('/') || rel.StartsWith('\\'))
+            return (403, "Only a relative path below the walkthrough's folder is served: " + rel);
         var parts = rel.Split('/', '\\').Where(p => p != ".").ToArray();
-        if (parts.Length == 0 || parts.Any(p => p.Length == 0 || p.TrimEnd(' ', '.').Length == 0)) return (403, "Not a usable media path: " + rel);
-        if (!MediaTypes.ContainsKey(Path.GetExtension(parts[^1]))) return (403, "Not a media file (png, jpg, jpeg, gif, webp, svg, mp4, webm): " + rel);
+        if (parts.Length == 0 || parts.Any(p => p.Length == 0 || p.TrimEnd(' ', '.').Length == 0))
+            return (403, "Not a usable media path: " + rel);
+        if (!MediaTypes.ContainsKey(Path.GetExtension(parts[^1])))
+            return (403, "Not a media file (png, jpg, jpeg, gif, webp, svg, mp4, webm): " + rel);
         var folder = Path.GetDirectoryName(mdFull)!;
         var prefix = folder.EndsWith('\\') ? folder : folder + "\\";
         string full;
         try { full = Path.GetFullPath(Path.Combine(folder, string.Join('\\', parts))); }
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return (400, "Not a valid media path: " + rel); }
-        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return (403, "Outside the walkthrough's folder: " + rel);
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return (400, "Not a valid media path: " + rel);
+        }
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return (403, "Outside the walkthrough's folder: " + rel);
         var current = folder;
         foreach (var part in full[prefix.Length..].Split('\\'))
         {
             current = Path.Combine(current, part);
-            try { if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint)) return (403, "Links and junctions are not followed: " + rel); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (404, "File not found: " + rel); }
+            try
+            {
+                if (File.GetAttributes(current).HasFlag(FileAttributes.ReparsePoint))
+                    return (403, "Links and junctions are not followed: " + rel);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return (404, "File not found: " + rel);
+            }
         }
         if (!File.Exists(full)) return (404, "File not found: " + rel);
         if (new FileInfo(full).Length > MaxMediaBytes) return (413, "Larger than 50 MB: " + rel);
@@ -114,15 +150,22 @@ static partial class Dashboard
         response.Headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
         response.ContentType = MediaTypes[Path.GetExtension(text)];
         response.Headers["Accept-Ranges"] = "bytes";
-        await using var stream = new FileStream(text, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        await using var stream =
+            new FileStream(text, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         long length = stream.Length, from = 0, to = length - 1;
         // One byte range (video seeking): bytes=a-b, bytes=a- or bytes=-n. Anything else gets the whole file.
-        if (range is not null && length > 0 && System.Text.RegularExpressions.Regex.Match(range, @"^bytes=(\d{0,15})-(\d{0,15})$") is { Success: true } m
+        if (range is not null && length > 0
+            && System.Text.RegularExpressions.Regex.Match(
+                range, @"^bytes=(\d{0,15})-(\d{0,15})$") is { Success: true } m
             && (m.Groups[1].Length > 0 || m.Groups[2].Length > 0))
         {
             var (a, b) = (m.Groups[1].Value, m.Groups[2].Value);
             if (a.Length == 0) from = Math.Max(0, length - long.Parse(b, CultureInfo.InvariantCulture));
-            else { from = long.Parse(a, CultureInfo.InvariantCulture); if (b.Length > 0) to = Math.Min(to, long.Parse(b, CultureInfo.InvariantCulture)); }
+            else
+            {
+                from = long.Parse(a, CultureInfo.InvariantCulture);
+                if (b.Length > 0) to = Math.Min(to, long.Parse(b, CultureInfo.InvariantCulture));
+            }
             if (from > to || from >= length)
             {
                 response.StatusCode = 416;

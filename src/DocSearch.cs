@@ -16,27 +16,32 @@ namespace OmlCli;
 // Each hit says how to open the whole answer: an `oml doc`, `oml spec` or `oml doc warning` command, or a recipe path.
 static partial class DocSearch
 {
-    const string Usage = "Usage: oml doc --search \"<words>\" [--top N] [--in <folder of .md files and documents> | --library]";
+    const string Usage =
+        "Usage: oml doc --search \"<words>\" [--top N] [--in <folder of .md files and documents> | --library]";
     const int DefaultTop = 3, MaxTop = 20;
 
     static List<SearchDoc>? corpus;
     static SegmentSearchIndex? index, fresh;
-    // The entries of the docs themselves. The glossary entries (an everyday word that finds the concept's section) are not in it:
-    // the engine adds them from its OutSystems domain pack when it builds an index (GlossaryDocs), as documents of the same
-    // ids ("glossary:<concept>"); GlossaryEntries() lists them for --search-list.
+    // The entries of the docs themselves. The glossary entries (an everyday word that finds the concept's section) are
+    // not in it: the engine adds them from its OutSystems domain pack when it builds an index (GlossaryDocs), as
+    // documents of the same ids ("glossary:<concept>"); GlossaryEntries() lists them for --search-list.
     internal static List<SearchDoc> Corpus => corpus ??= Build();
-    // Index is the saved one when there is one (SearchCache); its entries are not the Corpus objects, so --search-verify,
-    // which must test the build itself, uses Fresh.
-    internal static SegmentSearchIndex Index => index ??= SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options);
+    // Index is the saved one when there is one (SearchCache); its entries are not the Corpus objects, so
+    // --search-verify, which must test the build itself, uses Fresh.
+    internal static SegmentSearchIndex Index => index ??=
+        SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options);
     static SegmentSearchIndex Fresh => fresh ??= SegmentSearchIndex.Build(SearchDoc.All(Corpus), SearchCache.Options);
 
-    // The words of the docs (and the glossary entries): the typo fixes of --search-terms and the merges of --search-stems.
+    // The words of the docs (and the glossary entries): the typo fixes of --search-terms and the merges of
+    // --search-stems.
     static SearchVocabulary? vocabulary;
-    static SearchVocabulary Vocabulary => vocabulary ??= new SearchVocabulary(Corpus.Select(d => d.ToDocument()).Concat(GlossaryEntries()));
+    static SearchVocabulary Vocabulary => vocabulary ??=
+        new SearchVocabulary(Corpus.Select(d => d.ToDocument()).Concat(GlossaryEntries()));
 
     // The glossary entries the engine adds to an index of the Corpus (the same documents it searches).
     static IReadOnlyList<SearchDocument> GlossaryEntries() =>
-        OmlDomainPack.Instance.BuildGlossaryDocuments(Corpus.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().ToDocument(), StringComparer.Ordinal));
+        OmlDomainPack.Instance.BuildGlossaryDocuments(
+            Corpus.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.First().ToDocument(), StringComparer.Ordinal));
 
     static int Fail(string message) { Console.Error.WriteLine(message); return 2; }
 
@@ -51,7 +56,9 @@ static partial class DocSearch
         {
             if (args[i] == "--top")
             {
-                if (i + 1 >= args.Length || !int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out top) || top < 1 || top > MaxTop) return Fail($"--top takes a number from 1 to {MaxTop}. {Usage}");
+                if (i + 1 >= args.Length
+                    || !int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out top) || top < 1
+                    || top > MaxTop) return Fail($"--top takes a number from 1 to {MaxTop}. {Usage}");
             }
             else if (args[i] == "--library" && !specOnly) library = true;
             else if (args[i] == "--in" && !specOnly)
@@ -59,7 +66,8 @@ static partial class DocSearch
                 if (i + 1 >= args.Length) return Fail(Usage);
                 folder = args[++i];
             }
-            else if (args[i].StartsWith("--", StringComparison.Ordinal)) return Fail(CliUsage.UnknownOption("doc", args[i]));
+            else if (args[i].StartsWith("--", StringComparison.Ordinal))
+                return Fail(CliUsage.UnknownOption("doc", args[i]));
             else words.Add(args[i]);
         }
         var query = string.Join(" ", words).Trim();
@@ -72,17 +80,25 @@ static partial class DocSearch
             // docs.library off: refused here too, whichever route called (ProjectConfig.Gate).
             if (ProjectConfig.Refuse(["doc", "--search", "--library"]) is { } refused) return refused;
             var folders = Library.Folders();
-            if (folders.Count == 0) return Fail("No library yet. Run 'oml doc library fetch' first (it downloads the OutSystems 11 docs).");
+            if (folders.Count == 0)
+                return Fail("No library yet. Run 'oml doc library fetch' first (it downloads the OutSystems 11 docs).");
             try { searched = LibraryIndex(folders, notes); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                or System.Security.SecurityException)
             { return Fail($"Cannot read the library at {Library.Root}: {e.Message}"); }
         }
         else if (folder is null) searched = Index;
         else
         {
             if (!Directory.Exists(folder)) return Fail($"Folder not found: {Path.GetFullPath(folder)}");
-            try { searched = SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, notes, MaxFiles, MaxBytes, "file")), SearchCache.Options); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            try
+            {
+                searched =
+                    SegmentSearchIndex.Build(
+                        SearchDoc.All(Folder(folder, notes, MaxFiles, MaxBytes, "file")), SearchCache.Options);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                or System.Security.SecurityException)
             { return Fail($"Cannot read {folder}: {e.Message}"); }
         }
         Func<SearchDocument, bool>? only = specOnly ? d => d.Kind is "spec" or "key" : null;
@@ -90,10 +106,11 @@ static partial class DocSearch
         var hits = found.Hits.ToList();
         // Weak is judged on this index's own hits; a strong company match makes the answer not weak.
         var weak = hits.Count > 0 && found.Weak;
-        // search.semantic: gated. The words-only search above came first; only when it is weak (the engine's Weak; no hit at all stays "No match": the model would always find something) is the search
-        // repeated by words and meaning, and that result is the answer. The answer stays weak: the words-only search was weak, and the
-        // measure (tests/search-check.ps1, gated) shows the hybrid result's own weak flag hides unanswerable questions (blind4 4 of 4
-        // flagged by words, 3 of 4 by the hybrid flag), so the stricter of the two holds.
+        // search.semantic: gated. The words-only search above came first; only when it is weak (the engine's Weak; no
+        // hit at all stays "No match": the model would always find something) is the search repeated by words and
+        // meaning, and that result is the answer. The answer stays weak: the words-only search was weak, and the
+        // measure (tests/search-check.ps1, gated) shows the hybrid result's own weak flag hides unanswerable questions
+        // (blind4 4 of 4 flagged by words, 3 of 4 by the hybrid flag), so the stricter of the two holds.
         if (hits.Count > 0 && found.Weak && SemanticModel.GatedEmbedder is { } meaning)
         {
             try
@@ -101,12 +118,15 @@ static partial class DocSearch
                 hits = SecondIndex(library, folder, meaning).Ask(query, top, only).Hits.ToList();
                 weak = hits.Count > 0;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                or System.Security.SecurityException or InvalidOperationException)
             { notes.Add($"Semantic search (gated) could not run ({e.Message}); the words-only result stands."); }
         }
-        if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged) (hits, weak) = (merged.Hits, weak && !merged.Strong);
+        if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged)
+            (hits, weak) = (merged.Hits, weak && !merged.Strong);
         if (!specOnly && !library && folder is null) hits = FrontendSkills.WithBest(query, hits);
-        // docs.folders: the user's notes folders are searched too; each hit then says its source ("oml" or the folder's name).
+        // docs.folders: the user's notes folders are searched too; each hit then says its source ("oml" or the folder's
+        // name).
         List<DocNotes.Note>? noteHits = null;
         if (!specOnly && !library && folder is null && DocNotes.Folders(notes) is { Count: > 0 } noteFolders)
         {
@@ -123,8 +143,12 @@ static partial class DocSearch
     // The index of words and meaning for the same source the words-only search used.
     static SegmentSearchIndex SecondIndex(bool library, string? folder, OmlSearch.Semantic.ITextEmbedder meaning) =>
         library ? LibraryIndex(Library.Folders(), [], meaning)
-        : folder is null ? SearchCache.Get(() => SearchDoc.All(Corpus), SearchCache.Options with { Embedder = meaning }, hybrid: true)
-        : SegmentSearchIndex.Build(SearchDoc.All(Folder(folder, [], MaxFiles, MaxBytes, "file")), SearchCache.Options with { Embedder = meaning });
+        : folder is null
+            ? SearchCache.Get(
+                () => SearchDoc.All(Corpus), SearchCache.Options with { Embedder = meaning }, hybrid: true)
+        : SegmentSearchIndex.Build(
+            SearchDoc.All(Folder(folder, [], MaxFiles, MaxBytes, "file")),
+            SearchCache.Options with { Embedder = meaning });
 
     // Without folders: the hits exactly as before. With them: DocNotes.Merge (every hit has a source).
     static JsonArray HitsNode(List<SearchHit> hits, List<DocNotes.Note>? noteHits, int top) =>
@@ -139,15 +163,21 @@ static partial class DocSearch
             }).ToArray())
             : DocNotes.Merge(hits, noteHits, top);
 
-    static JsonObject Answer(string query, JsonArray hitsNode, List<string> notes, bool weak, bool specOnly, bool plainDocs)
+    static JsonObject Answer(
+        string query, JsonArray hitsNode, List<string> notes, bool weak, bool specOnly, bool plainDocs)
     {
         var result = new JsonObject { ["query"] = query, ["hits"] = hitsNode };
-        if (notes.Count > 0) result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
-        if (hitsNode.Count == 0) result["hint"] = specOnly ? "No match. 'oml spec' lists every key." : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
+        if (notes.Count > 0)
+            result["notes"] = new JsonArray(notes.Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
+        if (hitsNode.Count == 0)
+            result["hint"] =
+                specOnly ? "No match. 'oml spec' lists every key."
+                : "No match. 'oml doc' lists the topics; 'oml spec' lists the spec keys.";
         else if (weak)
         {
             result["weak"] = true;
-            result["hint"] = "Weak match: rephrase with OutSystems terms (entity, screen, aggregate, ...) or open the top hits; the docs may not cover this."
+            result["hint"] =
+                "Weak match: rephrase with OutSystems terms (entity, screen, aggregate, ...) or open the top hits; the docs may not cover this."
                 + (plainDocs ? " A platform question (Service Center, servers, errors)? Add --library." : "");
         }
         return result;
@@ -159,7 +189,15 @@ static partial class DocSearch
     {
         var skills = CompanySkills.Installed();
         if (skills.Count == 0) return null;
-        var docs = skills.SelectMany(s => Markdown(CompanySkills.Text(s.Value), s.Key, CompanySkills.Kind, slug => slug is null ? $"oml doc {s.Key}" : $"oml doc {s.Key}#{slug}", rows: true)).ToList();
+        var docs =
+            skills.SelectMany(
+                s =>
+                    Markdown(
+                        CompanySkills.Text(s.Value),
+                        s.Key,
+                        CompanySkills.Kind,
+                        slug => slug is null ? $"oml doc {s.Key}" : $"oml doc {s.Key}#{slug}",
+                        rows: true)).ToList();
         using var company = SegmentSearchIndex.Build(SearchDoc.All(docs), SearchCache.Options);
         var result = company.Ask(query, top);
         var found = result.Hits.ToList();
@@ -172,7 +210,12 @@ static partial class DocSearch
     {
         var docs = new List<SearchDoc>();
         foreach (var topic in DocCommand.Topics())
-            docs.AddRange(Markdown(DocCommand.Text(topic), topic, "doc", slug => slug is null ? $"oml doc {topic}" : $"oml doc {topic}#{slug}",
+            docs.AddRange(
+                Markdown(
+                    DocCommand.Text(topic),
+                    topic,
+                    "doc",
+                    slug => slug is null ? $"oml doc {topic}" : $"oml doc {topic}#{slug}",
                 rows: topic != "warnings", numbered: topic == "rules"));
         foreach (var row in WarningTable.Rows)
         {
@@ -203,11 +246,25 @@ static partial class DocSearch
 
     // The library's saved index (LibraryIndex.cs), built from the fetched files when it is missing or stale.
     // meaning: the gated search's second step, the index of words and meaning (its own file).
-    internal static SegmentSearchIndex LibraryIndex(List<string> folders, List<string> notes, OmlSearch.Semantic.ITextEmbedder? meaning = null) =>
-        OmlCli.LibraryIndex.Get(folders, notes, meaning is null ? LibraryOptions : LibraryOptions with { Embedder = meaning }, (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))), hybrid: meaning is not null);
+    internal static SegmentSearchIndex LibraryIndex(
+        List<string> folders, List<string> notes, OmlSearch.Semantic.ITextEmbedder? meaning = null) =>
+        OmlCli.LibraryIndex.Get(
+            folders,
+            notes,
+            meaning is null ? LibraryOptions : LibraryOptions with { Embedder = meaning },
+            (fs, ns) => SearchDoc.All(fs.SelectMany(f => Folder(f, ns, LibraryFiles, LibraryBytes, "library"))),
+            hybrid: meaning is not null);
 
-    // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a question in everyday words needs them (chosen on a tune set and checked on two others).
-    static SearchOptions LibraryOptions => new() { ConceptWeight = 0.5, DomainPack = OmlDomainPack.Instance, Embedder = SemanticModel.Embedder, Fusion = SemanticModel.Fusion, ParseOperators = false };
+    // Concept links count more here than in oml's own docs: the library is large and written in OutSystems words, so a
+    // question in everyday words needs them (chosen on a tune set and checked on two others).
+    static SearchOptions LibraryOptions => new()
+    {
+        ConceptWeight = 0.5,
+        DomainPack = OmlDomainPack.Instance,
+        Embedder = SemanticModel.Embedder,
+        Fusion = SemanticModel.Fusion,
+        ParseOperators = false
+    };
 
     // How far --in and --library read (not what they return): about 0.08 s per MB of text, so 64 MB is about 5 s.
     const int MaxFiles = 10000, LibraryFiles = 10000;
@@ -218,7 +275,8 @@ static partial class DocSearch
     // files and 64 MB are read, and a file with a NUL byte is not text. Each limit hit or file skipped adds a note.
     // Documents (DocRead.Extensions: .docx, .xlsx, .pptx, ...) are searched as their Markdown, converted once into the
     // doc cache (DocRead.Cached); the limits count that Markdown. A hit opens `oml doc read "<path>"`. A document that
-    // does not convert (a scanned PDF: needsOcr; damaged, encrypted, too large) is skipped with a note "<path>: <code>".
+    // does not convert (a scanned PDF: needsOcr; damaged, encrypted, too large) is skipped with a note "<path>:
+    // <code>".
     // --library: the same reader over each fetched source; a hit opens the file's full path (the library is outside the
     // project), and the kind is "library".
     internal static List<SearchDoc> Folder(string folder, List<string> notes, int maxFiles, long maxBytes, string kind)
@@ -237,11 +295,17 @@ static partial class DocSearch
         var binary = new List<string>();
         var documents = kind == "file";
         var files = documents
-            ? Directory.EnumerateFiles(root, "*", options).Where(f => Path.GetExtension(f) is var e && (e.Equals(".md", StringComparison.OrdinalIgnoreCase) || DocRead.Extensions.Contains(e)))
+            ? Directory.EnumerateFiles(root, "*", options)
+                .Where(
+                    f =>
+                        Path.GetExtension(f) is var e
+                        && (e.Equals(".md", StringComparison.OrdinalIgnoreCase) || DocRead.Extensions.Contains(e)))
             : Directory.EnumerateFiles(root, "*.md", options);
         foreach (var file in files.Order(StringComparer.Ordinal))
         {
-            var relative = kind == "library" ? file.Replace('\\', '/') : Path.GetRelativePath(Directory.GetCurrentDirectory(), file).Replace('\\', '/');
+            var relative =
+                kind == "library" ? file.Replace('\\', '/')
+                : Path.GetRelativePath(Directory.GetCurrentDirectory(), file).Replace('\\', '/');
             var document = documents && !Path.GetExtension(file).Equals(".md", StringComparison.OrdinalIgnoreCase);
             string text;
             long size;
@@ -263,9 +327,17 @@ static partial class DocSearch
             bytes += size;
             if (!document && text.Contains('\0')) { binary.Add(relative); continue; }
             var open = document ? $"oml doc read \"{relative}\"" : null;
-            docs.AddRange(Markdown(text, relative, kind, slug => open ?? (slug is null ? relative : $"{relative}#{slug}"), rows: true));
+            docs.AddRange(
+                Markdown(
+                    text,
+                    relative,
+                    kind,
+                    slug => open ?? (slug is null ? relative : $"{relative}#{slug}"),
+                    rows: true));
         }
-        void Stopped() => notes.Add($"Stopped at {count} files and {bytes / 1024} KB: at most {maxFiles} files and {maxBytes / 1024 / 1024} MB are read. Search a smaller folder.");
+        void Stopped() =>
+            notes.Add(
+                $"Stopped at {count} files and {bytes / 1024} KB: at most {maxFiles} files and {maxBytes / 1024 / 1024} MB are read. Search a smaller folder.");
         if (binary.Count > 0)
             notes.Add($"Skipped {binary.Count} binary .md file(s): {string.Join(", ", binary)}");
         return docs;

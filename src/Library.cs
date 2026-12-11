@@ -5,25 +5,30 @@ using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
 
-// `oml doc library`: a local copy of the public OutSystems 11 docs, for `oml doc --search "<words>" --library`. Sources are the
-// GitHub repositories OutSystems/docs-product, docs-support and docs-howtos. Only the Markdown under src/ and the LICENSE
-// are copied, unchanged. The docs are CC BY-NC-ND 4.0 (c) OutSystems: oml never ships them; each user downloads them for
-// their own use. The copy lives in %LOCALAPPDATA%\oml-cli\library.
+// `oml doc library`: a local copy of the public OutSystems 11 docs, for `oml doc --search "<words>" --library`. Sources
+// are the GitHub repositories OutSystems/docs-product, docs-support and docs-howtos. Only the Markdown under src/ and
+// the LICENSE are copied, unchanged. The docs are CC BY-NC-ND 4.0 (c) OutSystems: oml never ships them; each user
+// downloads them for their own use. The copy lives in %LOCALAPPDATA%\oml-cli\library.
 static class Library
 {
-    const string Usage = "Usage: oml doc library [status]\n       oml doc library fetch [--source product|support|howtos]...\n       oml doc library fetch --source <name> --from <folder of an unzipped repository>\n       oml doc library update [--check] [--source product|support|howtos]...";
-    const string ZipHint = "No access to GitHub? On a machine with access, download the repository as a ZIP (github.com/OutSystems/<repo>: Code > Download ZIP), unzip it here, then run: oml doc library fetch --source <name> --from <unzipped folder>";
-    internal static readonly (string Name, string Repo)[] Sources = [("product", "docs-product"), ("support", "docs-support"), ("howtos", "docs-howtos")];
+    const string Usage =
+        "Usage: oml doc library [status]\n       oml doc library fetch [--source product|support|howtos]...\n       oml doc library fetch --source <name> --from <folder of an unzipped repository>\n       oml doc library update [--check] [--source product|support|howtos]...";
+    const string ZipHint =
+        "No access to GitHub? On a machine with access, download the repository as a ZIP (github.com/OutSystems/<repo>: Code > Download ZIP), unzip it here, then run: oml doc library fetch --source <name> --from <unzipped folder>";
+    internal static readonly (string Name, string Repo)[] Sources =
+        [("product", "docs-product"), ("support", "docs-support"), ("howtos", "docs-howtos")];
     const string Owner = "OutSystems";
     const int Parallel = 8;
     const long MaxFileBytes = 2 * 1024 * 1024;
-    const string LicenseNote = "OutSystems documentation, CC BY-NC-ND 4.0 (c) OutSystems. Downloaded for your own use; do not share or change it.";
+    const string LicenseNote =
+        "OutSystems documentation, CC BY-NC-ND 4.0 (c) OutSystems. Downloaded for your own use; do not share or change it.";
 
     public static string Root => Locations.Library;
 
     // The folders of the sources that were fetched (each has a source.json).
     public static List<string> Folders() =>
-        Sources.Select(s => Path.Combine(Root, s.Repo)).Where(d => File.Exists(Path.Combine(d, "source.json"))).ToList();
+        Sources.Select(s => Path.Combine(Root, s.Repo)).Where(d => File.Exists(Path.Combine(d, "source.json")))
+            .ToList();
 
     static int Fail(string message, int code = 2)
     {
@@ -35,7 +40,9 @@ static class Library
     {
         if (args is [] or ["status"]) return Status();
         if (args[0] == "update") return Update(args[1..]);
-        if (args[0] != "fetch") return Fail($"Unknown library command '{args[0]}': it takes status, fetch or update. To search the docs: oml doc --search \"<words>\" --library. {Usage}");
+        if (args[0] != "fetch")
+            return Fail(
+                $"Unknown library command '{args[0]}': it takes status, fetch or update. To search the docs: oml doc --search \"<words>\" --library. {Usage}");
         var names = new List<string>();
         string? from = null;
         for (var i = 1; i < args.Length; i++)
@@ -45,12 +52,15 @@ static class Library
             else return Fail(CliUsage.UnknownOption(["outsystems-docs", "fetch"], args[i], "doc library fetch"));
         }
         var unknown = names.FirstOrDefault(n => !Sources.Any(s => s.Name == n));
-        if (unknown is not null) return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");
+        if (unknown is not null)
+            return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");
         var chosen = names.Count == 0 ? Sources : Sources.Where(s => names.Contains(s.Name)).ToArray();
         if (from is not null)
         {
-            if (chosen.Length != 1) return Fail("--from needs exactly one --source: the repository that the folder holds.");
-            if (!Directory.Exists(Path.Combine(from, "src"))) return Fail($"No src folder in {from}. Give the top folder of the unzipped repository.");
+            if (chosen.Length != 1)
+                return Fail("--from needs exactly one --source: the repository that the folder holds.");
+            if (!Directory.Exists(Path.Combine(from, "src")))
+                return Fail($"No src folder in {from}. Give the top folder of the unzipped repository.");
         }
 
         Directory.CreateDirectory(Root);
@@ -63,7 +73,13 @@ static class Library
             results.Add(info);
         }
 
-        var output = new JsonObject { ["library"] = Root, ["sources"] = results, ["license"] = LicenseNote, ["next"] = "oml doc --search \"<words>\" --library" };
+        var output = new JsonObject
+        {
+            ["library"] = Root,
+            ["sources"] = results,
+            ["license"] = LicenseNote,
+            ["next"] = "oml doc --search \"<words>\" --library"
+        };
         // Build the saved search index now, so the first search is fast too.
         if (Folders() is { Count: > 0 } fetched) output["indexed"] = DocSearch.LibraryIndex(fetched, []).Count;
         if (failed) output["hint"] = ZipHint;
@@ -84,7 +100,8 @@ static class Library
                 ["source"] = name,
                 ["repo"] = $"{Owner}/{repo}",
                 ["commit"] = commit,
-                ["fetchedUtc"] = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
+                ["fetchedUtc"] =
+                    DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", System.Globalization.CultureInfo.InvariantCulture),
                 ["files"] = files,
                 ["kb"] = bytes / 1024,
                 ["license"] = LicenseNote,
@@ -97,16 +114,17 @@ static class Library
             info["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1);
             return info;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException
+            or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
             return new JsonObject { ["source"] = name, ["repo"] = $"{Owner}/{repo}", ["error"] = e.Message };
         }
         finally { if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true); }
     }
 
-    // `oml doc library update [--check] [--source <name>]...`: a fetched source whose repository has a newer commit is fetched
-    // again; the others stay as they are (one GitHub call each). --check only reports. A source imported with --from has
-    // no commit to compare, so it counts as outdated.
+    // `oml doc library update [--check] [--source <name>]...`: a fetched source whose repository has a newer commit is
+    // fetched again; the others stay as they are (one GitHub call each). --check only reports. A source imported with
+    // --from has no commit to compare, so it counts as outdated.
     static int Update(string[] args)
     {
         var check = false;
@@ -118,10 +136,12 @@ static class Library
             else return Fail(CliUsage.UnknownOption(["outsystems-docs", "update"], args[i], "doc library update"));
         }
         var unknown = names.FirstOrDefault(n => !Sources.Any(s => s.Name == n));
-        if (unknown is not null) return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");
+        if (unknown is not null)
+            return Fail($"Unknown source '{unknown}'. Sources: {string.Join(", ", Sources.Select(s => s.Name))}.");
         var fetched = Sources.Where(s => File.Exists(Path.Combine(Root, s.Repo, "source.json"))).ToArray();
         if (fetched.Length == 0) return Fail("No library yet. Run: oml doc library fetch");
-        if (names.FirstOrDefault(n => !fetched.Any(s => s.Name == n)) is { } missing) return Fail($"Source '{missing}' was never fetched. Run: oml doc library fetch --source {missing}");
+        if (names.FirstOrDefault(n => !fetched.Any(s => s.Name == n)) is { } missing)
+            return Fail($"Source '{missing}' was never fetched. Run: oml doc library fetch --source {missing}");
         var chosen = names.Count == 0 ? fetched : fetched.Where(s => names.Contains(s.Name)).ToArray();
 
         var results = new JsonArray();
@@ -129,7 +149,9 @@ static class Library
         using var http = Client();
         foreach (var (name, repo) in chosen)
         {
-            var old = JsonNode.Parse(File.ReadAllText(Path.Combine(Root, repo, "source.json")))?["commit"]?.GetValue<string>() ?? "";
+            var old =
+                JsonNode.Parse(File.ReadAllText(Path.Combine(Root, repo, "source.json")))?["commit"]?.GetValue<string>()
+                ?? "";
             var row = new JsonObject { ["source"] = name, ["commit"] = old };
             try
             {
@@ -144,11 +166,17 @@ static class Library
                     {
                         var info = FetchOne(name, repo, null);
                         if (info["error"] is { } error) { failed = true; row["error"] = error.DeepClone(); }
-                        else { row["updated"] = true; row["files"] = info["files"]!.DeepClone(); row["seconds"] = info["seconds"]!.DeepClone(); }
+                        else
+                        {
+                            row["updated"] = true;
+                            row["files"] = info["files"]!.DeepClone();
+                            row["seconds"] = info["seconds"]!.DeepClone();
+                        }
                     }
                 }
             }
-            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException or InvalidDataException or JsonException)
+            catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException
+                or InvalidDataException or JsonException)
             {
                 failed = true;
                 row["error"] = e.Message;
@@ -157,7 +185,8 @@ static class Library
         }
 
         var output = new JsonObject { ["library"] = Root, ["sources"] = results };
-        if (!check && changed && Folders() is { Count: > 0 } folders) output["indexed"] = DocSearch.LibraryIndex(folders, []).Count;
+        if (!check && changed && Folders() is { Count: > 0 } folders)
+            output["indexed"] = DocSearch.LibraryIndex(folders, []).Count;
         if (check && changed) output["next"] = "oml doc library update";
         if (failed) output["hint"] = ZipHint;
         TerminalOutput.PrintNode(output);
@@ -176,17 +205,26 @@ static class Library
     // The newest commit of the default branch.
     static string Latest(HttpClient http, string repo)
     {
-        var commit = Get(http, $"https://api.github.com/repos/{Owner}/{repo}/commits/HEAD", "application/vnd.github.sha").Trim();
+        var commit =
+            Get(http, $"https://api.github.com/repos/{Owner}/{repo}/commits/HEAD", "application/vnd.github.sha").Trim();
         return IsCommit(commit) ? commit : throw new InvalidDataException($"GitHub gave no commit id for {repo}.");
     }
 
     // The doc pages that changed between two commits (GitHub lists at most 300 files): how many, and the first 10.
     static void Changes(HttpClient http, string repo, string from, string to, JsonObject row)
     {
-        var compare = JsonNode.Parse(Get(http, $"https://api.github.com/repos/{Owner}/{repo}/compare/{from}...{to}", "application/vnd.github+json"))!;
+        var compare =
+            JsonNode.Parse(
+                Get(
+                    http,
+                    $"https://api.github.com/repos/{Owner}/{repo}/compare/{from}...{to}",
+                    "application/vnd.github+json"))!;
         var pages = (compare["files"] as JsonArray ?? [])
             .Select(f => f?["filename"]?.GetValue<string>() ?? "")
-            .Where(p => p.StartsWith("src/", StringComparison.Ordinal) && p.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            .Where(
+                p =>
+                    p.StartsWith("src/", StringComparison.Ordinal)
+                    && p.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
             .Select(p => p[4..]).ToList();
         row["commits"] = compare["total_commits"]?.DeepClone();
         row["changedPages"] = pages.Count;
@@ -212,19 +250,28 @@ static class Library
         var api = $"https://api.github.com/repos/{Owner}/{repo}";
         var commit = Latest(http, repo);
         var tree = JsonNode.Parse(Get(http, $"{api}/git/trees/{commit}?recursive=1", "application/vnd.github+json"))!;
-        if (tree["truncated"]?.GetValue<bool>() == true) throw new InvalidDataException($"GitHub cut the file list of {repo}; the library cannot be complete.");
+        if (tree["truncated"]?.GetValue<bool>() == true)
+            throw new InvalidDataException($"GitHub cut the file list of {repo}; the library cannot be complete.");
         var paths = tree["tree"]!.AsArray()
             .Where(e => e!["type"]?.GetValue<string>() == "blob" && (e["size"]?.GetValue<long>() ?? 0) <= MaxFileBytes)
             .Select(e => e!["path"]!.GetValue<string>())
-            .Where(p => p.StartsWith("src/", StringComparison.Ordinal) && p.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && Safe(p))
+            .Where(
+                p =>
+                    p.StartsWith("src/", StringComparison.Ordinal)
+                    && p.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && Safe(p))
             .Append("LICENSE").ToList();
         long bytes = 0;
         using var bar = new ProgressBar(repo, paths.Count);
-        System.Threading.Tasks.Parallel.ForEach(paths, new ParallelOptions { MaxDegreeOfParallelism = Parallel }, path =>
+        System.Threading.Tasks.Parallel.ForEach(
+            paths,
+            new ParallelOptions { MaxDegreeOfParallelism = Parallel },
+            path =>
         {
-            var url = $"https://raw.githubusercontent.com/{Owner}/{repo}/{commit}/{Uri.EscapeDataString(path).Replace("%2F", "/")}";
+            var url =
+                $"https://raw.githubusercontent.com/{Owner}/{repo}/{commit}/{Uri.EscapeDataString(path).Replace("%2F", "/")}";
             var data = GetBytes(http, url);
-            var file = Path.Combine(temp, path == "LICENSE" ? "LICENSE.txt" : path.Replace('/', Path.DirectorySeparatorChar));
+            var file =
+                Path.Combine(temp, path == "LICENSE" ? "LICENSE.txt" : path.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
             File.WriteAllBytes(file, data);
             bar.Step(Interlocked.Add(ref bytes, data.Length));
@@ -259,7 +306,9 @@ static class Library
         void Draw()
         {
             var filled = total == 0 ? Width : done * Width / total;
-            Console.Error.Write(FormattableString.Invariant($"\r{label,-13} {new string('\u2588', filled)}{new string('\u2591', Width - filled)} {done,5}/{total,-5} {bytes / 1048576.0,5:0.0} MB {clock.Elapsed.TotalSeconds,4:0} s "));
+            Console.Error.Write(
+                FormattableString.Invariant(
+                    $"\r{label,-13} {new string('\u2588', filled)}{new string('\u2591', Width - filled)} {done,5}/{total,-5} {bytes / 1048576.0,5:0.0} MB {clock.Elapsed.TotalSeconds,4:0} s "));
         }
 
         public void Dispose()
@@ -273,7 +322,11 @@ static class Library
     static (string commit, int files, long bytes) Copy(string from, string temp)
     {
         var root = Path.GetFullPath(from);
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System };
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+        };
         int files = 0;
         long bytes = 0;
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.md", options))
@@ -301,7 +354,9 @@ static class Library
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.Accept.ParseAdd(accept);
         using var response = http.Send(request);
-        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"GitHub answered {(int)response.StatusCode} {response.ReasonPhrase} for {url}");
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException(
+                $"GitHub answered {(int)response.StatusCode} {response.ReasonPhrase} for {url}");
         return new StreamReader(response.Content.ReadAsStream()).ReadToEnd();
     }
 
@@ -313,12 +368,16 @@ static class Library
             try
             {
                 using var response = http.Send(new HttpRequestMessage(HttpMethod.Get, url));
-                if (!response.IsSuccessStatusCode) throw new HttpRequestException($"GitHub answered {(int)response.StatusCode} for {url}");
+                if (!response.IsSuccessStatusCode)
+                    throw new HttpRequestException($"GitHub answered {(int)response.StatusCode} for {url}");
                 using var stream = new MemoryStream();
                 response.Content.ReadAsStream().CopyTo(stream);
                 return stream.ToArray();
             }
-            catch (Exception e) when (attempt < 3 && e is HttpRequestException or TaskCanceledException or IOException) { Thread.Sleep(500 * attempt); }
+            catch (Exception e) when (attempt < 3 && e is HttpRequestException or TaskCanceledException or IOException)
+            {
+                Thread.Sleep(500 * attempt);
+            }
         }
     }
 }

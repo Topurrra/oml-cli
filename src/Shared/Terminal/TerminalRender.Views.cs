@@ -19,9 +19,15 @@ internal static partial class TerminalRender
         {
             if (line.StartsWith("oml ", StringComparison.Ordinal))
             {
-                var cmd = line.Length > 4 ? line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "" : "";
+                var cmd =
+                    line.Length > 4 ? line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? ""
+                    : "";
                 var area = CliUsage.AreaOf(cmd) ?? "Other";
-                if (!byArea.TryGetValue(area, out var areaLines)) { areaLines = new List<string>(); byArea[area] = areaLines; }
+                if (!byArea.TryGetValue(area, out var areaLines))
+                {
+                    areaLines = new List<string>();
+                    byArea[area] = areaLines;
+                }
                 areaLines.Add(line);
             }
             else if (line.Trim().Length > 0 && !CliUsage.IsArea(line)) notes.Add(line);
@@ -30,7 +36,8 @@ internal static partial class TerminalRender
         foreach (var area in CliUsage.Areas.Select(a => a.Area).Append("Other"))
         {
             if (!byArea.TryGetValue(area, out var areaLines) || areaLines.Count == 0) continue;
-            sb.AppendLine(TerminalColors.Paint(area, TerminalColors.Bold + (TerminalColors.Enabled ? TerminalColors.Blue : "")));
+            sb.AppendLine(
+                TerminalColors.Paint(area, TerminalColors.Bold + (TerminalColors.Enabled ? TerminalColors.Blue : "")));
             foreach (var line in areaLines)
             {
                 // "oml <cmd> <rest>": the command name stands out.
@@ -77,7 +84,8 @@ internal static partial class TerminalRender
 
     static string Text(JsonObject o, string key) => o.TryGetPropertyValue(key, out var v) ? Scalar(v) : "";
 
-    // A shallow copy of an object without the keys a tailored view already rendered, so the generic pass shows the rest.
+    // A shallow copy of an object without the keys a tailored view already rendered, so the generic pass shows the
+    // rest.
     static JsonObject Without(JsonObject obj, params string[] keys)
     {
         var copy = new JsonObject();
@@ -100,12 +108,23 @@ internal static partial class TerminalRender
         var saved = root["summary"] is JsonObject s && s["saved"]?.GetValue<bool>() == true;
         var staged = root["staged"]?.GetValue<string>();
         var installed = root["installed"]?.GetValue<string>();   // in place: the module itself, after a backup
-        sb.AppendLine(TerminalColors.Paint(!saved ? "Not saved" : installed is not null ? "Changed " + installed : "Saved " + (staged ?? ""), TerminalColors.Bold));
+        sb.AppendLine(
+            TerminalColors.Paint(
+                !saved ? "Not saved" : installed is not null ? "Changed " + installed : "Saved " + (staged ?? ""),
+                TerminalColors.Bold));
         var handled = new List<string> { "summary", "staged", "installed" };
         if (root["summary"] is JsonObject summary)
         {
             var parts = new List<string>();
-            foreach (var key in new[] { "newErrors", "reopenNewErrors", "newWarnings", "problems", "needsApproval", "breaking" })
+            foreach (var key in new[]
+            {
+                "newErrors",
+                "reopenNewErrors",
+                "newWarnings",
+                "problems",
+                "needsApproval",
+                "breaking"
+            })
             {
                 var value = summary[key]?.GetValue<int>();
                 if (value is > 0) parts.Add($"{Words(key)} {value}");
@@ -122,7 +141,10 @@ internal static partial class TerminalRender
         // `check --diff`: fixed and introduced findings per rule.
         if (root["summary"] is JsonObject diff && diff["fixed"] is not null && root["rules"] is JsonArray changed)
         {
-            sb.AppendLine(TerminalColors.Paint($"Fixed {Text(diff, "fixed")}, introduced {Text(diff, "introduced")}, unchanged {Text(diff, "unchanged")}", TerminalColors.Bold));
+            sb.AppendLine(
+                TerminalColors.Paint(
+                    $"Fixed {Text(diff, "fixed")}, introduced {Text(diff, "introduced")}, unchanged {Text(diff, "unchanged")}",
+                    TerminalColors.Bold));
             if (changed.Count > 0) BuildTable(sb, changed.OfType<JsonObject>().ToArray(), DiffColumns, 0);
             RenderObject(sb, Without(root, "summary", "rules"), 0, section: true);
             return;
@@ -158,7 +180,18 @@ internal static partial class TerminalRender
         if (root["summary"] is JsonObject summary)
         {
             var head = $"Review of {Words(Text(root, "module"))}";
-            foreach (var key in new[] { "added", "removed", "recreated", "renamed", "changed", "risks", "info", "newFindings", "resolvedFindings" })
+            foreach (var key in new[]
+            {
+                "added",
+                "removed",
+                "recreated",
+                "renamed",
+                "changed",
+                "risks",
+                "info",
+                "newFindings",
+                "resolvedFindings"
+            })
                 if (summary[key] is { } v && v.GetValue<int>() > 0) head += $", {key} {v}";
             sb.AppendLine(TerminalColors.Paint(head, TerminalColors.Bold));
         }
@@ -239,7 +272,11 @@ internal static partial class TerminalRender
             BuildTable(sb, matches.OfType<JsonObject>().ToArray(), MatchColumns, Indent);
             handled.Add("matches");
         }
-        if (root["problems"] is JsonArray { Count: > 0 } problems) { RenderArray(sb, "Problems", problems, 0); handled.Add("problems"); }
+        if (root["problems"] is JsonArray { Count: > 0 } problems)
+        {
+            RenderArray(sb, "Problems", problems, 0);
+            handled.Add("problems");
+        }
         RenderObject(sb, Without(root, handled.ToArray()), 0, section: true);
     }
 
@@ -259,7 +296,9 @@ internal static partial class TerminalRender
     {
         if (root["byType"] is JsonObject byType)
         {
-            var rows = byType.Select(p => new JsonObject { ["type"] = p.Key, ["count"] = p.Value?.DeepClone() }).OfType<JsonObject>().ToArray();
+            var rows =
+                byType.Select(p => new JsonObject { ["type"] = p.Key, ["count"] = p.Value?.DeepClone() })
+                    .OfType<JsonObject>().ToArray();
             sb.AppendLine(TerminalColors.Paint($"Total: {Text(root, "total")} objects", TerminalColors.Bold));
             BuildTable(sb, rows, CensusColumns, 0);
             return;
@@ -269,7 +308,9 @@ internal static partial class TerminalRender
 
     static void VersionView(StringBuilder sb, JsonObject root)
     {
-        var rows = root.Select(p => new JsonObject { ["key"] = p.Key, ["value"] = p.Value?.DeepClone() }).OfType<JsonObject>().ToArray();
+        var rows =
+            root.Select(p => new JsonObject { ["key"] = p.Key, ["value"] = p.Value?.DeepClone() }).OfType<JsonObject>()
+                .ToArray();
         BuildTable(sb, rows, VersionColumns, 0);
     }
 

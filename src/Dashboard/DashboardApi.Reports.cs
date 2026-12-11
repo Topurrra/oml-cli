@@ -7,17 +7,25 @@ namespace OmlCli;
 static partial class Dashboard
 {
     // The Check action: `oml check <module.oml>`, the read-only form (it prints findings and writes nothing). Only the
-    // module path is taken; any other field is refused, so the page can never reach --out, --json, --init-rules, --rules,
-    // another command through it.
+    // module path is taken; any other field is refused, so the page can never reach --out, --json, --init-rules,
+    // --rules, another command through it.
     static readonly string[] CheckFields = ["path", "timings"];
 
     static async Task<Reply> ModuleCheck(JsonObject body)
     {
         if (body.Select(p => p.Key).FirstOrDefault(k => !CheckFields.Contains(k)) is { } extra)
-            throw new BadInput($"Check takes only the module path, not '{extra}'. Rules files, reports and team checks stay in the CLI: oml check --help.");
+            throw new BadInput(
+                $"Check takes only the module path, not '{extra}'. Rules files, reports and team checks stay in the CLI: oml check --help.");
         var module = ModuleFile(body);
         var r = await Oml("check", module);
-        return Wrap(r, new JsonObject { ["module"] = Path.GetFileNameWithoutExtension(module), ["path"] = module, ["checkedAt"] = DateTime.Now.ToString("o") });
+        return Wrap(
+            r,
+            new JsonObject
+            {
+                ["module"] = Path.GetFileNameWithoutExtension(module),
+                ["path"] = module,
+                ["checkedAt"] = DateTime.Now.ToString("o")
+            });
     }
 
     // doctor sends one MCP initialize to Service Studio. The page gets the last result of this dashboard run, so a page
@@ -29,7 +37,14 @@ static partial class Dashboard
     {
         if (!fresh && doctorReply is { } cached) return cached;
         var run = Interlocked.Increment(ref doctorRuns); // tells a kept result from a new one
-        return doctorReply = Wrap(await Oml("doctor"), new JsonObject { ["checkedAt"] = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture), ["run"] = run });
+        return doctorReply =
+            Wrap(
+                await Oml("doctor"),
+                new JsonObject
+                {
+                    ["checkedAt"] = DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+                    ["run"] = run
+                });
     }
 
     static async Task<Reply> Pull(JsonObject body)
@@ -38,7 +53,14 @@ static partial class Dashboard
         var output = Path.Combine(NewWorkFolder("pulled"), module + ".oml");
         var r = await Oml("pull", module, "--out", output);
         // Exit 1: the copy was saved but has errors the person must compare with Service Studio (see output.attention).
-        return Wrap(r, new JsonObject { ["path"] = (r.Code == 0 || (r.Code == 1 && (r.Output as JsonObject)?["attention"] is not null)) && File.Exists(output) ? output : null });
+        return Wrap(
+            r,
+            new JsonObject
+            {
+                ["path"] =
+                    (r.Code == 0 || (r.Code == 1 && (r.Output as JsonObject)?["attention"] is not null))
+                    && File.Exists(output) ? output : null
+            });
     }
 
     static async Task<Reply> InspectModule(JsonObject body)
@@ -62,7 +84,8 @@ static partial class Dashboard
     }
 
     // The Dif page's flow fences: one flow as nodes and connectors (oml flow).
-    static async Task<Reply> FlowElement(JsonObject body) => Wrap(await Oml("flow", ModuleFile(body), ElementPath(Str(body, "name"))));
+    static async Task<Reply> FlowElement(JsonObject body) =>
+        Wrap(await Oml("flow", ModuleFile(body), ElementPath(Str(body, "name"))));
 
     static async Task<Reply> FindElements(JsonObject body)
     {
@@ -89,13 +112,17 @@ static partial class Dashboard
             }
             else
             {
-                foreach (var item in (body["in"] as JsonArray ?? []).Select(i => i is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).Where(i => !string.IsNullOrWhiteSpace(i)))
+                foreach (var item in (body["in"] as JsonArray ?? []).Select(
+                    i => i is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+                        .Where(i => !string.IsNullOrWhiteSpace(i)))
                 {
                     var path = UserPath(item, "a folder or file");
-                    if (!Directory.Exists(path) && !File.Exists(path)) throw new BadInput($"Folder or file not found: {path}");
+                    if (!Directory.Exists(path) && !File.Exists(path))
+                        throw new BadInput($"Folder or file not found: {path}");
                     inputs.Add(path);
                 }
-                if (inputs.Count == 0) throw new BadInput("Type a folder with .oap or .oml files, or drop the files here.");
+                if (inputs.Count == 0)
+                    throw new BadInput("Type a folder with .oap or .oml files, or drop the files here.");
             }
             var folder = NewWorkFolder("architecture");
             var html = Path.Combine(folder, "architecture.html");
@@ -114,10 +141,16 @@ static partial class Dashboard
             extra["applications"] = ArchitectureApps(json);
             if (upload is not null)
                 // The folder is named in words, not quoted as if it were a real path.
-                r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(ShownOutputOptions))[4..], Output = Scrub(r.Output, upload) };
+                r = r with
+                {
+                    Cli =
+                        "oml architecture --in <folder with these files> " + CliText(
+                            options.Concat(ShownOutputOptions))[4..],
+                    Output = Scrub(r.Output, upload)
+                };
             return Wrap(r, extra);
         }
-        finally { if (upload is not null) TryDelete(upload); }
+        finally { if (upload is not null) BestEffort.DeleteFolder(upload); }
     }
 
     // The application names of an architecture JSON file, for the page's switches.
@@ -126,7 +159,9 @@ static partial class Dashboard
         try
         {
             if (File.Exists(json) && JsonNode.Parse(File.ReadAllText(json))?["applications"] is JsonArray apps)
-                return new JsonArray(apps.OfType<JsonObject>().Select(a => (JsonNode?)a["name"]?.ToString()).Where(n => n is not null).ToArray());
+                return new JsonArray(
+                    apps.OfType<JsonObject>().Select(a => (JsonNode?)a["name"]?.ToString()).Where(n => n is not null)
+                        .ToArray());
         }
         catch (Exception e) when (e is IOException or JsonException) { }   // no switches on the page when the report JSON is missing or damaged
         return [];
@@ -136,9 +171,11 @@ static partial class Dashboard
     static List<string> ArchitectureOptions(JsonObject body)
     {
         var args = new List<string>();
-        foreach (var app in (body["apps"] as JsonArray ?? []).Select(v => v is JsonValue a && a.TryGetValue<string>(out var t) ? t.Trim() : "").Where(t => t.Length > 0))
+        foreach (var app in (body["apps"] as JsonArray ?? []).Select(
+            v => v is JsonValue a && a.TryGetValue<string>(out var t) ? t.Trim() : "").Where(t => t.Length > 0))
             args.AddRange(["--app", AppName(app, "an application name")]);
-        if (Str(body, "layers") is not null) args.AddRange(["--layers", ExistingFile(body, "layers", [".json"], "a layers .json file")]);
+        if (Str(body, "layers") is not null)
+            args.AddRange(["--layers", ExistingFile(body, "layers", [".json"], "a layers .json file")]);
         return args;
     }
 
@@ -151,7 +188,8 @@ static partial class Dashboard
             extra["view"] = AddView(File.ReadAllText(html));
             extra["download"] = AddDownload(Path.GetFileName(html), "text/html; charset=utf-8", html);
         }
-        if (json is not null && File.Exists(json)) extra["jsonDownload"] = AddDownload(Path.GetFileName(json), "application/json", json);
+        if (json is not null && File.Exists(json))
+            extra["jsonDownload"] = AddDownload(Path.GetFileName(json), "application/json", json);
         return extra;
     }
 
@@ -163,7 +201,8 @@ static partial class Dashboard
         var folder = UserPath(Str(body, "folder"), "a folder");
         if (!Directory.Exists(folder)) throw new BadInput($"Folder not found: {folder}");
         var options = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true };
-        // A large tree (a whole drive, a network share) must not hold the page: stop after 10 seconds and say so (stoppedEarly). Every file found is listed.
+        // A large tree (a whole drive, a network share) must not hold the page: stop after 10 seconds and say so
+        // (stoppedEarly). Every file found is listed.
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var found = new List<string>();
         var timedOut = false;
@@ -214,10 +253,17 @@ static partial class Dashboard
             {
                 var path = Path.Combine(folder, name);
                 File.Move(Path.Combine(temp, "in", name), path);
-                files.Add(new JsonObject { ["name"] = name, ["path"] = path, ["kind"] = Path.GetExtension(name).TrimStart('.').ToLowerInvariant(), ["bytes"] = new FileInfo(path).Length });
+                files.Add(
+                    new JsonObject
+                    {
+                        ["name"] = name,
+                        ["path"] = path,
+                        ["kind"] = Path.GetExtension(name).TrimStart('.').ToLowerInvariant(),
+                        ["bytes"] = new FileInfo(path).Length
+                    });
             }
             return new Reply(200, new JsonObject { ["folder"] = folder, ["files"] = files });
         }
-        finally { TryDelete(temp); }
+        finally { BestEffort.DeleteFolder(temp); }
     }
 }

@@ -21,13 +21,19 @@ static partial class Dashboard
         {
             var today = DateTime.Today;
             List<UsageLog.Row> rows;
-            try { rows = UsageLog.Read(file, 4L * 1024 * 1024).Where(r => !r.InRun && r.Ts.ToLocalTime().Date == today).ToList(); }
+            try
+            {
+                rows =
+                    UsageLog.Read(file, 4L * 1024 * 1024).Where(r => !r.InRun && r.Ts.ToLocalTime().Date == today)
+                        .ToList();
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { rows = []; }
             log["allToday"] = rows.Count;
             if (!all) rows = rows.Where(r => r.Module is { } m && mine.names.Contains(m)).ToList();
             log["today"] = rows.Count;
             log["failed"] = rows.Count(r => r.Exit >= 2);
-            log["last"] = rows.Count > 0 ? rows[^1].Ts.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null;
+            log["last"] =
+                rows.Count > 0 ? rows[^1].Ts.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null;
         }
         body["log"] = log;
 
@@ -38,9 +44,16 @@ static partial class Dashboard
             ["folder"] = project,
             ["recent"] = runsList.Count,
             ["waiting"] = runsList.Count(r => r["status"]?.GetValue<string>() == "paused"),
-            // Each waiting program with what it waits to run, so Home can show the approve command to copy (approving stays in a terminal).
+            // Each waiting program with what it waits to run, so Home can show the approve command to copy (approving
+            // stays in a terminal).
             ["paused"] = new JsonArray(runsList.Where(r => r["status"]?.GetValue<string>() == "paused")
-                .Select(r => (JsonNode?)new JsonObject { ["id"] = r["id"]?.DeepClone(), ["started"] = r["started"]?.DeepClone(), ["pending"] = r["pending"]?.DeepClone() }).ToArray()),
+                .Select(
+                    r => (JsonNode?)new JsonObject
+                    {
+                        ["id"] = r["id"]?.DeepClone(),
+                        ["started"] = r["started"]?.DeepClone(),
+                        ["pending"] = r["pending"]?.DeepClone()
+                    }).ToArray()),
         };
         return new Reply(200, body);
     }
@@ -68,7 +81,12 @@ static partial class Dashboard
         var folder = Path.Combine(project, ".oml", "codemode", "executions");
         if (!Directory.Exists(folder)) return [];
         string[] files;
-        try { files = Directory.GetFiles(folder, "ex_*.jsonl").OrderByDescending(Path.GetFileName, StringComparer.Ordinal).Take(count).ToArray(); }
+        try
+        {
+            files =
+                Directory.GetFiles(folder, "ex_*.jsonl").OrderByDescending(Path.GetFileName, StringComparer.Ordinal)
+                    .Take(count).ToArray();
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
         var list = new List<JsonObject>();
         foreach (var file in files)
@@ -76,12 +94,19 @@ static partial class Dashboard
             var row = new JsonObject { ["id"] = Path.GetFileNameWithoutExtension(file) };
             try
             {
-                if (new FileInfo(file).Length > CodeLogLimit) { row["status"] = "unknown"; row["note"] = "The log is too large to read here. Use oml code get."; list.Add(row); continue; }
+                if (new FileInfo(file).Length > CodeLogLimit)
+                {
+                    row["status"] = "unknown";
+                    row["note"] = "The log is too large to read here. Use oml code get.";
+                    list.Add(row);
+                    continue;
+                }
                 JsonObject? start = null, end = null;
                 string? lastPass = null;
                 var calls = new SortedDictionary<int, JsonObject>();
                 var approved = new HashSet<int>();
-                using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var stream =
+                    new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                 using (var reader = new StreamReader(stream, Encoding.UTF8))
                     while (reader.ReadLine() is { } line)
                     {
@@ -94,13 +119,18 @@ static partial class Dashboard
                             case "end": end = entry; break;
                             case "pass_start": lastPass = null; break;
                             case "pass_end": lastPass = entry["status"]?.ToString(); break;
-                            case "call" when entry["seq"] is JsonValue s && s.TryGetValue<int>(out var seq): calls[seq] = entry; break;
+                            case "call" when entry["seq"] is JsonValue s && s.TryGetValue<int>(out var seq):
+                                calls[seq] = entry;
+                                break;
                             case "approval":
-                                foreach (var x in entry["seqs"] as JsonArray ?? []) if (x is JsonValue a && a.TryGetValue<int>(out var n)) approved.Add(n);
+                                foreach (var x in entry["seqs"] as JsonArray ?? [])
+                                    if (x is JsonValue a && a.TryGetValue<int>(out var n)) approved.Add(n);
                                 break;
                         }
                     }
-                var status = end is not null ? end["status"]?.ToString() ?? "error" : lastPass == "paused" ? "paused" : "running";
+                var status =
+                    end is not null ? end["status"]?.ToString() ?? "error" : lastPass == "paused" ? "paused"
+                    : "running";
                 var tools = calls.Values.Where(c => c["kind"]?.ToString() == "tool").ToList();
                 var code = start?["code"]?.ToString() ?? "";
                 row["status"] = status;
@@ -110,22 +140,38 @@ static partial class Dashboard
                 row["calls"] = tools.Count;
                 row["failed"] = tools.Count(c => c["state"]?.ToString() == "error");
                 // Each failed call with its message (and hint): a failure with a count and no reason cannot be fixed.
-                row["failures"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "error").Select(c => (JsonNode?)new JsonObject
-                {
-                    ["seq"] = c["seq"]?.DeepClone(),
-                    ["tool"] = c["name"]?.DeepClone(),
-                    ["command"] = CallText(c),
-                    ["error"] = c["error"] is JsonObject fe ? fe["message"]?.DeepClone() ?? fe.DeepClone() : c["error"]?.DeepClone() ?? "the log holds no message for this call",
-                    ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
-                }).ToArray());
-                row["tools"] = new JsonObject(tools.GroupBy(c => c["name"]?.ToString() ?? "?").OrderByDescending(g => g.Count())
+                row["failures"] =
+                    new JsonArray(
+                        tools.Where(c => c["state"]?.ToString() == "error").Select(c => (JsonNode?)new JsonObject
+                        {
+                            ["seq"] = c["seq"]?.DeepClone(),
+                            ["tool"] = c["name"]?.DeepClone(),
+                            ["command"] = CallText(c),
+                            ["error"] =
+                        c["error"] is JsonObject fe ? fe["message"]?.DeepClone() ?? fe.DeepClone()
+                        : c["error"]?.DeepClone() ?? "the log holds no message for this call",
+                            ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
+                        }).ToArray());
+                row["tools"] =
+                    new JsonObject(tools.GroupBy(c => c["name"]?.ToString() ?? "?").OrderByDescending(g => g.Count())
                     .Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Count())));
-                row["pending"] = new JsonArray(tools.Where(c => c["state"]?.ToString() == "pending" && !approved.Contains(c["seq"]!.GetValue<int>()))
-                    .Select(c => (JsonNode?)new JsonObject { ["tool"] = c["name"]?.DeepClone(), ["command"] = CallText(c) }).ToArray());
-                row["error"] = end?["error"] is JsonObject error ? error["message"]?.DeepClone() ?? error.DeepClone() : end?["error"]?.DeepClone();
+                row["pending"] =
+                    new JsonArray(
+                        tools.Where(
+                            c => c["state"]?.ToString() == "pending" && !approved.Contains(c["seq"]!.GetValue<int>()))
+                    .Select(
+                        c => (JsonNode?)new JsonObject { ["tool"] = c["name"]?.DeepClone(), ["command"] = CallText(c) })
+                            .ToArray());
+                row["error"] =
+                    end?["error"] is JsonObject error ? error["message"]?.DeepClone() ?? error.DeepClone()
+                    : end?["error"]?.DeepClone();
                 row["code"] = code;
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { row["status"] = "unknown"; row["note"] = "Could not read the log."; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                row["status"] = "unknown";
+                row["note"] = "Could not read the log.";
+            }
             list.Add(row);
         }
         return list;
@@ -135,7 +181,8 @@ static partial class Dashboard
     static string CallText(JsonObject call)
     {
         var name = call["name"]?.ToString() ?? "?";
-        if (name.StartsWith("oml.", StringComparison.Ordinal) && call["args"] is JsonObject callArgs && callArgs["args"] is JsonArray list)
+        if (name.StartsWith("oml.", StringComparison.Ordinal) && call["args"] is JsonObject callArgs
+            && callArgs["args"] is JsonArray list)
             return CliText(list.Select(a => a?.ToString() ?? ""));
         var args = call["args"]?.ToJsonString() ?? "";
         return name + " " + args;

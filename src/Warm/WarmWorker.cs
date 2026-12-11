@@ -12,7 +12,8 @@ namespace OmlCli.Warm;
 // as a fresh process would: the caller's folder, environment and console facts, the same output and exit code.
 // Threads: the listener accepts connections and answers status, stop, starting and busy at once; commands run on one
 // command thread (the current folder, the console and the model are per process). It ends after the idle time, on
-// oml warm stop (after the command it runs), when memory stays high, or when a self-test past its limit holds the model.
+// oml warm stop (after the command it runs), when memory stays high, or when a self-test past its limit holds the
+// model.
 internal static class WarmWorker
 {
     // Set in the worker: the launcher then never sends a command on to another worker.
@@ -28,7 +29,9 @@ internal static class WarmWorker
 
     public static int Serve(string[] rest)
     {
-        if (rest is not [var key, var slotText, var idleText, var ss, var source] || !int.TryParse(slotText, CultureInfo.InvariantCulture, out var slot) || !int.TryParse(idleText, CultureInfo.InvariantCulture, out idleMinutes))
+        if (rest is not [var key, var slotText, var idleText, var ss, var source]
+            || !int.TryParse(slotText, CultureInfo.InvariantCulture, out var slot)
+            || !int.TryParse(idleText, CultureInfo.InvariantCulture, out idleMinutes))
         {
             Console.Error.WriteLine("oml warm serve is started by oml itself.");
             return 2;
@@ -50,8 +53,15 @@ internal static class WarmWorker
         {
             // The state file first, so oml warm status and stop see a worker that is still starting.
             var build = File.ReadAllText(Path.Combine(ss, "Version.txt")).Split(' ', '\r', '\n')[0];
-            File.WriteAllText(state, JsonSerializer.Serialize(new WarmPool.State(key, slot, Environment.ProcessId, DateTime.Now, ss, build, source)));
-            new Thread(() => Listen(WarmPool.PipeName(key, slot))) { IsBackground = true, Name = "oml warm listener" }.Start();
+            File.WriteAllText(
+                state,
+                JsonSerializer.Serialize(
+                    new WarmPool.State(key, slot, Environment.ProcessId, DateTime.Now, ss, build, source)));
+            new Thread(() => Listen(WarmPool.PipeName(key, slot)))
+            {
+                IsBackground = true,
+                Name = "oml warm listener"
+            }.Start();
             if (Program.CoreProblem(ss) is not null) return 2;
             var core = Program.LoadCore(ss);
             core.WarmUp(ss);
@@ -71,7 +81,7 @@ internal static class WarmWorker
         catch (Exception) { return 2; }   // Service Studio did not start: callers run their commands themselves
         finally
         {
-            try { File.Delete(state); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            BestEffort.DeleteFile(state);
         }
     }
 
@@ -80,7 +90,16 @@ internal static class WarmWorker
         while (true)
         {
             NamedPipeServerStream pipe;
-            try { pipe = new NamedPipeServerStream(name, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly); }
+            try
+            {
+                pipe =
+                    new NamedPipeServerStream(
+                        name,
+                        PipeDirection.InOut,
+                        NamedPipeServerStream.MaxAllowedServerInstances,
+                        PipeTransmissionMode.Byte,
+                        PipeOptions.CurrentUserOnly);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Thread.Sleep(200); continue; }
             try { pipe.WaitForConnection(); }
             catch (IOException) { pipe.Dispose(); continue; }
@@ -93,7 +112,8 @@ internal static class WarmWorker
         var handed = false;
         try
         {
-            if (WarmFrames.Read(pipe) is not { Kind: 'q' } frame || JsonNode.Parse(frame.Text) is not JsonObject request) return;
+            if (WarmFrames.Read(pipe) is not { Kind: 'q' } frame
+                || JsonNode.Parse(frame.Text) is not JsonObject request) return;
             switch (request["op"]?.GetValue<string>())
             {
                 case "status":
@@ -108,13 +128,19 @@ internal static class WarmWorker
                     WarmFrames.Write(pipe, 's', "");
                     break;
                 case "run":
-                    if (stopping || Interlocked.CompareExchange(ref busy, 1, 0) != 0) { WarmFrames.Write(pipe, 'b', ""); break; }
+                    if (stopping || Interlocked.CompareExchange(ref busy, 1, 0) != 0)
+                    {
+                        WarmFrames.Write(pipe, 'b', "");
+                        break;
+                    }
                     handed = true;
                     Queue.Add((pipe, request));
                     break;
             }
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException or InvalidOperationException or EndOfStreamException) { }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException
+            or InvalidOperationException or EndOfStreamException)
+        { } // client disconnected or sent a malformed frame
         finally { if (!handed) pipe.Dispose(); }
     }
 
@@ -156,14 +182,16 @@ internal static class WarmWorker
         if (r["idleMinutes"]?.GetValue<int>() is int idle and > 0) idleMinutes = idle;
         SetEnvironment(r["env"] as JsonObject);
         try { Environment.CurrentDirectory = r["cwd"]!.GetValue<string>(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException or System.Security.SecurityException)
         {
             WarmFrames.Write(pipe, 'r', "The caller's folder cannot be opened here.");
             return;
         }
         using var sink = new WarmSink(pipe);
         var (code, crash) = (2, (string?)null);
-        var (stdoutRedirected, stderrRedirected, unicode, colors) = (Flag("stdoutRedirected"), Flag("stderrRedirected"), Flag("unicode"), Flag("colors"));
+        var (stdoutRedirected, stderrRedirected, unicode, colors) =
+            (Flag("stdoutRedirected"), Flag("stderrRedirected"), Flag("unicode"), Flag("colors"));
         var width = r["width"]?.GetValue<int>() ?? 100;
         Console.SetOut(new WarmWriter(sink, 'o'));
         Console.SetError(new WarmWriter(sink, 'e'));
@@ -175,7 +203,8 @@ internal static class WarmWorker
                 sink.Send('r', refusal);
                 return;
             }
-            // The output state (one copy for the launcher and Core, in OmlCli.Shared), as Program.Main sets it in the caller.
+            // The output state (one copy for the launcher and Core, in OmlCli.Shared), as Program.Main sets it in the
+            // caller.
             ConsoleFacts.Set(stdoutRedirected, stderrRedirected, width, unicode);
             TerminalColors.Enabled = colors;
             TerminalOutput.Reset(filtered.FirstOrDefault());
@@ -191,7 +220,13 @@ internal static class WarmWorker
         {
             Console.SetOut(TextWriter.Null);
             Console.SetError(TextWriter.Null);
-            try { Environment.CurrentDirectory = home; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try
+            {
+                Environment.CurrentDirectory = home;
+            }
+            catch (Exception e) when (e is IOException
+                or UnauthorizedAccessException)
+            { } // home folder missing or inaccessible; next Run sets cwd anyway
         }
         sink.Flush();
         sink.Send('x', new JsonObject { ["code"] = code, ["crash"] = crash }.ToJsonString());
@@ -207,6 +242,7 @@ internal static class WarmWorker
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables())
             if (e.Key is string name && !wanted.ContainsKey(name)) Environment.SetEnvironmentVariable(name, null);
         foreach (var (name, value) in wanted)
-            if (Environment.GetEnvironmentVariable(name) != value) Environment.SetEnvironmentVariable(name, value.Length == 0 ? null : value);
+            if (Environment.GetEnvironmentVariable(name) != value)
+                Environment.SetEnvironmentVariable(name, value.Length == 0 ? null : value);
     }
 }

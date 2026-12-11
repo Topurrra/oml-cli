@@ -28,9 +28,10 @@ namespace OmlCli;
 // to the worker's pipe and fills the call's own buffers: it never touches Console or anything else of this process.
 // When every worker is busy with this server's other reads, the read waits for one of them (never a cold Service
 // Studio load in this process for a burst bigger than the pool). When no worker can take it otherwise (another process
-// keeps them busy, one was lost), the read comes back to the command thread before anything else (Fallbacks). A write waits
-// until every read that came before it has its answer, and the calls after a write wait for it, so a read never sees
-// a write in progress. With warm workers off (performance.warm off, which the tests use), every read runs here as before.
+// keeps them busy, one was lost), the read comes back to the command thread before anything else (Fallbacks). A write
+// waits until every read that came before it has its answer, and the calls after a write wait for it, so a read never
+// sees a write in progress. With warm workers off (performance.warm off, which the tests use), every read runs here as
+// before.
 internal static partial class McpServer
 {
     // Set while the server runs: Program.RunCore then asks Core to keep modules open and the process alive (Cli.Serve).
@@ -40,7 +41,11 @@ internal static partial class McpServer
     static readonly string[] Versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
     static readonly string[] Tools = ["read", "write", "gated"];
     // With JsonOutput.Safe: pure ASCII as oml prints it (\uXXXX above 0x7F), quotes and angle brackets not escaped.
-    static readonly JsonSerializerOptions Wire = new() { MaxDepth = 1024, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    static readonly JsonSerializerOptions Wire = new()
+    {
+        MaxDepth = 1024,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
     static readonly JsonDocumentOptions Deep = new() { MaxDepth = 1024 };
     static readonly object WriteLock = new();
     // The command thread's calls in arrival order, the parallel reads no worker could take (run first), how many
@@ -58,11 +63,13 @@ internal static partial class McpServer
 
     public static int Run(string[] rest)
     {
-        // --no-save (hidden, oml code's own server): an answer is never saved to a file, the program holds the whole answer.
+        // --no-save (hidden, oml code's own server): an answer is never saved to a file, the program holds the whole
+        // answer.
         if (rest is ["--no-save"]) { NoSave = true; rest = []; }
         if (rest.Length > 0)
         {
-            TerminalOutput.PrintObject(new { error = "oml mcp takes no arguments.", next = "Start it as an MCP server over stdio: oml mcp" });
+            TerminalOutput.PrintObject(
+                new { error = "oml mcp takes no arguments.", next = "Start it as an MCP server over stdio: oml mcp" });
             return 2;
         }
         return Serve();
@@ -73,7 +80,11 @@ internal static partial class McpServer
         Active = true;
         TerminalOutput.InRun = true;   // every captured output is machine JSON
         TerminalOutput.ForceJson = true;
-        protocol = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
+        protocol = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))
+        {
+            AutoFlush = true,
+            NewLine = "\n"
+        };
         Console.SetOut(Console.Error);   // output outside a call (a late thread) must never reach the protocol stream
         Console.SetIn(TextReader.Null);   // a command that reads stdin gets nothing instead of protocol messages
         var input = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false));
@@ -94,22 +105,33 @@ internal static partial class McpServer
         JsonNode? message;
         try { message = JsonNode.Parse(line, null, Deep); }
         catch (JsonException e) { Send(null, error: Error(-32700, $"Parse error: {e.Message}")); return; }
-        if (message is not JsonObject request) { Send(null, error: Error(-32600, "Invalid request: send one JSON-RPC object per line.")); return; }
+        if (message is not JsonObject request)
+        {
+            Send(null, error: Error(-32600, "Invalid request: send one JSON-RPC object per line."));
+            return;
+        }
         // A notification (no id) and a response to a request of ours (no method) need no answer.
-        if (!request.TryGetPropertyValue("id", out var idNode) || idNode is null || request["method"] is not JsonValue methodNode) return;
+        if (!request.TryGetPropertyValue("id", out var idNode) || idNode is null
+            || request["method"] is not JsonValue methodNode) return;
         var id = idNode.DeepClone();
         var method = methodNode.TryGetValue<string>(out var m) ? m : "";
         var parameters = request["params"] as JsonObject;
         switch (method)
         {
             case "initialize":
-                var asked = (parameters?["protocolVersion"] as JsonValue)?.TryGetValue<string>(out var v) == true ? v : null;
+                var asked =
+                    (parameters?["protocolVersion"] as JsonValue)?.TryGetValue<string>(out var v) == true ? v : null;
                 Send(id, new JsonObject
                 {
                     ["protocolVersion"] = Versions.Contains(asked) ? asked : Versions[0],
                     ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
-                    ["serverInfo"] = new JsonObject { ["name"] = "oml", ["version"] = typeof(McpServer).Assembly.GetName().Version?.ToString(3) },
-                    ["instructions"] = "Each tool runs one oml command line: {\"args\": [\"inspect\", \"App.oml\", \"--own\"]}. read only reads, write writes new files, gated needs a person's approval. Paths are relative to the folder oml mcp started in.",
+                    ["serverInfo"] = new JsonObject
+                    {
+                        ["name"] = "oml",
+                        ["version"] = typeof(McpServer).Assembly.GetName().Version?.ToString(3)
+                    },
+                    ["instructions"] =
+                        "Each tool runs one oml command line: {\"args\": [\"inspect\", \"App.oml\", \"--own\"]}. read only reads, write writes new files, gated needs a person's approval. Paths are relative to the folder oml mcp started in.",
                 });
                 break;
             case "ping":
@@ -142,7 +164,8 @@ internal static partial class McpServer
                     ["type"] = "array",
                     ["items"] = new JsonObject { ["type"] = "string" },
                     ["minItems"] = 1,
-                    ["description"] = "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"]. \"--out\", \"<file>\" (write tool) saves the whole answer to a file and returns a short summary; an answer over 32 KB (mcp.maxAnswerKb) is saved the same way under .oml/out, whole.",
+                    ["description"] =
+                        "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"]. \"--out\", \"<file>\" (write tool) saves the whole answer to a file and returns a short summary; an answer over 32 KB (mcp.maxAnswerKb) is saved the same way under .oml/out, whole.",
                 },
             },
             ["required"] = new JsonArray("args"),
@@ -171,7 +194,9 @@ internal static partial class McpServer
 
     static JsonObject Result(JsonObject envelope, bool isError) => new()
     {
-        ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = JsonOutput.Safe(envelope.ToJsonString(Wire), false) }),
+        ["content"] =
+            new JsonArray(
+                new JsonObject { ["type"] = "text", ["text"] = JsonOutput.Safe(envelope.ToJsonString(Wire), false) }),
         ["isError"] = isError,
     };
 
@@ -200,7 +225,6 @@ internal static partial class McpServer
 
     static void Delete(string? path)
     {
-        if (path is null) return;
-        try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup of a temporary file
+        if (path is not null) BestEffort.DeleteFile(path);
     }
 }

@@ -4,11 +4,11 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli.Shared;
 
-// The size of a screenshot an agent reads. Image tokens grow with the pixel count (about width x height / 750), not with
-// the file format, so a smaller picture is what saves tokens. `oml browser ... --max-width N --max-height N` (or the
-// browser.screenshotMaxWidth and browser.screenshotMaxHeight settings) shrink a capture to fit, keeping its aspect ratio,
-// and never enlarge it. The browser's PNG is shrunk here (8-bit RGB or RGBA, as browsers write it), so the browser commands
-// need no image library and work the same for every engine, window size, zoom and device pixel ratio.
+// The size of a screenshot an agent reads. Image tokens grow with the pixel count (about width x height / 750), not
+// with the file format, so a smaller picture is what saves tokens. `oml browser ... --max-width N --max-height N` (or
+// the browser.screenshotMaxWidth and browser.screenshotMaxHeight settings) shrink a capture to fit, keeping its aspect
+// ratio, and never enlarge it. The browser's PNG is shrunk here (8-bit RGB or RGBA, as browsers write it), so the
+// browser commands need no image library and work the same for every engine, window size, zoom and device pixel ratio.
 public static class ScreenshotSize
 {
     // The size to write a width x height capture at, within the limits (null or 0: no limit).
@@ -26,7 +26,8 @@ public static class ScreenshotSize
     // About what a picture costs an agent to read: width x height / 750 (Claude's rule of thumb; others are close).
     public static int Tokens(int width, int height) => (int)Math.Round((double)width * height / 750);
 
-    // What the JSON output reports next to the file: the size written, its cost, and the capture size when it was shrunk.
+    // What the JSON output reports next to the file: the size written, its cost, and the capture size when it was
+    // shrunk.
     public static JsonObject Report(int width, int height, int fromWidth, int fromHeight)
     {
         var report = new JsonObject { ["width"] = width, ["height"] = height, ["tokens"] = Tokens(width, height) };
@@ -49,18 +50,20 @@ public static class ScreenshotSize
         return Encode(Shrink(rgba, width, height, toWidth, toHeight), toWidth, toHeight);
     }
 
-    // A 4-bytes-per-pixel image shrunk to toWidth x toHeight: each target pixel is the average of the source pixels it covers
-    // (a box filter, which keeps thin lines and text readable better than skipping pixels).
+    // A 4-bytes-per-pixel image shrunk to toWidth x toHeight: each target pixel is the average of the source pixels it
+    // covers (a box filter, which keeps thin lines and text readable better than skipping pixels).
     public static byte[] Shrink(byte[] pixels, int width, int height, int toWidth, int toHeight)
     {
         if (toWidth >= width && toHeight >= height) return pixels;
         var result = new byte[toWidth * toHeight * 4];
         for (var ty = 0; ty < toHeight; ty++)
         {
-            int y0 = (int)((long)ty * height / toHeight), y1 = Math.Max(y0 + 1, (int)((long)(ty + 1) * height / toHeight));
+            int y0 = (int)((long)ty * height / toHeight), y1 =
+                Math.Max(y0 + 1, (int)((long)(ty + 1) * height / toHeight));
             for (var tx = 0; tx < toWidth; tx++)
             {
-                int x0 = (int)((long)tx * width / toWidth), x1 = Math.Max(x0 + 1, (int)((long)(tx + 1) * width / toWidth));
+                int x0 = (int)((long)tx * width / toWidth), x1 =
+                    Math.Max(x0 + 1, (int)((long)(tx + 1) * width / toWidth));
                 long c0 = 0, c1 = 0, c2 = 0, c3 = 0;
                 for (var y = y0; y < y1; y++)
                     for (var x = x0; x < x1; x++)
@@ -70,7 +73,10 @@ public static class ScreenshotSize
                     }
                 var n = (y1 - y0) * (x1 - x0);
                 var o = (ty * toWidth + tx) * 4;
-                result[o] = (byte)((c0 + n / 2) / n); result[o + 1] = (byte)((c1 + n / 2) / n); result[o + 2] = (byte)((c2 + n / 2) / n); result[o + 3] = (byte)((c3 + n / 2) / n);
+                result[o] = (byte)((c0 + n / 2) / n);
+                result[o + 1] = (byte)((c1 + n / 2) / n);
+                result[o + 2] = (byte)((c2 + n / 2) / n);
+                result[o + 3] = (byte)((c3 + n / 2) / n);
             }
         }
         return result;
@@ -80,7 +86,8 @@ public static class ScreenshotSize
     public static byte[]? Decode(byte[] png)
     {
         var (width, height) = PngSize(png);
-        if (width <= 0 || height <= 0 || png.Length < 29 || png[24] != 8 || png[25] is not (2 or 6) || png[28] != 0) return null;
+        if (width <= 0 || height <= 0 || png.Length < 29 || png[24] != 8 || png[25] is not (2 or 6) || png[28] != 0)
+            return null;
         var bpp = png[25] == 6 ? 4 : 3;
         var data = new MemoryStream();
         for (var at = 8; at + 12 <= png.Length;)
@@ -116,31 +123,43 @@ public static class ScreenshotSize
                     1 => (byte)a,
                     2 => (byte)b,
                     3 => (byte)((a + b) / 2),
-                    4 => (byte)(Math.Abs(b - c) <= Math.Abs(a - c) && Math.Abs(b - c) <= Math.Abs(a + b - 2 * c) ? a : Math.Abs(a - c) <= Math.Abs(a + b - 2 * c) ? b : c),
+                    4 => (byte)(Math.Abs(b - c) <= Math.Abs(a - c) && Math.Abs(b - c) <= Math.Abs(a + b - 2 * c) ? a
+                        : Math.Abs(a - c) <= Math.Abs(a + b - 2 * c) ? b : c),
                     _ => 0,
                 };
             }
             for (var x = 0; x < width; x++)
             {
                 var o = (y * width + x) * 4;
-                rgba[o] = row[x * bpp]; rgba[o + 1] = row[x * bpp + 1]; rgba[o + 2] = row[x * bpp + 2]; rgba[o + 3] = bpp == 4 ? row[x * bpp + 3] : (byte)255;
+                rgba[o] = row[x * bpp];
+                rgba[o + 1] = row[x * bpp + 1];
+                rgba[o + 2] = row[x * bpp + 2];
+                rgba[o + 3] = bpp == 4 ? row[x * bpp + 3] : (byte)255;
             }
             (previous, row) = (row, previous);
         }
         return rgba;
     }
 
-    // RGBA pixels as an 8-bit RGB PNG (a screenshot is opaque), filter 0 on every row. The options are for the screenshot baselines
-    // of oml browser (QaPng): filter 1 to 4 uses that filter on every row, 5 picks per row the filter with the smallest sum of
-    // absolute differences (as libpng does); alpha writes RGBA (type 6) instead of RGB; level is the deflate level.
-    public static byte[] Encode(byte[] rgba, int width, int height, int filter = 0, bool alpha = false, CompressionLevel level = CompressionLevel.Fastest)
+    // RGBA pixels as an 8-bit RGB PNG (a screenshot is opaque), filter 0 on every row. The options are for the
+    // screenshot baselines of oml browser (QaPng): filter 1 to 4 uses that filter on every row, 5 picks per row the
+    // filter with the smallest sum of absolute differences (as libpng does); alpha writes RGBA (type 6) instead of RGB;
+    // level is the deflate level.
+    public static byte[] Encode(
+        byte[] rgba,
+        int width,
+        int height,
+        int filter = 0,
+        bool alpha = false,
+        CompressionLevel level = CompressionLevel.Fastest)
     {
         var bpp = alpha ? 4 : 3;
         var stride = width * bpp;
         var raw = new MemoryStream();
         using (var z = new ZLibStream(raw, level, leaveOpen: true))
         {
-            byte[] line = new byte[stride], previous = new byte[stride], best = new byte[1 + stride], trial = new byte[1 + stride];
+            byte[] line = new byte[stride], previous = new byte[stride], best = new byte[1 + stride], trial =
+                new byte[1 + stride];
             for (var y = 0; y < height; y++)
             {
                 if (alpha) Buffer.BlockCopy(rgba, y * stride, line, 0, stride);
@@ -175,7 +194,8 @@ public static class ScreenshotSize
         return png.ToArray();
     }
 
-    // One row filtered into out (out[0] is the filter type), after the PNG specification's filters 0 (none) to 4 (Paeth).
+    // One row filtered into out (out[0] is the filter type), after the PNG specification's filters 0 (none) to 4
+    // (Paeth).
     static void Filter(int type, byte[] line, byte[] previous, int bpp, byte[] output)
     {
         output[0] = (byte)type;
@@ -184,7 +204,14 @@ public static class ScreenshotSize
             int a = i >= bpp ? line[i - bpp] : 0, b = previous[i], c = i >= bpp ? previous[i - bpp] : 0;
             var p = a + b - c;
             int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
-            var predicted = type switch { 1 => a, 2 => b, 3 => (a + b) / 2, 4 => pa <= pb && pa <= pc ? a : pb <= pc ? b : c, _ => 0 };
+            var predicted = type switch
+            {
+                1 => a,
+                2 => b,
+                3 => (a + b) / 2,
+                4 => pa <= pb && pa <= pc ? a : pb <= pc ? b : c,
+                _ => 0
+            };
             output[1 + i] = (byte)(line[i] - predicted);
         }
     }

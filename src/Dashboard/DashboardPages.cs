@@ -25,7 +25,8 @@ static partial class Dashboard
         throw new BadInput($"{name} must be a whole number from {min} to {max}.");
     }
 
-    // Free text that becomes one argument: search words, a selector, a test value. A leading dash would read as an option.
+    // Free text that becomes one argument: search words, a selector, a test value. A leading dash would read as an
+    // option.
     static string Words(string? text, string what, int max = 200)
     {
         if (text is null) throw new BadInput($"Type {what}.");
@@ -41,7 +42,9 @@ static partial class Dashboard
     static string ElementPath(string? text)
     {
         if (text is null) throw new BadInput("Type an element name or path.");
-        if (!PathPattern.IsMatch(text)) throw new BadInput($"'{text}' is not an element path. Use names, / between parts, Kind: and [index], as oml tree prints them.");
+        if (!PathPattern.IsMatch(text))
+            throw new BadInput(
+                $"'{text}' is not an element path. Use names, / between parts, Kind: and [index], as oml tree prints them.");
         return text;
     }
 
@@ -49,7 +52,8 @@ static partial class Dashboard
     {
         if (Str(body, name) is null) return null;
         var path = UserPath(Str(body, name), what);
-        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) throw new BadInput($"{what} must be a .json file: {path}");
+        if (!path.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            throw new BadInput($"{what} must be a .json file: {path}");
         if (!File.Exists(path)) throw new BadInput($"File not found: {path}");
         return path;
     }
@@ -58,9 +62,14 @@ static partial class Dashboard
     static async Task<Reply> ReviewModules(JsonObject body)
     {
         var (before, after) = (ModuleFile(body, "before"), ModuleFile(body, "after"));
-        if (string.Equals(before, after, StringComparison.OrdinalIgnoreCase)) throw new BadInput("Before and after are the same file. Choose the staged file as after.");
+        if (string.Equals(before, after, StringComparison.OrdinalIgnoreCase))
+            throw new BadInput("Before and after are the same file. Choose the staged file as after.");
         var folder = NewWorkFolder("review");
-        var (md, html, notes) = (Path.Combine(folder, "review.md"), Path.Combine(folder, "review.html"), Path.Combine(folder, "release-notes.md"));
+        var (md, html, notes) =
+            (
+                Path.Combine(folder, "review.md"),
+                Path.Combine(folder, "review.html"),
+                Path.Combine(folder, "release-notes.md"));
         var args = new List<string> { "review", before, after, "--md", md, "--out", html, "--notes", notes };
         if (JsonFile(body, "rules", "The rules file") is { } rules) args.AddRange(["--rules", rules]);
         var r = await Oml([.. Timed(body, args)]);
@@ -94,26 +103,63 @@ static partial class Dashboard
     static readonly Regex OpenHelp = new("^oml ([a-z-]+(?: [a-z-]+)?) --help$");
     static readonly Regex OpenRecipe = new(@"^skill/recipes/([A-Za-z0-9-]+\.jsonc)$");
 
-    // Opens one search hit: its `open` value is a command (oml doc ..., oml spec ..., oml doc warning ..., oml <cmd> --help)
-    // or a recipe path. Only these forms run; the target is checked like any other input.
+    // Opens one search hit: its `open` value is a command (oml doc ..., oml spec ..., oml doc warning ..., oml <cmd>
+    // --help) or a recipe path. Only these forms run; the target is checked like any other input.
     static async Task<Reply> OpenDoc(JsonObject body)
     {
         var open = Str(body, "open") ?? throw new BadInput("Choose a search result to open.");
         // Help first: `oml doc --help` is the usage of doc, not a doc topic.
         if (OpenHelp.Match(open) is { Success: true } help)
-            return new Reply(200, new JsonObject { ["code"] = 0, ["output"] = "```text\n" + CliUsage.For(help.Groups[1].Value) + "\n```", ["cli"] = open });
+            return new Reply(
+                200,
+                new JsonObject
+                {
+                    ["code"] = 0,
+                    ["output"] = "```text\n" + CliUsage.For(help.Groups[1].Value) + "\n```",
+                    ["cli"] = open
+                });
         if (OpenCommand.Match(open) is { Success: true } m)
             return Wrap(await Oml(m.Groups[1].Value, Words(m.Groups[2].Value, "the topic")));
-        if (OpenRecipe.Match(open) is { Success: true } recipe && Resource("recipes." + recipe.Groups[1].Value) is { } text)
-            return new Reply(200, new JsonObject { ["code"] = 0, ["output"] = "```json\n" + text.TrimEnd() + "\n```", ["cli"] = "type " + open.Replace('/', '\\') });
+        if (OpenRecipe.Match(open) is { Success: true } recipe
+            && Resource("recipes." + recipe.Groups[1].Value) is { } text)
+            return new Reply(
+                200,
+                new JsonObject
+                {
+                    ["code"] = 0,
+                    ["output"] = "```json\n" + text.TrimEnd() + "\n```",
+                    ["cli"] = "type " + open.Replace('/', '\\')
+                });
         throw new BadInput($"This result cannot be opened here: {open}");
     }
 
     static async Task<Reply> FindText(JsonObject body) =>
-        Wrap(await Oml([.. Timed(body, ["find", ModuleFile(body), "--text", Words(Str(body, "text"), "words to search for"), "--top", Number(body, "top", 1, 50, 10).ToString(CultureInfo.InvariantCulture)])]));
+        Wrap(
+            await Oml(
+                [
+                    .. Timed(
+                        body,
+                        [
+                            "find",
+                            ModuleFile(body),
+                            "--text",
+                            Words(Str(body, "text"), "words to search for"),
+                            "--top",
+                            Number(body, "top", 1, 50, 10).ToString(CultureInfo.InvariantCulture)])]));
 
     static async Task<Reply> TreeElement(JsonObject body) =>
-        Wrap(await Oml([.. Timed(body, ["tree", ModuleFile(body), ElementPath(Str(body, "name")), "--depth", Number(body, "depth", 1, 13, 2).ToString(CultureInfo.InvariantCulture)])]));
+        Wrap(
+            await Oml(
+                [
+                    .. Timed(
+                        body,
+                        [
+                            "tree",
+                            ModuleFile(body),
+                            ElementPath(Str(body, "name")),
+                            "--depth",
+                            Number(body, "depth", 1, 13, 2).ToString(CultureInfo.InvariantCulture)])]));
 
-    static async Task<Reply> ValidateModule(JsonObject body) => Wrap(await Oml([.. Timed(body, ["validate", ModuleFile(body), "--warnings"])]));
+    static async Task<Reply> ValidateModule(JsonObject body) =>
+        Wrap(await Oml([.. Timed(body, ["validate", ModuleFile(body), "--warnings"])]));
 }

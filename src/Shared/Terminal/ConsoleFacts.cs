@@ -29,6 +29,7 @@ internal static class ConsoleFacts
 
     public static void Set(bool stdoutRedirected, bool stderrRedirected, int columns, bool showsUnicode)
     {
-        (outputRedirected, errorRedirected, width, unicode) = (stdoutRedirected, stderrRedirected, columns, showsUnicode);
+        (outputRedirected, errorRedirected, width, unicode) =
+            (stdoutRedirected, stderrRedirected, columns, showsUnicode);
     }
 }

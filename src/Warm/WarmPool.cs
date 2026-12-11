@@ -35,7 +35,8 @@ internal static class WarmPool
     // This oml build and this Service Studio build.
     internal sealed record Build(string Key, string ServiceStudio, string ServiceStudioBuild, string BinDir);
 
-    static readonly string[] KeyFiles = ["oml.exe", "oml.dll", "OmlCli.Core.dll", "oml.deps.json", "oml.runtimeconfig.json"];
+    static readonly string[] KeyFiles =
+        ["oml.exe", "oml.dll", "OmlCli.Core.dll", "oml.deps.json", "oml.runtimeconfig.json"];
 
     // Null when no worker can serve this process: Service Studio or one of oml's files is missing.
     internal static Build? Current()
@@ -48,17 +49,22 @@ internal static class WarmPool
             if (!File.Exists(version) || !model.Exists) return null;
             var build = File.ReadAllText(version).Split(' ', '\r', '\n')[0];
             var bin = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-            var text = new StringBuilder($"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}");
+            var text =
+                new StringBuilder(
+                    $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}");
             foreach (var name in KeyFiles)
             {
                 var file = new FileInfo(Path.Combine(bin, name));
                 if (!file.Exists) return null;
                 text.Append(CultureInfo.InvariantCulture, $"|{name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
             }
-            var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];
+            var key =
+                Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];
             return new Build(key, ss, build, bin);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
+        { return null; }
     }
 
     internal static bool Alive(string key, int slot)
@@ -73,10 +79,13 @@ internal static class WarmPool
 
     internal static Settings Read()
     {
-        // Fail closed, as every decision (ProjectConfig.Concern): warm only when every concerned project has it on, and the
-        // fewest workers and shortest idle time any of them sets.
+        // Fail closed, as every decision (ProjectConfig.Concern): warm only when every concerned project has it on, and
+        // the fewest workers and shortest idle time any of them sets.
         var concern = ProjectConfig.ConcernOf([]);
-        return new Settings(concern.AllOn("performance.warm"), concern.Least("performance.warmWorkers"), concern.Least("performance.warmIdleMinutes"));
+        return new Settings(
+            concern.AllOn("performance.warm"),
+            concern.Least("performance.warmWorkers"),
+            concern.Least("performance.warmIdleMinutes"));
     }
 
     // ---------------------------------------------------------------- the caller
@@ -94,9 +103,9 @@ internal static class WarmPool
     }
 
     // A call ready for a worker: the request holds everything the worker needs from this process (folder, environment,
-    // output settings), read when Prepare runs. oml mcp prepares a parallel read on its command thread, in order with the
-    // commands it runs itself; Dispatch then only talks to the pipes and writes to the writers it is given, so several
-    // can run at once on other threads.
+    // output settings), read when Prepare runs. oml mcp prepares a parallel read on its command thread, in order with
+    // the commands it runs itself; Dispatch then only talks to the pipes and writes to the writers it is given, so
+    // several can run at once on other threads.
     internal sealed record Prepared(Build Build, Settings Settings, string Request);
 
     // Null when no worker may run this command line here: warm is off, the build has no worker, or the self-test is
@@ -137,7 +146,12 @@ internal static class WarmPool
             if (outcome == Outcome.Ran) return code;
             // The slot's name is still held, but its worker's process is gone (killed a moment ago, still being torn
             // down): the slot is free, and the worker started for it waits for the name (WarmWorker.Serve).
-            if (outcome == Outcome.Starting && ProcessGone(call.Build.Key, slot)) { free ??= slot; running = before; continue; }
+            if (outcome == Outcome.Starting && ProcessGone(call.Build.Key, slot))
+            {
+                free ??= slot;
+                running = before;
+                continue;
+            }
             if (outcome == Outcome.Lost) return null;   // it died before it printed anything: run it here
             if (outcome != Outcome.Busy) spawn = false;   // one is starting (or refused): no new one yet
             if (outcome is not (Outcome.Busy or Outcome.Starting)) waitable = false;
@@ -154,12 +168,15 @@ internal static class WarmPool
     {
         try
         {
-            if (JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath(key, slot))) is not { } state) return false;
+            if (JsonSerializer.Deserialize<State>(File.ReadAllText(StatePath(key, slot))) is not { } state)
+                return false;
             using var process = Process.GetProcessById(state.Pid);
             return process.HasExited;
         }
         catch (ArgumentException) { return true; }   // no process with that id
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+            or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return false; }
     }
 
     static bool SelfTestRecorded(string build)
@@ -192,17 +209,20 @@ internal static class WarmPool
             ["width"] = ConsoleFacts.OwnWidth(),
             ["unicode"] = ConsoleFacts.OwnUnicode(),
             ["colors"] = Console.IsOutputRedirected ? false : TerminalColors.Enabled,
-            ["startupMs"] = timings ? (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds : 0,
+            ["startupMs"] =
+                timings ? (long)(DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds : 0,
             ["idleMinutes"] = settings.IdleMinutes,
         }.ToJsonString();
     }
 
-    static (Outcome, int) Send(string key, int slot, string request, TextWriter output, TextWriter error, ref string? crash)
+    static (Outcome, int) Send(
+        string key, int slot, string request, TextWriter output, TextWriter error, ref string? crash)
     {
         var wrote = false;
         try
         {
-            using var pipe = new NamedPipeClientStream(".", PipeName(key, slot), PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            using var pipe =
+                new NamedPipeClientStream(".", PipeName(key, slot), PipeDirection.InOut, PipeOptions.CurrentUserOnly);
             try { pipe.Connect(300); }
             catch (TimeoutException) { return (Outcome.Starting, 0); }
             WarmFrames.Write(pipe, 'q', request);
@@ -223,12 +243,20 @@ internal static class WarmPool
                 }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or ObjectDisposedException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+            or InvalidDataException or InvalidOperationException
+            or ObjectDisposedException)
+        { } // worker disconnected or sent an incomplete frame
         if (!wrote) return (Outcome.Lost, 0);
-        // The worker died in the middle of the command, after it printed part of the answer: the same report and exit code
-        // (CrashGuard.ExitCode, 4) as a crash the launcher catches (Program.Guard), and the usage log notes it.
+        // The worker died in the middle of the command, after it printed part of the answer: the same report and exit
+        // code (CrashGuard.ExitCode, 4) as a crash the launcher catches (Program.Guard), and the usage log notes it.
         crash = "WarmWorkerLost";
-        var lost = new { error = "The warm oml worker stopped in the middle of this command.", hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker." };
+        var lost =
+            new
+            {
+                error = "The warm oml worker stopped in the middle of this command.",
+                hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker."
+            };
         if (ReferenceEquals(output, Console.Out)) TerminalOutput.PrintObject(lost);
         else output.WriteLine(JsonOutput.Serialize(lost));   // a parallel read of oml mcp: its own buffer, machine JSON
         return (Outcome.Ran, CrashGuard.ExitCode);
@@ -252,14 +280,35 @@ internal static class WarmPool
         {
             // Workers of an older build of this same oml folder can never serve a command again: they stop now
             // instead of after their idle time.
-            foreach (var old in States().Where(s => s.Key != build.Key && string.Equals(s.Source, build.BinDir, StringComparison.OrdinalIgnoreCase)))
+            foreach (var old in States()
+                .Where(
+                    s =>
+                        s.Key != build.Key
+                        && string.Equals(s.Source, build.BinDir, StringComparison.OrdinalIgnoreCase)))
                 Ask(old, "stop");
             var exe = ShadowCopy(build);
-            var info = new ProcessStartInfo(exe) { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = StateDir };
-            foreach (var a in new[] { "warm", "serve", build.Key, slot.ToString(CultureInfo.InvariantCulture), idleMinutes.ToString(CultureInfo.InvariantCulture), build.ServiceStudio, build.BinDir }) info.ArgumentList.Add(a);
+            var info = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                WorkingDirectory = StateDir
+            };
+            foreach (var a in new[]
+            {
+                "warm",
+                "serve",
+                build.Key,
+                slot.ToString(CultureInfo.InvariantCulture),
+                idleMinutes.ToString(CultureInfo.InvariantCulture),
+                build.ServiceStudio,
+                build.BinDir
+            }) info.ArgumentList.Add(a);
             Process.Start(info)?.Dispose();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception
+            or InvalidOperationException)
+        { } // worker failed to start; caller runs the command itself
     }
 
     // bin-<key>: oml's files for this build. Copied to a new folder that is renamed into place when complete, so two
@@ -272,11 +321,13 @@ internal static class WarmPool
         {
             var temp = dir + "-" + Guid.NewGuid().ToString("N")[..8] + ".tmp";
             Directory.CreateDirectory(temp);
-            foreach (var file in Directory.EnumerateFiles(build.BinDir).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".json" or ".pdb" or ".omlv"))
+            foreach (var file in Directory.EnumerateFiles(build.BinDir)
+                .Where(
+                    f => Path.GetExtension(f).ToLowerInvariant() is ".exe" or ".dll" or ".json" or ".pdb" or ".omlv"))
                 File.Copy(file, Path.Combine(temp, Path.GetFileName(file)));
             File.WriteAllText(Path.Combine(temp, ".complete"), build.BinDir);
             try { Directory.Move(temp, dir); }
-            catch (IOException) { TryDelete(temp); }   // another caller was first
+            catch (IOException) { BestEffort.DeleteFolder(temp); }   // another caller was first
             RemoveOldCopies(build.Key);
         }
         return Path.Combine(dir, "oml.exe");
@@ -289,23 +340,31 @@ internal static class WarmPool
             if (Path.GetFileName(old) == "bin-" + key) continue;
             var marker = Path.Combine(old, ".complete");
             // A half copy of another caller (.tmp) or a copy made in the last minutes may be about to start a worker.
-            var age = DateTime.UtcNow - (File.Exists(marker) ? File.GetLastWriteTimeUtc(marker) : Directory.GetLastWriteTimeUtc(old));
+            var age =
+                DateTime.UtcNow
+                - (File.Exists(marker) ? File.GetLastWriteTimeUtc(marker) : Directory.GetLastWriteTimeUtc(old));
             if (age < TimeSpan.FromMinutes(10)) continue;
-            try { using (new FileStream(Path.Combine(old, "oml.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
-            catch (FileNotFoundException) { }
+            try
+            {
+                using (new FileStream(
+                    Path.Combine(old, "oml.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+            }
+            catch (FileNotFoundException) { } // already deleted
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }   // a worker runs from it
-            TryDelete(old);
+            BestEffort.DeleteFolder(old);
         }
-    }
-
-    static void TryDelete(string dir)
-    {
-        try { Directory.Delete(dir, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // ---------------------------------------------------------------- oml warm status | stop
 
-    internal sealed record State(string Key, int Slot, int Pid, DateTime Started, string ServiceStudio, string ServiceStudioBuild, string Source);
+    internal sealed record State(
+        string Key,
+        int Slot,
+        int Pid,
+        DateTime Started,
+        string ServiceStudio,
+        string ServiceStudioBuild,
+        string Source);
 
     static IEnumerable<State> States()
     {
@@ -314,9 +373,9 @@ internal static class WarmPool
         {
             State? state = null;
             try { state = JsonSerializer.Deserialize<State>(File.ReadAllText(file)); }
-            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { } // unreadable or half-written state file is skipped
             if (state is null) continue;
-            if (!Alive(state.Key, state.Slot)) { try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } continue; }
+            if (!Alive(state.Key, state.Slot)) { BestEffort.DeleteFile(file); continue; }
             yield return state;
         }
     }
@@ -326,12 +385,17 @@ internal static class WarmPool
     {
         try
         {
-            using var pipe = new NamedPipeClientStream(".", PipeName(s.Key, s.Slot), PipeDirection.InOut, PipeOptions.CurrentUserOnly);
+            using var pipe =
+                new NamedPipeClientStream(
+                    ".", PipeName(s.Key, s.Slot), PipeDirection.InOut, PipeOptions.CurrentUserOnly);
             pipe.Connect(1000);
             WarmFrames.Write(pipe, 'q', new JsonObject { ["op"] = op }.ToJsonString());
-            return WarmFrames.Read(pipe) is { } frame && frame.Kind is 'i' or 'k' ? JsonNode.Parse(frame.Text) as JsonObject : null;
+            return WarmFrames.Read(pipe) is { } frame && frame.Kind is 'i' or 'k'
+                ? JsonNode.Parse(frame.Text) as JsonObject : null;
         }
-        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or JsonException or InvalidDataException) { return null; }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or JsonException
+            or InvalidDataException)
+        { return null; }
     }
 
     const string Usage = "Usage: oml warm [status] | oml warm stop [--all]";
@@ -368,7 +432,8 @@ internal static class WarmPool
                     workers = settings.Workers,
                     idleMinutes = settings.IdleMinutes,
                     running = workers,
-                    note = settings.On ? "Model commands (inspect, describe, apply, check, ...) run in these workers; oml warm stop stops them." : "Warm workers are off here (performance.warm in .oml/oml-config.json): every command starts Service Studio itself.",
+                    note = settings.On
+                        ? "Model commands (inspect, describe, apply, check, ...) run in these workers; oml warm stop stops them." : "Warm workers are off here (performance.warm in .oml/oml-config.json): every command starts Service Studio itself.",
                 });
                 return 0;
             case ["stop", .. var options] when options.All(o => o == "--all"):
@@ -383,11 +448,23 @@ internal static class WarmPool
                         if (!process.WaitForExit(30_000)) process.Kill();
                         process.WaitForExit(5_000);
                     }
-                    catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
-                    try { File.Delete(StatePath(s.Key, s.Slot)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    catch (Exception e) when (e is ArgumentException or InvalidOperationException
+                        or System.ComponentModel.Win32Exception)
+                    { }
+                    try
+                    {
+                        File.Delete(StatePath(s.Key, s.Slot));
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     stopped++;
                 }
-                TerminalOutput.PrintObject(new { stopped, note = stopped == 0 ? "No warm worker ran" + (all ? "." : " for this oml build (--all: any build).") : null });
+                TerminalOutput.PrintObject(
+                    new
+                    {
+                        stopped,
+                        note = stopped == 0
+                        ? "No warm worker ran" + (all ? "." : " for this oml build (--all: any build).") : null
+                    });
                 return 0;
             default:
                 TerminalOutput.PrintObject(new { error = $"Unknown warm command. {Usage}" });
@@ -402,7 +479,8 @@ internal static class WarmPool
         {
             var current = Current()?.Key;
             var count = States().Count(s => s.Key == current);
-            return count == 0 ? null : $"{count} warm worker{(count == 1 ? "" : "s")} for this oml build (oml warm status).";
+            return count == 0 ? null
+                : $"{count} warm worker{(count == 1 ? "" : "s")} for this oml build (oml warm status).";
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }

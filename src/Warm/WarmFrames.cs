@@ -32,7 +32,8 @@ internal static class WarmFrames
         if (first == 0) return null;
         if (first < 5) stream.ReadExactly(header, first, 5 - first);
         var length = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(1));
-        if (length < 0 || length % 2 != 0 || length > 1 << 30) throw new InvalidDataException("A warm worker message has a bad length.");
+        if (length < 0 || length % 2 != 0 || length > 1 << 30)
+            throw new InvalidDataException("A warm worker message has a bad length.");
         var payload = new byte[length];
         stream.ReadExactly(payload);
         return ((char)header[0], new string(MemoryMarshal.Cast<byte, char>(payload)));
@@ -91,7 +92,10 @@ internal sealed class WarmSink : IDisposable
         {
             if (broken) return;
             try { WarmFrames.Write(pipe, frame, text); }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { broken = true; }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException)
+            {
+                broken = true;
+            }
         }
     }
 
@@ -103,7 +107,8 @@ internal sealed class WarmWriter(WarmSink sink, char channel) : TextWriter
     public override Encoding Encoding => Encoding.Unicode;
     public override void Write(char value) => sink.Append(channel, value.ToString());
     public override void Write(string? value) { if (value is not null) sink.Append(channel, value); }
-    public override void Write(char[] buffer, int index, int count) => sink.Append(channel, new string(buffer, index, count));
+    public override void Write(char[] buffer, int index, int count) =>
+        sink.Append(channel, new string(buffer, index, count));
     public override void Write(ReadOnlySpan<char> buffer) => sink.Append(channel, new string(buffer));
     public override void WriteLine(string? value) => sink.Append(channel, (value ?? "") + NewLine);
     public override void Flush() { }   // the sink sends at most 100 ms later; a flush per write would make many tiny messages

@@ -51,14 +51,18 @@ internal static class TerminalColors
             {
                 var file = Path.Combine(dir.FullName, ".oml", "oml-config.json");
                 if (!File.Exists(file)) continue;
-                var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file), documentOptions: new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+                var root =
+                    System.Text.Json.Nodes.JsonNode.Parse(
+                        File.ReadAllText(file),
+                        documentOptions: new System.Text.Json.JsonDocumentOptions
+                        {
+                            CommentHandling = System.Text.Json.JsonCommentHandling.Skip,
+                            AllowTrailingCommas = true
+                        });
                 return (root?["output"]?["color"] ?? root?["output.color"])?.ToString() ?? "auto";
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            // An unreadable or malformed config only means automatic colors.
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { } // an unreadable or malformed config only means automatic colors
         return "auto";
     }
 

@@ -15,16 +15,20 @@ static partial class DocSearch
     // Sections of a markdown text: the text under the first heading, then one entry per heading of level 2 or more with
     // the text up to the next heading. With rows, each table row is an entry of its own (title: its first cell). With
     // numbered, each numbered line is one too (rules.md: "Rule 2: Never delete or rebuild entity data").
-    internal static List<SearchDoc> Markdown(string text, string name, string kind, Func<string?, string> open, bool rows, bool numbered = false)
+    internal static List<SearchDoc> Markdown(
+        string text, string name, string kind, Func<string?, string> open, bool rows, bool numbered = false)
     {
         var docs = new List<SearchDoc>();
         var lines = text.Replace("\r\n", "\n").Split('\n');
         // YAML front matter (the OutSystems docs start with summary and tags): left out of the sections, so the first
         // heading is the page's title and its sections carry it; the one-line summary goes to the page entry's keys.
         string? summary = null;
-        if (lines.Length > 2 && lines[0].Trim() == "---" && Array.FindIndex(lines, 1, l => l.Trim() == "---") is var end && end > 0)
+        if (lines.Length > 2 && lines[0].Trim() == "---" && Array.FindIndex(lines, 1, l => l.Trim() == "---") is var end
+            && end > 0)
         {
-            summary = lines.Take(end).Select(l => Regex.Match(l, @"^summary:\s*(.+)$")).FirstOrDefault(m => m.Success)?.Groups[1].Value.Trim().Trim('"');
+            summary =
+                lines.Take(end).Select(l => Regex.Match(l, @"^summary:\s*(.+)$"))
+                    .FirstOrDefault(m => m.Success)?.Groups[1].Value.Trim().Trim('"');
             lines = lines[(end + 1)..];
         }
         var fence = false;
@@ -50,15 +54,30 @@ static partial class DocSearch
                 if (heading.Groups[1].Length == 1 && current is null)
                 {
                     topTitle = title;
-                    current = new SearchDoc { Id = name, Kind = kind, Title = title, Open = open(null), Keys = summary is null ? name : name + "\n" + summary };
+                    current = new SearchDoc
+                    {
+                        Id = name,
+                        Kind = kind,
+                        Title = title,
+                        Open = open(null),
+                        Keys = summary is null ? name : name + "\n" + summary
+                    };
                 }
-                else current = new SearchDoc { Id = $"{name}#{SpecDocs.Slug(title)}", Kind = kind, Title = Plain(title), Open = open(Clip(SpecDocs.Slug(title), 80)), Keys = topTitle };
+                else
+                    current = new SearchDoc
+                    {
+                        Id = $"{name}#{SpecDocs.Slug(title)}",
+                        Kind = kind,
+                        Title = Plain(title),
+                        Open = open(Clip(SpecDocs.Slug(title), 80)),
+                        Keys = topTitle
+                    };
                 header = null;
                 continue;
             }
             current ??= new SearchDoc { Id = name, Kind = kind, Title = topTitle, Open = open(null), Keys = name };
-            // Without rows (warnings.md, whose rows are warning entries of their own), a table stays out of the section's
-            // text, so the section does not outrank the row that answers.
+            // Without rows (warnings.md, whose rows are warning entries of their own), a table stays out of the
+            // section's text, so the section does not outrank the row that answers.
             if (rows || fence || !line.StartsWith('|')) body.Add(line);
             if (numbered && !fence && Regex.Match(line, @"^(\d+)\. (.+)$") is { Success: true } item)
             {
@@ -108,7 +127,8 @@ static partial class DocSearch
     static string Clip(string s, int max) => s.Length <= max ? s : s[..max];
 
     // Markdown marks out of a table cell or title: backticks, bold, links.
-    static string Plain(string s) => Regex.Replace(s.Replace("`", "").Replace("**", ""), @"\[([^\]]+)\]\([^)]*\)", "$1").Trim();
+    static string Plain(string s) =>
+        Regex.Replace(s.Replace("`", "").Replace("**", ""), @"\[([^\]]+)\]\([^)]*\)", "$1").Trim();
 
     static IEnumerable<SearchDoc> Spec()
     {
@@ -116,7 +136,8 @@ static partial class DocSearch
         foreach (var s in SpecDocs.Sections.Where(s => s.Title != "Spec keys"))
         {
             var names = aliases[s.Title].ToArray();
-            var section = Markdown(string.Join("\n", s.Body), "spec#" + s.Anchor, "spec", _ => SpecOpen(s.Title), rows: true);
+            var section =
+                Markdown(string.Join("\n", s.Body), "spec#" + s.Anchor, "spec", _ => SpecOpen(s.Title), rows: true);
             // The parser saw no heading: its one entry without a parent is the section itself, the others are its rows.
             var main = section.Single(d => d.Parent is null);
             main.Title = s.Title;
@@ -150,7 +171,10 @@ static partial class DocSearch
     static IEnumerable<SearchDoc> Recipes()
     {
         const string prefix = "OmlCli.recipes.";
-        foreach (var resource in typeof(DocSearch).Assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (var resource in typeof(DocSearch).Assembly.GetManifestResourceNames()
+            .Where(
+                n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith(".jsonc", StringComparison.Ordinal))
+                    .Order(StringComparer.Ordinal))
         {
             var name = resource[prefix.Length..^6];
             var text = SpecDocs.Resource(resource);
@@ -162,20 +186,27 @@ static partial class DocSearch
                 Open = $"skill/recipes/{name}.jsonc",
                 Names = [name],
                 Body = RecipeHeader(text),
-                Keys = string.Join(" ", Regex.Matches(text, @"""([A-Za-z][A-Za-z0-9]*)""\s*:").Select(m => m.Groups[1].Value)
-                    .Concat(Regex.Matches(text, @"""(?:kind|op|type)""\s*:\s*""([A-Za-z][A-Za-z0-9 ]*)""").Select(m => m.Groups[1].Value))
+                Keys =
+                    string.Join(
+                        " ",
+                        Regex.Matches(text, @"""([A-Za-z][A-Za-z0-9]*)""\s*:").Select(m => m.Groups[1].Value)
+                    .Concat(
+                        Regex.Matches(text, @"""(?:kind|op|type)""\s*:\s*""([A-Za-z][A-Za-z0-9 ]*)""")
+                            .Select(m => m.Groups[1].Value))
                     .Distinct(StringComparer.Ordinal)),
             };
         }
     }
 
-    // One entry per usage line of `oml --help` (CliUsage): commands that no doc topic describes, such as `oml image`, are
-    // found too ("convert png to svg"). The title is `oml <command>`, the text the line's description, then its usage;
-    // `oml <command> --help` prints the command's lines. Lines of one command share that command, so only the best one
-    // is shown. A usage title instead scored 0.008 MRR higher on tune but flagged 3 more answerable queries as weak.
-    // The new form of a merged command is its own entry ("command:doc library", opened by `oml doc library --help`).
+    // One entry per usage line of `oml --help` (CliUsage): commands that no doc topic describes, such as `oml image`,
+    // are found too ("convert png to svg"). The title is `oml <command>`, the text the line's description, then its
+    // usage; `oml <command> --help` prints the command's lines. Lines of one command share that command, so only the
+    // best one is shown. A usage title instead scored 0.008 MRR higher on tune but flagged 3 more answerable queries as
+    // weak. The new form of a merged command is its own entry ("command:doc library", opened by `oml doc library
+    // --help`).
     static IEnumerable<SearchDoc> Commands() =>
-        CliUsage.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("oml ", StringComparison.Ordinal)).Select(line =>
+        CliUsage.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim())
+            .Where(l => l.StartsWith("oml ", StringComparison.Ordinal)).Select(line =>
         {
             var command = CliUsage.FormOf(line) ?? line.Split(' ')[1];
             var described = Regex.Match(line, @"^(.+?)\s+\(([^()]+)\)$");
@@ -188,22 +219,24 @@ static partial class DocSearch
                 Title = "oml " + command,
                 Open = $"oml {help} --help",
                 TitleIsName = false,
-                // Scored: the command name (title) and the curated CommandWords only. The usage line's description is shown as the
-                // snippet but never scored: a word in it ("turns") made a command outrank the doc section for unrelated queries.
+                // Scored: the command name (title) and the curated CommandWords only. The usage line's description is
+                // shown as the snippet but never scored: a word in it ("turns") made a command outrank the doc section
+                // for unrelated queries.
                 Body = CommandWords.GetValueOrDefault(command, ""),
                 Shown = described.Success ? described.Groups[2].Value + "\n" + described.Groups[1].Value : line,
             };
         });
 
-    // The words a developer uses for what a command does, when the usage line does not hold them ("get a module into a file"
-    // for pull). Tuned on the commands set of tests/search-bench.json; the usage text stays short for oml --help.
+    // The words a developer uses for what a command does, when the usage line does not hold them ("get a module into a
+    // file" for pull). Tuned on the commands set of tests/search-bench.json; the usage text stays short for oml --help.
     static readonly Dictionary<string, string> CommandWords = new()
     {
         ["pull"] = "get save download open module from service studio into a file",
         ["publish"] = "publish 1-click deploy module to the server",
         ["references"] = "refresh update references dependencies producers",
         ["review"] = "what changed difference compare two versions before after code review diff",
-        ["find"] = "which module defines owns where is defined producer consumer search elements by words text description logic all modules across folder",
+        ["find"] =
+            "which module defines owns where is defined producer consumer search elements by words text description logic all modules across folder",
         ["inspect"] = "overview list entities screens actions blocks contents summary of a module",
         ["describe"] = "what does an element server action screen entity do details explain",
         ["tree"] = "object tree nodes paths of an action or screen",
@@ -227,11 +260,17 @@ static partial class DocSearch
         ["skills"] = "company team coding rules standards conventions skills",
         ["dashboard"] = "web dashboard developers browser",
         ["font"] = "font woff2 convert",
-        ["image"] = "image resize convert optimize png jpeg webp svg ico favicon icon logo trace vector paths file size smaller compress",
-        ["browser"] = "browser computer use manual qa e2e end to end test the running published app screen in a browser click buttons record clicking through what the screen shows",
+        ["image"] =
+            "image resize convert optimize png jpeg webp svg ico favicon icon logo trace vector paths file size smaller compress",
+        ["browser"] =
+            "browser computer use manual qa e2e end to end test the running published app screen in a browser click buttons record clicking through what the screen shows",
     };
 
     // The comment lines before the JSON starts, without the slashes.
     internal static string RecipeHeader(string text) =>
-        string.Join("\n", text.Replace("\r\n", "\n").Split('\n').TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Select(l => l.TrimStart()[2..].Trim()));
+        string.Join(
+            "\n",
+            text.Replace("\r\n", "\n").Split('\n')
+                .TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
+                .Select(l => l.TrimStart()[2..].Trim()));
 }

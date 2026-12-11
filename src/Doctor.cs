@@ -17,7 +17,8 @@ namespace OmlCli;
 static partial class Doctor
 {
     const string Usage = "oml doctor [--text] [--selftest | --install]";
-    const string InitializeRequest = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"oml-doctor","version":"1"}}}""";
+    const string InitializeRequest =
+        """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"oml-doctor","version":"1"}}}""";
     static readonly Version McpWritesFrom = new(11, 55, 91); // publish and Refresh All need this Service Studio build or later
 
     sealed record Check(string Name, string Status, string Detail, string? Fix = null);
@@ -32,7 +33,12 @@ static partial class Doctor
         }
         if (args.Contains("--install"))
         {
-            if (args.Contains("--selftest")) { Console.Error.WriteLine("oml doctor: --install and --selftest are separate checks. Run one, then the other."); return 2; }
+            if (args.Contains("--selftest"))
+            {
+                Console.Error.WriteLine(
+                    "oml doctor: --install and --selftest are separate checks. Run one, then the other.");
+                return 2;
+            }
             return RunInstall(args);
         }
         var selfTest = args.Contains("--selftest");
@@ -52,7 +58,10 @@ static partial class Doctor
         version = installed ? ServiceStudioVersion(ss) : null;
         checks.Add(installed
             ? new Check("serviceStudio", "ok", $"Service Studio {version ?? "version unknown"} at {ss}")
-            : new Check("serviceStudio", "fail", $"Service Studio not found. Looked in {Locations.ServiceStudioLooked}.",
+            : new Check(
+                "serviceStudio",
+                "fail",
+                $"Service Studio not found. Looked in {Locations.ServiceStudioLooked}.",
                 "Install Service Studio 11 from OutSystems in its standard folder (under Program Files)."));
 
         var running = Environment.Version;
@@ -60,11 +69,16 @@ static partial class Doctor
         var dotnet = !installed
             ? new Check("dotnet", "skip", "Service Studio not found, so the .NET version it needs is unknown.")
             : required is null
-                ? new Check("dotnet", "skip", $"Running .NET {running}; could not read the .NET version Service Studio needs.")
+                ? new Check(
+                    "dotnet", "skip", $"Running .NET {running}; could not read the .NET version Service Studio needs.")
                 : required > running.Major
-                    ? new Check("dotnet", "fail", $"This Service Studio runs on .NET {required}, but the newest .NET runtime here is {running.Major}.",
+                    ? new Check(
+                        "dotnet",
+                        "fail",
+                        $"This Service Studio runs on .NET {required}, but the newest .NET runtime here is {running.Major}.",
                         Program.RuntimeInstallHint(required.Value))
-                    : new Check("dotnet", "ok", $"Running .NET {running}; Service Studio needs .NET {required} or newer.");
+                    : new Check(
+                        "dotnet", "ok", $"Running .NET {running}; Service Studio needs .NET {required} or newer.");
         checks.Add(dotnet);
 
         ServiceStudioContext? context = null;
@@ -87,11 +101,14 @@ static partial class Doctor
         return context;
     }
 
-    static void CheckSelfTestAndStudio(List<Check> checks, ServiceStudioContext? context, string ss, string? version, bool selfTest)
+    static void CheckSelfTestAndStudio(
+        List<Check> checks, ServiceStudioContext? context, string ss, string? version, bool selfTest)
     {
         var build = ServiceStudioBuild(ss);
         checks.Add(selfTest ? RunSelfTest(context, ss, build)
-            : build is null ? new Check("selfTest", "skip", "Service Studio version unknown, so the self-test record cannot be read.")
+            : build is null
+                ? new Check(
+                    "selfTest", "skip", "Service Studio version unknown, so the self-test record cannot be read.")
             : SelfTestRecorded(build)
                 ? new Check("selfTest", "ok", $"Self-test passed on Service Studio {build}.")
                 : new Check("selfTest", "warn", $"Self-test has not run on Service Studio {build} yet.",
@@ -101,8 +118,10 @@ static partial class Doctor
         if (StudioSettingsCheck() is { } studioSettings) checks.Add(studioSettings);
 
         // studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
-        // (oml studio status writes it; Service Studio is not asked here). Silent otherwise, and when commands.studio is off.
-        if (ProjectConfig.ConcernOf(["doctor"]).AllOn("commands.studio") && StudioBridge.CanaryWarning(version) is { } canary)
+        // (oml studio status writes it; Service Studio is not asked here). Silent otherwise, and when commands.studio
+        // is off.
+        if (ProjectConfig.ConcernOf(["doctor"]).AllOn("commands.studio")
+            && StudioBridge.CanaryWarning(version) is { } canary)
             checks.Add(new Check("studioCanary", "warn", canary.Detail, canary.Fix));
     }
 
@@ -112,26 +131,42 @@ static partial class Doctor
         checks.Add(browser is null
             ? new Check("browser", "warn", "No Edge or Chrome found for oml browser.",
                 $"Install Microsoft Edge or Chrome in its standard folder. Looked in {Locations.BrowserLooked}.")
-            : new Check("browser", "ok", $"Browser for oml browser: {browser}. " + (Qa.QaPolicy.BlocksDevTools() is { } policy
+            : new Check(
+                "browser",
+                "ok",
+                $"Browser for oml browser: {browser}. " + (Qa.QaPolicy.BlocksDevTools() is { } policy
                 ? $"oml browser uses UI Automation: {policy} (no network or JavaScript-error checks)."
                 : "oml browser uses DevTools.")));
 
         var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         var onPath = (Environment.GetEnvironmentVariable("PATH") ?? "")
             .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
-            .Any(p => string.Equals(Path.TrimEndingDirectorySeparator(Environment.ExpandEnvironmentVariables(p)), folder, StringComparison.OrdinalIgnoreCase));
+            .Any(
+                p =>
+                    string.Equals(
+                        Path.TrimEndingDirectorySeparator(Environment.ExpandEnvironmentVariables(p)),
+                        folder,
+                        StringComparison.OrdinalIgnoreCase));
         checks.Add(onPath ? new Check("path", "ok", $"oml is on PATH: {folder}")
             : new Check("path", "warn", $"{folder} is not on PATH, so oml does not run from other folders.",
                 $"Add it for this session: $env:PATH = \"{folder};$env:PATH\". To keep it, add the folder to your user PATH in Windows Settings."));
 
         // Hooks of an older oml that GitHub Copilot cannot run: it then denies every tool call ("hook errored").
         if (AgentHooks.QuotedHooks(Environment.CurrentDirectory) is { Count: > 0 } quoted)
-            checks.Add(new Check("hooks", "warn", $"The oml hooks in {string.Join(", ", quoted)} start with a quoted path: GitHub Copilot runs hooks in PowerShell, which cannot run that, so it denies every tool call (hook errored).",
+            checks.Add(
+                new Check(
+                    "hooks",
+                    "warn",
+                    $"The oml hooks in {string.Join(", ", quoted)} start with a quoted path: GitHub Copilot runs hooks in PowerShell, which cannot run that, so it denies every tool call (hook errored).",
                 "Run: oml hooks install   (rewrites oml's entries; your other settings stay)"));
 
         // A project's skill/ copy from an older oml misses the newer rules and recipes.
         if (CreateCommand.StaleSkill(Environment.CurrentDirectory) is { } stale)
-            checks.Add(new Check("skill", "warn", $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
+            checks.Add(
+                new Check(
+                    "skill",
+                    "warn",
+                    $"This project's skill/ is from oml {stale.version ?? "(unknown, older)"}; this oml is {CreateCommand.OmlVersion}, so agents read older rules and recipes.",
                 "Run: oml project refresh   (the project's own files in skill/ stay; --dry-run shows what changes)"));
 
         // This folder's map (.oml/map.json) holds input files read with another map schema (an older oml built it).
@@ -141,10 +176,17 @@ static partial class Doctor
                 $"Run once: oml map build {map.Project}   (every oml that uses this map should be this version: an older and a newer oml rebuild each other's map in full)"));
 
         // Specialist agent files (oml agents install): older than this oml, edited, or without oml hooks.
-        foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(new Check("agents", "warn", detail, fix));
+        foreach (var (detail, fix) in AgentFiles.Problems(Environment.CurrentDirectory)) checks.Add(
+            new Check("agents", "warn", detail, fix));
 
         // An environment variable oml no longer reads (the setting is a key of the project configuration now).
-        foreach (var line in RemovedVariables.Lines()) checks.Add(new Check("ignoredVariable", "warn", line, "Remove the variable from the environment, and set the key with oml config set <key> <value>."));
+        foreach (var line in RemovedVariables.Lines())
+            checks.Add(
+                new Check(
+                    "ignoredVariable",
+                    "warn",
+                    line,
+                    "Remove the variable from the environment, and set the key with oml config set <key> <value>."));
     }
 
     static int PrintChecks(List<Check> checks, bool text)
@@ -186,7 +228,10 @@ static partial class Doctor
 
     static bool SelfTestRecorded(string build)
     {
-        try { return File.Exists(Locations.SelfTestRecord) && File.ReadAllLines(Locations.SelfTestRecord).Contains(build); }
+        try
+        {
+            return File.Exists(Locations.SelfTestRecord) && File.ReadAllLines(Locations.SelfTestRecord).Contains(build);
+        }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
@@ -197,13 +242,17 @@ static partial class Doctor
         try
         {
             // Same entry point as `oml doctor --selftest --show`; it returns the report as JSON and prints nothing.
-            var json = Program.EntryOf(context.LoadFromAssemblyName(new AssemblyName("OmlCli.Core"))).SelfTestReport(ss);
+            var json =
+                Program.EntryOf(context.LoadFromAssemblyName(new AssemblyName("OmlCli.Core"))).SelfTestReport(ss);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.GetProperty("passed").GetBoolean())
                 return new Check("selfTest", "ok", $"Self-test passed on Service Studio {label}.");
             var first = doc.RootElement.TryGetProperty("failures", out var failures)
                 ? failures.EnumerateArray().Select(f => f.GetString()).FirstOrDefault() : null;
-            return new Check("selfTest", "fail", $"Self-test failed on Service Studio {label}: {Shorten(first ?? "no details")}",
+            return new Check(
+                "selfTest",
+                "fail",
+                $"Self-test failed on Service Studio {label}: {Shorten(first ?? "no details")}",
                 "Run oml doctor --selftest --show for the full report. The model API may have changed in this Service Studio build.");
         }
         catch (Exception e)
@@ -213,8 +262,9 @@ static partial class Doctor
         }
     }
 
-    // Only asks whether something listens on the MCP port: a bare TCP connect, no MCP message. Service Studio brings its
-    // window to the front whenever an MCP client connects (initialize), so doctor, which runs often, never sends one.
+    // Only asks whether something listens on the MCP port: a bare TCP connect, no MCP message. Service Studio brings
+    // its window to the front whenever an MCP client connects (initialize), so doctor, which runs often, never sends
+    // one.
     static Check StudioMcp(string? version)
     {
         var url = Locations.StudioUrl;
@@ -234,36 +284,51 @@ static partial class Doctor
             return new Check("studioMcp", "warn", $"Service Studio's MCP server does not accept connections at {url}.",
                 "Optional, needed for publish and references: in Service Studio open Edit > MCP Server and select Start MCP server.");
         if (version is null)
-            return new Check("studioMcp", "warn", $"Something accepts connections at {url} (Service Studio's MCP server), but the Service Studio version is unknown.",
+            return new Check(
+                "studioMcp",
+                "warn",
+                $"Something accepts connections at {url} (Service Studio's MCP server), but the Service Studio version is unknown.",
                 "Publish and references need Service Studio 11.55.91 or later. Update Service Studio 11.");
         if (!Version.TryParse(version, out var parsed) || parsed < McpWritesFrom)
-            return new Check("studioMcp", "warn", $"Service Studio {version} accepts connections at {url}, but publish and references need 11.55.91 or later.",
+            return new Check(
+                "studioMcp",
+                "warn",
+                $"Service Studio {version} accepts connections at {url}, but publish and references need 11.55.91 or later.",
                 "Install Service Studio 11.55.91 or later for publish and references.");
         return new Check("studioMcp", "ok", $"Service Studio {version} MCP server accepts connections at {url}.");
     }
 
-    // What Service Studio's AI agent configuration dialog holds (StudioSettings reads five elements of its Settings.xml).
-    // No line when the file has none of them (an older Service Studio, or none installed).
+    // What Service Studio's AI agent configuration dialog holds (StudioSettings reads five elements of its
+    // Settings.xml). No line when the file has none of them (an older Service Studio, or none installed).
     static Check? StudioSettingsCheck()
     {
         var s = StudioSettings.Current;
         if (!s.FromFile) return null;
-        var detail = $"Service Studio's MCP tool timeouts: Read {s.ReadSeconds} s, Write {s.WriteSeconds} s; oml waits {s.ReadSeconds + StudioSettings.GraceSeconds} s and {s.WriteSeconds + StudioSettings.GraceSeconds} s.";
+        var detail =
+            $"Service Studio's MCP tool timeouts: Read {s.ReadSeconds} s, Write {s.WriteSeconds} s; oml waits {s.ReadSeconds + StudioSettings.GraceSeconds} s and {s.WriteSeconds + StudioSettings.GraceSeconds} s.";
         var notes = new List<string>();
         var fixes = new List<string>();
         if (s.AutoMergeAndPublish == false)
         {
-            notes.Add("Automatic merge and publish is not allowed, so oml publish will need your approval in Service Studio's AI agent configuration dialog (until then it answers status blocked).");
-            fixes.Add("To publish without asking each time, allow automatic merge and publish in Service Studio's AI agent configuration dialog (MCP Configuration).");
+            notes.Add(
+                "Automatic merge and publish is not allowed, so oml publish will need your approval in Service Studio's AI agent configuration dialog (until then it answers status blocked).");
+            fixes.Add(
+                "To publish without asking each time, allow automatic merge and publish in Service Studio's AI agent configuration dialog (MCP Configuration).");
         }
         else if (s.AutoMergeAndPublish == true) notes.Add("Automatic merge and publish is allowed.");
         var uri = Uri.TryCreate(Locations.StudioUrl, UriKind.Absolute, out var u) ? u : null;
         if (s.McpPort is { } studioPort && uri is not null && studioPort != uri.Port)
         {
-            notes.Add($"Service Studio's MCP server is set to port {studioPort}, but oml uses port {uri.Port} (outsystems.mcpServer).");
-            fixes.Add($"Run: oml config set outsystems.mcpServer http://127.0.0.1:{studioPort}/mcp   (or change the port in Service Studio's dialog)");
+            notes.Add(
+                $"Service Studio's MCP server is set to port {studioPort}, but oml uses port {uri.Port} (outsystems.mcpServer).");
+            fixes.Add(
+                $"Run: oml config set outsystems.mcpServer http://127.0.0.1:{studioPort}/mcp   (or change the port in Service Studio's dialog)");
         }
-        return new Check("studioSettings", fixes.Count == 0 ? "ok" : "warn", string.Join(" ", notes.Prepend(detail)), fixes.Count == 0 ? null : string.Join(" ", fixes));
+        return new Check(
+            "studioSettings",
+            fixes.Count == 0 ? "ok" : "warn",
+            string.Join(" ", notes.Prepend(detail)),
+            fixes.Count == 0 ? null : string.Join(" ", fixes));
     }
 
     static string Shorten(string text) => text; // whole: a detail is never cut
