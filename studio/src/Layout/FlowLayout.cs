@@ -104,6 +104,7 @@ namespace ServiceStudioBridge.Layout
                 var notes = all.Where(n => n.Kind == NodeKind.Comment).ToList();
                 var N = code.Count;
                 if (N == 0) continue;
+                var graphForNotes = new FlowGraph(code);
                 var order = code.Select((n, i) => i).ToList();
                 var ix = code.Select((n, i) => new { n, i }).ToDictionary(p => p.n, p => p.i);
                 var oldX = code.Select(n => n.X).ToArray();
@@ -845,6 +846,9 @@ namespace ServiceStudioBridge.Layout
                 var moved = 0;
                 foreach (var i in order) if (oldX[i] != newX[i] || oldY[i] != newY[i]) { moved++; code[i].X = newX[i]; code[i].Y = newY[i]; }
 
+                var wrappedNotes = NoteLayout.WrapTexts(notes);
+                moved += new NoteLayout(graphForNotes, notes, newX, newY, col, half).Place();
+                if (false) {
                 // 4. Comment notes. First the text: unwrapped (single line breaks
                 //    joined, paragraphs kept) and wrapped at LINE_MAX. Then the place.
                 var wrapped = 0;
@@ -1026,8 +1030,9 @@ namespace ServiceStudioBridge.Layout
                 }
                 for (var j = 0; j < notes.Count; j++)
                     if (noteX[j] != noteX0[j] || noteY[j] != noteY0[j]) { moved++; notes[j].X = noteX[j]; notes[j].Y = noteY[j]; }
+                }
 
-                if (moved > 0 || wrapped > 0) { changing++; moving += moved; wrapping += wrapped; lines.Add(flowPath + ": " + moved + " of " + all.Count + (wrapped > 0 ? ", " + wrapped + " wrapped" : "")); }
+                if (moved > 0 || wrappedNotes > 0) { changing++; moving += moved; wrapping += wrappedNotes; lines.Add(flowPath + ": " + moved + " of " + all.Count + (wrappedNotes > 0 ? ", " + wrappedNotes + " wrapped" : "")); }
             }
 
             var report = new LayoutReport { Scanned = scanned, Changing = changing, Moving = moving, Wrapping = wrapping };
