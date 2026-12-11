@@ -33,7 +33,8 @@ public class CodemodeException(string type, string message, int exitCode = ExitC
     public static CodemodeException StateError(string message, string? hint = null) =>
         new("StateError", message, ExitCodes.Usage, hint);
 
-    public static CodemodeException TerminalRequired(string message = "Approving requires an interactive terminal on stdin.", string? hint = null) =>
+    public static CodemodeException TerminalRequired(
+        string message = "Approving requires an interactive terminal on stdin.", string? hint = null) =>
         new("TerminalRequired", message, ExitCodes.Usage, hint ?? "Run 'approve' from an interactive terminal.");
 
     public static CodemodeException NotFound(string message, string? hint = null) =>
@@ -53,8 +54,8 @@ public class CodemodeException(string type, string message, int exitCode = ExitC
 }
 
 /// <summary>
-/// A tool or policy failure exposed inside the guest program as ToolError (catchable in script; if uncaught, ends execution).
-/// </summary>
+/// A tool or policy failure exposed inside the guest program as ToolError (catchable in script; if uncaught, ends
+/// execution). </summary>
 public sealed class ToolFailureException(string kind, string message, string? hint = null)
     : Exception($"{kind}: {message}")
 {

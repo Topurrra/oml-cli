@@ -61,7 +61,8 @@ public sealed class McpHttpConnector : IConnector, IDisposable
             w.WriteStartObject("params");
             w.WriteString("name", toolName);
             w.WritePropertyName("arguments");
-            using var argDoc = string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}") : JsonDocument.Parse(argsJson);
+            using var argDoc =
+                string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}") : JsonDocument.Parse(argsJson);
             argDoc.RootElement.WriteTo(w);
             w.WriteEndObject();
             w.WriteEndObject();
@@ -91,7 +92,8 @@ public sealed class McpHttpConnector : IConnector, IDisposable
     private async Task InitializeAndFetchToolsAsync(CancellationToken ct)
     {
         var initId = Interlocked.Increment(ref _nextId);
-        var initBody = $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
+        var initBody =
+            $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
         _ = await PostRpcAsync(initBody, ct);
 
         var listId = Interlocked.Increment(ref _nextId);
@@ -108,7 +110,8 @@ public sealed class McpHttpConnector : IConnector, IDisposable
                 if (name.Length == 0) continue;
                 var desc = t.TryGetProperty("description", out var dp) ? dp.GetString() ?? "" : "";
                 list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask", null,
-                    t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null));
+                    t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object
+                        ? ins.GetRawText() : null));
             }
 
             _tools = list.ToArray();

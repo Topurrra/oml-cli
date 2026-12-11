@@ -33,46 +33,46 @@ public static class JsonPathSelector
         switch (el.ValueKind)
         {
             case JsonValueKind.Object:
-            {
-                var keys = new List<string>();
-                var total = 0;
-                foreach (var prop in el.EnumerateObject())
                 {
-                    total++;
-                    if (keys.Count < 8)
+                    var keys = new List<string>();
+                    var total = 0;
+                    foreach (var prop in el.EnumerateObject())
                     {
-                        var valDesc = depth >= maxDepth
-                            ? DescribeLeafOrShallow(prop.Value)
-                            : DescribeElement(prop.Value, depth + 1, maxDepth);
-                        keys.Add($"{prop.Name}: {valDesc}");
+                        total++;
+                        if (keys.Count < 8)
+                        {
+                            var valDesc = depth >= maxDepth
+                                ? DescribeLeafOrShallow(prop.Value)
+                                : DescribeElement(prop.Value, depth + 1, maxDepth);
+                            keys.Add($"{prop.Name}: {valDesc}");
+                        }
                     }
+
+                    if (total == 0)
+                        return depth == 0 ? "object({})" : "{}";
+
+                    var suffix = total > 8 ? $", +{total - 8} more" : string.Empty;
+                    var body = "{" + string.Join(", ", keys) + suffix + "}";
+                    return depth == 0 ? $"object({body})" : body;
                 }
 
-                if (total == 0)
-                    return depth == 0 ? "object({})" : "{}";
-
-                var suffix = total > 8 ? $", +{total - 8} more" : string.Empty;
-                var body = "{" + string.Join(", ", keys) + suffix + "}";
-                return depth == 0 ? $"object({body})" : body;
-            }
-
             case JsonValueKind.Array:
-            {
-                var len = el.GetArrayLength();
-                if (len == 0)
-                    return "[] (0 items)";
-                if (depth >= maxDepth)
-                    return $"[{len} items]";
+                {
+                    var len = el.GetArrayLength();
+                    if (len == 0)
+                        return "[] (0 items)";
+                    if (depth >= maxDepth)
+                        return $"[{len} items]";
 
-                var first = DescribeElement(el[0], depth + 1, maxDepth);
-                return $"[{first} x {len}]";
-            }
+                    var first = DescribeElement(el[0], depth + 1, maxDepth);
+                    return $"[{first} x {len}]";
+                }
 
             case JsonValueKind.String:
-            {
-                var s = el.GetString() ?? "";
-                return s.Length > 64 ? $"string ({s.Length} chars)" : "string";
-            }
+                {
+                    var s = el.GetString() ?? "";
+                    return s.Length > 64 ? $"string ({s.Length} chars)" : "string";
+                }
 
             case JsonValueKind.Number:
                 return "number";
@@ -94,7 +94,8 @@ public static class JsonPathSelector
     {
         JsonValueKind.Object => "{...}",
         JsonValueKind.Array => $"[{el.GetArrayLength()} items]",
-        JsonValueKind.String => (el.GetString()?.Length ?? 0) > 64 ? $"string ({el.GetString()!.Length} chars)" : "string",
+        JsonValueKind.String => (el.GetString()?.Length ?? 0) > 64 ? $"string ({el.GetString()!.Length} chars)"
+            : "string",
         JsonValueKind.Number => "number",
         JsonValueKind.True or JsonValueKind.False => "boolean",
         JsonValueKind.Null or JsonValueKind.Undefined => "null",
@@ -104,7 +105,9 @@ public static class JsonPathSelector
     public static string SelectPath(ExecutionOutcome outcome, IReadOnlyList<LogEntry> entries, string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw CodemodeException.UsageError("Selection path cannot be empty.", "Specify a path like 'result.rows.0.id', 'logs', 'calls', 'stats.toolCalls', or 'code'.");
+            throw CodemodeException.UsageError(
+                "Selection path cannot be empty.",
+                "Specify a path like 'result.rows.0.id', 'logs', 'calls', 'stats.toolCalls', or 'code'.");
 
         var segments = ParseSegments(path);
         if (segments.Count == 0)
@@ -184,7 +187,8 @@ public static class JsonPathSelector
                 if (cur.ValueKind == JsonValueKind.Array && int.TryParse(seg, out var index))
                 {
                     if (index < 0 || index >= cur.GetArrayLength())
-                        throw CodemodeException.UsageError($"Array index {index} out of bounds in '{fullPath}' (length {cur.GetArrayLength()}).");
+                        throw CodemodeException.UsageError(
+                            $"Array index {index} out of bounds in '{fullPath}' (length {cur.GetArrayLength()}).");
                     cur = cur[index];
                     continue;
                 }
@@ -215,14 +219,16 @@ public static class JsonPathSelector
                     throw CodemodeException.UsageError($"Property '{seg}' not found while resolving '{fullPath}'.");
                 }
 
-                throw CodemodeException.UsageError($"Cannot traverse segment '{seg}' on JSON {cur.ValueKind} in '{fullPath}'.");
+                throw CodemodeException.UsageError(
+                    $"Cannot traverse segment '{seg}' on JSON {cur.ValueKind} in '{fullPath}'.");
             }
 
             return cur.GetRawText();
         }
         catch (JsonException ex)
         {
-            throw CodemodeException.UsageError($"Selected value is not valid JSON while resolving '{fullPath}': {ex.Message}");
+            throw CodemodeException.UsageError(
+                $"Selected value is not valid JSON while resolving '{fullPath}': {ex.Message}");
         }
     }
 

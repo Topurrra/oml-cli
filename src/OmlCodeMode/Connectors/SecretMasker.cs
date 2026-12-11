@@ -39,7 +39,8 @@ internal sealed class SecretMasker
     public string MaskJson(JsonElement element)
     {
         using var ms = new MemoryStream();
-        using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { MaxDepth = 2 * McpStdioConnector.MaxMessageDepth }))
+        using (var w =
+            new Utf8JsonWriter(ms, new JsonWriterOptions { MaxDepth = 2 * McpStdioConnector.MaxMessageDepth }))
         {
             WriteMasked(element, w);
         }

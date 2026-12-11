@@ -11,13 +11,15 @@ internal static class McpReply
         text = "";
         if (result.ValueKind != JsonValueKind.Object) return false;
         if (result.TryGetProperty("isError", out var isErr) && isErr.ValueKind == JsonValueKind.True) return false;
-        if (result.TryGetProperty("structuredContent", out _)) return false; // never drop the structured data for its text echo
+        if (result.TryGetProperty("structuredContent", out _))
+            return false; // never drop the structured data for its text echo
         if (!result.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array ||
             content.GetArrayLength() != 1) return false;
 
         var item = content[0];
         if (item.ValueKind != JsonValueKind.Object) return false;
-        if (item.TryGetProperty("type", out var type) && !(type.ValueKind == JsonValueKind.String && type.GetString() == "text"))
+        if (item.TryGetProperty("type", out var type)
+            && !(type.ValueKind == JsonValueKind.String && type.GetString() == "text"))
             return false;
         if (!item.TryGetProperty("text", out var t) || t.ValueKind != JsonValueKind.String) return false;
         text = t.GetString()!;
@@ -29,7 +31,8 @@ internal static class McpReply
     {
         try
         {
-            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = McpStdioConnector.MaxMessageDepth });
+            using var doc =
+                JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = McpStdioConnector.MaxMessageDepth });
             return masker.Any ? masker.MaskJson(doc.RootElement) : doc.RootElement.GetRawText();
         }
         catch (JsonException)
@@ -59,12 +62,16 @@ internal static class McpReply
                 var isText = item.ValueKind == JsonValueKind.Object &&
                              item.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String &&
                              type.GetString() == "text";
-                if (isText) texts.Add(item.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "");
+                if (isText)
+                    texts.Add(
+                        item.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()!
+                            : "");
                 else others.Add(item);
             }
         }
 
-        if (others.Count == 0 && texts.Count == 1) return parseText ? TextAsJson(texts[0], masker) : QuoteJson(masker.Apply(texts[0]));
+        if (others.Count == 0 && texts.Count == 1)
+            return parseText ? TextAsJson(texts[0], masker) : QuoteJson(masker.Apply(texts[0]));
         if (others.Count == 0 && texts.Count == 0) return "null";
 
         using var ms = new MemoryStream();
@@ -90,7 +97,9 @@ internal static class McpReply
                     WriteCopy(w, "mimeType", o);
                     var chars = 0;
                     if (o.ValueKind == JsonValueKind.Object && o.TryGetProperty("data", out var data))
-                        chars = data.ValueKind == JsonValueKind.String ? data.GetString()!.Length : data.GetRawText().Length;
+                        chars =
+                            data.ValueKind == JsonValueKind.String ? data.GetString()!.Length
+                            : data.GetRawText().Length;
                     w.WriteNumber("chars", chars);
                     w.WriteEndObject();
                 }
@@ -104,14 +113,16 @@ internal static class McpReply
 
         void WriteCopy(Utf8JsonWriter wr, string name, JsonElement obj)
         {
-            if (obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String)
+            if (obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(name, out var v)
+                && v.ValueKind == JsonValueKind.String)
                 wr.WriteString(name, masker.Apply(v.GetString()!));
             else
                 wr.WriteNull(name);
         }
     }
 
-    /// <summary>True when an isError result's only content is one JSON object text with <c>exit</c> and <c>output</c>.</summary>
+    /// <summary>True when an isError result's only content is one JSON object text with <c>exit</c> and
+    /// <c>output</c>.</summary>
     public static bool IsEnvelopeError(JsonElement result, out string text)
     {
         text = "";
@@ -121,7 +132,8 @@ internal static class McpReply
         foreach (var item in content.EnumerateArray())
         {
             var isText = item.ValueKind == JsonValueKind.Object &&
-                         item.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "text";
+                         item.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String
+                             && type.GetString() == "text";
             if (!isText) continue;
             if (only is not null) return false;
             only = item.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
@@ -130,9 +142,11 @@ internal static class McpReply
         if (only is null) return false;
         try
         {
-            using var doc = JsonDocument.Parse(only, new JsonDocumentOptions { MaxDepth = McpStdioConnector.MaxMessageDepth });
+            using var doc =
+                JsonDocument.Parse(only, new JsonDocumentOptions { MaxDepth = McpStdioConnector.MaxMessageDepth });
             if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("exit", out _) || !doc.RootElement.TryGetProperty("output", out _)) return false;
+                !doc.RootElement.TryGetProperty("exit", out _) || !doc.RootElement.TryGetProperty("output", out _))
+                return false;
         }
         catch (JsonException)
         {

@@ -11,15 +11,15 @@ namespace OmlCodeMode.Sandbox;
 /// <summary>
 /// Windows guest confinement (phase C1).
 /// <list type="bullet">
-/// <item><b>appcontainer</b>: Job Object + AppContainer (lowbox) token with zero capabilities (no network, no user files). The
-/// container SID is derived from a fixed name and the lowbox token is built directly, so no AppContainer profile is created and
-/// nothing is written to the registry. The SID gets read+execute on the owned Python home only, and modify on a per-guest scratch
-/// folder that also holds a copy of the runner script.</item>
-/// <item><b>job</b>: Job Object + low-integrity restricted token (no privileges). Cannot write user files; reads and network stay open.</item>
-/// </list>
-/// Both: clean environment block, python -I -B, active process limit 1 plus the child-process-restricted policy, memory cap,
-/// all UI restrictions, optional CPU cap, kill on job close, no console. The guest starts suspended, joins the job, then resumes.
-/// </summary>
+/// <item><b>appcontainer</b>: Job Object + AppContainer (lowbox) token with zero capabilities (no network, no user
+/// files). The container SID is derived from a fixed name and the lowbox token is built directly, so no AppContainer
+/// profile is created and nothing is written to the registry. The SID gets read+execute on the owned Python home only,
+/// and modify on a per-guest scratch folder that also holds a copy of the runner script.</item>
+/// <item><b>job</b>: Job Object + low-integrity restricted token (no privileges). Cannot write user files; reads and
+/// network stay open.</item> </list>
+/// Both: clean environment block, python -I -B, active process limit 1 plus the child-process-restricted policy, memory
+/// cap, all UI restrictions, optional CPU cap, kill on job close, no console. The guest starts suspended, joins the
+/// job, then resumes. </summary>
 [SupportedOSPlatform("windows")]
 internal static partial class WindowsGuestIsolation
 {
@@ -35,9 +35,11 @@ internal static partial class WindowsGuestIsolation
 
     // ---------------------------------------------------------------- plan
 
-    internal static GuestPlan ResolvePlan(string executable, string[] arguments, GuestIsolationOptions options, string mode)
+    internal static GuestPlan ResolvePlan(
+        string executable, string[] arguments, GuestIsolationOptions options, string mode)
     {
-        string? configured = string.IsNullOrWhiteSpace(options.PythonHome) ? null : Path.GetFullPath(options.PythonHome);
+        string? configured =
+            string.IsNullOrWhiteSpace(options.PythonHome) ? null : Path.GetFullPath(options.PythonHome);
         // config pythonHome, then <exe dir>\python, then the setup-python folder
         var home = PythonSetup.FindHome(configured);
         var homeOk = home is not null;
@@ -112,7 +114,8 @@ internal static partial class WindowsGuestIsolation
             // -I ignores PYTHONUTF8, so UTF-8 mode is asked for on the command line.
             var args = new List<string> { "-I", "-B", "-X", "utf8" };
             args.AddRange(rest);
-            return new GuestPlan(level, Path.Combine(home!, "python.exe"), args.ToArray(), 4 + runnerIdx, home, memBytes, cpu, sid);
+            return new GuestPlan(
+                level, Path.Combine(home!, "python.exe"), args.ToArray(), 4 + runnerIdx, home, memBytes, cpu, sid);
         }
 
         var exe = isLauncher ? ResolvePyLauncherTarget(executable, versionFlag) : ResolveOnPath(executable);
@@ -135,7 +138,8 @@ internal static partial class WindowsGuestIsolation
         return n is "py" or "python" or "python3" or "pythonw" || n.StartsWith("python3.", StringComparison.Ordinal);
     }
 
-    /// <summary>The py launcher starts python.exe as a child, which the one-process job limit forbids: run the target directly.</summary>
+    /// <summary>The py launcher starts python.exe as a child, which the one-process job limit forbids: run the target
+    /// directly.</summary>
     private static string ResolvePyLauncherTarget(string launcher, string? versionFlag)
     {
         var want = versionFlag?.TrimStart('-');
@@ -170,7 +174,9 @@ internal static partial class WindowsGuestIsolation
                 var outText = p.StandardOutput.ReadToEnd();
                 if (p.WaitForExit(15_000) && p.ExitCode == 0 && File.Exists(outText.Trim()))
                     return outText.Trim();
-                try { p.Kill(); } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // the probe may be gone
+                try { p.Kill(); }
+                catch (Exception ex) when (ex is InvalidOperationException
+                    or Win32Exception) { } // the probe may be gone
             }
         }
         catch (Exception) { } // any probe failure becomes the config error below
@@ -180,7 +186,8 @@ internal static partial class WindowsGuestIsolation
             "Set sandbox.executable to the full path of python.exe.");
     }
 
-    /// <summary>PEP 514 lookup (read-only), the same registry the py launcher reads. Plain Win32 to keep the AOT binary small.</summary>
+    /// <summary>PEP 514 lookup (read-only), the same registry the py launcher reads. Plain Win32 to keep the AOT binary
+    /// small.</summary>
     private static unsafe string? FindRegisteredPython(string? want)
     {
         (nint Root, uint View)[] roots =
@@ -204,10 +211,13 @@ internal static partial class WindowsGuestIsolation
                     uint len = 256;
                     if (RegEnumKeyExW(core, i, name, &len, 0, 0, 0, 0) != 0) break;
                     var tag = new string(name, 0, (int)len);
-                    if (!Version.TryParse(tag.Contains('.') ? tag : tag + ".0", out var v)) continue; // skips 3.13-32, 3.14t, ...
-                    if (want is not null && !(tag == want || tag.StartsWith(want + ".", StringComparison.Ordinal))) continue;
+                    if (!Version.TryParse(tag.Contains('.') ? tag : tag + ".0", out var v))
+                        continue; // skips 3.13-32, 3.14t, ...
+                    if (want is not null && !(tag == want || tag.StartsWith(want + ".", StringComparison.Ordinal)))
+                        continue;
                     var exe = RegString(core, tag + @"\InstallPath", "ExecutablePath");
-                    if (exe is null && RegString(core, tag + @"\InstallPath", null) is { } dir) exe = Path.Combine(dir, "python.exe");
+                    if (exe is null && RegString(core, tag + @"\InstallPath", null) is { } dir)
+                        exe = Path.Combine(dir, "python.exe");
                     if (exe is null || !File.Exists(exe)) continue;
                     if (bestVersion is null || v > bestVersion)
                     {
@@ -242,11 +252,13 @@ internal static partial class WindowsGuestIsolation
         if (Path.IsPathRooted(exe))
         {
             if (File.Exists(exe)) return exe;
-            throw CodemodeException.ConfigError($"Sandbox executable '{exe}' not found.", "Fix sandbox.executable in codemode.json.");
+            throw CodemodeException.ConfigError(
+                $"Sandbox executable '{exe}' not found.", "Fix sandbox.executable in codemode.json.");
         }
 
         string[] names = Path.HasExtension(exe) ? [exe] : [exe + ".exe", exe];
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             // The WindowsApps python.exe is the Microsoft Store installer stub, never a real interpreter.
             if (dir.Contains(@"\WindowsApps", StringComparison.OrdinalIgnoreCase)) continue;
@@ -339,7 +351,8 @@ internal static partial class WindowsGuestIsolation
     /// <summary>The container SID (derived from the fixed name; nothing is registered).</summary>
     internal static string ContainerSidString() => EnsureContainerSid();
 
-    /// <summary>Adds the inheritable read+execute ACE for the container SID on <paramref name="dir"/> (no-op when already there).</summary>
+    /// <summary>Adds the inheritable read+execute ACE for the container SID on <paramref name="dir"/> (no-op when
+    /// already there).</summary>
     internal static void GrantRead(string dir)
     {
         EnsureContainerSid();
@@ -364,9 +377,9 @@ internal static partial class WindowsGuestIsolation
     }
 
     /// <summary>
-    /// Removes every explicit ACE of the container SID from <paramref name="dir"/> (the SID is ours alone, so these are exactly the
-    /// ACEs we added) and lets Windows drop the inherited copies on the children. Returns false when there was nothing to remove.
-    /// </summary>
+    /// Removes every explicit ACE of the container SID from <paramref name="dir"/> (the SID is ours alone, so these are
+    /// exactly the ACEs we added) and lets Windows drop the inherited copies on the children. Returns false when there
+    /// was nothing to remove. </summary>
     internal static unsafe bool RevokeAccess(string dir)
     {
         EnsureContainerSid();
@@ -478,7 +491,9 @@ internal static partial class WindowsGuestIsolation
                 var runnerCopy = Path.Combine(scratch, Path.GetFileName(args[plan.RunnerIndex]));
                 File.Copy(args[plan.RunnerIndex], runnerCopy);
                 // The runner reads its sibling sandbox_runner_lib.py on first use of a feature that lives there.
-                var libSource = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[plan.RunnerIndex]))!, "sandbox_runner_lib.py");
+                var libSource =
+                    Path.Combine(
+                        Path.GetDirectoryName(Path.GetFullPath(args[plan.RunnerIndex]))!, "sandbox_runner_lib.py");
                 if (File.Exists(libSource)) File.Copy(libSource, Path.Combine(scratch, "sandbox_runner_lib.py"));
                 args[plan.RunnerIndex] = runnerCopy;
             }
@@ -496,7 +511,8 @@ internal static partial class WindowsGuestIsolation
         }
     }
 
-    /// <summary>Deletes a guest's scratch folder, retrying briefly: the guest may still hold it open just after exit.</summary>
+    /// <summary>Deletes a guest's scratch folder, retrying briefly: the guest may still hold it open just after
+    /// exit.</summary>
     internal static void TryDeleteDir(string dir)
     {
         for (var i = 0; i < 5; i++)
@@ -594,15 +610,18 @@ internal static partial class WindowsGuestIsolation
         {
             var ext = default(JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
             ext.BasicLimitInformation.LimitFlags =
-                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION |
+                JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+                    | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION |
                 (plan.MemoryLimitBytes > 0 ? JOB_OBJECT_LIMIT_PROCESS_MEMORY : 0);
             ext.BasicLimitInformation.ActiveProcessLimit = 1;
             ext.ProcessMemoryLimit = (nuint)plan.MemoryLimitBytes;
-            if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &ext, (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == 0)
+            if (SetInformationJobObject(
+                job, JobObjectExtendedLimitInformation, &ext, (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
             var ui = new JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass = JOB_OBJECT_UILIMIT_ALL };
-            if (SetInformationJobObject(job, JobObjectBasicUIRestrictions, &ui, (uint)sizeof(JOBOBJECT_BASIC_UI_RESTRICTIONS)) == 0)
+            if (SetInformationJobObject(
+                job, JobObjectBasicUIRestrictions, &ui, (uint)sizeof(JOBOBJECT_BASIC_UI_RESTRICTIONS)) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
             if (plan.CpuRatePercent > 0)
@@ -612,7 +631,11 @@ internal static partial class WindowsGuestIsolation
                     ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
                     CpuRate = (uint)(plan.CpuRatePercent * 100),
                 };
-                if (SetInformationJobObject(job, JobObjectCpuRateControlInformation, &cpu, (uint)sizeof(JOBOBJECT_CPU_RATE_CONTROL_INFORMATION)) == 0)
+                if (SetInformationJobObject(
+                    job,
+                    JobObjectCpuRateControlInformation,
+                    &cpu,
+                    (uint)sizeof(JOBOBJECT_CPU_RATE_CONTROL_INFORMATION)) == 0)
                     throw new Win32Exception(Marshal.GetLastPInvokeError());
             }
 
@@ -626,17 +649,18 @@ internal static partial class WindowsGuestIsolation
     }
 
     /// <summary>
-    /// A plain job object with only KILL_ON_JOB_CLOSE (no other limit, so the isolation level "off" stays unconfined) holding the
-    /// process; closing the handle kills the process and every descendant, also after the process itself has exited.
-    /// Returns 0 when the job cannot be made or the process cannot be assigned (the caller falls back to a tree kill).
-    /// </summary>
+    /// A plain job object with only KILL_ON_JOB_CLOSE (no other limit, so the isolation level "off" stays unconfined)
+    /// holding the process; closing the handle kills the process and every descendant, also after the process itself
+    /// has exited. Returns 0 when the job cannot be made or the process cannot be assigned (the caller falls back to a
+    /// tree kill). </summary>
     internal static unsafe nint CreateKillOnCloseJob(nint hProcess)
     {
         var job = CreateJobObjectW(0, null);
         if (job == 0) return 0;
         var ext = default(JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
         ext.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &ext, (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == 0
+        if (SetInformationJobObject(
+            job, JobObjectExtendedLimitInformation, &ext, (uint)sizeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION)) == 0
             || AssignProcessToJobObject(job, hProcess) == 0)
         {
             CloseHandle(job);
@@ -652,15 +676,22 @@ internal static partial class WindowsGuestIsolation
         nint self = 0, restricted = 0, lowSid = 0;
         try
         {
-            if (OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT, &self) == 0)
+            if (OpenProcessToken(
+                GetCurrentProcess(),
+                TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_ADJUST_DEFAULT,
+                &self) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             if (CreateRestrictedToken(self, DISABLE_MAX_PRIVILEGE, 0, 0, 0, 0, 0, 0, &restricted) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             if (ConvertStringSidToSidW("S-1-16-4096", &lowSid) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
-            var tml = new TOKEN_MANDATORY_LABEL { Label = new SID_AND_ATTRIBUTES { Sid = lowSid, Attributes = SE_GROUP_INTEGRITY } };
-            if (SetTokenInformation(restricted, TokenIntegrityLevel, &tml, (uint)sizeof(TOKEN_MANDATORY_LABEL) + GetLengthSid(lowSid)) == 0)
+            var tml = new TOKEN_MANDATORY_LABEL
+            {
+                Label = new SID_AND_ATTRIBUTES { Sid = lowSid, Attributes = SE_GROUP_INTEGRITY }
+            };
+            if (SetTokenInformation(
+                restricted, TokenIntegrityLevel, &tml, (uint)sizeof(TOKEN_MANDATORY_LABEL) + GetLengthSid(lowSid)) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
             var result = restricted;
@@ -677,9 +708,9 @@ internal static partial class WindowsGuestIsolation
 
     /// <summary>
     /// AppContainer (lowbox) token with zero capabilities, made from our own token. CreateProcess with
-    /// PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES fails with ERROR_FILE_NOT_FOUND unless an AppContainer profile is registered
-    /// (CreateAppContainerProfile writes to HKCU); building the lowbox token directly, as Chromium's sandbox does, needs no profile.
-    /// Caller closes it.
+    /// PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES fails with ERROR_FILE_NOT_FOUND unless an AppContainer profile is
+    /// registered (CreateAppContainerProfile writes to HKCU); building the lowbox token directly, as Chromium's sandbox
+    /// does, needs no profile. Caller closes it.
     /// </summary>
     internal static unsafe nint CreateAppContainerToken()
     {
@@ -787,10 +818,12 @@ internal static partial class WindowsGuestIsolation
     }
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static unsafe partial uint GetNamedSecurityInfoW(string name, int objectType, uint securityInfo, nint* owner, nint* group, nint* dacl, nint* sacl, nint* sd);
+    private static unsafe partial uint GetNamedSecurityInfoW(
+        string name, int objectType, uint securityInfo, nint* owner, nint* group, nint* dacl, nint* sacl, nint* sd);
 
     [LibraryImport("advapi32.dll")]
-    private static unsafe partial uint SetEntriesInAclW(uint count, EXPLICIT_ACCESS_W* entries, nint oldAcl, nint* newAcl);
+    private static unsafe partial uint SetEntriesInAclW(
+        uint count, EXPLICIT_ACCESS_W* entries, nint oldAcl, nint* newAcl);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     private static unsafe partial int GetAclInformation(nint acl, void* info, uint length, int infoClass);
@@ -805,20 +838,30 @@ internal static partial class WindowsGuestIsolation
     private static unsafe partial int RegOpenKeyExW(nint key, string subKey, uint options, uint desired, nint* result);
 
     [LibraryImport("advapi32.dll")]
-    private static unsafe partial int RegEnumKeyExW(nint key, uint index, char* name, uint* nameLength, nint reserved, nint cls, nint clsLength, nint lastWrite);
+    private static unsafe partial int RegEnumKeyExW(
+        nint key, uint index, char* name, uint* nameLength, nint reserved, nint cls, nint clsLength, nint lastWrite);
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static unsafe partial int RegGetValueW(nint key, string? subKey, string? value, uint flags, nint type, void* data, uint* dataLength);
+    private static unsafe partial int RegGetValueW(
+        nint key, string? subKey, string? value, uint flags, nint type, void* data, uint* dataLength);
 
     [LibraryImport("advapi32.dll")]
     private static partial int RegCloseKey(nint key);
 
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     internal static unsafe partial nint CreateNamedPipeW(
-        string name, uint openMode, uint pipeMode, uint maxInstances, uint outBufferSize, uint inBufferSize, uint defaultTimeout, SECURITY_ATTRIBUTES* sa);
+        string name,
+            uint openMode,
+            uint pipeMode,
+            uint maxInstances,
+            uint outBufferSize,
+            uint inBufferSize,
+            uint defaultTimeout,
+            SECURITY_ATTRIBUTES* sa);
 
     [LibraryImport("kernel32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    internal static partial nint CreateFileW(string name, uint access, uint share, nint sa, uint disposition, uint flags, nint template);
+    internal static partial nint CreateFileW(
+        string name, uint access, uint share, nint sa, uint disposition, uint flags, nint template);
 
     /// <summary>Owner-only security descriptor for the guest pipes. Caller LocalFrees it.</summary>
     internal static unsafe nint OwnerOnlySecurityDescriptor()
@@ -850,8 +893,8 @@ internal static partial class WindowsGuestIsolation
     internal const uint CREATE_SUSPENDED = 0x00000004;
     internal const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
     internal const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
-    // DETACHED_PROCESS, not CREATE_NO_WINDOW: a console would need a conhost.exe child, which the one-process job limit kills
-    // (the guest then dies with 0xC0000142). No console also means no window can ever appear.
+    // DETACHED_PROCESS, not CREATE_NO_WINDOW: a console would need a conhost.exe child, which the one-process job limit
+    // kills (the guest then dies with 0xC0000142). No console also means no window can ever appear.
     internal const uint DETACHED_PROCESS = 0x00000008;
     internal const uint STARTF_USESTDHANDLES = 0x00000100;
     internal const int PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002;
@@ -865,7 +908,8 @@ internal static partial class WindowsGuestIsolation
     private const uint JOB_OBJECT_LIMIT_PROCESS_MEMORY = 0x00000100;
     private const uint JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION = 0x00000400;
     private const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x00002000;
-    private const uint JOB_OBJECT_UILIMIT_ALL = 0x000000FF; // handles, clipboard r/w, system parameters, display settings, global atoms, desktop, exit windows
+    private const uint JOB_OBJECT_UILIMIT_ALL = 0x000000FF; // handles, clipboard r/w, system parameters,
+    // display settings, global atoms, desktop, exit windows
     private const uint JOB_OBJECT_CPU_RATE_CONTROL_ENABLE = 0x1;
     private const uint JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP = 0x4;
 
@@ -923,7 +967,8 @@ internal static partial class WindowsGuestIsolation
     [StructLayout(LayoutKind.Sequential)]
     internal struct IO_COUNTERS
     {
-        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount, ReadTransferCount, WriteTransferCount, OtherTransferCount;
+        public ulong ReadOperationCount, WriteOperationCount, OtherOperationCount,
+            ReadTransferCount, WriteTransferCount, OtherTransferCount;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -970,7 +1015,8 @@ internal static partial class WindowsGuestIsolation
     private static unsafe partial int SetInformationJobObject(nint hJob, int infoClass, void* info, uint length);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    internal static unsafe partial int QueryInformationJobObject(nint hJob, int infoClass, void* info, uint length, uint* returnLength);
+    internal static unsafe partial int QueryInformationJobObject(
+        nint hJob, int infoClass, void* info, uint length, uint* returnLength);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial int AssignProcessToJobObject(nint hJob, nint hProcess);
@@ -985,15 +1031,25 @@ internal static partial class WindowsGuestIsolation
     internal static unsafe partial int InitializeProcThreadAttributeList(nint list, int count, int flags, nint* size);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
-    internal static unsafe partial int UpdateProcThreadAttribute(nint list, uint flags, nint attribute, void* value, nint size, nint previous, nint returnSize);
+    internal static unsafe partial int UpdateProcThreadAttribute(
+        nint list, uint flags, nint attribute, void* value, nint size, nint previous, nint returnSize);
 
     [LibraryImport("kernel32.dll")]
     internal static partial void DeleteProcThreadAttributeList(nint list);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     internal static unsafe partial int CreateProcessAsUserW(
-        nint token, char* applicationName, char* commandLine, nint processAttributes, nint threadAttributes, int inheritHandles,
-        uint creationFlags, char* environment, char* currentDirectory, STARTUPINFOEXW* startupInfo, PROCESS_INFORMATION* processInformation);
+        nint token,
+            char* applicationName,
+            char* commandLine,
+            nint processAttributes,
+            nint threadAttributes,
+            int inheritHandles,
+        uint creationFlags,
+            char* environment,
+            char* currentDirectory,
+            STARTUPINFOEXW* startupInfo,
+            PROCESS_INFORMATION* processInformation);
 
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial uint ResumeThread(nint hThread);
@@ -1021,7 +1077,12 @@ internal static partial class WindowsGuestIsolation
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     private static unsafe partial int CreateRestrictedToken(
-        nint existing, uint flags, uint disableSidCount, nint sidsToDisable, uint deletePrivilegeCount, nint privilegesToDelete,
+        nint existing,
+            uint flags,
+            uint disableSidCount,
+            nint sidsToDisable,
+            uint deletePrivilegeCount,
+            nint privilegesToDelete,
         uint restrictedSidCount, nint sidsToRestrict, nint* newToken);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
@@ -1040,16 +1101,19 @@ internal static partial class WindowsGuestIsolation
     private static unsafe partial int DeriveAppContainerSidFromAppContainerName(string name, nint* sid);
 
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
-    private static unsafe partial int ConvertStringSecurityDescriptorToSecurityDescriptorW(string sddl, uint revision, nint* sd, nint size);
+    private static unsafe partial int ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        string sddl, uint revision, nint* sd, nint size);
 
     [LibraryImport("advapi32.dll", SetLastError = true)]
     private static unsafe partial int GetSecurityDescriptorSacl(nint sd, int* present, nint* sacl, int* defaulted);
 
     [LibraryImport("advapi32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    private static partial uint SetNamedSecurityInfoW(string name, int objectType, uint securityInfo, nint owner, nint group, nint dacl, nint sacl);
+    private static partial uint SetNamedSecurityInfoW(
+        string name, int objectType, uint securityInfo, nint owner, nint group, nint dacl, nint sacl);
 }
 
-/// <summary>A guest started by <see cref="WindowsGuestIsolation"/>: suspended, put in its job, resumed. Disposing kills the job.</summary>
+/// <summary>A guest started by <see cref="WindowsGuestIsolation"/>: suspended, put in its job, resumed. Disposing kills
+/// the job.</summary>
 [SupportedOSPlatform("windows")]
 internal sealed class WindowsGuestProcess : IGuestProcess
 {
@@ -1088,7 +1152,13 @@ internal sealed class WindowsGuestProcess : IGuestProcess
         _input = new StreamWriter(stdin, new UTF8Encoding(false), 4096);
         _output = new StreamReader(stdout, new UTF8Encoding(false), false, 4096);
         _waitHandle = new ProcessHandleWait(process);
-        _exitWait = ThreadPool.RegisterWaitForSingleObject(_waitHandle, static (s, _) => ((TaskCompletionSource)s!).TrySetResult(), _exited, Timeout.Infinite, executeOnlyOnce: true);
+        _exitWait =
+            ThreadPool.RegisterWaitForSingleObject(
+                _waitHandle,
+                static (s, _) => ((TaskCompletionSource)s!).TrySetResult(),
+                _exited,
+                Timeout.Infinite,
+                executeOnlyOnce: true);
         _stderrPump = Task.Run(PumpStderrAsync);
     }
 
@@ -1103,7 +1173,8 @@ internal sealed class WindowsGuestProcess : IGuestProcess
             unsafe
             {
                 uint code;
-                if (WindowsGuestIsolation.GetExitCodeProcess(_process, &code) == 0 || code == 259 /* STILL_ACTIVE */) return null;
+                if (WindowsGuestIsolation.GetExitCodeProcess(_process, &code) == 0
+                    || code == 259 /* STILL_ACTIVE */) return null;
                 return unchecked((int)code);
             }
         }
@@ -1118,7 +1189,10 @@ internal sealed class WindowsGuestProcess : IGuestProcess
             {
                 var ext = default(WindowsGuestIsolation.JOBOBJECT_EXTENDED_LIMIT_INFORMATION);
                 uint ret;
-                if (WindowsGuestIsolation.QueryInformationJobObject(_job, WindowsGuestIsolation.JobObjectExtendedLimitInformation, &ext,
+                if (WindowsGuestIsolation.QueryInformationJobObject(
+                    _job,
+                    WindowsGuestIsolation.JobObjectExtendedLimitInformation,
+                    &ext,
                         (uint)sizeof(WindowsGuestIsolation.JOBOBJECT_EXTENDED_LIMIT_INFORMATION), &ret) == 0)
                     return false;
                 // Allocation failures happen just below the cap; within 2 MB counts as hitting it.
@@ -1146,7 +1220,8 @@ internal sealed class WindowsGuestProcess : IGuestProcess
 
             job = WindowsGuestIsolation.CreateJob(plan);
             var (process, pid) = Launch(plan, args, scratch, job, cIn, cOut, cErr);
-            return new WindowsGuestProcess(plan.Level, process, pid, job, scratch, plan.MemoryLimitBytes, sIn, sOut, sErr);
+            return new WindowsGuestProcess(
+                plan.Level, process, pid, job, scratch, plan.MemoryLimitBytes, sIn, sOut, sErr);
         }
         catch
         {
@@ -1165,7 +1240,8 @@ internal sealed class WindowsGuestProcess : IGuestProcess
         }
     }
 
-    /// <summary>One-instance, local-only, owner-only named pipe: overlapped server end for the host, synchronous client end for the guest.</summary>
+    /// <summary>One-instance, local-only, owner-only named pipe: overlapped server end for the host, synchronous client
+    /// end for the guest.</summary>
     private static unsafe (FileStream Server, nint Client) CreatePipe(string path, bool serverWrites)
     {
         var sd = WindowsGuestIsolation.OwnerOnlySecurityDescriptor();
@@ -1179,7 +1255,8 @@ internal sealed class WindowsGuestProcess : IGuestProcess
             };
             server = WindowsGuestIsolation.CreateNamedPipeW(
                 path,
-                (serverWrites ? WindowsGuestIsolation.PIPE_ACCESS_OUTBOUND : WindowsGuestIsolation.PIPE_ACCESS_INBOUND) |
+                (serverWrites ? WindowsGuestIsolation.PIPE_ACCESS_OUTBOUND : WindowsGuestIsolation.PIPE_ACCESS_INBOUND)
+                    |
                 WindowsGuestIsolation.FILE_FLAG_OVERLAPPED | WindowsGuestIsolation.FILE_FLAG_FIRST_PIPE_INSTANCE,
                 WindowsGuestIsolation.PIPE_REJECT_REMOTE_CLIENTS,
                 1, 65536, 65536, 0, &sa);
@@ -1197,7 +1274,9 @@ internal sealed class WindowsGuestProcess : IGuestProcess
                 path, serverWrites ? WindowsGuestIsolation.GENERIC_READ : WindowsGuestIsolation.GENERIC_WRITE,
                 0, 0, WindowsGuestIsolation.OPEN_EXISTING, 0, 0);
             if (client == -1) throw new Win32Exception(Marshal.GetLastPInvokeError());
-            return (new FileStream(serverHandle, serverWrites ? FileAccess.Write : FileAccess.Read, 0, isAsync: true), client);
+            return (
+                new FileStream(serverHandle, serverWrites ? FileAccess.Write : FileAccess.Read, 0, isAsync: true),
+                client);
         }
         catch
         {
@@ -1206,11 +1285,14 @@ internal sealed class WindowsGuestProcess : IGuestProcess
         }
     }
 
-    private static unsafe (nint Process, int Pid) Launch(GuestPlan plan, string[] args, string scratch, nint job, nint hIn, nint hOut, nint hErr)
+    private static unsafe (nint Process, int Pid) Launch(
+        GuestPlan plan, string[] args, string scratch, nint job, nint hIn, nint hOut, nint hErr)
     {
         const uint HANDLE_FLAG_INHERIT = 1;
         var appContainer = plan.Level == GuestIsolationLevel.AppContainer;
-        var token = appContainer ? WindowsGuestIsolation.CreateAppContainerToken() : WindowsGuestIsolation.CreateLowIntegrityToken();
+        var token =
+            appContainer ? WindowsGuestIsolation.CreateAppContainerToken()
+            : WindowsGuestIsolation.CreateLowIntegrityToken();
         const int attrCount = 2;
         nint attrSize = 0;
         WindowsGuestIsolation.InitializeProcThreadAttributeList(0, attrCount, 0, &attrSize);
@@ -1226,11 +1308,25 @@ internal sealed class WindowsGuestProcess : IGuestProcess
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
             attrInit = true;
 
-            if (WindowsGuestIsolation.UpdateProcThreadAttribute(attrList, 0, WindowsGuestIsolation.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handles, 3 * sizeof(nint), 0, 0) == 0)
+            if (WindowsGuestIsolation.UpdateProcThreadAttribute(
+                attrList,
+                0,
+                WindowsGuestIsolation.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                handles,
+                3 * sizeof(nint),
+                0,
+                0) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
             var childPolicy = WindowsGuestIsolation.PROCESS_CREATION_CHILD_PROCESS_RESTRICTED;
-            if (WindowsGuestIsolation.UpdateProcThreadAttribute(attrList, 0, WindowsGuestIsolation.PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY, &childPolicy, sizeof(uint), 0, 0) == 0)
+            if (WindowsGuestIsolation.UpdateProcThreadAttribute(
+                attrList,
+                0,
+                WindowsGuestIsolation.PROC_THREAD_ATTRIBUTE_CHILD_PROCESS_POLICY,
+                &childPolicy,
+                sizeof(uint),
+                0,
+                0) == 0)
                 throw new Win32Exception(Marshal.GetLastPInvokeError());
 
             var si = default(WindowsGuestIsolation.STARTUPINFOEXW);
@@ -1243,12 +1339,16 @@ internal sealed class WindowsGuestProcess : IGuestProcess
 
             var cmd = (WindowsGuestIsolation.BuildCommandLine(plan.Executable, args) + "\0").ToCharArray();
             var env = WindowsGuestIsolation.BuildEnvironmentBlock(scratch, Path.GetDirectoryName(plan.Executable)!);
-            const uint flags = WindowsGuestIsolation.CREATE_SUSPENDED | WindowsGuestIsolation.CREATE_UNICODE_ENVIRONMENT |
-                               WindowsGuestIsolation.EXTENDED_STARTUPINFO_PRESENT | WindowsGuestIsolation.DETACHED_PROCESS;
+            const uint flags =
+                WindowsGuestIsolation.CREATE_SUSPENDED | WindowsGuestIsolation.CREATE_UNICODE_ENVIRONMENT |
+                               WindowsGuestIsolation.EXTENDED_STARTUPINFO_PRESENT
+                                   | WindowsGuestIsolation.DETACHED_PROCESS;
             var pi = default(WindowsGuestIsolation.PROCESS_INFORMATION);
 
-            // Child ends are inheritable only for the moment of CreateProcess; the handle list limits the child to exactly these three.
-            for (var i = 0; i < 3; i++) WindowsGuestIsolation.SetHandleInformation(handles[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            // Child ends are inheritable only for the moment of CreateProcess; the handle list limits the child to
+            // exactly these three.
+            for (var i = 0; i < 3; i++)
+                WindowsGuestIsolation.SetHandleInformation(handles[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
             int ok;
             int err;
             fixed (char* pApp = plan.Executable)
@@ -1256,7 +1356,8 @@ internal sealed class WindowsGuestProcess : IGuestProcess
             fixed (char* pEnv = env)
             fixed (char* pCwd = scratch)
             {
-                ok = WindowsGuestIsolation.CreateProcessAsUserW(token, pApp, pCmd, 0, 0, 1, flags, pEnv, pCwd, &si, &pi);
+                ok =
+                    WindowsGuestIsolation.CreateProcessAsUserW(token, pApp, pCmd, 0, 0, 1, flags, pEnv, pCwd, &si, &pi);
                 err = Marshal.GetLastPInvokeError();
             }
 
@@ -1328,11 +1429,16 @@ internal sealed class WindowsGuestProcess : IGuestProcess
         WindowsGuestIsolation.TerminateJobObject(_job, 1);
         WindowsGuestIsolation.WaitForSingleObject(_process, 2000);
         _exitWait.Unregister(null);
-        try { _input.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
-        try { _output.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
-        try { _stderr.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
-        try { _stdin.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
-        try { _stdout.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _input.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _output.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stderr.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stdin.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stdout.Dispose(); }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
         try { _stderrPump.Wait(500); } catch (AggregateException) { } // the pump catches its own errors; defensive
         _waitHandle.Dispose();
         WindowsGuestIsolation.CloseHandle(_job);

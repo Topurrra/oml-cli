@@ -7,9 +7,9 @@ namespace OmlCodeMode.Runtime;
 /// <summary>
 /// Builds the typed program arguments (the guest's <c>args</c> dict) from the command-line sources, with oml's syntax:
 /// <c>--args-file FILE</c> and <c>--args-json JSON</c> (a JSON object each, applied in that order), then every
-/// <c>--arg NAME=VALUE</c> (VALUE is read as JSON when it is valid JSON, as text otherwise), <c>--arg-text NAME=VALUE</c>
-/// (always text) and <c>--arg-json NAME=JSON</c> (must be JSON) in command-line order. A later source wins for a name.
-/// </summary>
+/// <c>--arg NAME=VALUE</c> (VALUE is read as JSON when it is valid JSON, as text otherwise), <c>--arg-text
+/// NAME=VALUE</c> (always text) and <c>--arg-json NAME=JSON</c> (must be JSON) in command-line order. A later source
+/// wins for a name. </summary>
 public static class ProgramArgs
 {
     public const string KindAuto = "arg";
@@ -23,12 +23,13 @@ public static class ProgramArgs
         Combine(argsFile, argsJson, items, out _);
 
     /// <summary>
-    /// As <see cref="Combine(string?, string?, IEnumerable{ValueTuple{string, string}})"/>, and also gives, for each name that
-    /// <c>--arg</c> read as a number, true, false or null, the text as it was typed (compact JSON object name to text;
-    /// null when there is none). A later source for the same name drops its entry. Pass it as
+    /// As <see cref="Combine(string?, string?, IEnumerable{ValueTuple{string, string}})"/>, and also gives, for each
+    /// name that <c>--arg</c> read as a number, true, false or null, the text as it was typed (compact JSON object name
+    /// to text; null when there is none). A later source for the same name drops its entry. Pass it as
     /// <see cref="Models.ExecuteOptions.ArgsTextJson"/> so a number remembers its text (oml's ArgInt and ArgFloat).
     /// </summary>
-    public static string? Combine(string? argsFile, string? argsJson, IEnumerable<(string Kind, string Item)> items, out string? typedTextJson)
+    public static string? Combine(
+        string? argsFile, string? argsJson, IEnumerable<(string Kind, string Item)> items, out string? typedTextJson)
     {
         var names = new List<string>();
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -50,13 +51,15 @@ public static class ProgramArgs
             }
             catch (JsonException ex)
             {
-                throw CodemodeException.UsageError($"{label} is not valid JSON: {ex.Message}", "Pass an object, for example {\"app\": \"web\"}.");
+                throw CodemodeException.UsageError(
+                    $"{label} is not valid JSON: {ex.Message}", "Pass an object, for example {\"app\": \"web\"}.");
             }
 
             using (doc)
             {
                 if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                    throw CodemodeException.UsageError($"{label} must be a JSON object", "For example {\"app\": \"web\"}.");
+                    throw CodemodeException.UsageError(
+                        $"{label} must be a JSON object", "For example {\"app\": \"web\"}.");
                 foreach (var p in doc.RootElement.EnumerateObject())
                     Set(p.Name, p.Value.GetRawText());
             }
@@ -69,7 +72,8 @@ public static class ProgramArgs
             {
                 text = File.ReadAllText(argsFile, Utf8NoBom);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                or NotSupportedException)
             {
                 throw CodemodeException.UsageError($"cannot read --args-file {argsFile}: {ex.Message}");
             }
@@ -103,7 +107,8 @@ public static class ProgramArgs
             if (TryParseJson(text, out var raw))
             {
                 Set(name, raw);
-                // A number remembers how it was typed; true, false and null get a note from the guest (a bool cannot be subclassed).
+                // A number remembers how it was typed; true, false and null get a note from the guest (a bool cannot be
+                // subclassed).
                 if (kind == KindAuto && (raw is "null" or "true" or "false" || IsNumber(raw)))
                     typed.Add((name, text));
             }
@@ -142,7 +147,8 @@ public static class ProgramArgs
         return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
-    private static bool IsNumber(string rawJson) => rawJson.Length > 0 && (rawJson[0] == '-' || char.IsAsciiDigit(rawJson[0]));
+    private static bool IsNumber(string rawJson) =>
+        rawJson.Length > 0 && (rawJson[0] == '-' || char.IsAsciiDigit(rawJson[0]));
 
     private static string WriteTyped(List<(string Name, string Text)> typed)
     {

@@ -59,9 +59,9 @@ public sealed record McpStdioOptions
     public bool StructuredReplies { get; init; }
 
     /// <summary>
-    /// With <see cref="StructuredReplies"/>: parse a single text reply as JSON when it is JSON (default, as before). False keeps
-    /// it a JSON string, for servers whose text is a document that may happen to be JSON. No effect without StructuredReplies.
-    /// </summary>
+    /// With <see cref="StructuredReplies"/>: parse a single text reply as JSON when it is JSON (default, as before).
+    /// False keeps it a JSON string, for servers whose text is a document that may happen to be JSON. No effect without
+    /// StructuredReplies. </summary>
     public bool ParseJsonText { get; init; } = true;
 
     /// <summary>

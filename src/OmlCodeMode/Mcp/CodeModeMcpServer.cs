@@ -109,7 +109,9 @@ public static class CodeModeMcpServer
             w.WriteEndObject();
             w.WriteStartObject("args");
             w.WriteString("type", "object");
-            w.WriteString("description", "Optional typed program arguments: the program sees them as the dict `args` (empty when omitted). Recorded in the run's log; approve and verify reuse them.");
+            w.WriteString(
+                "description",
+                "Optional typed program arguments: the program sees them as the dict `args` (empty when omitted). Recorded in the run's log; approve and verify reuse them.");
             w.WriteEndObject();
             w.WriteEndObject();
             w.WriteStartArray("required");
@@ -120,13 +122,16 @@ public static class CodeModeMcpServer
 
             w.WriteStartObject();
             w.WriteString("name", "search_tools");
-            w.WriteString("description", "Find tools without loading every schema: detail 'names' lists paths, 'summary' adds typed signature and one line, 'full' adds the JSON Schema and Python stub.");
+            w.WriteString(
+                "description",
+                "Find tools without loading every schema: detail 'names' lists paths, 'summary' adds typed signature and one line, 'full' adds the JSON Schema and Python stub.");
             w.WriteStartObject("inputSchema");
             w.WriteString("type", "object");
             w.WriteStartObject("properties");
             w.WriteStartObject("query");
             w.WriteString("type", "string");
-            w.WriteString("description", "Words that must all appear in the tool path or description. Empty lists all.");
+            w.WriteString(
+                "description", "Words that must all appear in the tool path or description. Empty lists all.");
             w.WriteEndObject();
             w.WriteStartObject("namespace");
             w.WriteString("type", "string");
@@ -185,11 +190,14 @@ public static class CodeModeMcpServer
     {
         var args = prms.TryGetProperty("arguments", out var a) && a.ValueKind == JsonValueKind.Object ? a : default;
         string? Str(string name) =>
-            args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            args.ValueKind == JsonValueKind.Object && args.TryGetProperty(name, out var v)
+                && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
         var query = Str("query");
         var ns = Str("namespace");
-        var limit = args.ValueKind == JsonValueKind.Object && args.TryGetProperty("limit", out var lp) && lp.ValueKind == JsonValueKind.Number && lp.TryGetInt32(out var l) ? l : 20;
+        var limit =
+            args.ValueKind == JsonValueKind.Object && args.TryGetProperty("limit", out var lp)
+            && lp.ValueKind == JsonValueKind.Number && lp.TryGetInt32(out var l) ? l : 20;
         var detailText = Str("detail");
         var detail = ToolDetail.Summary;
         if (detailText is not null && !ToolCatalog.TryParseDetail(detailText, out detail))
@@ -228,7 +236,8 @@ public static class CodeModeMcpServer
 
         if (!string.Equals(toolName, "execute", StringComparison.Ordinal))
         {
-            return BuildRpcError(idElem, -32602, $"Unknown MCP tool '{toolName}'. Only 'execute' and 'search_tools' are exposed.");
+            return BuildRpcError(
+                idElem, -32602, $"Unknown MCP tool '{toolName}'. Only 'execute' and 'search_tools' are exposed.");
         }
 
         if (!prms.TryGetProperty("arguments", out var args) ||
@@ -244,7 +253,8 @@ public static class CodeModeMcpServer
             : 100;
 
         string? programArgs = null;
-        if (args.TryGetProperty("args", out var argsProp) && argsProp.ValueKind != JsonValueKind.Null && argsProp.ValueKind != JsonValueKind.Undefined)
+        if (args.TryGetProperty("args", out var argsProp) && argsProp.ValueKind != JsonValueKind.Null
+            && argsProp.ValueKind != JsonValueKind.Undefined)
         {
             if (argsProp.ValueKind != JsonValueKind.Object)
             {
@@ -257,7 +267,9 @@ public static class CodeModeMcpServer
         ExecutionOutcome outcome;
         try
         {
-            outcome = await runtime.ExecuteAsync(code, new ExecuteOptions(AgentName: "mcp", MaxCalls: maxCalls, ArgsJson: programArgs), ct);
+            outcome =
+                await runtime.ExecuteAsync(
+                    code, new ExecuteOptions(AgentName: "mcp", MaxCalls: maxCalls, ArgsJson: programArgs), ct);
         }
         catch (Errors.CodemodeException ex) when (ex.Type == "UsageError")
         {

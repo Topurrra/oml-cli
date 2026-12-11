@@ -1,24 +1,25 @@
 namespace OmlCodeMode.Config;
 
 /// <summary>
-/// Finds the config file for a relative <c>--config</c> that does not exist in the current folder, so one codemode.json in the main
-/// checkout serves every git worktree (the file is untracked, so a worktree never has its own). Candidates, first hit wins: the
-/// current folder, the git root above it, and in a git worktree the main checkout. Nothing spawns git: the <c>.git</c> file and the
-/// <c>commondir</c> file are read.
+/// Finds the config file for a relative <c>--config</c> that does not exist in the current folder, so one codemode.json
+/// in the main checkout serves every git worktree (the file is untracked, so a worktree never has its own). Candidates,
+/// first hit wins: the current folder, the git root above it, and in a git worktree the main checkout. Nothing spawns
+/// git: the <c>.git</c> file and the <c>commondir</c> file are read.
 /// </summary>
 public static class ConfigLocator
 {
     /// <summary>
-    /// <paramref name="Path"/> is the config to load (null when none was asked for). <paramref name="Discovered"/> is true when it
-    /// was found by searching rather than given exactly. <paramref name="RepoRoot"/> is the worktree root when the config came from
-    /// the main checkout but the current folder is in a worktree; otherwise null (the config's folder is the root).
-    /// </summary>
+    /// <paramref name="Path"/> is the config to load (null when none was asked for). <paramref name="Discovered"/> is
+    /// true when it was found by searching rather than given exactly. <paramref name="RepoRoot"/> is the worktree root
+    /// when the config came from the main checkout but the current folder is in a worktree; otherwise null (the
+    /// config's folder is the root). </summary>
     public readonly record struct Located(string? Path, bool Discovered, string? RepoRoot);
 
     public static Located Resolve(string? config, string cwd)
     {
         // Absolute paths, paths that exist, and no path at all behave exactly as before.
-        if (string.IsNullOrEmpty(config) || System.IO.Path.IsPathRooted(config) || File.Exists(System.IO.Path.GetFullPath(config, cwd)))
+        if (string.IsNullOrEmpty(config) || System.IO.Path.IsPathRooted(config)
+            || File.Exists(System.IO.Path.GetFullPath(config, cwd)))
             return new Located(config, false, null);
 
         var root = FindGitRoot(cwd);
@@ -38,7 +39,8 @@ public static class ConfigLocator
         return new Located(config, false, null);
     }
 
-    /// <summary>The nearest folder at or above <paramref name="start"/> that has a <c>.git</c> (folder or file), or null.</summary>
+    /// <summary>The nearest folder at or above <paramref name="start"/> that has a <c>.git</c> (folder or file), or
+    /// null.</summary>
     public static string? FindGitRoot(string start)
     {
         for (var d = new DirectoryInfo(start); d is not null; d = d.Parent)
@@ -51,8 +53,8 @@ public static class ConfigLocator
     }
 
     /// <summary>
-    /// For a worktree root (its <c>.git</c> is a file "gitdir: &lt;main&gt;/.git/worktrees/&lt;name&gt;") the main checkout folder;
-    /// null for a normal checkout, a submodule, a bare repository or anything unreadable.
+    /// For a worktree root (its <c>.git</c> is a file "gitdir: &lt;main&gt;/.git/worktrees/&lt;name&gt;") the main
+    /// checkout folder; null for a normal checkout, a submodule, a bare repository or anything unreadable.
     /// </summary>
     public static string? MainCheckoutOf(string root)
     {
@@ -64,7 +66,11 @@ public static class ConfigLocator
             string? gitDir = null;
             foreach (var line in File.ReadLines(gitFile))
             {
-                if (line.StartsWith("gitdir:", StringComparison.Ordinal)) { gitDir = line["gitdir:".Length..].Trim(); break; }
+                if (line.StartsWith("gitdir:", StringComparison.Ordinal))
+                {
+                    gitDir = line["gitdir:".Length..].Trim();
+                    break;
+                }
             }
 
             if (string.IsNullOrEmpty(gitDir)) return null;
@@ -79,7 +85,8 @@ public static class ConfigLocator
             else
             {
                 var parent = Directory.GetParent(gitDir);
-                if (parent is null || !parent.Name.Equals("worktrees", StringComparison.Ordinal) || parent.Parent is null) return null;
+                if (parent is null || !parent.Name.Equals("worktrees", StringComparison.Ordinal)
+                    || parent.Parent is null) return null;
                 common = parent.Parent.FullName;
             }
 
@@ -88,7 +95,8 @@ public static class ConfigLocator
             var main = System.IO.Path.GetDirectoryName(common);
             return main is not null && Directory.Exists(main) ? main : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
         {
             return null;
         }

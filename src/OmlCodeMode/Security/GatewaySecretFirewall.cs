@@ -20,8 +20,8 @@ public interface IGatewayRedactor
 }
 
 /// <summary>
-/// Compiled regex + Luhn gateway firewall for scrubbing credentials, tokens, private keys, DB passwords, cards, and SSNs.
-/// </summary>
+/// Compiled regex + Luhn gateway firewall for scrubbing credentials, tokens, private keys, DB passwords, cards, and
+/// SSNs. </summary>
 public sealed partial class GatewaySecretFirewall : IGatewayRedactor
 {
     private const int RegexTimeoutMs = 1000;
@@ -87,7 +87,8 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
         return current;
     }
 
-    private static string ReplaceWithKind(string input, Regex regex, string replacement, string kind, List<RedactionMatch> list)
+    private static string ReplaceWithKind(
+        string input, Regex regex, string replacement, string kind, List<RedactionMatch> list)
     {
         if (!regex.IsMatch(input))
             return input;
@@ -172,27 +173,32 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
         return sum % 10 == 0;
     }
 
-    [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----", RegexOptions
+        .CultureInvariant, RegexTimeoutMs)]
     private static partial Regex PemPrivateKeyRegex();
 
     [GeneratedRegex(@"\b(?:AKIA|ASIA|AROA|AIDA)[0-9A-Z]{16}\b", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex AwsAccessKeyRegex();
 
-    [GeneratedRegex(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b", RegexOptions
+        .CultureInvariant, RegexTimeoutMs)]
     private static partial Regex GitHubTokenRegex();
 
     [GeneratedRegex(@"\b(?:sk|rk|pk)_(?:live|test)_[0-9A-Za-z]{16,}\b", RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex StripeKeyRegex();
 
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", RegexOptions
+        .CultureInvariant, RegexTimeoutMs)]
     private static partial Regex JwtRegex();
 
     [GeneratedRegex(@"((?:postgres|postgresql|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps|mssql|sqlserver)://[^:/@\s]+:)([^@\s]+)@", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, RegexTimeoutMs)]
     private static partial Regex DbUrlPasswordRegex();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![A-Za-z0-9-])", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9-])(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?![A-Za-z0-9-])", RegexOptions
+        .CultureInvariant, RegexTimeoutMs)]
     private static partial Regex SsnRegex();
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9.-])(?:\d[ -]?){12,18}\d(?![A-Za-z0-9.-])", RegexOptions.CultureInvariant, RegexTimeoutMs)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9.-])(?:\d[ -]?){12,18}\d(?![A-Za-z0-9.-])", RegexOptions
+        .CultureInvariant, RegexTimeoutMs)]
     private static partial Regex CreditCardCandidateRegex();
 }

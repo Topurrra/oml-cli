@@ -7,12 +7,14 @@ using OmlCodeMode.Models;
 namespace OmlCodeMode.Runtime;
 
 /// <summary>One generated Python stub for one tool.</summary>
-/// <param name="FunctionName">Python-safe function name (equals the tool name when that is already a valid identifier).</param>
-/// <param name="Signature">One-line typed signature, for example <c>get_customer(id: int, include_orders: bool = False) -> dict</c>.</param>
-/// <param name="Text">The full stub: <c>def ...:</c> plus a docstring.</param>
-/// <param name="Positional">Parameter names in positional order (required first, then optional); only valid Python identifiers.</param>
-/// <param name="SchemaJson">The JSON Schema of the arguments (the connector's own, or one synthesized from the signature).</param>
-public sealed record ToolStub(string FunctionName, string Signature, string Text, string[] Positional, string SchemaJson);
+/// <param name="FunctionName">Python-safe function name (equals the tool name when that is already a valid
+/// identifier).</param> <param name="Signature">One-line typed signature, for example <c>get_customer(id: int,
+/// include_orders: bool = False) -> dict</c>.</param> <param name="Text">The full stub: <c>def ...:</c> plus a
+/// docstring.</param> <param name="Positional">Parameter names in positional order (required first, then optional);
+/// only valid Python identifiers.</param> <param name="SchemaJson">The JSON Schema of the arguments (the connector's
+/// own, or one synthesized from the signature).</param>
+public sealed record ToolStub(
+    string FunctionName, string Signature, string Text, string[] Positional, string SchemaJson);
 
 /// <summary>
 /// Turns a tool descriptor (JSON Schema when the connector gave one, otherwise the textual signature) into a typed
@@ -29,7 +31,10 @@ public static class StubGenerator
 
     private const int MaxDefaultChars = 60;
 
-    internal static readonly JsonWriterOptions CompactWriter = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    internal static readonly JsonWriterOptions CompactWriter = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>True when the text is a plain ASCII Python identifier that is not a keyword.</summary>
     public static bool IsIdentifier(string s)
@@ -46,7 +51,8 @@ public static class StubGenerator
         return true;
     }
 
-    /// <summary>Maps any text to a valid Python identifier: odd characters become '_', a leading digit gets a '_' prefix, a keyword gets a '_' suffix.</summary>
+    /// <summary>Maps any text to a valid Python identifier: odd characters become '_', a leading digit gets a '_'
+    /// prefix, a keyword gets a '_' suffix.</summary>
     public static string SanitizeName(string s)
     {
         var sb = new StringBuilder(s.Length + 1);
@@ -83,14 +89,16 @@ public static class StubGenerator
         return map;
     }
 
-    /// <summary>The argument schema of a tool as JSON text: the connector's own, or one synthesized from the signature.</summary>
+    /// <summary>The argument schema of a tool as JSON text: the connector's own, or one synthesized from the
+    /// signature.</summary>
     public static string SchemaJsonFor(ToolDescriptor t)
     {
         if (!string.IsNullOrWhiteSpace(t.InputSchemaJson)) return t.InputSchemaJson!;
         return SynthesizeSchema(t.Signature ?? "");
     }
 
-    /// <summary>Builds the stub for one tool. <paramref name="functionName"/> overrides the Python name (used for aliases).</summary>
+    /// <summary>Builds the stub for one tool. <paramref name="functionName"/> overrides the Python name (used for
+    /// aliases).</summary>
     public static ToolStub Build(ToolDescriptor t, string? functionName = null)
     {
         var fn = functionName ?? (IsIdentifier(t.Name) ? t.Name : SanitizeName(t.Name));
@@ -149,7 +157,8 @@ public static class StubGenerator
         // Docstring.
         var lines = new List<string>();
         if (!string.Equals(fn, t.Name, StringComparison.Ordinal))
-            lines.Add($"Call as {t.Namespace}.{fn}(...) or call(\"{DocEscape(OneLine(t.Namespace + "." + t.Name))}\", {{...}}).");
+            lines.Add(
+                $"Call as {t.Namespace}.{fn}(...) or call(\"{DocEscape(OneLine(t.Namespace + "." + t.Name))}\", {{...}}).");
         var desc = (t.Description ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
         if (desc.Length > 0)
             lines.AddRange(DocEscape(desc).Split('\n'));
@@ -223,7 +232,8 @@ public static class StubGenerator
                 else
                 {
                     sb.Append("\n# ").Append(ns).Append('.').Append(t.Name.Replace('\n', ' ').Replace('\r', ' '))
-                      .Append(": no Python-safe name, use call(\"").Append(ns).Append('.').Append(t.Name.Replace('\n', ' ').Replace('\r', ' '))
+                      .Append(": no Python-safe name, use call(\"").Append(ns).Append('.')
+                          .Append(t.Name.Replace('\n', ' ').Replace('\r', ' '))
                       .Append("\", {...})\n");
                 }
             }
@@ -234,7 +244,8 @@ public static class StubGenerator
 
     // ---- parameters ----
 
-    private sealed record Param(string Name, string Type, bool Required, string? Default, string? Description, string? EnumText);
+    private sealed record Param(
+        string Name, string Type, bool Required, string? Default, string? Description, string? EnumText);
 
     private static Param MakeParam(string name, JsonElement schema, bool required)
     {
@@ -250,7 +261,8 @@ public static class StubGenerator
                 def = lit.Length <= MaxDefaultChars ? lit : "...";
             }
 
-            if (schema.TryGetProperty("enum", out var e) && e.ValueKind == JsonValueKind.Array && e.GetArrayLength() > 0)
+            if (schema.TryGetProperty("enum", out var e) && e.ValueKind == JsonValueKind.Array
+                && e.GetArrayLength() > 0)
                 enumText = "Literal[" + string.Join(", ", e.EnumerateArray().Select(static v => PyLiteral(v, 0))) + "]";
             else if (schema.TryGetProperty("const", out var c))
                 enumText = "Literal[" + PyLiteral(c, 0) + "]";
@@ -311,7 +323,8 @@ public static class StubGenerator
 
     private static bool TryUnion(JsonElement s, string key, int depth, List<string> parts)
     {
-        if (!s.TryGetProperty(key, out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0) return false;
+        if (!s.TryGetProperty(key, out var arr) || arr.ValueKind != JsonValueKind.Array || arr.GetArrayLength() == 0)
+            return false;
         foreach (var m in arr.EnumerateArray()) parts.Add(PyType(m, depth + 1));
         return true;
     }
@@ -363,7 +376,8 @@ public static class StubGenerator
                 return "[" + string.Join(", ", v.EnumerateArray().Select(x => PyLiteral(x, depth + 1))) + "]";
             case JsonValueKind.Object:
                 if (depth > 3) return "{...}";
-                return "{" + string.Join(", ", v.EnumerateObject().Select(x => PyStr(x.Name) + ": " + PyLiteral(x.Value, depth + 1))) + "}";
+                return "{" + string.Join(
+                    ", ", v.EnumerateObject().Select(x => PyStr(x.Name) + ": " + PyLiteral(x.Value, depth + 1))) + "}";
             default: return "None";
         }
     }
@@ -382,7 +396,8 @@ public static class StubGenerator
                 case '\r': sb.Append("\\r"); break;
                 case '\t': sb.Append("\\t"); break;
                 default:
-                    if (c < 0x20 || c == 0x7f) sb.Append("\\x").Append(((int)c).ToString("x2", CultureInfo.InvariantCulture));
+                    if (c < 0x20 || c == 0x7f)
+                        sb.Append("\\x").Append(((int)c).ToString("x2", CultureInfo.InvariantCulture));
                     else sb.Append(c);
                     break;
             }

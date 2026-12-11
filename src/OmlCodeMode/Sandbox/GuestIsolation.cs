@@ -10,10 +10,12 @@ namespace OmlCodeMode.Sandbox;
 /// <summary>Isolation levels for the out-of-process Python guest (config: <c>sandbox.isolation</c>).</summary>
 public static class GuestIsolationLevel
 {
-    /// <summary>AppContainer when an owned Python home is configured, otherwise <see cref="Job"/> (Windows); off elsewhere.</summary>
+    /// <summary>AppContainer when an owned Python home is configured, otherwise <see cref="Job"/> (Windows); off
+    /// elsewhere.</summary>
     public const string Auto = "auto";
 
-    /// <summary>Job Object + AppContainer with zero capabilities: no network, no user files, clean environment.</summary>
+    /// <summary>Job Object + AppContainer with zero capabilities: no network, no user files, clean
+    /// environment.</summary>
     public const string AppContainer = "appcontainer";
 
     /// <summary>Job Object + low-integrity restricted token + clean environment. Reads and network stay open.</summary>
@@ -26,7 +28,8 @@ public static class GuestIsolationLevel
         value is not null && value.ToLowerInvariant() is Auto or AppContainer or Job or Off;
 }
 
-/// <summary>How the guest process is confined. <c>null</c> options on the executors mean <see cref="GuestIsolationLevel.Off"/>.</summary>
+/// <summary>How the guest process is confined. <c>null</c> options on the executors mean <see
+/// cref="GuestIsolationLevel.Off"/>.</summary>
 public sealed record GuestIsolationOptions(
     string Mode = GuestIsolationLevel.Auto,
     string? PythonHome = null,
@@ -61,12 +64,18 @@ public sealed class GuestLauncher
     private readonly bool _cleanEnv;
     private readonly string[]? _cleanEnvAllow;
 
-    /// <param name="cleanEnv">Opt-in: a guest that is not confined by an isolation level gets only the safe base environment, not the whole parent environment. Confined levels always get a clean block.</param>
-    /// <param name="cleanEnvAllow">
-    /// Opt-in: the exact variable names an unconfined guest inherits. When given it REPLACES the built-in list (and implies a clean environment).
-    /// Only SYSTEMROOT is kept besides (Windows): Python cannot start without it. Ignored by confined levels, which build their own block.
-    /// </param>
-    public GuestLauncher(string executable, string[]? arguments, string? workingDir, GuestIsolationOptions? options, bool cleanEnv = false, string[]? cleanEnvAllow = null)
+    /// <param name="cleanEnv">Opt-in: a guest that is not confined by an isolation level gets only the safe base
+    /// environment, not the whole parent environment. Confined levels always get a clean block.</param> <param
+    /// name="cleanEnvAllow"> Opt-in: the exact variable names an unconfined guest inherits. When given it REPLACES the
+    /// built-in list (and implies a clean environment). Only SYSTEMROOT is kept besides (Windows): Python cannot start
+    /// without it. Ignored by confined levels, which build their own block. </param>
+    public GuestLauncher(
+        string executable,
+        string[]? arguments,
+        string? workingDir,
+        GuestIsolationOptions? options,
+        bool cleanEnv = false,
+        string[]? cleanEnvAllow = null)
     {
         _cleanEnv = cleanEnv;
         _cleanEnvAllow = cleanEnvAllow;
@@ -78,9 +87,9 @@ public sealed class GuestLauncher
     }
 
     /// <summary>
-    /// The variables a clean-environment guest without isolation gets: the names of <paramref name="allow"/> (replacing the built-in list when not null)
-    /// that <paramref name="lookup"/> finds, plus SYSTEMROOT on Windows when a list is given, because Python cannot start without it. Names match case-insensitively.
-    /// </summary>
+    /// The variables a clean-environment guest without isolation gets: the names of <paramref name="allow"/> (replacing
+    /// the built-in list when not null) that <paramref name="lookup"/> finds, plus SYSTEMROOT on Windows when a list is
+    /// given, because Python cannot start without it. Names match case-insensitively. </summary>
     public static Dictionary<string, string> BuildCleanEnv(Func<string, string?> lookup, string[]? allow = null)
     {
         var keep = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -89,23 +98,28 @@ public sealed class GuestLauncher
             if (!string.IsNullOrWhiteSpace(name) && lookup(name.Trim()) is { } v) keep[name.Trim()] = v;
         }
 
-        if (allow is not null && OperatingSystem.IsWindows() && !keep.ContainsKey("SYSTEMROOT") && lookup("SYSTEMROOT") is { } root)
+        if (allow is not null && OperatingSystem.IsWindows() && !keep.ContainsKey("SYSTEMROOT")
+            && lookup("SYSTEMROOT") is { } root)
             keep["SYSTEMROOT"] = root;
         return keep;
     }
 
-    /// <summary>The level guests run at: off, job or appcontainer. Resolves the plan on first use (may throw a config error).</summary>
+    /// <summary>The level guests run at: off, job or appcontainer. Resolves the plan on first use (may throw a config
+    /// error).</summary>
     public string Level => _plan.Value.Level;
 
-    /// <summary>Where the one-line "how to get full isolation" warning goes. Default: stderr, once per process.</summary>
+    /// <summary>Where the one-line "how to get full isolation" warning goes. Default: stderr, once per
+    /// process.</summary>
     public static Action<string> WarningSink { get; set; } = static m => Console.Error.WriteLine(m);
 
     private static int s_warned;
 
-    /// <summary>Marker file written into the notice folder (the codemode home) once the warning has been shown there.</summary>
+    /// <summary>Marker file written into the notice folder (the codemode home) once the warning has been shown
+    /// there.</summary>
     internal const string NoticeMarkerName = ".isolation-notice";
 
-    /// <summary>Warns once per process and, when <paramref name="noticeDir"/> is given, once per home (a marker file records it).</summary>
+    /// <summary>Warns once per process and, when <paramref name="noticeDir"/> is given, once per home (a marker file
+    /// records it).</summary>
     internal static void WarnOnce(string message, string? noticeDir = null)
     {
         if (!string.IsNullOrWhiteSpace(noticeDir))
@@ -114,7 +128,8 @@ public sealed class GuestLauncher
             try
             {
                 Directory.CreateDirectory(noticeDir);
-                using var _ = new FileStream(Path.Combine(noticeDir, NoticeMarkerName), FileMode.CreateNew, FileAccess.Write);
+                using var _ =
+                    new FileStream(Path.Combine(noticeDir, NoticeMarkerName), FileMode.CreateNew, FileAccess.Write);
             }
             catch (IOException)
             {
@@ -199,14 +214,20 @@ internal sealed class PlainGuestProcess : IGuestProcess
         proc.BeginErrorReadLine();
     }
 
-    /// <summary>What a clean-environment guest may inherit: the MCP safe list plus what Python and the py launcher need to start.</summary>
+    /// <summary>What a clean-environment guest may inherit: the MCP safe list plus what Python and the py launcher need
+    /// to start.</summary>
     internal static readonly string[] CleanEnvAllowList =
     [
         .. McpStdioConnector.DefaultSafeInheritEnv,
         "SYSTEMDRIVE", "WINDIR", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE",
     ];
 
-    public static PlainGuestProcess Start(string executable, string[] arguments, string? workingDir, bool cleanEnv = false, string[]? cleanEnvAllow = null)
+    public static PlainGuestProcess Start(
+        string executable,
+        string[] arguments,
+        string? workingDir,
+        bool cleanEnv = false,
+        string[]? cleanEnvAllow = null)
     {
         var psi = new ProcessStartInfo(executable)
         {
@@ -274,7 +295,9 @@ internal sealed class PlainGuestProcess : IGuestProcess
         // children of a guest that already exited are not found (best effort).
         if (CloseJob()) return;
         try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); }
-        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // exited between check and kill
+        catch (Exception ex) when (ex is InvalidOperationException
+            or Win32Exception)
+        { } // exited between check and kill
     }
 
     public void Dispose()
@@ -284,7 +307,8 @@ internal sealed class PlainGuestProcess : IGuestProcess
     }
 }
 
-/// <summary>One program run over the NDJSON protocol on an already started guest. Shared by the subprocess executor and the pool.</summary>
+/// <summary>One program run over the NDJSON protocol on an already started guest. Shared by the subprocess executor and
+/// the pool.</summary>
 internal static class GuestSession
 {
     public static async Task<SandboxRunResult> RunAsync(
@@ -303,7 +327,8 @@ internal static class GuestSession
         _ = guest.Exited.ContinueWith(
             static (_, s) =>
             {
-                try { ((CancellationTokenSource)s!).CancelAfter(1000); } catch (ObjectDisposedException) { } // the run already finished
+                try { ((CancellationTokenSource)s!).CancelAfter(1000); }
+                catch (ObjectDisposedException) { } // the run already finished
             },
             exitCts,
             CancellationToken.None,
@@ -313,10 +338,14 @@ internal static class GuestSession
 
         try
         {
-            await guest.Input.WriteLineAsync(SubprocessSandboxExecutor.BuildRunFrame(code, gateway.Helpers, gateway.ArgsJson, gateway.RunContextJson).AsMemory(), runCts.Token);
+            await guest.Input.WriteLineAsync(
+                SubprocessSandboxExecutor.BuildRunFrame(code, gateway.Helpers, gateway.ArgsJson, gateway.RunContextJson)
+                    .AsMemory(),
+                runCts.Token);
             await guest.Input.FlushAsync(runCts.Token);
 
-            var run = await SubprocessSandboxExecutor.RunProtocolLoopAsync(guest.Output, guest.Input, gateway, runCts.Token);
+            var run =
+                await SubprocessSandboxExecutor.RunProtocolLoopAsync(guest.Output, guest.Input, gateway, runCts.Token);
             if (GotDoneFrame(run)) await WaitForOwnExitAsync(guest);
             return await FinishAsync(guest, run);
         }
@@ -330,29 +359,35 @@ internal static class GuestSession
             guest.Kill();
             throw;
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !disposeToken.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && !disposeToken.IsCancellationRequested
+            && timeoutCts.IsCancellationRequested)
         {
             guest.Kill();
-            return new SandboxRunResult(false, null, "", new ExecutionError("Timeout", $"Program exceeded {timeoutMs} ms limit."), guest.Level);
+            return new SandboxRunResult(
+                false, null, "", new ExecutionError("Timeout", $"Program exceeded {timeoutMs} ms limit."), guest.Level);
         }
         catch (Exception ex)
         {
             guest.Kill();
-            return await FinishAsync(guest, new SandboxRunResult(false, null, "", new ExecutionError("SandboxCrashed", DescribeHostException(ex, guest))));
+            return await FinishAsync(
+                guest,
+                new SandboxRunResult(
+                    false, null, "", new ExecutionError("SandboxCrashed", DescribeHostException(ex, guest))));
         }
     }
 
     /// <summary>How long a guest that sent its done frame gets to exit by itself before the host kills it.</summary>
     internal const int ExitGraceMs = 200;
 
-    /// <summary>True when the guest ended the run with a done frame (a result or a reported error), not by dying or breaking the protocol.</summary>
+    /// <summary>True when the guest ended the run with a done frame (a result or a reported error), not by dying or
+    /// breaking the protocol.</summary>
     private static bool GotDoneFrame(SandboxRunResult run) =>
         run.Completed || run.Error?.Type is not ("SandboxCrashed" or "ProtocolError");
 
     /// <summary>
-    /// The guest has said it is done, and the runner then leaves at once (os._exit), so a short wait lets it go by itself: ending a
-    /// process that is already exiting costs more than waiting for it. A guest that does not exit within the grace is killed by Dispose, as before.
-    /// </summary>
+    /// The guest has said it is done, and the runner then leaves at once (os._exit), so a short wait lets it go by
+    /// itself: ending a process that is already exiting costs more than waiting for it. A guest that does not exit
+    /// within the grace is killed by Dispose, as before. </summary>
     private static async Task WaitForOwnExitAsync(IGuestProcess guest)
     {
         try { await guest.Exited.WaitAsync(TimeSpan.FromMilliseconds(ExitGraceMs)); }
@@ -360,9 +395,9 @@ internal static class GuestSession
     }
 
     /// <summary>
-    /// The message of a host-side exception plus why it happened: its type, the inner exception's message and a code where one exists
-    /// (JSON position, Win32 error, HRESULT of an I/O error, the guest's exit code when it already ended).
-    /// </summary>
+    /// The message of a host-side exception plus why it happened: its type, the inner exception's message and a code
+    /// where one exists (JSON position, Win32 error, HRESULT of an I/O error, the guest's exit code when it already
+    /// ended). </summary>
     internal static string DescribeHostException(Exception ex, IGuestProcess? guest = null)
     {
         var parts = new List<string> { "host exception: " + ex.GetType().FullName };
@@ -409,7 +444,8 @@ internal static class GuestSession
         var stderr = guest.StderrTail.Trim();
 
         if (guest.MemoryLimitBytes > 0 &&
-            (guest.MemoryLimitHit || type == "MemoryError" || stderr.Contains("MemoryError", StringComparison.Ordinal) ||
+            (guest.MemoryLimitHit || type == "MemoryError" || stderr.Contains("MemoryError", StringComparison.Ordinal)
+                ||
              stderr.Contains("out of memory", StringComparison.OrdinalIgnoreCase)))
         {
             var mb = guest.MemoryLimitBytes / (1024 * 1024);

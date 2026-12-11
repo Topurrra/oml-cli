@@ -3,9 +3,9 @@ using System.Runtime.InteropServices;
 namespace OmlCodeMode.Sandbox;
 
 /// <summary>
-/// A detached child must not inherit the caller's stdin/stdout/stderr pipes: whoever reads them (a shell tool, a test harness)
-/// would wait for end-of-file until the child ends. Marking this process's own std handles non-inheritable before the start fixes that.
-/// </summary>
+/// A detached child must not inherit the caller's stdin/stdout/stderr pipes: whoever reads them (a shell tool, a test
+/// harness) would wait for end-of-file until the child ends. Marking this process's own std handles non-inheritable
+/// before the start fixes that. </summary>
 public static partial class StdHandles
 {
     private const int StdInput = -10, StdOutput = -11, StdError = -12;

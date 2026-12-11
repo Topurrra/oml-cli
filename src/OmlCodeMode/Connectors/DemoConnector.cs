@@ -12,12 +12,47 @@ public sealed class DemoConnector : IConnector
 {
     private static readonly ToolDescriptor[] Tools =
     [
-        new("demo", "echo", "Echo back a text payload.", "demo.echo(text: string)", "allow", new() { ["text"] = "string" }),
-        new("demo", "add", "Add two integers a and b.", "demo.add(a: int, b: int)", "allow", new() { ["a"] = "int", ["b"] = "int" }),
-        new("demo", "list_items", "Return synthetic inventory items (supports count).", "demo.list_items(count?: int)", "allow", new() { ["count"] = "int" }),
-        new("demo", "get_item", "Fetch details for a single item by id.", "demo.get_item(id: string)", "allow", new() { ["id"] = "string" }),
-        new("demo", "delete_item", "Delete an item (requires human approval by default).", "demo.delete_item(id: string)", "ask", new() { ["id"] = "string" }),
-        new("demo", "drop_database", "Drop backing database (always denied by policy).", "demo.drop_database()", "deny"),
+        new(
+            "demo",
+            "echo",
+            "Echo back a text payload.",
+            "demo.echo(text: string)",
+            "allow",
+            new() { ["text"] = "string" }),
+        new(
+            "demo",
+            "add",
+            "Add two integers a and b.",
+            "demo.add(a: int, b: int)",
+            "allow",
+            new() { ["a"] = "int", ["b"] = "int" }),
+        new(
+            "demo",
+            "list_items",
+            "Return synthetic inventory items (supports count).",
+            "demo.list_items(count?: int)",
+            "allow",
+            new() { ["count"] = "int" }),
+        new(
+            "demo",
+            "get_item",
+            "Fetch details for a single item by id.",
+            "demo.get_item(id: string)",
+            "allow",
+            new() { ["id"] = "string" }),
+        new(
+            "demo",
+            "delete_item",
+            "Delete an item (requires human approval by default).",
+            "demo.delete_item(id: string)",
+            "ask",
+            new() { ["id"] = "string" }),
+        new(
+            "demo",
+            "drop_database",
+            "Drop backing database (always denied by policy).",
+            "demo.drop_database()",
+            "deny"),
     ];
 
     public string Namespace => "demo";
@@ -40,8 +75,10 @@ public sealed class DemoConnector : IConnector
             "list_items" => HandleListItems(root),
             "get_item" => HandleGetItem(root),
             "delete_item" => HandleDeleteItem(root),
-            "drop_database" => throw new ToolFailureException("PolicyDenied", "demo.drop_database is permanently blocked."),
-            _ => throw new ToolFailureException("UnknownTool", $"No tool named 'demo.{toolName}'.", "Use search() to inspect demo.* tools."),
+            "drop_database" => throw new ToolFailureException(
+                "PolicyDenied", "demo.drop_database is permanently blocked."),
+            _ => throw new ToolFailureException(
+                "UnknownTool", $"No tool named 'demo.{toolName}'.", "Use search() to inspect demo.* tools."),
         };
 
         return Task.FromResult(result);
@@ -62,7 +99,8 @@ public sealed class DemoConnector : IConnector
 
     private static string HandleListItems(JsonElement root)
     {
-        var count = root.TryGetProperty("count", out var pc) && pc.TryGetInt32(out var vc) ? Math.Clamp(vc, 1, 5000) : 3;
+        var count =
+            root.TryGetProperty("count", out var pc) && pc.TryGetInt32(out var vc) ? Math.Clamp(vc, 1, 5000) : 3;
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
         {

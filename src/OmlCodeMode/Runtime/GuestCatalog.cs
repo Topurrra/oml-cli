@@ -6,9 +6,9 @@ using OmlCodeMode.Models;
 namespace OmlCodeMode.Runtime;
 
 /// <summary>
-/// Reserved paths the guest's <c>describe([..])</c> / <c>describe_many</c>, <c>catalog()</c> and <c>snippet(tool)</c> use over the
-/// normal call op: several answers in one host round trip, taken from the tool list (oml's catalog). Like <c>search</c> and
-/// <c>describe</c> they only read the static tool list: no Seq, no log entry, not policy-gated.
+/// Reserved paths the guest's <c>describe([..])</c> / <c>describe_many</c>, <c>catalog()</c> and <c>snippet(tool)</c>
+/// use over the normal call op: several answers in one host round trip, taken from the tool list (oml's catalog). Like
+/// <c>search</c> and <c>describe</c> they only read the static tool list: no Seq, no log entry, not policy-gated.
 /// </summary>
 public static class CatalogTools
 {
@@ -18,8 +18,13 @@ public static class CatalogTools
 
     public static bool IsCatalogPath(string path) => path is DescribePath or ListPath or SnippetPath;
 
-    /// <summary>The reply for one of the reserved paths. <paramref name="tools"/> lists every tool; <paramref name="find"/> resolves one path or null.</summary>
-    public static string Handle(string path, string argsJson, Func<string?, IReadOnlyList<ToolDescriptor>> tools, Func<string, ToolDescriptor?> find)
+    /// <summary>The reply for one of the reserved paths. <paramref name="tools"/> lists every tool; <paramref
+    /// name="find"/> resolves one path or null.</summary>
+    public static string Handle(
+        string path,
+        string argsJson,
+        Func<string?, IReadOnlyList<ToolDescriptor>> tools,
+        Func<string, ToolDescriptor?> find)
     {
         using var args = JsonDocument.Parse(argsJson);
         var root = args.RootElement;
@@ -44,9 +49,14 @@ public static class CatalogTools
     }
 
     private static string? StringArg(JsonElement root, string name) =>
-        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var v)
+            && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    private static void DescribeMany(Utf8JsonWriter w, JsonElement root, Func<string?, IReadOnlyList<ToolDescriptor>> tools, Func<string, ToolDescriptor?> find)
+    private static void DescribeMany(
+        Utf8JsonWriter w,
+        JsonElement root,
+        Func<string?, IReadOnlyList<ToolDescriptor>> tools,
+        Func<string, ToolDescriptor?> find)
     {
         var compact = !(root.TryGetProperty("compact", out var c) && c.ValueKind == JsonValueKind.False);
         w.WriteStartObject();
@@ -63,7 +73,12 @@ public static class CatalogTools
         w.WriteEndObject();
     }
 
-    private static void DescribeOne(Utf8JsonWriter w, string target, bool compact, Func<string?, IReadOnlyList<ToolDescriptor>> tools, Func<string, ToolDescriptor?> find)
+    private static void DescribeOne(
+        Utf8JsonWriter w,
+        string target,
+        bool compact,
+        Func<string?, IReadOnlyList<ToolDescriptor>> tools,
+        Func<string, ToolDescriptor?> find)
     {
         if (!target.Contains('.', StringComparison.Ordinal))
         {
@@ -145,7 +160,9 @@ public static class CatalogTools
             w.WriteString("name", t.Name);
             w.WriteString("policy", t.PolicyHint);
             w.WriteStartArray("params");
-            if (schema.RootElement.ValueKind == JsonValueKind.Object && schema.RootElement.TryGetProperty("properties", out var props) && props.ValueKind == JsonValueKind.Object)
+            if (schema.RootElement.ValueKind == JsonValueKind.Object
+                && schema.RootElement.TryGetProperty("properties", out var props)
+                && props.ValueKind == JsonValueKind.Object)
             {
                 foreach (var p in props.EnumerateObject())
                     w.WriteStringValue(p.Name);
@@ -153,7 +170,8 @@ public static class CatalogTools
 
             w.WriteEndArray();
             w.WriteStartArray("required");
-            if (schema.RootElement.ValueKind == JsonValueKind.Object && schema.RootElement.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
+            if (schema.RootElement.ValueKind == JsonValueKind.Object
+                && schema.RootElement.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
             {
                 foreach (var r in req.EnumerateArray())
                 {
@@ -173,17 +191,22 @@ public static class CatalogTools
     private static void Snippet(Utf8JsonWriter w, JsonElement root, Func<string, ToolDescriptor?> find)
     {
         var path = StringArg(root, "tool") ?? "";
-        var tool = find(path) ?? throw new ToolFailureException("UnknownTool", $"Tool '{path}' not found.", "Use search() to find tools.");
+        var tool =
+            find(path)
+            ?? throw new ToolFailureException(
+                "UnknownTool", $"Tool '{path}' not found.", "Use search() to find tools.");
         w.WriteStringValue(CallSnippet(tool));
     }
 
-    /// <summary>A ready-to-edit call of the tool: its typed signature as a comment, then the call with the required arguments as placeholders.</summary>
+    /// <summary>A ready-to-edit call of the tool: its typed signature as a comment, then the call with the required
+    /// arguments as placeholders.</summary>
     public static string CallSnippet(ToolDescriptor tool)
     {
         var stub = StubGenerator.Build(tool);
         using var schema = JsonDocument.Parse(stub.SchemaJson);
         var required = new HashSet<string>(StringComparer.Ordinal);
-        if (schema.RootElement.ValueKind == JsonValueKind.Object && schema.RootElement.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
+        if (schema.RootElement.ValueKind == JsonValueKind.Object
+            && schema.RootElement.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
         {
             foreach (var r in req.EnumerateArray())
             {
@@ -211,7 +234,8 @@ public static class CatalogTools
 
     private static string SignatureOf(ToolDescriptor t) => t.Namespace + "." + StubGenerator.Build(t).Signature;
 
-    private static string Summary(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    private static string Summary(string text) =>
+        string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static void WriteError(Utf8JsonWriter w, string type, string message)
     {
@@ -223,13 +247,15 @@ public static class CatalogTools
         w.WriteEndObject();
     }
 
-    /// <summary>One short text per parameter (oml's compact params): required, the enum, the description, or the type.</summary>
+    /// <summary>One short text per parameter (oml's compact params): required, the enum, the description, or the
+    /// type.</summary>
     private static List<(string Name, string Text)> CompactParams(string schemaJson)
     {
         var output = new List<(string, string)>();
         using var doc = JsonDocument.Parse(schemaJson);
         var s = doc.RootElement;
-        if (s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("properties", out var props) || props.ValueKind != JsonValueKind.Object)
+        if (s.ValueKind != JsonValueKind.Object || !s.TryGetProperty("properties", out var props)
+            || props.ValueKind != JsonValueKind.Object)
             return output;
         var required = new HashSet<string>(StringComparer.Ordinal);
         if (s.TryGetProperty("required", out var req) && req.ValueKind == JsonValueKind.Array)
@@ -254,12 +280,20 @@ public static class CatalogTools
             if (required.Contains(prop.Name))
                 parts.Add("required");
             if (p.TryGetProperty("enum", out var en) && en.ValueKind == JsonValueKind.Array && en.GetArrayLength() > 0)
-                parts.Add("enum=" + string.Join('|', en.EnumerateArray().Select(static v => v.ValueKind == JsonValueKind.String ? "'" + v.GetString() + "'" : v.GetRawText())));
-            if (p.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String && Summary(d.GetString() ?? "") is { Length: > 0 } desc)
+                parts.Add(
+                    "enum=" + string.Join(
+                        '|',
+                        en.EnumerateArray()
+                            .Select(
+                                static v =>
+                                    v.ValueKind == JsonValueKind.String ? "'" + v.GetString() + "'" : v.GetRawText())));
+            if (p.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
+                && Summary(d.GetString() ?? "") is { Length: > 0 } desc)
                 parts.Add(desc);
             output.Add((prop.Name, parts.Count > 0
                 ? string.Join("; ", parts)
-                : p.TryGetProperty("type", out var ty) && ty.ValueKind == JsonValueKind.String ? ty.GetString()! : "any"));
+                : p.TryGetProperty("type", out var ty) && ty.ValueKind == JsonValueKind.String ? ty.GetString()!
+                    : "any"));
         }
 
         return output;

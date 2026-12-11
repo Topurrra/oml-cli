@@ -81,7 +81,8 @@ public sealed record ExecutionOutcome(
     OmittedVariable[]? VariablesOmitted = null,
     string? SessionJson = null);
 
-/// <summary>A top-level variable of a failed program that was left out of the kept variables (over the budget): its name and size in characters.</summary>
+/// <summary>A top-level variable of a failed program that was left out of the kept variables (over the budget): its
+/// name and size in characters.</summary>
 public sealed record OmittedVariable(string Name, int Chars);
 
 public sealed record BatchCallOutcome(

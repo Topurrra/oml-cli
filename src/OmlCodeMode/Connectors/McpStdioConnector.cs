@@ -23,10 +23,12 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
     /// <summary>Protocol versions this client accepts as the server's choice.</summary>
     public static readonly string[] SupportedProtocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-    /// <summary>Default time the server gets to exit after stdin is closed, before the process tree is killed.</summary>
+    /// <summary>Default time the server gets to exit after stdin is closed, before the process tree is
+    /// killed.</summary>
     public static readonly TimeSpan DefaultShutdownGrace = TimeSpan.FromSeconds(2);
 
-    /// <summary>Nesting depth accepted in server messages. The JsonDocument default (64) rejects deep but valid results.</summary>
+    /// <summary>Nesting depth accepted in server messages. The JsonDocument default (64) rejects deep but valid
+    /// results.</summary>
     public const int MaxMessageDepth = 1024;
 
     private static readonly JsonDocumentOptions MessageParseOptions = new() { MaxDepth = MaxMessageDepth };
@@ -123,7 +125,18 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
         TimeSpan? shutdownGrace = null,
         McpStdioOptions? options = null)
     {
-        var conn = Create(ns, executable, arguments, workingDir, env, envLookup, throwOnIsError, inheritEnv, shutdownGrace, options);
+        var conn =
+            Create(
+                ns,
+                executable,
+                arguments,
+                workingDir,
+                env,
+                envLookup,
+                throwOnIsError,
+                inheritEnv,
+                shutdownGrace,
+                options);
         try
         {
             await conn.EnsureStartedAsync(ct);
@@ -223,18 +236,33 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 {
                     secrets.Add(resolved);
                     // A value such as "Bearer abc..." leaks as its long word too.
-                    secrets.AddRange(resolved.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Length >= 12));
+                    secrets.AddRange(
+                        resolved.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                            .Where(w => w.Length >= 12));
                 }
             }
         }
 
-        var masker = maskSecrets ? new SecretMasker(secrets, options!.MaskReplacement, options.MinSecretLength) : SecretMasker.None;
+        var masker =
+            maskSecrets ? new SecretMasker(secrets, options!.MaskReplacement, options.MinSecretLength)
+            : SecretMasker.None;
         return new McpStdioConnector(ns, executable, psi, throwOnIsError, shutdownGrace ?? DefaultShutdownGrace,
             options ?? new McpStdioOptions(), masker);
     }
 
     private static readonly string[] SecretNameParts =
-        ["TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "BEARER", "APIKEY", "PRIVATEKEY", "ACCESSKEY"];
+        [
+            "TOKEN",
+            "SECRET",
+            "PASSWORD",
+            "PASSWD",
+            "CREDENTIAL",
+            "AUTH",
+            "COOKIE",
+            "BEARER",
+            "APIKEY",
+            "PRIVATEKEY",
+            "ACCESSKEY"];
 
     /// <summary>True when a variable name looks like it holds a credential (case, '_' and '-' ignored).</summary>
     internal static bool LooksSecret(string name)
@@ -252,7 +280,8 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
     {
         if (listed is not null && listed.Contains(key, EnvNameComparer)) return true;
         var any = false;
-        for (var i = template.IndexOf("${", StringComparison.Ordinal); i >= 0; i = template.IndexOf("${", i + 2, StringComparison.Ordinal))
+        for (var i = template.IndexOf("${", StringComparison.Ordinal); i >= 0; i =
+            template.IndexOf("${", i + 2, StringComparison.Ordinal))
         {
             var end = template.IndexOf('}', i + 2);
             if (end < 0) break;
@@ -279,11 +308,13 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
             try
             {
                 proc = Process.Start(_psi)
-                       ?? throw new ToolFailureException("ConnectorUnavailable", $"Failed to start MCP server '{_executable}'.");
+                       ?? throw new ToolFailureException(
+                           "ConnectorUnavailable", $"Failed to start MCP server '{_executable}'.");
             }
             catch (Exception ex) when (ex is not ToolFailureException)
             {
-                throw new ToolFailureException("ConnectorUnavailable", $"Cannot start MCP server '{_executable}': {ex.Message}");
+                throw new ToolFailureException(
+                    "ConnectorUnavailable", $"Cannot start MCP server '{_executable}': {ex.Message}");
             }
 
             _proc = proc;
@@ -434,7 +465,9 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 $"{{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{{\"requestId\":{requestId},\"reason\":\"Client cancelled the request or it timed out.\"}}}}",
                 cts.Token);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // best effort: the server may be gone
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or OperationCanceledException)
+        { } // best effort: the server may be gone
     }
 
     private async Task<string> SendRequestAsync(int id, string payload, CancellationToken ct,
@@ -508,7 +541,8 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                     using var doc = JsonDocument.Parse(line, MessageParseOptions);
                     var root = doc.RootElement;
 
-                    if (root.TryGetProperty("method", out var methodProp) && methodProp.ValueKind == JsonValueKind.String)
+                    if (root.TryGetProperty("method", out var methodProp)
+                        && methodProp.ValueKind == JsonValueKind.String)
                     {
                         var method = methodProp.GetString();
                         if (root.TryGetProperty("id", out var reqIdProp) &&
@@ -549,12 +583,16 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
         catch (Exception ex)
         {
             if (ReferenceEquals(_proc, owner))
-                FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio reader failed for '{Namespace}': {ex.Message}"));
+                FailAllPending(
+                    new ToolFailureException(
+                        "ConnectorUnavailable", $"MCP stdio reader failed for '{Namespace}': {ex.Message}"));
             return;
         }
 
         if (ReferenceEquals(_proc, owner))
-            FailAllPending(new ToolFailureException("ConnectorUnavailable", $"MCP stdio server '{Namespace}' closed stdout unexpectedly."));
+            FailAllPending(
+                new ToolFailureException(
+                    "ConnectorUnavailable", $"MCP stdio server '{Namespace}' closed stdout unexpectedly."));
     }
 
     private async Task SendServerReplyAsync(string payload)
@@ -563,7 +601,9 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
         {
             await SendNotificationAsync(payload, _disposeCts.Token);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // shutdown or pipe write errors on server replies
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or OperationCanceledException)
+        { } // shutdown or pipe write errors on server replies
     }
 
     private async Task DrainStderrLoopAsync(StreamReader stderr)
@@ -584,7 +624,9 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // shutdown read errors
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException
+            or OperationCanceledException)
+        { } // shutdown read errors
     }
 
     /// <summary>
@@ -633,7 +675,8 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
     private async Task InitializeAndFetchToolsAsync(CancellationToken ct)
     {
         var initId = Interlocked.Increment(ref _nextId);
-        var initReq = $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{OfferedProtocolVersion}\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
+        var initReq =
+            $"{{\"jsonrpc\":\"2.0\",\"id\":{initId},\"method\":\"initialize\",\"params\":{{\"protocolVersion\":\"{OfferedProtocolVersion}\",\"capabilities\":{{}},\"clientInfo\":{{\"name\":\"OmlCodeMode\",\"version\":\"0.2.0\"}}}}}}";
         var initResp = await SendRequestAsync(initId, initReq, ct);
         NegotiatedProtocolVersion = ReadNegotiatedVersion(initResp);
 
@@ -662,13 +705,17 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                     var name = t.TryGetProperty("name", out var np) ? np.GetString() ?? "" : "";
                     if (name.Length == 0) continue;
                     var desc = t.TryGetProperty("description", out var dp) ? dp.GetString() ?? "" : "";
-                    var inSchema = t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object ? ins.GetRawText() : null;
-                    list.Add(new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask", null, inSchema));
+                    var inSchema =
+                        t.TryGetProperty("inputSchema", out var ins) && ins.ValueKind == JsonValueKind.Object
+                        ? ins.GetRawText() : null;
+                    list.Add(
+                        new ToolDescriptor(Namespace, name, desc, $"{Namespace}.{name}(...)", "ask", null, inSchema));
                     infos.Add(new McpToolInfo(
                         name,
                         desc,
                         inSchema,
-                        t.TryGetProperty("outputSchema", out var outs) && outs.ValueKind == JsonValueKind.Object ? outs.GetRawText() : null));
+                        t.TryGetProperty("outputSchema", out var outs) && outs.ValueKind == JsonValueKind.Object
+                            ? outs.GetRawText() : null));
                 }
             }
 
@@ -745,7 +792,9 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
             w.WriteStartObject("params");
             w.WriteString("name", toolName);
             w.WritePropertyName("arguments");
-            using var argDoc = string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}") : JsonDocument.Parse(argsJson, MessageParseOptions);
+            using var argDoc =
+                string.IsNullOrWhiteSpace(argsJson) ? JsonDocument.Parse("{}")
+                : JsonDocument.Parse(argsJson, MessageParseOptions);
             argDoc.RootElement.WriteTo(w);
             w.WriteEndObject();
             w.WriteEndObject();

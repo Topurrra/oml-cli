@@ -17,14 +17,16 @@ public enum ToolDetail
     Full,
 }
 
-/// <summary>Renders tool lists at a chosen detail level. Shared by the CLI, the MCP server and the guest's describe reply.</summary>
+/// <summary>Renders tool lists at a chosen detail level. Shared by the CLI, the MCP server and the guest's describe
+/// reply.</summary>
 public static class ToolCatalog
 {
     public const string DetailNames = "names";
     public const string DetailSummary = "summary";
     public const string DetailFull = "full";
 
-    /// <summary>Accepts names | summary | full (also "schema", "full schema", "full-schema", "full_schema"), any case.</summary>
+    /// <summary>Accepts names | summary | full (also "schema", "full schema", "full-schema", "full_schema"), any
+    /// case.</summary>
     public static bool TryParseDetail(string? text, out ToolDetail detail)
     {
         detail = ToolDetail.Summary;
@@ -75,7 +77,8 @@ public static class ToolCatalog
                 w.WriteStartObject();
                 w.WriteString("path", t.Path);
                 w.WriteString("signature", stub.Signature);
-                w.WriteString("description", detail == ToolDetail.Full ? t.Description : ShortDescription(t.Description));
+                w.WriteString(
+                    "description", detail == ToolDetail.Full ? t.Description : ShortDescription(t.Description));
                 w.WriteString("policy", t.PolicyHint);
                 if (detail == ToolDetail.Full)
                 {

@@ -10,11 +10,11 @@ namespace OmlCodeMode.Runtime;
 /// <summary>
 /// What a host hands the guest beyond the program's <c>args</c>: the original text of numbers given with <c>--arg</c>,
 /// the prepared namespace, the session dict, and which extra results to report. It reaches the guest as
-/// <see cref="OmlCodeMode.Sandbox.IHostGateway.RunContextJson"/>, the run frame's <c>ctx</c> property (the program never
-/// sees it), and the guest answers with the <c>report</c> of its <c>done</c> frame (see <see cref="ApplyOut"/>). The
-/// context is recorded in one <c>context</c> log entry and the report in one <c>run_out</c> entry, so verify and resume
-/// hand the guest the same thing and compare what it reports; a run that uses none of it has no entry and an unchanged log.
-/// </summary>
+/// <see cref="OmlCodeMode.Sandbox.IHostGateway.RunContextJson"/>, the run frame's <c>ctx</c> property (the program
+/// never sees it), and the guest answers with the <c>report</c> of its <c>done</c> frame (see <see cref="ApplyOut"/>).
+/// The context is recorded in one <c>context</c> log entry and the report in one <c>run_out</c> entry, so verify and
+/// resume hand the guest the same thing and compare what it reports; a run that uses none of it has no entry and an
+/// unchanged log. </summary>
 internal static class RunContext
 {
     /// <summary>
@@ -34,7 +34,8 @@ internal static class RunContext
         var hasNamespace = !string.IsNullOrWhiteSpace(o.NamespaceJson);
         var hasInject = !string.IsNullOrWhiteSpace(o.InjectHelper);
         var rules = NormalizeRules(o.ExecRules);
-        if (!hasText && o.ResultReprChars <= 0 && !o.Notes && o.VarsBudget <= 0 && !hasSession && !hasNamespace && !hasInject && rules.Length == 0)
+        if (!hasText && o.ResultReprChars <= 0 && !o.Notes && o.VarsBudget <= 0 && !hasSession && !hasNamespace
+            && !hasInject && rules.Length == 0)
             return null;
 
         using var ms = new MemoryStream();
@@ -57,10 +58,13 @@ internal static class RunContext
             if (hasSession)
             {
                 if (o.SessionJson!.Length > o.MaxSessionBytes)
-                    throw CodemodeException.UsageError($"The session is {o.SessionJson.Length} bytes; the limit is {o.MaxSessionBytes}.", "Keep less in the session, or raise MaxSessionBytes.");
+                    throw CodemodeException.UsageError(
+                        $"The session is {o.SessionJson.Length} bytes; the limit is {o.MaxSessionBytes}.",
+                        "Keep less in the session, or raise MaxSessionBytes.");
                 w.WritePropertyName("session");
                 WriteObject(w, "SessionJson", o.SessionJson, requireStrings: false);
-                // A host-chosen name for the dict ("session" is the default and sends nothing, so such a run's context is unchanged).
+                // A host-chosen name for the dict ("session" is the default and sends nothing, so such a run's context
+                // is unchanged).
                 if (!string.IsNullOrEmpty(o.SessionName) && o.SessionName != "session")
                 {
                     CheckSessionName(o.SessionName);
@@ -71,7 +75,8 @@ internal static class RunContext
             if (hasNamespace)
             {
                 if (o.NamespaceJson!.Length > o.MaxValueBytes)
-                    throw CodemodeException.UsageError($"NamespaceJson is {o.NamespaceJson.Length} bytes; the limit is {o.MaxValueBytes}.");
+                    throw CodemodeException.UsageError(
+                        $"NamespaceJson is {o.NamespaceJson.Length} bytes; the limit is {o.MaxValueBytes}.");
                 w.WritePropertyName("ns");
                 WriteObject(w, "NamespaceJson", o.NamespaceJson, requireStrings: false, requireIdentifierKeys: true);
             }
@@ -92,10 +97,12 @@ internal static class RunContext
         return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
-    /// <summary>The execution rules a host can switch on (oml's): a top-level <c>return</c> anywhere, the value of a trailing if/with/try, exit() as an outcome.</summary>
+    /// <summary>The execution rules a host can switch on (oml's): a top-level <c>return</c> anywhere, the value of a
+    /// trailing if/with/try, exit() as an outcome.</summary>
     public static readonly string[] AllRules = ["return", "value", "exit"];
 
-    /// <summary>The rules to send: the distinct known names in a fixed order ("all" is every rule); an unknown name is a usage error.</summary>
+    /// <summary>The rules to send: the distinct known names in a fixed order ("all" is every rule); an unknown name is
+    /// a usage error.</summary>
     internal static string[] NormalizeRules(string[]? rules)
     {
         if (rules is not { Length: > 0 })
@@ -109,17 +116,41 @@ internal static class RunContext
             else if (Array.IndexOf(AllRules, name) >= 0)
                 on.Add(name);
             else
-                throw CodemodeException.UsageError($"Unknown execution rule '{raw}'.", "Use any of: return, value, exit, all.");
+                throw CodemodeException.UsageError(
+                    $"Unknown execution rule '{raw}'.", "Use any of: return, value, exit, all.");
         }
 
         return [.. AllRules.Where(on.Contains)];
     }
 
-    /// <summary>Guest API names a session may not be called: the dict would hide them (or they would hide it) in the program.</summary>
+    /// <summary>Guest API names a session may not be called: the dict would hide them (or they would hide it) in the
+    /// program.</summary>
     private static readonly HashSet<string> ReservedNames = new(StringComparer.Ordinal)
     {
-        "args", "step", "call", "call_batch", "parallel", "search", "describe", "describe_many", "catalog", "snippet", "ToolError", "helpers",
-        "search_tools", "skills", "use_skill", "repeat", "grep", "head", "tail", "summarize", "diff", "shape", "pick", "table",
+        "args",
+            "step",
+            "call",
+            "call_batch",
+            "parallel",
+            "search",
+            "describe",
+            "describe_many",
+            "catalog",
+            "snippet",
+            "ToolError",
+            "helpers",
+        "search_tools",
+            "skills",
+            "use_skill",
+            "repeat",
+            "grep",
+            "head",
+            "tail",
+            "summarize",
+            "diff",
+            "shape",
+            "pick",
+            "table",
     };
 
     private static void CheckSessionName(string name)
@@ -136,14 +167,16 @@ internal static class RunContext
     public static string? FromLog(IEnumerable<LogEntry> entries) =>
         entries.FirstOrDefault(static e => e.Kind == EntryKind)?.Text;
 
-    /// <summary>The newest <c>run_out</c> entry's Text (what the guest reported at the end of the run), or null.</summary>
+    /// <summary>The newest <c>run_out</c> entry's Text (what the guest reported at the end of the run), or
+    /// null.</summary>
     public static string? OutFromLog(IEnumerable<LogEntry> entries) =>
         entries.LastOrDefault(static e => e.Kind == OutEntryKind)?.Text;
 
     /// <summary>Kind of the log entry that records what the guest reported at the end of the run.</summary>
     public const string OutEntryKind = "run_out";
 
-    /// <summary>Puts a recorded report onto an outcome (every field is additive: null when the run reported nothing).</summary>
+    /// <summary>Puts a recorded report onto an outcome (every field is additive: null when the run reported
+    /// nothing).</summary>
     public static ExecutionOutcome ApplyOut(ExecutionOutcome outcome, string? outJson)
     {
         if (outJson is null)
@@ -201,7 +234,8 @@ internal static class RunContext
         };
     }
 
-    private static void WriteObject(Utf8JsonWriter w, string what, string json, bool requireStrings, bool requireIdentifierKeys = false)
+    private static void WriteObject(
+        Utf8JsonWriter w, string what, string json, bool requireStrings, bool requireIdentifierKeys = false)
     {
         try
         {
@@ -213,10 +247,13 @@ internal static class RunContext
                 foreach (var p in doc.RootElement.EnumerateObject())
                 {
                     if (!StubGenerator.IsIdentifier(p.Name) || p.Name.StartsWith('_'))
-                        throw CodemodeException.UsageError($"{what}: '{p.Name}' is not a usable Python name.", "Names are letters, digits and underscores, not starting with a digit or an underscore, and not a keyword.");
+                        throw CodemodeException.UsageError(
+                            $"{what}: '{p.Name}' is not a usable Python name.",
+                            "Names are letters, digits and underscores, not starting with a digit or an underscore, and not a keyword.");
                 }
             }
-            if (requireStrings && doc.RootElement.EnumerateObject().Any(static p => p.Value.ValueKind != JsonValueKind.String))
+            if (requireStrings
+                && doc.RootElement.EnumerateObject().Any(static p => p.Value.ValueKind != JsonValueKind.String))
                 throw CodemodeException.UsageError($"{what} must map names to text.");
             doc.RootElement.WriteTo(w);
         }

@@ -35,7 +35,9 @@ public sealed class CodeModeRuntime : IDisposable
         foreach (var h in list)
         {
             if (!GuestHelper.IsValidName(h.Name))
-                throw CodemodeException.ConfigError($"Helper name '{h.Name}' is not a valid identifier.", "Use letters, digits and underscores, not starting with a digit (the program reads it as helpers.<name>).");
+                throw CodemodeException.ConfigError(
+                    $"Helper name '{h.Name}' is not a valid identifier.",
+                    "Use letters, digits and underscores, not starting with a digit (the program reads it as helpers.<name>).");
             if (!seen.Add(h.Name))
                 throw CodemodeException.ConfigError($"Helper '{h.Name}' is listed twice.");
         }
@@ -43,10 +45,12 @@ public sealed class CodeModeRuntime : IDisposable
         return list;
     }
 
-    /// <summary>The helper modules the guest loads as <c>helpers.&lt;name&gt;</c> (none unless the host configured some).</summary>
+    /// <summary>The helper modules the guest loads as <c>helpers.&lt;name&gt;</c> (none unless the host configured
+    /// some).</summary>
     public IReadOnlyList<GuestHelper> Helpers => _helpers;
 
-    /// <summary>The log entry that records which helpers (name and source hash) a run used; null when there are none.</summary>
+    /// <summary>The log entry that records which helpers (name and source hash) a run used; null when there are
+    /// none.</summary>
     private LogEntry? HelpersEntry()
     {
         if (_helpers.Length == 0)
@@ -69,7 +73,8 @@ public sealed class CodeModeRuntime : IDisposable
         return new LogEntry { Kind = "helpers", Text = Encoding.UTF8.GetString(ms.ToArray()) };
     }
 
-    /// <summary>Fails with ReplayDivergence when the helpers the run recorded differ from the ones this runtime has now.</summary>
+    /// <summary>Fails with ReplayDivergence when the helpers the run recorded differ from the ones this runtime has
+    /// now.</summary>
     private void CheckHelpers(List<LogEntry> entries)
     {
         var recorded = entries.FirstOrDefault(static e => e.Kind == "helpers");
@@ -99,7 +104,8 @@ public sealed class CodeModeRuntime : IDisposable
         _policy = policy ?? PolicyEngine.CreateDemoDefault();
         _sandbox = sandbox ?? new DeterministicDslExecutor();
         _redactor = redactor ?? GatewaySecretFirewall.Default;
-        _knownSecrets = knownSecrets?.Where(static s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray() ?? [];
+        _knownSecrets =
+            knownSecrets?.Where(static s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray() ?? [];
 
         var list = connectors?.ToList() ?? [new DemoConnector()];
         foreach (var c in list)
@@ -110,7 +116,8 @@ public sealed class CodeModeRuntime : IDisposable
 
     public static CodeModeRuntime CreateDemo(string dataDir) => new(dataDir);
 
-    /// <summary>Stops the server processes of the connectors this runtime holds (stdio MCP servers); nothing else needs it.</summary>
+    /// <summary>Stops the server processes of the connectors this runtime holds (stdio MCP servers); nothing else needs
+    /// it.</summary>
     public void Dispose()
     {
         foreach (var c in _connectors.Values)
@@ -145,7 +152,8 @@ public sealed class CodeModeRuntime : IDisposable
         {
             throw CodemodeException.UsageError(
                 $"InjectHelper '{options.InjectHelper}' is not a configured helper.",
-                _helpers.Length == 0 ? "No helpers are configured (sandbox.helpers)." : "Configured helpers: " + string.Join(", ", _helpers.Select(static h => h.Name)) + ".");
+                _helpers.Length == 0 ? "No helpers are configured (sandbox.helpers)."
+                    : "Configured helpers: " + string.Join(", ", _helpers.Select(static h => h.Name)) + ".");
         }
 
         var contextJson = RunContext.Build(options);
@@ -185,7 +193,8 @@ public sealed class CodeModeRuntime : IDisposable
             return new ExecutionOutcome(
                 ExecutionStatus.Error,
                 Path.GetFileNameWithoutExtension(path),
-                Error: new ExecutionError("ReplayDivergence", problems[0], "Execution log failed integrity verification."),
+                Error: new ExecutionError(
+                    "ReplayDivergence", problems[0], "Execution log failed integrity verification."),
                 ExitCode: ExitCodes.VerifyMismatch);
         }
 
@@ -247,9 +256,12 @@ public sealed class CodeModeRuntime : IDisposable
 
         if (options.MaxPausedAge is { } maxAge && !options.AllowStale)
         {
-            var since = entries.LastOrDefault(static e => e.Kind == "pause") ?? entries.FirstOrDefault(static e => e.Kind == "start");
+            var since =
+                entries.LastOrDefault(static e => e.Kind == "pause")
+                ?? entries.FirstOrDefault(static e => e.Kind == "start");
             if (since is not null
-                && DateTimeOffset.TryParse(since.TimestampUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at))
+                && DateTimeOffset.TryParse(
+                    since.TimestampUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at))
             {
                 var age = DateTimeOffset.UtcNow - at;
                 if (age > maxAge)
@@ -266,7 +278,9 @@ public sealed class CodeModeRuntime : IDisposable
         CheckHelpers(entries);
 
         using var log = ExecutionLog.OpenExisting(path);
-        var approvedSeqs = entries.Where(static e => e.Kind == "approve" && e.Seq.HasValue).Select(static e => e.Seq!.Value).ToHashSet();
+        var approvedSeqs =
+            entries.Where(static e => e.Kind == "approve" && e.Seq.HasValue).Select(static e => e.Seq!.Value)
+                .ToHashSet();
         var standings = ParseStandingApprovals(entries);
 
         var replayBySeq = BuildReplayMap(entries);
@@ -302,7 +316,9 @@ public sealed class CodeModeRuntime : IDisposable
                 ExpiresUtc = exp,
             });
 
-            standings.Add(new StandingApproval(tools, options.By, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), exp, 0));
+            standings.Add(
+                new StandingApproval(
+                    tools, options.By, DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture), exp, 0));
         }
 
         log.Append(new LogEntry
@@ -338,11 +354,13 @@ public sealed class CodeModeRuntime : IDisposable
         {
             using var doc = JsonDocument.Parse(argsJson, GuestJson.ParseOptions);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
-                throw CodemodeException.UsageError("The program arguments must be one JSON object.", "For example {\"app\": \"web\"}.");
+                throw CodemodeException.UsageError(
+                    "The program arguments must be one JSON object.", "For example {\"app\": \"web\"}.");
             if (!doc.RootElement.EnumerateObject().Any())
                 return null;
             if (doc.RootElement.TryGetProperty(RunContext.Key, out _))
-                throw CodemodeException.UsageError($"'{RunContext.Key}' is reserved and cannot be a program argument name.", "Rename the argument.");
+                throw CodemodeException.UsageError(
+                    $"'{RunContext.Key}' is reserved and cannot be a program argument name.", "Rename the argument.");
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
             {
@@ -350,12 +368,16 @@ public sealed class CodeModeRuntime : IDisposable
             }
 
             if (ms.Length > maxBytes)
-                throw CodemodeException.UsageError($"The program arguments are {ms.Length} bytes; the limit is {maxBytes}.", "Pass less data, or a file path the program reads.");
+                throw CodemodeException.UsageError(
+                    $"The program arguments are {ms.Length} bytes; the limit is {maxBytes}.",
+                    "Pass less data, or a file path the program reads.");
             return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
         }
         catch (JsonException ex)
         {
-            throw CodemodeException.UsageError($"The program arguments are not valid JSON: {ex.Message}", "Pass one JSON object, for example {\"app\": \"web\"}.");
+            throw CodemodeException.UsageError(
+                $"The program arguments are not valid JSON: {ex.Message}",
+                "Pass one JSON object, for example {\"app\": \"web\"}.");
         }
     }
 
@@ -403,13 +425,15 @@ public sealed class CodeModeRuntime : IDisposable
         var state = ReconstructOutcome(Path.GetFileNameWithoutExtension(path), entries);
         if (state.Status is ExecutionStatus.Completed or ExecutionStatus.Rejected or ExecutionStatus.Error)
         {
-            throw CodemodeException.StateError($"Execution '{state.ExecutionId}' already ended with status '{state.Status}'.");
+            throw CodemodeException.StateError(
+                $"Execution '{state.ExecutionId}' already ended with status '{state.Status}'.");
         }
 
         return Reject(idOrPrefix, "Execution cancelled.", "user");
     }
 
-    public async Task<ExecutionOutcome> VerifyAsync(string idOrPrefix, ExecuteOptions? options = null, CancellationToken ct = default)
+    public async Task<ExecutionOutcome> VerifyAsync(
+        string idOrPrefix, ExecuteOptions? options = null, CancellationToken ct = default)
     {
         var id = ExecutionLog.ResolveId(_dataDir, idOrPrefix)
                  ?? throw CodemodeException.NotFound($"Execution '{idOrPrefix}' not found.");
@@ -429,7 +453,8 @@ public sealed class CodeModeRuntime : IDisposable
         var recorded = ReconstructOutcome(id, entries);
         if (recorded.Status != ExecutionStatus.Completed)
         {
-            throw CodemodeException.StateError($"Execution '{id}' has status '{recorded.Status}'; only completed executions can be verified.");
+            throw CodemodeException.StateError(
+                $"Execution '{id}' has status '{recorded.Status}'; only completed executions can be verified.");
         }
 
         var start = entries.First(static e => e.Kind == "start");
@@ -484,7 +509,11 @@ public sealed class CodeModeRuntime : IDisposable
             // What the guest reported besides the result (repr, notes, variables, session) must replay the same.
             var recordedOut = RunContext.OutFromLog(entries);
             if (ok && (recordedOut is null != gateway.RunOutJson is null
-                       || recordedOut is not null && !string.Equals(NormalizeJson(recordedOut), NormalizeJson(gateway.RunOutJson!), StringComparison.Ordinal)))
+                       || recordedOut is not null
+                           && !string.Equals(
+                               NormalizeJson(recordedOut),
+                               NormalizeJson(gateway.RunOutJson!),
+                               StringComparison.Ordinal)))
             {
                 ok = false;
             }
@@ -492,7 +521,13 @@ public sealed class CodeModeRuntime : IDisposable
             return recorded with
             {
                 Verification = ok ? VerificationStatus.ReplayOk : VerificationStatus.ReplayFailed,
-                Stats = new ExecutionStats(gateway.ToolCalls, gateway.Replayed, 0, gateway.ToolResultBytes, recorded.Stats?.DurationMs ?? 0),
+                Stats =
+                    new ExecutionStats(
+                        gateway.ToolCalls,
+                        gateway.Replayed,
+                        0,
+                        gateway.ToolResultBytes,
+                        recorded.Stats?.DurationMs ?? 0),
                 ExitCode = ok ? ExitCodes.Ok : ExitCodes.VerifyMismatch,
             };
         }
@@ -508,11 +543,11 @@ public sealed class CodeModeRuntime : IDisposable
     }
 
     /// <summary>
-    /// Starts the connectors that load their tool list on first use (<see cref="IStartableConnector"/>: stdio MCP servers), all at
-    /// once, so a following <see cref="SearchTools"/>, <see cref="DescribeTool"/> or <see cref="GenerateStubs"/> lists their tools.
-    /// A server that fails to start is skipped and reported as "namespace: reason" in the result (empty when all started).
-    /// Hosts call it before discovery; running a program never needs it.
-    /// </summary>
+    /// Starts the connectors that load their tool list on first use (<see cref="IStartableConnector"/>: stdio MCP
+    /// servers), all at once, so a following <see cref="SearchTools"/>, <see cref="DescribeTool"/> or <see
+    /// cref="GenerateStubs"/> lists their tools. A server that fails to start is skipped and reported as "namespace:
+    /// reason" in the result (empty when all started). Hosts call it before discovery; running a program never needs
+    /// it. </summary>
     public async Task<string[]> StartConnectorsAsync(string? ns = null, CancellationToken ct = default)
     {
         var targets = _connectors.Values.OfType<IStartableConnector>()
@@ -586,7 +621,8 @@ public sealed class CodeModeRuntime : IDisposable
         var name = target[(dot + 1)..];
         if (_connectors.TryGetValue(ns, out var conn))
         {
-            var found = conn.ListTools().FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            var found =
+                conn.ListTools().FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
             if (found is not null) return found;
         }
 
@@ -827,7 +863,9 @@ public sealed class CodeModeRuntime : IDisposable
 
             if (!run.Completed || run.Error is not null)
             {
-                var errMsg = ScrubOutput(run.Error?.Message ?? "Execution failed.", gateway, "error", options.EnableSecretFirewall);
+                var errMsg =
+                    ScrubOutput(
+                        run.Error?.Message ?? "Execution failed.", gateway, "error", options.EnableSecretFirewall);
                 var err = new ExecutionError(run.Error?.Type ?? "Error", errMsg, run.Error?.Hint, run.Error?.Traceback);
                 log.Append(new LogEntry
                 {
@@ -845,7 +883,13 @@ public sealed class CodeModeRuntime : IDisposable
                     LogsDroppedChars: droppedLogs,
                     StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
                     // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
-                    Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
+                    Stats: new ExecutionStats(
+                        gateway.ToolCalls,
+                        gateway.Replayed,
+                        gateway.Reused,
+                        gateway.ToolResultBytes,
+                        Math.Round(sw.Elapsed.TotalMilliseconds, 3),
+                        run.Isolation),
                     Warnings: errWarnings.Length > 0 ? errWarnings : null,
                     ExitCode: ExitCodes.Failed), gateway.RunOutJson);
             }
@@ -871,11 +915,18 @@ public sealed class CodeModeRuntime : IDisposable
                 Logs: cutLogs,
                 LogsDroppedChars: droppedLogs,
                 // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
-                Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3), run.Isolation),
+                Stats: new ExecutionStats(
+                    gateway.ToolCalls,
+                    gateway.Replayed,
+                    gateway.Reused,
+                    gateway.ToolResultBytes,
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 3),
+                    run.Isolation),
                 Warnings: okWarnings.Length > 0 ? okWarnings : null,
                 ExitCode: ExitCodes.Ok), gateway.RunOutJson);
         }
-        catch (OperationCanceledException) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        catch (OperationCanceledException) when (timeoutCts is not null && timeoutCts.IsCancellationRequested
+            && !ct.IsCancellationRequested)
         {
             sw.Stop();
             var err = new ExecutionError("Timeout", $"Execution exceeded {options.TimeoutMs} ms limit.",
@@ -891,7 +942,12 @@ public sealed class CodeModeRuntime : IDisposable
                 log.ExecutionId,
                 Error: err,
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                Stats: new ExecutionStats(
+                    gateway.ToolCalls,
+                    gateway.Replayed,
+                    gateway.Reused,
+                    gateway.ToolResultBytes,
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
                 ExitCode: ExitCodes.Failed);
         }
         catch (PauseExecutionException pause)
@@ -905,7 +961,12 @@ public sealed class CodeModeRuntime : IDisposable
                 log.ExecutionId,
                 Pending: pending,
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                Stats: new ExecutionStats(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes, Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                Stats: new ExecutionStats(
+                    gateway.ToolCalls,
+                    gateway.Replayed,
+                    gateway.Reused,
+                    gateway.ToolResultBytes,
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
                 Hint: $"Run 'omlcodemode approve {log.ExecutionId}' to continue, or 'omlcodemode reject {log.ExecutionId}' to refuse.",
                 ExitCode: ExitCodes.Paused);
         }
@@ -1015,9 +1076,12 @@ public sealed class CodeModeRuntime : IDisposable
         var error = entries.LastOrDefault(static e => e.Kind == "error");
         // Step records are not tool calls: left out so a stored run reports the same counts as the live one.
         var calls = entries.Count(static e => e.Kind == "call" && e.Tool != StepTools.PutPath);
-        var bytes = entries.Where(static e => e.Kind == "call" && e.Tool != StepTools.PutPath && e.ResultJson is not null).Sum(static e => (long)e.ResultJson!.Length);
+        var bytes =
+            entries.Where(static e => e.Kind == "call" && e.Tool != StepTools.PutPath && e.ResultJson is not null)
+                .Sum(static e => (long)e.ResultJson!.Length);
         var standings = ParseStandingApprovals(entries);
-        var logsJoined = string.Concat(entries.Where(static e => e.Kind == "log" && e.Text is not null).Select(static e => e.Text));
+        var logsJoined =
+            string.Concat(entries.Where(static e => e.Kind == "log" && e.Text is not null).Select(static e => e.Text));
         var logsOut = string.IsNullOrEmpty(logsJoined) ? null : logsJoined;
 
         if (reject is not null && (finish is null || reject.Index > finish.Index))
@@ -1092,7 +1156,8 @@ public sealed class CodeModeRuntime : IDisposable
         return new ExecutionOutcome(ExecutionStatus.Running, id, ExitCode: ExitCodes.Ok);
     }
 
-    private static (string ResultJson, bool Truncated, int? Chars, string? Shape) ShapeAndTruncate(string json, int maxChars)
+    private static (string ResultJson, bool Truncated, int? Chars, string? Shape) ShapeAndTruncate(
+        string json, int maxChars)
     {
         if (maxChars <= 0 || json.Length <= maxChars)
         {
@@ -1251,11 +1316,13 @@ public sealed class CodeModeRuntime : IDisposable
             {
                 foreach (var e in _replayBySeq.Values)
                 {
-                    if (e.Kind != "call" || e.Tool != StepTools.PutPath || e.Seq is not { } putSeq || e.ArgsJson is null)
+                    if (e.Kind != "call" || e.Tool != StepTools.PutPath || e.Seq is not { } putSeq
+                        || e.ArgsJson is null)
                         continue;
                     using var doc = JsonDocument.Parse(e.ArgsJson, GuestJson.ParseOptions);
                     var root = doc.RootElement;
-                    if (!root.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String || !root.TryGetProperty("from", out var f) || !f.TryGetInt32(out var from))
+                    if (!root.TryGetProperty("name", out var n) || n.ValueKind != JsonValueKind.String
+                        || !root.TryGetProperty("from", out var f) || !f.TryGetInt32(out var from))
                         continue;
                     var state = root.TryGetProperty("state", out var s) ? s.GetRawText() : "{}";
                     map.TryAdd(n.GetString()!, new RecordedStep(from, putSeq, e.ResultJson ?? "null", state));
@@ -1269,7 +1336,8 @@ public sealed class CodeModeRuntime : IDisposable
         {
             var doc = JsonDocument.Parse(canonArgs, GuestJson.ParseOptions);
             if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(n.GetString()))
+                doc.RootElement.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrEmpty(n.GetString()))
             {
                 return (n.GetString()!, doc);
             }
@@ -1285,7 +1353,8 @@ public sealed class CodeModeRuntime : IDisposable
             doc.Dispose();
             if (!_stepNames.Add(name))
             {
-                throw new ToolFailureException("DuplicateStep", $"Step '{name}' ran twice in one program; step names must be unique.");
+                throw new ToolFailureException(
+                    "DuplicateStep", $"Step '{name}' ran twice in one program; step names must be unique.");
             }
 
             if (RecordedSteps().TryGetValue(name, out var rec))
@@ -1304,7 +1373,8 @@ public sealed class CodeModeRuntime : IDisposable
             return "{\"done\":false}";
         }
 
-        /// <summary>step(name, fn), second half: records the finished step's value and the state under the next Seq.</summary>
+        /// <summary>step(name, fn), second half: records the finished step's value and the state under the next
+        /// Seq.</summary>
         private string HandleStepPut(string canonArgs)
         {
             var (name, doc) = ReadStepArgs(canonArgs);
@@ -1313,7 +1383,9 @@ public sealed class CodeModeRuntime : IDisposable
             using (doc)
             {
                 valueRaw = doc.RootElement.TryGetProperty("value", out var v) ? v.GetRawText() : "null";
-                stateRaw = doc.RootElement.TryGetProperty("state", out var s) && s.ValueKind == JsonValueKind.Object ? s.GetRawText() : "{}";
+                stateRaw =
+                    doc.RootElement.TryGetProperty("state", out var s) && s.ValueKind == JsonValueKind.Object
+                    ? s.GetRawText() : "{}";
             }
 
             if (!_stepFrom.TryGetValue(name, out var from))
@@ -1327,19 +1399,24 @@ public sealed class CodeModeRuntime : IDisposable
                 if (recorded.Tool == StepTools.PutPath && recorded.Kind == "call_failed")
                 {
                     var kind = recorded.ErrorType ?? "ToolError";
-                    throw new ToolFailureException(kind, ToolFailureException.StripKindPrefix(kind, recorded.ErrorMessage ?? "Failed during original run."));
+                    throw new ToolFailureException(
+                        kind,
+                        ToolFailureException.StripKindPrefix(
+                            kind, recorded.ErrorMessage ?? "Failed during original run."));
                 }
 
-                throw CodemodeException.ReplayDivergence($"Program diverged at seq {seq}: recorded {recorded.Tool}, got step '{name}'.");
+                throw CodemodeException.ReplayDivergence(
+                    $"Program diverged at seq {seq}: recorded {recorded.Tool}, got step '{name}'.");
             }
 
             if (!_liveAllowed)
             {
-                throw CodemodeException.ReplayDivergence($"Verification expected step '{name}' (seq {seq}) to be in the log, but it was not recorded.");
+                throw CodemodeException.ReplayDivergence(
+                    $"Verification expected step '{name}' (seq {seq}) to be in the log, but it was not recorded.");
             }
 
-            // valueRaw and stateRaw are raw JSON slices of the canonical arguments the guest sent: no further normalizing
-            // (NormalizeJson would unquote a string value).
+            // valueRaw and stateRaw are raw JSON slices of the canonical arguments the guest sent: no further
+            // normalizing (NormalizeJson would unquote a string value).
             var value = _rt.ScrubOutput(valueRaw, this, "step " + name, _opts.EnableSecretFirewall);
             var state = _rt.ScrubOutput(stateRaw, this, "state", _opts.EnableSecretFirewall);
             string? failure = null;
@@ -1352,7 +1429,8 @@ public sealed class CodeModeRuntime : IDisposable
             else if (state.Length > _opts.MaxValueBytes)
             {
                 failureKind = "StateTooLarge";
-                failure = $"state is {state.Length} bytes; the limit is {_opts.MaxValueBytes}. Keep state small; step results can hold the data.";
+                failure =
+                    $"state is {state.Length} bytes; the limit is {_opts.MaxValueBytes}. Keep state small; step results can hold the data.";
             }
 
             using var ms = new MemoryStream();
@@ -1398,7 +1476,8 @@ public sealed class CodeModeRuntime : IDisposable
             return "null";
         }
 
-        /// <summary>What the guest reported at the end of the run (the <c>report</c> of its <c>done</c> frame, see <see cref="AcceptReport"/>); null when it reported nothing.</summary>
+        /// <summary>What the guest reported at the end of the run (the <c>report</c> of its <c>done</c> frame, see <see
+        /// cref="AcceptReport"/>); null when it reported nothing.</summary>
         public string? RunOutJson { get; private set; }
 
         private ToolDescriptor? FindTool(string path)
@@ -1414,22 +1493,24 @@ public sealed class CodeModeRuntime : IDisposable
         }
 
         /// <summary>
-        /// Takes what the guest reported besides the result (its <c>done</c> frame's <c>report</c>): scrubs it, checks the size limits, keeps it as
-        /// <see cref="RunOutJson"/> and records it in one <c>run_out</c> log entry (not a policy-gated tool and no Seq, like <c>finish</c>).
-        /// Returns the error the run must fail with when the report breaks a limit (the report is then dropped), else null.
-        /// </summary>
+        /// Takes what the guest reported besides the result (its <c>done</c> frame's <c>report</c>): scrubs it, checks
+        /// the size limits, keeps it as <see cref="RunOutJson"/> and records it in one <c>run_out</c> log entry (not a
+        /// policy-gated tool and no Seq, like <c>finish</c>). Returns the error the run must fail with when the report
+        /// breaks a limit (the report is then dropped), else null. </summary>
         public ExecutionError? AcceptReport(string? reportJson)
         {
             if (reportJson is null)
                 return null;
             var text = _rt.ScrubOutput(reportJson, this, "run output", _opts.EnableSecretFirewall);
             if (text.Length > _opts.MaxValueBytes)
-                return new ExecutionError("ValueTooLarge", $"The run's report is {text.Length} bytes; the limit is {_opts.MaxValueBytes}.");
+                return new ExecutionError(
+                    "ValueTooLarge", $"The run's report is {text.Length} bytes; the limit is {_opts.MaxValueBytes}.");
 
             if (text.Contains("\"session\"", StringComparison.Ordinal))
             {
                 using var doc = JsonDocument.Parse(text, GuestJson.ParseOptions);
-                if (doc.RootElement.TryGetProperty("session", out var session) && session.GetRawText().Length > _opts.MaxSessionBytes)
+                if (doc.RootElement.TryGetProperty("session", out var session)
+                    && session.GetRawText().Length > _opts.MaxSessionBytes)
                 {
                     return new ExecutionError("SessionTooLarge",
                         $"The session is {session.GetRawText().Length} bytes; the limit is {_opts.MaxSessionBytes}.",
@@ -1446,7 +1527,8 @@ public sealed class CodeModeRuntime : IDisposable
         {
             var canonArgs = NormalizeJson(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson);
 
-            // step(name, fn) is two host interactions: a lookup that takes no Seq, and a put that takes one (see StepTools).
+            // step(name, fn) is two host interactions: a lookup that takes no Seq, and a put that takes one (see
+            // StepTools).
             if (toolPath == StepTools.GetPath)
             {
                 return HandleStepGet(canonArgs);
@@ -1457,7 +1539,8 @@ public sealed class CodeModeRuntime : IDisposable
                 return HandleStepPut(canonArgs);
             }
 
-            // describe([..]), catalog() and snippet(tool): reads of the tool list in one round trip, like search and describe.
+            // describe([..]), catalog() and snippet(tool): reads of the tool list in one round trip, like search and
+            // describe.
             if (CatalogTools.IsCatalogPath(toolPath))
             {
                 return CatalogTools.Handle(toolPath, canonArgs, ns => _rt.ListAllTools(ns), FindTool);
@@ -1465,7 +1548,8 @@ public sealed class CodeModeRuntime : IDisposable
 
             var seq = _nextSeq++;
 
-            // Skill list/load are read-only host interactions with their own Seq and log entry (not policy-gated tools).
+            // Skill list/load are read-only host interactions with their own Seq and log entry (not policy-gated
+            // tools).
             if (toolPath is SkillTools.ListPath or SkillTools.LoadPath)
             {
                 return HandleSkillTool(seq, toolPath, canonArgs);
@@ -1485,9 +1569,12 @@ public sealed class CodeModeRuntime : IDisposable
                 if (recorded.Kind is "call_denied" or "call_failed")
                 {
                     var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
-                    var defaultMsg = recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
+                    var defaultMsg =
+                        recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
                     var replayKind = recorded.ErrorType ?? defaultKind;
-                    throw new ToolFailureException(replayKind, ToolFailureException.StripKindPrefix(replayKind, recorded.ErrorMessage ?? defaultMsg));
+                    throw new ToolFailureException(
+                        replayKind,
+                        ToolFailureException.StripKindPrefix(replayKind, recorded.ErrorMessage ?? defaultMsg));
                 }
 
                 var repRes = recorded.ResultJson ?? "null";
@@ -1497,7 +1584,8 @@ public sealed class CodeModeRuntime : IDisposable
 
             if (!_liveAllowed)
             {
-                throw CodemodeException.ReplayDivergence($"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
+                throw CodemodeException.ReplayDivergence(
+                    $"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
             }
 
             if (ToolCalls + Replayed + Reused >= _opts.MaxCalls)
@@ -1519,7 +1607,8 @@ public sealed class CodeModeRuntime : IDisposable
                     ErrorMessage = $"Blocked by deny rule '{decision.RuleName}'.",
                     Rule = decision.RuleName,
                 });
-                throw new ToolFailureException("PolicyDenied", $"Tool '{toolPath}' is denied by policy rule '{decision.RuleName}'.");
+                throw new ToolFailureException(
+                    "PolicyDenied", $"Tool '{toolPath}' is denied by policy rule '{decision.RuleName}'.");
             }
 
             if (decision.Action == PolicyAction.Ask)
@@ -1536,7 +1625,8 @@ public sealed class CodeModeRuntime : IDisposable
                 throw new PauseExecutionException(toolPath, seq, canonArgs, decision.RuleName);
             }
 
-            // Prefix reuse from prior execution (only when policy allows, never reusing another execution's ask approvals)
+            // Prefix reuse from prior execution (only when policy allows, never reusing another execution's ask
+            // approvals)
             if (!_reuseDiverged && _reuseBySeq is not null)
             {
                 if (_reuseBySeq.TryGetValue(seq, out var reusedEntry) &&
@@ -1544,10 +1634,14 @@ public sealed class CodeModeRuntime : IDisposable
                     string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
                     string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
-                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
+                    var reusedResult =
+                        _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
-                        var tf = new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                        var tf =
+                            new ToolFailureException(
+                                "ValueTooLarge",
+                                $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                         _reuseDiverged = true;
                         _log?.Append(new LogEntry
                         {
@@ -1580,7 +1674,8 @@ public sealed class CodeModeRuntime : IDisposable
             }
 
             var dot = toolPath.IndexOf('.');
-            if (dot <= 0 || dot >= toolPath.Length - 1 || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
+            if (dot <= 0 || dot >= toolPath.Length - 1
+                || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
             {
                 var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
                 _reuseDiverged = true;
@@ -1607,7 +1702,9 @@ public sealed class CodeModeRuntime : IDisposable
 
                 if (safeResult.Length > _opts.MaxValueBytes)
                 {
-                    throw new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                    throw new ToolFailureException(
+                        "ValueTooLarge",
+                        $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                 }
             }
             catch (ToolFailureException tf)
@@ -1674,7 +1771,10 @@ public sealed class CodeModeRuntime : IDisposable
                 if (recorded.Kind is "call_denied" or "call_failed")
                 {
                     var kind = recorded.ErrorType ?? "ToolError";
-                    throw new ToolFailureException(kind, ToolFailureException.StripKindPrefix(kind, recorded.ErrorMessage ?? "Failed during original run."));
+                    throw new ToolFailureException(
+                        kind,
+                        ToolFailureException.StripKindPrefix(
+                            kind, recorded.ErrorMessage ?? "Failed during original run."));
                 }
 
                 var recordedResult = recorded.ResultJson ?? "null";
@@ -1712,7 +1812,8 @@ public sealed class CodeModeRuntime : IDisposable
 
             if (!_liveAllowed)
             {
-                throw CodemodeException.ReplayDivergence($"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
+                throw CodemodeException.ReplayDivergence(
+                    $"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
             }
 
             ToolCalls++;
@@ -1723,12 +1824,15 @@ public sealed class CodeModeRuntime : IDisposable
                 if (isLoad)
                 {
                     var load = _rt._skills.Load(name);
-                    logged = JsonSerializer.Serialize(new SkillRef(load.Name, load.Sha256), CoreJsonContext.Default.SkillRef);
+                    logged =
+                        JsonSerializer.Serialize(
+                            new SkillRef(load.Name, load.Sha256), CoreJsonContext.Default.SkillRef);
                     returned = JsonSerializer.Serialize(load, CoreJsonContext.Default.SkillLoad);
                 }
                 else
                 {
-                    logged = returned = JsonSerializer.Serialize(_rt._skills.List(), CoreJsonContext.Default.SkillInfoArray);
+                    logged = returned =
+                        JsonSerializer.Serialize(_rt._skills.List(), CoreJsonContext.Default.SkillInfoArray);
                 }
             }
             catch (CodemodeException ex)
@@ -1761,7 +1865,8 @@ public sealed class CodeModeRuntime : IDisposable
             return returned;
         }
 
-        public async Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
+        public async Task<BatchCallOutcome[]> CallBatchAsync(
+            IReadOnlyList<(string ToolPath, string ArgsJson)> calls, CancellationToken ct = default)
         {
             if (calls.Count == 0)
                 return [];
@@ -1788,19 +1893,24 @@ public sealed class CodeModeRuntime : IDisposable
 
                     var isFailure = recorded.Kind is "call_denied" or "call_failed";
                     var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
-                    var defaultMsg = recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
+                    var defaultMsg =
+                        recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
                     slots[i] = new BatchSlot(
                         seq, toolPath, canonArgs, "replay", BatchKind.Replay,
                         Result: isFailure ? null : (recorded.ResultJson ?? "null"),
                         Failure: isFailure
-                            ? new ToolFailureException(recorded.ErrorType ?? defaultKind, ToolFailureException.StripKindPrefix(recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg))
+                            ? new ToolFailureException(
+                                recorded.ErrorType ?? defaultKind,
+                                ToolFailureException.StripKindPrefix(
+                                    recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg))
                             : null);
                     continue;
                 }
 
                 if (!_liveAllowed)
                 {
-                    throw CodemodeException.ReplayDivergence($"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
+                    throw CodemodeException.ReplayDivergence(
+                        $"Verification expected call seq {seq} ({toolPath}) to be in log, but it was not recorded.");
                 }
 
                 if (ToolCalls + Replayed + Reused + i >= _opts.MaxCalls)
@@ -1808,13 +1918,15 @@ public sealed class CodeModeRuntime : IDisposable
                     throw CodemodeException.CallLimitExceeded($"Execution exceeded max_calls ({_opts.MaxCalls}).");
                 }
 
-                var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq, argsJson: canonArgs);
+                var decision =
+                    _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq, argsJson: canonArgs);
                 if (decision.Action == PolicyAction.Deny)
                 {
                     _reuseDiverged = true;
                     slots[i] = new BatchSlot(
                         seq, toolPath, canonArgs, decision.RuleName, BatchKind.Denied,
-                        Failure: new ToolFailureException("PolicyDenied", $"Tool '{toolPath}' is denied by policy rule '{decision.RuleName}'."),
+                        Failure: new ToolFailureException(
+                            "PolicyDenied", $"Tool '{toolPath}' is denied by policy rule '{decision.RuleName}'."),
                         LogEntryToWrite: new LogEntry
                         {
                             Kind = "call_denied",
@@ -1841,10 +1953,14 @@ public sealed class CodeModeRuntime : IDisposable
                     string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
                     string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
-                    var reusedResult = _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
+                    var reusedResult =
+                        _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
                     if (reusedResult.Length > _opts.MaxValueBytes)
                     {
-                        var tf = new ToolFailureException("ValueTooLarge", $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                        var tf =
+                            new ToolFailureException(
+                                "ValueTooLarge",
+                                $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                         slots[i] = new BatchSlot(
                             seq, toolPath, canonArgs, decision.RuleName, BatchKind.Reused,
                             Failure: tf,
@@ -1879,7 +1995,8 @@ public sealed class CodeModeRuntime : IDisposable
 
                 _reuseDiverged = true;
                 var dot = toolPath.IndexOf('.');
-                if (dot <= 0 || dot >= toolPath.Length - 1 || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
+                if (dot <= 0 || dot >= toolPath.Length - 1
+                    || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
                 {
                     var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
                     slots[i] = new BatchSlot(
@@ -1898,7 +2015,15 @@ public sealed class CodeModeRuntime : IDisposable
                 }
                 else
                 {
-                    slots[i] = new BatchSlot(seq, toolPath, canonArgs, decision.RuleName, BatchKind.Live, Connector: connector, ToolName: toolPath[(dot + 1)..]);
+                    slots[i] =
+                        new BatchSlot(
+                            seq,
+                            toolPath,
+                            canonArgs,
+                            decision.RuleName,
+                            BatchKind.Live,
+                            Connector: connector,
+                            ToolName: toolPath[(dot + 1)..]);
                 }
             }
 
@@ -1936,12 +2061,17 @@ public sealed class CodeModeRuntime : IDisposable
                     try
                     {
                         var slot = slots[idx];
-                        var rawResult = await CallWithTimeoutAsync(slot.Connector!, slot.ToolPath, slot.ToolName!, slot.ArgsJson, ct);
+                        var rawResult =
+                            await CallWithTimeoutAsync(
+                                slot.Connector!, slot.ToolPath, slot.ToolName!, slot.ArgsJson, ct);
                         var safeResult = _rt.ScrubOutput(rawResult, this, slot.ToolPath, _opts.EnableSecretFirewall);
 
                         if (safeResult.Length > _opts.MaxValueBytes)
                         {
-                            var tf = new ToolFailureException("ValueTooLarge", $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                            var tf =
+                                new ToolFailureException(
+                                    "ValueTooLarge",
+                                    $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
                             slots[idx] = slot with
                             {
                                 Failure = tf,
@@ -2003,7 +2133,8 @@ public sealed class CodeModeRuntime : IDisposable
                 await Task.WhenAll(liveTasks);
             }
 
-            // Phase 3: Ordered commit to ExecutionLog and counters in deterministic seq order, returning per-call outcomes
+            // Phase 3: Ordered commit to ExecutionLog and counters in deterministic seq order, returning per-call
+            // outcomes
             var outcomes = new BatchCallOutcome[n];
 
             for (var i = 0; i < n; i++)
@@ -2076,7 +2207,8 @@ public sealed class CodeModeRuntime : IDisposable
             }
             catch (OperationCanceledException) when (callCts.IsCancellationRequested && !ct.IsCancellationRequested)
             {
-                throw new ToolFailureException("ToolTimeout", $"Tool '{toolPath}' exceeded {timeoutMs} ms per-call timeout.");
+                throw new ToolFailureException(
+                    "ToolTimeout", $"Tool '{toolPath}' exceeded {timeoutMs} ms per-call timeout.");
             }
         }
 

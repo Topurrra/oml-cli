@@ -96,7 +96,8 @@ public sealed record PolicyRule(
         }
 
         sb.Append(@"\z");
-        return new Regex(sb.ToString(), RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+        return new Regex(
+            sb.ToString(), RegexOptions.Singleline | RegexOptions.CultureInvariant | RegexOptions.Compiled);
     }
 }
 
@@ -209,7 +210,9 @@ public sealed class PolicyEngine
                 {
                     if (pat == "*" || string.Equals(pat, toolPath, StringComparison.Ordinal))
                     {
-                        decision = new PolicyDecision(PolicyAction.Allow, "standing-approval", CoveredByStandingApproval: true);
+                        decision =
+                            new PolicyDecision(
+                                PolicyAction.Allow, "standing-approval", CoveredByStandingApproval: true);
                         return true;
                     }
                 }
@@ -223,7 +226,8 @@ public sealed class PolicyEngine
     private sealed class RuleIndex
     {
         private readonly Dictionary<string, string> _exact = new(StringComparer.Ordinal);
-        private readonly Dictionary<string, List<(string Prefix, string Name)>> _nsPrefixes = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<(string Prefix, string Name)>> _nsPrefixes =
+            new(StringComparer.Ordinal);
         private readonly List<(string Prefix, string Name)> _globalPrefixes = [];
         private readonly List<PolicyRule> _globs = [];
         private readonly List<(PolicyRule Rule, Dictionary<string, Regex> ArgRegexes)> _argRules = [];
@@ -338,7 +342,10 @@ public sealed class PolicyEngine
         {
             try
             {
-                using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson, OmlCodeMode.Sandbox.GuestJson.ParseOptions);
+                using var doc =
+                    JsonDocument.Parse(
+                        string.IsNullOrWhiteSpace(argsJson) ? "{}" : argsJson,
+                        OmlCodeMode.Sandbox.GuestJson.ParseOptions);
                 var root = doc.RootElement;
 
                 foreach (var (path, rx) in argRegexes)

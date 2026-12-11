@@ -9,8 +9,8 @@ namespace OmlCodeMode.Records;
 public enum LogDurability
 {
     /// <summary>
-    /// Writes to an open buffered FileStream and fsyncs on pass/checkpoint transitions (start, pause, approve, reject, error, finish, dispose).
-    /// </summary>
+    /// Writes to an open buffered FileStream and fsyncs on pass/checkpoint transitions (start, pause, approve, reject,
+    /// error, finish, dispose). </summary>
     Buffered = 0,
 
     /// <summary>
@@ -40,7 +40,8 @@ public sealed class LogEntry
     public string Hash { get; set; } = "";
 }
 
-[JsonSourceGenerationOptions(WriteIndented = false, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSourceGenerationOptions(WriteIndented = false, PropertyNamingPolicy = JsonKnownNamingPolicy
+    .CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(LogEntry))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(string[]))]
@@ -100,7 +101,8 @@ public sealed class ExecutionLog : IDisposable
         Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, executionId + ".jsonl");
         var log = new ExecutionLog(executionId, path, GenesisHash, 0, durability);
-        // The program's typed arguments ride in the start entry's ArgsJson (null when there are none), so they are hash-chained.
+        // The program's typed arguments ride in the start entry's ArgsJson (null when there are none), so they are
+        // hash-chained.
         log.Append(new LogEntry
         {
             Kind = "start",
@@ -234,7 +236,10 @@ public sealed class ExecutionLog : IDisposable
             return ListExecutionIds(dataDir, 1).FirstOrDefault();
         }
 
-        var direct = Path.Combine(dir, idOrPrefix.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ? idOrPrefix : idOrPrefix + ".jsonl");
+        var direct =
+            Path.Combine(
+                dir,
+                idOrPrefix.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase) ? idOrPrefix : idOrPrefix + ".jsonl");
         if (File.Exists(direct))
         {
             return Path.GetFileNameWithoutExtension(direct);

@@ -4,9 +4,9 @@ using System.Text;
 namespace OmlCodeMode.Sandbox;
 
 /// <summary>
-/// A host-injected helper module: Python source the guest loads before the program and exposes as <c>helpers.&lt;Name&gt;</c>.
-/// It is ordinary guest code: it runs inside the guest with the guest's restrictions and the same guest API
-/// (call, parallel, namespace proxies, ...), and never gets host access the program does not have.
+/// A host-injected helper module: Python source the guest loads before the program and exposes as
+/// <c>helpers.&lt;Name&gt;</c>. It is ordinary guest code: it runs inside the guest with the guest's restrictions and
+/// the same guest API (call, parallel, namespace proxies, ...), and never gets host access the program does not have.
 /// </summary>
 public sealed record GuestHelper(string Name, string Source)
 {

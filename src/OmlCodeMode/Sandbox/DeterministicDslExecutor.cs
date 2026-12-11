@@ -22,12 +22,23 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
         try
         {
             var lines = SplitLines(code);
-            await ExecuteBlockAsync(lines, 0, lines.Length, vars, gateway, logs, r => { lastResult = r; hasReturned = true; }, r => lastResult = r, () => hasReturned, ct);
+            await ExecuteBlockAsync(
+                lines,
+                0,
+                lines.Length,
+                vars,
+                gateway,
+                logs,
+                r => { lastResult = r; hasReturned = true; },
+                r => lastResult = r,
+                () => hasReturned,
+                ct);
             return new SandboxRunResult(true, lastResult ?? "null", logs.ToString());
         }
         catch (OperationCanceledException)
         {
-            return new SandboxRunResult(false, null, logs.ToString(), new ExecutionError("Cancelled", "Execution was cancelled."));
+            return new SandboxRunResult(
+                false, null, logs.ToString(), new ExecutionError("Cancelled", "Execution was cancelled."));
         }
         catch (ToolFailureException ex)
         {
@@ -44,7 +55,8 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
         }
         catch (Exception ex)
         {
-            return new SandboxRunResult(false, null, logs.ToString(), new ExecutionError("SyntaxError", ex.Message, "Check script syntax."));
+            return new SandboxRunResult(
+                false, null, logs.ToString(), new ExecutionError("SyntaxError", ex.Message, "Check script syntax."));
         }
     }
 
@@ -79,7 +91,8 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
             if (line.StartsWith("loop ", StringComparison.Ordinal) && line.EndsWith('{'))
             {
                 var countToken = line[5..^1].Trim();
-                if (!int.TryParse(countToken, NumberStyles.None, CultureInfo.InvariantCulture, out var count) || count < 0 || count > 100_000)
+                if (!int.TryParse(countToken, NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+                    || count < 0 || count > 100_000)
                 {
                     throw new FormatException($"Invalid loop count '{countToken}'.");
                 }
@@ -88,7 +101,8 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
                 for (var iter = 0; iter < count && !isDone(); iter++)
                 {
                     vars["i"] = iter.ToString(CultureInfo.InvariantCulture);
-                    await ExecuteBlockAsync(lines, idx + 1, blockEnd, vars, gateway, logs, setReturn, setLast, isDone, ct);
+                    await ExecuteBlockAsync(
+                        lines, idx + 1, blockEnd, vars, gateway, logs, setReturn, setLast, isDone, ct);
                 }
 
                 idx = blockEnd + 1;
@@ -120,7 +134,8 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
                     }
                     else
                     {
-                        throw new FormatException($"Unsupported statement inside batch block: '{bLine}'. Only 'call ...' and 'var = call ...' are allowed.");
+                        throw new FormatException(
+                            $"Unsupported statement inside batch block: '{bLine}'. Only 'call ...' and 'var = call ...' are allowed.");
                     }
                 }
 
@@ -220,7 +235,8 @@ public sealed class DeterministicDslExecutor : ISandboxExecutor
         for (var i = start; i < end; i++)
         {
             var t = lines[i].Trim();
-            if ((t.StartsWith("loop ", StringComparison.Ordinal) || t.StartsWith("batch", StringComparison.Ordinal)) && t.EndsWith('{')) depth++;
+            if ((t.StartsWith("loop ", StringComparison.Ordinal) || t.StartsWith("batch", StringComparison.Ordinal))
+                && t.EndsWith('{')) depth++;
             else if (t == "}")
             {
                 depth--;

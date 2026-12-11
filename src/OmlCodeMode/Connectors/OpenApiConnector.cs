@@ -85,10 +85,12 @@ public sealed class OpenApiConnector : IConnector, IDisposable
                     if (mLower is not ("get" or "post" or "put" or "delete" or "patch")) continue;
 
                     var opObj = methodProp.Value;
-                    var opId = opObj.TryGetProperty("operationId", out var idProp) && idProp.ValueKind == JsonValueKind.String
+                    var opId =
+                        opObj.TryGetProperty("operationId", out var idProp) && idProp.ValueKind == JsonValueKind.String
                         ? idProp.GetString()!
                         : SanitizeOpName(mLower, pathProp.Name);
-                    var summary = opObj.TryGetProperty("summary", out var sumProp) && sumProp.ValueKind == JsonValueKind.String
+                    var summary =
+                        opObj.TryGetProperty("summary", out var sumProp) && sumProp.ValueKind == JsonValueKind.String
                         ? sumProp.GetString()!
                         : $"{mLower.ToUpperInvariant()} {pathProp.Name}";
                     var hint = mLower == "get" ? "allow" : "ask";
@@ -147,7 +149,11 @@ public sealed class OpenApiConnector : IConnector, IDisposable
         var url = _baseUrl + path;
         if (op.Method is "GET" or "DELETE" && remaining.Count > 0)
         {
-            var qs = string.Join('&', remaining.Select(static kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value.ToString())}"));
+            var qs =
+                string.Join(
+                    '&',
+                    remaining.Select(
+                        static kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value.ToString())}"));
             url += (url.Contains('?') ? "&" : "?") + qs;
         }
 
@@ -212,7 +218,8 @@ public sealed class OpenApiConnector : IConnector, IDisposable
             var body = Encoding.UTF8.GetString(ms.ToArray());
             if (!resp.IsSuccessStatusCode)
             {
-                throw new ToolFailureException("ToolError", $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} from {op.Method} {path}: {body}");
+                throw new ToolFailureException(
+                    "ToolError", $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase} from {op.Method} {path}: {body}");
             }
 
             if (string.IsNullOrWhiteSpace(body)) return "{}";

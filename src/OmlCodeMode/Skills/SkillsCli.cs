@@ -5,7 +5,8 @@ using OmlCodeMode.Records;
 
 namespace OmlCodeMode.Skills;
 
-/// <summary>Host-side `skills` command: list, show, add, save, remove. The guest has no way to reach any of this.</summary>
+/// <summary>Host-side `skills` command: list, show, add, save, remove. The guest has no way to reach any of
+/// this.</summary>
 public static class SkillsCli
 {
     private const string Usage =
@@ -26,96 +27,110 @@ public static class SkillsCli
         switch (sub)
         {
             case "list":
-            {
-                NoArgs(rest);
-                var list = store.List();
-                if (json)
                 {
-                    output.WriteLine(JsonSerializer.Serialize(list, CoreJsonContext.Default.SkillInfoArray));
-                }
-                else
-                {
-                    foreach (var s in list)
+                    NoArgs(rest);
+                    var list = store.List();
+                    if (json)
                     {
-                        var mark = s.Shared == true ? " (shared)" : "";
-                        output.WriteLine(s.Description.Length == 0 ? s.Name + mark : $"{s.Name}{mark}  {s.Description}");
+                        output.WriteLine(JsonSerializer.Serialize(list, CoreJsonContext.Default.SkillInfoArray));
                     }
-                }
+                    else
+                    {
+                        foreach (var s in list)
+                        {
+                            var mark = s.Shared == true ? " (shared)" : "";
+                            output.WriteLine(
+                                s.Description.Length == 0 ? s.Name + mark : $"{s.Name}{mark}  {s.Description}");
+                        }
+                    }
 
-                return ExitCodes.Ok;
-            }
+                    return ExitCodes.Ok;
+                }
 
             case "show":
-            {
-                var name = OneName(rest, "show");
-                var d = store.Show(name);
-                if (json)
                 {
-                    output.WriteLine(JsonSerializer.Serialize(d, CoreJsonContext.Default.SkillDetail));
-                }
-                else
-                {
-                    output.WriteLine(d.Notes.TrimEnd());
-                    output.WriteLine();
-                    output.WriteLine($"--- skill.py (sha256 {d.Sha256}) ---");
-                    output.WriteLine(d.Source.TrimEnd());
-                }
+                    var name = OneName(rest, "show");
+                    var d = store.Show(name);
+                    if (json)
+                    {
+                        output.WriteLine(JsonSerializer.Serialize(d, CoreJsonContext.Default.SkillDetail));
+                    }
+                    else
+                    {
+                        output.WriteLine(d.Notes.TrimEnd());
+                        output.WriteLine();
+                        output.WriteLine($"--- skill.py (sha256 {d.Sha256}) ---");
+                        output.WriteLine(d.Source.TrimEnd());
+                    }
 
-                return ExitCodes.Ok;
-            }
+                    return ExitCodes.Ok;
+                }
 
             case "add":
-            {
-                var o = Parse(rest, "add");
-                if (o.File is null)
                 {
-                    throw CodemodeException.UsageError("Missing --file.", "Add --file <skill.py>, the Python file with the skill's functions.");
-                }
+                    var o = Parse(rest, "add");
+                    if (o.File is null)
+                    {
+                        throw CodemodeException.UsageError(
+                            "Missing --file.", "Add --file <skill.py>, the Python file with the skill's functions.");
+                    }
 
-                if (!File.Exists(o.File))
-                {
-                    throw CodemodeException.UsageError($"Skill file not found: {o.File}", "Check the path of --file.");
-                }
+                    if (!File.Exists(o.File))
+                    {
+                        throw CodemodeException.UsageError(
+                            $"Skill file not found: {o.File}", "Check the path of --file.");
+                    }
 
-                var r = store.Add(o.Name, File.ReadAllText(o.File, Utf8), o.Description ?? "", ReadNotes(o.Notes), o.Force);
-                Saved(output, r, json);
-                return ExitCodes.Ok;
-            }
+                    var r =
+                        store.Add(o.Name, File.ReadAllText(o.File, Utf8), o.Description ?? "",
+                            ReadNotes(o.Notes), o.Force);
+                    Saved(output, r, json);
+                    return ExitCodes.Ok;
+                }
 
             case "save":
-            {
-                var o = Parse(rest, "save");
-                if (o.From is null)
                 {
-                    throw CodemodeException.UsageError("Missing --from.", "Add --from <executionId> (see 'omlcodemode executions').");
-                }
+                    var o = Parse(rest, "save");
+                    if (o.From is null)
+                    {
+                        throw CodemodeException.UsageError(
+                            "Missing --from.", "Add --from <executionId> (see 'omlcodemode executions').");
+                    }
 
-                var id = ExecutionLog.ResolveId(home, o.From)
-                         ?? throw CodemodeException.NotFound($"Execution '{o.From}' not found.", "Run 'omlcodemode executions' to list execution ids.");
-                var entries = ExecutionLog.Load(Path.Combine(ExecutionLog.ExecutionsDir(home), id + ".jsonl"), out var problems);
-                if (problems.Count > 0)
-                {
-                    throw CodemodeException.ReplayDivergence(problems[0]);
-                }
+                    var id = ExecutionLog.ResolveId(home, o.From)
+                             ?? throw CodemodeException.NotFound(
+                                 $"Execution '{o.From}' not found.",
+                                 "Run 'omlcodemode executions' to list execution ids.");
+                    var entries =
+                        ExecutionLog.Load(
+                            Path.Combine(ExecutionLog.ExecutionsDir(home), id + ".jsonl"), out var problems);
+                    if (problems.Count > 0)
+                    {
+                        throw CodemodeException.ReplayDivergence(problems[0]);
+                    }
 
-                var code = entries.FirstOrDefault(static e => e.Kind == "start")?.Code;
-                if (string.IsNullOrWhiteSpace(code))
-                {
-                    throw CodemodeException.NotFound($"Execution '{id}' has no program to save.", "Pick another id from 'omlcodemode executions'.");
-                }
+                    var code = entries.FirstOrDefault(static e => e.Kind == "start")?.Code;
+                    if (string.IsNullOrWhiteSpace(code))
+                    {
+                        throw CodemodeException.NotFound(
+                            $"Execution '{id}' has no program to save.",
+                            "Pick another id from 'omlcodemode executions'.");
+                    }
 
-                var r = store.Add(o.Name, code, o.Description ?? "", ReadNotes(o.Notes), o.Force);
-                Saved(output, r, json);
-                return ExitCodes.Ok;
-            }
+                    var r = store.Add(o.Name, code, o.Description ?? "", ReadNotes(o.Notes), o.Force);
+                    Saved(output, r, json);
+                    return ExitCodes.Ok;
+                }
 
             case "remove":
-            {
-                var name = OneName(rest, "remove");
-                store.Remove(name);
-                output.WriteLine(json ? JsonSerializer.Serialize(new SkillRef(name, ""), CoreJsonContext.Default.SkillRef) : $"removed {name}");
-                return ExitCodes.Ok;
-            }
+                {
+                    var name = OneName(rest, "remove");
+                    store.Remove(name);
+                    output.WriteLine(
+                        json ? JsonSerializer.Serialize(new SkillRef(name, ""), CoreJsonContext.Default.SkillRef)
+                            : $"removed {name}");
+                    return ExitCodes.Ok;
+                }
 
             default:
                 throw CodemodeException.UsageError($"Unknown skills subcommand '{args[0]}'.", Usage);
@@ -123,7 +138,9 @@ public static class SkillsCli
     }
 
     private static void Saved(TextWriter output, SkillRef r, bool json) =>
-        output.WriteLine(json ? JsonSerializer.Serialize(r, CoreJsonContext.Default.SkillRef) : $"saved {r.Name} (sha256 {r.Sha256[..12]})");
+        output.WriteLine(
+            json ? JsonSerializer.Serialize(r, CoreJsonContext.Default.SkillRef)
+                : $"saved {r.Name} (sha256 {r.Sha256[..12]})");
 
     private static string? ReadNotes(string? path)
     {
@@ -145,7 +162,8 @@ public static class SkillsCli
     {
         if (rest.Length != 1)
         {
-            throw CodemodeException.UsageError($"Usage: omlcodemode skills {sub} <name>", "Run 'omlcodemode skills list' to see the names.");
+            throw CodemodeException.UsageError(
+                $"Usage: omlcodemode skills {sub} <name>", "Run 'omlcodemode skills list' to see the names.");
         }
 
         return rest[0];

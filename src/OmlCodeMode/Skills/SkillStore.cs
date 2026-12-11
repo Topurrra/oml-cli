@@ -5,7 +5,8 @@ using OmlCodeMode.Errors;
 namespace OmlCodeMode.Skills;
 
 /// <summary>One saved skill as listed: name and one-line description.</summary>
-/// <param name="Shared">true when it comes from the shared skills dir (null otherwise, so the output of home-only setups is unchanged).</param>
+/// <param name="Shared">true when it comes from the shared skills dir (null otherwise, so the output of home-only
+/// setups is unchanged).</param>
 public sealed record SkillInfo(string Name, string Description, bool? Shared = null);
 
 /// <summary>A skill loaded for the guest: its source and the SHA-256 (hex) of skill.py.</summary>
@@ -38,7 +39,8 @@ public sealed class SkillStore
 
     public string Dir { get; }
 
-    /// <summary>Optional read-only skills dir searched after <see cref="Dir"/> (config <c>skills.sharedDir</c>). The home dir wins on a name clash.</summary>
+    /// <summary>Optional read-only skills dir searched after <see cref="Dir"/> (config <c>skills.sharedDir</c>). The
+    /// home dir wins on a name clash.</summary>
     public string? SharedDir { get; }
 
     public SkillStore(string skillsDir, string? sharedDir = null)
@@ -115,7 +117,8 @@ public sealed class SkillStore
             yield return (SharedDir, true);
     }
 
-    /// <summary>The folder a skill is read from: home first, then the shared dir; home when neither has it (for the error).</summary>
+    /// <summary>The folder a skill is read from: home first, then the shared dir; home when neither has it (for the
+    /// error).</summary>
     private string ReadDir(string name)
     {
         var home = SkillDir(name);
@@ -128,7 +131,8 @@ public sealed class SkillStore
     }
 
     /// <summary>True when the skill exists only in the shared dir.</summary>
-    public bool IsSharedOnly(string name) => !File.Exists(Path.Combine(SkillDir(name), SourceFile)) && ReadDir(name) != SkillDir(name);
+    public bool IsSharedOnly(string name) =>
+        !File.Exists(Path.Combine(SkillDir(name), SourceFile)) && ReadDir(name) != SkillDir(name);
 
     public SkillLoad Load(string name)
     {
@@ -160,17 +164,20 @@ public sealed class SkillStore
         var line = OneLine(description);
         if (line.Length == 0)
         {
-            throw CodemodeException.UsageError("A skill needs a description.", "Add --description \"what it does, in one line\".");
+            throw CodemodeException.UsageError(
+                "A skill needs a description.", "Add --description \"what it does, in one line\".");
         }
 
         if (string.IsNullOrWhiteSpace(source))
         {
-            throw CodemodeException.UsageError("The skill source is empty.", "Give a skill.py that defines at least one function.");
+            throw CodemodeException.UsageError(
+                "The skill source is empty.", "Give a skill.py that defines at least one function.");
         }
 
         if (Utf8.GetByteCount(source) > MaxSourceBytes)
         {
-            throw CodemodeException.UsageError($"The skill source is larger than {MaxSourceBytes / 1024} KB.", "Split it into smaller skills.");
+            throw CodemodeException.UsageError(
+                $"The skill source is larger than {MaxSourceBytes / 1024} KB.", "Split it into smaller skills.");
         }
 
         if (File.Exists(Path.Combine(dir, SourceFile)) && !force)

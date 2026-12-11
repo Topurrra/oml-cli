@@ -14,14 +14,15 @@ public sealed record PythonPackageSource(string Version, string Url, string Sha2
 public sealed record PythonSetupResult(string Dir, string Version, bool Installed, long DownloadedBytes);
 
 /// <summary>
-/// Full guest isolation with nothing to configure (phase C4b): finds a Python home we own and, on request, installs the pinned
-/// python.org embeddable package (PSF licence) into <c>%LOCALAPPDATA%\OmlCodeMode\python\&lt;version&gt;</c>.
+/// Full guest isolation with nothing to configure (phase C4b): finds a Python home we own and, on request, installs the
+/// pinned python.org embeddable package (PSF licence) into <c>%LOCALAPPDATA%\OmlCodeMode\python\&lt;version&gt;</c>.
 /// </summary>
 public static class PythonSetup
 {
     public const string PinnedVersion = "3.13.17";
 
-    /// <summary>The pinned package: https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip (PSF licence).</summary>
+    /// <summary>The pinned package: https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip (PSF
+    /// licence).</summary>
     public static readonly PythonPackageSource Pinned = new(
         PinnedVersion,
         "https://www.python.org/ftp/python/3.13.17/python-3.13.17-embed-amd64.zip",
@@ -43,7 +44,8 @@ public static class PythonSetup
     public static bool IsValidHome(string? dir) =>
         !string.IsNullOrWhiteSpace(dir) && File.Exists(Path.Combine(dir, "python.exe"));
 
-    /// <summary>First valid home in this order: config pythonHome, &lt;exe dir&gt;\python, the setup-python default folder.</summary>
+    /// <summary>First valid home in this order: config pythonHome, &lt;exe dir&gt;\python, the setup-python default
+    /// folder.</summary>
     public static string? FindHome(string? configuredHome, string? exeDir = null, string? defaultDir = null)
     {
         if (IsValidHome(configuredHome)) return Path.GetFullPath(configuredHome!);
@@ -88,7 +90,8 @@ public static class PythonSetup
             Directory.Delete(target);
         }
 
-        var parent = Path.GetDirectoryName(target) ?? throw CodemodeException.UsageError($"Not a usable folder: '{target}'.");
+        var parent =
+            Path.GetDirectoryName(target) ?? throw CodemodeException.UsageError($"Not a usable folder: '{target}'.");
         Directory.CreateDirectory(parent);
 
         var token = Guid.NewGuid().ToString("N")[..8];
@@ -148,7 +151,8 @@ public static class PythonSetup
         }
     }
 
-    private static async Task<long> DownloadAsync(PythonPackageSource source, string path, Action<string>? progress, CancellationToken ct)
+    private static async Task<long> DownloadAsync(
+        PythonPackageSource source, string path, Action<string>? progress, CancellationToken ct)
     {
         var url = source.Url;
         try
@@ -167,7 +171,8 @@ public static class PythonSetup
             await using var file = File.OpenRead(local);
             return await CopyWithProgressAsync(file, path, file.Length, progress, ct);
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException && !ct.IsCancellationRequested)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException
+            && !ct.IsCancellationRequested)
         {
             throw new CodemodeException(
                 "SetupError",
@@ -177,7 +182,8 @@ public static class PythonSetup
         }
     }
 
-    private static async Task<long> CopyWithProgressAsync(Stream input, string path, long total, Action<string>? progress, CancellationToken ct)
+    private static async Task<long> CopyWithProgressAsync(
+        Stream input, string path, long total, Action<string>? progress, CancellationToken ct)
     {
         var buf = new byte[81920];
         long done = 0;

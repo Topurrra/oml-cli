@@ -10,15 +10,16 @@ namespace OmlCodeMode.Sandbox;
 /// (implemented by sandbox/sandbox_runner.py: op = run | call | call_batch | search | describe | log | done).
 /// Note: Distinct from codemode-runtime 0.5.0's bootstrap init/ready/step/state protocol.
 /// Kills child process tree immediately on timeout, cancellation, or policy pause.
-/// Guests start through <see cref="GuestLauncher"/>: confined by a Job Object and an AppContainer or low-integrity token on Windows
-/// when isolation options are given (codemode.json: sandbox.isolation, default auto).
+/// Guests start through <see cref="GuestLauncher"/>: confined by a Job Object and an AppContainer or low-integrity
+/// token on Windows when isolation options are given (codemode.json: sandbox.isolation, default auto).
 /// </summary>
 public sealed class SubprocessSandboxExecutor : ISandboxExecutor
 {
     private readonly GuestLauncher _launcher;
     private readonly int _timeoutMs;
 
-    /// <param name="isolation">Guest confinement; <c>null</c> keeps the pre-C1 plain child process (codemode.json defaults to auto).</param>
+    /// <param name="isolation">Guest confinement; <c>null</c> keeps the pre-C1 plain child process (codemode.json
+    /// defaults to auto).</param>
     public SubprocessSandboxExecutor(
         string executable,
         string[]? arguments = null,
@@ -55,9 +56,11 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
 
     internal static ExecutionError StartError(Exception ex) => ex switch
     {
-        CodemodeException ce when ce.Type == "ConfigError" => new ExecutionError("SandboxIsolationUnavailable", ce.Message, ce.Hint),
+        CodemodeException ce when ce.Type == "ConfigError" => new ExecutionError(
+            "SandboxIsolationUnavailable", ce.Message, ce.Hint),
         CodemodeException ce => new ExecutionError("ExecutorStartFailed", ce.Message, ce.Hint),
-        _ => new ExecutionError("ExecutorStartFailed", ex.Message, "Check sandbox.executable and sandbox.arguments in codemode.json."),
+        _ => new ExecutionError(
+            "ExecutorStartFailed", ex.Message, "Check sandbox.executable and sandbox.arguments in codemode.json."),
     };
 
     public static async Task<SandboxRunResult> RunProtocolLoopAsync(
@@ -73,7 +76,11 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             var line = await childOut.ReadLineAsync(ct);
             if (line is null)
             {
-                return new SandboxRunResult(false, null, logs.ToString(), new ExecutionError("SandboxCrashed", "Sandbox closed stdout before sending 'done'."));
+                return new SandboxRunResult(
+                    false,
+                    null,
+                    logs.ToString(),
+                    new ExecutionError("SandboxCrashed", "Sandbox closed stdout before sending 'done'."));
             }
 
             if (string.IsNullOrWhiteSpace(line)) continue;
@@ -81,117 +88,132 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             using var doc = JsonDocument.Parse(line, GuestJson.ParseOptions);
             var root = doc.RootElement;
             var op = root.TryGetProperty("op", out var opProp) ? opProp.GetString() ?? "" : "";
-            var id = root.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.Number ? idProp.GetInt32() : 0;
+            var id =
+                root.TryGetProperty("id", out var idProp) && idProp.ValueKind == JsonValueKind.Number
+                ? idProp.GetInt32() : 0;
 
             switch (op)
             {
                 case "log":
-                {
-                    var text = root.TryGetProperty("text", out var tp) ? tp.GetString() ?? "" : "";
-                    logs.Append(text);
-                    gateway.Log(text);
-                    break;
-                }
+                    {
+                        var text = root.TryGetProperty("text", out var tp) ? tp.GetString() ?? "" : "";
+                        logs.Append(text);
+                        gateway.Log(text);
+                        break;
+                    }
 
                 case "call":
-                {
-                    var tool = root.TryGetProperty("tool", out var tProp) ? tProp.GetString() ?? "" : "";
-                    var argsJson = root.TryGetProperty("args", out var aProp) ? aProp.GetRawText() : "{}";
-                    try
                     {
-                        var resultJson = await gateway.CallToolAsync(tool, argsJson, ct);
-                        await childIn.WriteLineAsync(BuildReplyOkJson(id, resultJson).AsMemory(), ct);
-                    }
-                    catch (ToolFailureException tf)
-                    {
-                        await childIn.WriteLineAsync(BuildReplyError(id, tf.Kind, tf.Detail, tf.Hint).AsMemory(), ct);
-                    }
+                        var tool = root.TryGetProperty("tool", out var tProp) ? tProp.GetString() ?? "" : "";
+                        var argsJson = root.TryGetProperty("args", out var aProp) ? aProp.GetRawText() : "{}";
+                        try
+                        {
+                            var resultJson = await gateway.CallToolAsync(tool, argsJson, ct);
+                            await childIn.WriteLineAsync(BuildReplyOkJson(id, resultJson).AsMemory(), ct);
+                        }
+                        catch (ToolFailureException tf)
+                        {
+                            await childIn.WriteLineAsync(
+                                BuildReplyError(id, tf.Kind, tf.Detail, tf.Hint).AsMemory(), ct);
+                        }
 
-                    await childIn.FlushAsync(ct);
-                    break;
-                }
+                        await childIn.FlushAsync(ct);
+                        break;
+                    }
 
                 case "call_batch":
-                {
-                    var calls = new List<(string ToolPath, string ArgsJson)>();
-                    if (root.TryGetProperty("calls", out var cProp) && cProp.ValueKind == JsonValueKind.Array)
                     {
-                        foreach (var item in cProp.EnumerateArray())
+                        var calls = new List<(string ToolPath, string ArgsJson)>();
+                        if (root.TryGetProperty("calls", out var cProp) && cProp.ValueKind == JsonValueKind.Array)
                         {
-                            var tool = item.TryGetProperty("tool", out var tp) ? tp.GetString() ?? "" : "";
-                            var argsJson = item.TryGetProperty("args", out var ap) ? ap.GetRawText() : "{}";
-                            calls.Add((tool, argsJson));
+                            foreach (var item in cProp.EnumerateArray())
+                            {
+                                var tool = item.TryGetProperty("tool", out var tp) ? tp.GetString() ?? "" : "";
+                                var argsJson = item.TryGetProperty("args", out var ap) ? ap.GetRawText() : "{}";
+                                calls.Add((tool, argsJson));
+                            }
                         }
-                    }
 
-                    var results = await gateway.CallBatchAsync(calls, ct);
-                    await childIn.WriteLineAsync(BuildBatchReplyOkJson(id, results).AsMemory(), ct);
-                    await childIn.FlushAsync(ct);
-                    break;
-                }
+                        var results = await gateway.CallBatchAsync(calls, ct);
+                        await childIn.WriteLineAsync(BuildBatchReplyOkJson(id, results).AsMemory(), ct);
+                        await childIn.FlushAsync(ct);
+                        break;
+                    }
 
                 case "search":
-                {
-                    var query = root.TryGetProperty("query", out var qp) ? qp.GetString() ?? "" : "";
-                    var ns = root.TryGetProperty("namespace", out var np) && np.ValueKind == JsonValueKind.String ? np.GetString() : null;
-                    var limit = root.TryGetProperty("limit", out var lp) && lp.ValueKind == JsonValueKind.Number ? lp.GetInt32() : 20;
-                    var hits = gateway.SearchTools(query, ns, limit);
-                    await childIn.WriteLineAsync(BuildSearchReply(id, hits).AsMemory(), ct);
-                    await childIn.FlushAsync(ct);
-                    break;
-                }
+                    {
+                        var query = root.TryGetProperty("query", out var qp) ? qp.GetString() ?? "" : "";
+                        var ns =
+                            root.TryGetProperty("namespace", out var np) && np.ValueKind == JsonValueKind.String
+                            ? np.GetString() : null;
+                        var limit =
+                            root.TryGetProperty("limit", out var lp) && lp.ValueKind == JsonValueKind.Number
+                            ? lp.GetInt32() : 20;
+                        var hits = gateway.SearchTools(query, ns, limit);
+                        await childIn.WriteLineAsync(BuildSearchReply(id, hits).AsMemory(), ct);
+                        await childIn.FlushAsync(ct);
+                        break;
+                    }
 
                 case "describe":
-                {
-                    var target = root.TryGetProperty("target", out var tp) ? tp.GetString() ?? "" : "";
-                    var desc = gateway.DescribeTool(target);
-                    if (desc is null)
                     {
-                        await childIn.WriteLineAsync(BuildReplyError(id, "UnknownTool", $"Tool '{target}' not found.", null).AsMemory(), ct);
-                    }
-                    else
-                    {
-                        await childIn.WriteLineAsync(BuildDescribeReply(id, desc).AsMemory(), ct);
-                    }
+                        var target = root.TryGetProperty("target", out var tp) ? tp.GetString() ?? "" : "";
+                        var desc = gateway.DescribeTool(target);
+                        if (desc is null)
+                        {
+                            await childIn.WriteLineAsync(
+                                BuildReplyError(id, "UnknownTool", $"Tool '{target}' not found.", null).AsMemory(), ct);
+                        }
+                        else
+                        {
+                            await childIn.WriteLineAsync(BuildDescribeReply(id, desc).AsMemory(), ct);
+                        }
 
-                    await childIn.FlushAsync(ct);
-                    break;
-                }
+                        await childIn.FlushAsync(ct);
+                        break;
+                    }
 
                 case "done":
-                {
-                    var ok = !root.TryGetProperty("ok", out var okProp) || okProp.ValueKind != JsonValueKind.False;
-                    var report = root.TryGetProperty("report", out var repProp) && repProp.ValueKind == JsonValueKind.Object ? repProp.GetRawText() : null;
-                    if (ok)
                     {
-                        var resJson = root.TryGetProperty("result", out var rp) ? rp.GetRawText() : "null";
-                        return new SandboxRunResult(true, resJson, logs.ToString(), ReportJson: report);
-                    }
+                        var ok = !root.TryGetProperty("ok", out var okProp) || okProp.ValueKind != JsonValueKind.False;
+                        var report =
+                            root.TryGetProperty("report", out var repProp) && repProp.ValueKind == JsonValueKind.Object
+                            ? repProp.GetRawText() : null;
+                        if (ok)
+                        {
+                            var resJson = root.TryGetProperty("result", out var rp) ? rp.GetRawText() : "null";
+                            return new SandboxRunResult(true, resJson, logs.ToString(), ReportJson: report);
+                        }
 
-                    ExecutionError err;
-                    if (root.TryGetProperty("error", out var ep) && ep.ValueKind == JsonValueKind.Object)
-                    {
-                        err = new ExecutionError(
-                            ep.TryGetProperty("type", out var et) ? et.GetString() ?? "Error" : "Error",
-                            ep.TryGetProperty("message", out var em) ? em.GetString() ?? "Failed" : "Failed",
-                            ep.TryGetProperty("hint", out var eh) ? eh.GetString() : null,
-                            ep.TryGetProperty("traceback", out var eb) ? eb.GetString() : null);
-                    }
-                    else
-                    {
-                        err = new ExecutionError("Error", "Sandbox reported failure.");
-                    }
+                        ExecutionError err;
+                        if (root.TryGetProperty("error", out var ep) && ep.ValueKind == JsonValueKind.Object)
+                        {
+                            err = new ExecutionError(
+                                ep.TryGetProperty("type", out var et) ? et.GetString() ?? "Error" : "Error",
+                                ep.TryGetProperty("message", out var em) ? em.GetString() ?? "Failed" : "Failed",
+                                ep.TryGetProperty("hint", out var eh) ? eh.GetString() : null,
+                                ep.TryGetProperty("traceback", out var eb) ? eb.GetString() : null);
+                        }
+                        else
+                        {
+                            err = new ExecutionError("Error", "Sandbox reported failure.");
+                        }
 
-                    return new SandboxRunResult(false, null, logs.ToString(), err, ReportJson: report);
-                }
+                        return new SandboxRunResult(false, null, logs.ToString(), err, ReportJson: report);
+                    }
 
                 default:
-                    return new SandboxRunResult(false, null, logs.ToString(), new ExecutionError("ProtocolError", $"Unknown sandbox op '{op}'."));
+                    return new SandboxRunResult(
+                        false,
+                        null,
+                        logs.ToString(),
+                        new ExecutionError("ProtocolError", $"Unknown sandbox op '{op}'."));
             }
         }
     }
 
-    internal static string BuildRunFrame(string code, IReadOnlyList<GuestHelper>? helpers = null, string? argsJson = null, string? contextJson = null)
+    internal static string BuildRunFrame(
+        string code, IReadOnlyList<GuestHelper>? helpers = null, string? argsJson = null, string? contextJson = null)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
@@ -223,9 +245,9 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
     }
 
     /// <summary>
-    /// The frame that hands a warm guest its helper modules before any run (see sandbox_runner.py, op "preload"). The guest compiles and
-    /// runs them then and keeps them; a later run frame names each helper with the same name and sha256 and the guest reuses the module.
-    /// </summary>
+    /// The frame that hands a warm guest its helper modules before any run (see sandbox_runner.py, op "preload"). The
+    /// guest compiles and runs them then and keeps them; a later run frame names each helper with the same name and
+    /// sha256 and the guest reuses the module. </summary>
     internal static string BuildPreloadFrame(IReadOnlyList<GuestHelper> helpers)
     {
         using var ms = new MemoryStream();
@@ -272,7 +294,9 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                 {
                     w.WritePropertyName("value");
                     var raw = item.ResultJson;
-                    using var doc = string.IsNullOrWhiteSpace(raw) ? JsonDocument.Parse("null") : JsonDocument.Parse(raw, GuestJson.ParseOptions);
+                    using var doc =
+                        string.IsNullOrWhiteSpace(raw) ? JsonDocument.Parse("null")
+                        : JsonDocument.Parse(raw, GuestJson.ParseOptions);
                     doc.RootElement.WriteTo(w);
                 }
                 else
@@ -302,7 +326,9 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteNumber("id", id);
             w.WriteBoolean("ok", true);
             w.WritePropertyName("result");
-            using var doc = string.IsNullOrWhiteSpace(rawJson) ? JsonDocument.Parse("null") : JsonDocument.Parse(rawJson, GuestJson.ParseOptions);
+            using var doc =
+                string.IsNullOrWhiteSpace(rawJson) ? JsonDocument.Parse("null")
+                : JsonDocument.Parse(rawJson, GuestJson.ParseOptions);
             doc.RootElement.WriteTo(w);
             w.WriteEndObject();
         }
