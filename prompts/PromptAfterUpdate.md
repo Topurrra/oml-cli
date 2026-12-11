@@ -44,7 +44,7 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.7.0: `oml studio pull --app` and `--all` now pull extensions as `<App>/<Extension>.xif` from the application
   package (extension-only apps are no longer pulled empty); `oml extension inspect <file.xif>` works through `oml mcp`
   and `oml code` (`oml.read("extension", "inspect", ...)`).
-- Note: oml 2.7.0: legacy/duplicate CLI aliases were removed — use canonical forms only (`doc library`/`warning`/`recipes`,
+- Note: oml 2.7.0: legacy/duplicate CLI aliases were removed: use canonical forms only (`doc library`/`warning`/`recipes`,
   `spec model-types`/`widget-types`/`expr`, `inspect --stats`/`--header`, `new --templates`, `doctor --selftest --show`,
   `learn usage`, `browser`, `test bdd`).
 - Note: oml 2.7.0: GitHub Spec Kit integration lives in `speckit/` (`ground`, `plan-check`, `tasks`, `implement`,
