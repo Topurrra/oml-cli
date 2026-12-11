@@ -246,48 +246,7 @@ internal static partial class Studio
                 {
                     // Two producers loaded at a time, as Service Studio loads modules for Find Usages.
                     Parallel.ForEach(byProducer, new ParallelOptions { MaxDegreeOfParallelism = ProducerLoads, CancellationToken = cancel.Token }, group =>
-                    {
-                        var (key, id, module) = producerKeys[group.Key];
-                        Dictionary<string, List<object>> found;
-                        string readFrom;
-                        try
-                        {
-                            (found, readFrom) = ProducerConsumers(connection, api, module, id, key, group.Value.Select(e => e.ElementId).ToList());
-                        }
-                        catch (Exception ex)
-                        {
-                            var error = Reflect.Unwrap(ex);
-                            Log.Info($"getElementConsumers: reading {module} failed ({error.GetType().Name}: {error.Message})");
-                            foreach (var (_, match) in group.Value)
-                            {
-                                work.Rows.Enqueue(new Dictionary<string, object?> { ["Element"] = DescribeElement(match), ["Status"] = "failed", ["Reason"] = error.Message });
-                                Interlocked.Increment(ref work.Done);
-                            }
-
-                            return;
-                        }
-
-                        foreach (var (elementId, match) in group.Value)
-                        {
-                            if (found.TryGetValue(elementId, out var consumers))
-                            {
-                                KeepElementConsumers(connection, id, elementId, consumers, readFrom);
-                                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit, listAge));
-                            }
-                            else
-                            {
-                                work.Rows.Enqueue(new Dictionary<string, object?>
-                                {
-                                    ["Element"] = DescribeElement(match),
-                                    ["Status"] = "failed",
-                                    ["Reason"] = $"{module}'s published version has no {DescribeElement(match)}: it may be in a version not published yet. "
-                                        + "Open the module in Service Studio, or publish it, then ask again.",
-                                });
-                            }
-
-                            Interlocked.Increment(ref work.Done);
-                        }
-                    });
+                        SearchProducerGroup(connection, api, list, listAge, limit, producerKeys[group.Key], group.Value, work));
                 }
                 catch (OperationCanceledException) { } // Reported in the result: the elements without a row weren't reached in time.
 
@@ -301,6 +260,58 @@ internal static partial class Studio
         });
         consumersJobs[work.Id] = work;
         return CollectConsumers(work, CallBudgetSeconds, limit);
+    }
+
+    private static void SearchProducerGroup(
+        Connection connection,
+        ElementConsumersApi api,
+        List<object> list,
+        int? listAge,
+        int? limit,
+        (object Key, string? Id, string Module) producer,
+        List<(string ElementId, object Match)> elements,
+        ConsumersJob work)
+    {
+        var (key, id, module) = producer;
+        Dictionary<string, List<object>> found;
+        string readFrom;
+        try
+        {
+            (found, readFrom) = ProducerConsumers(connection, api, module, id, key, elements.Select(e => e.ElementId).ToList());
+        }
+        catch (Exception ex)
+        {
+            var error = Reflect.Unwrap(ex);
+            Log.Info($"getElementConsumers: reading {module} failed ({error.GetType().Name}: {error.Message})");
+            foreach (var (_, match) in elements)
+            {
+                work.Rows.Enqueue(new Dictionary<string, object?> { ["Element"] = DescribeElement(match), ["Status"] = "failed", ["Reason"] = error.Message });
+                Interlocked.Increment(ref work.Done);
+            }
+
+            return;
+        }
+
+        foreach (var (elementId, match) in elements)
+        {
+            if (found.TryGetValue(elementId, out var consumers))
+            {
+                KeepElementConsumers(connection, id, elementId, consumers, readFrom);
+                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit, listAge));
+            }
+            else
+            {
+                work.Rows.Enqueue(new Dictionary<string, object?>
+                {
+                    ["Element"] = DescribeElement(match),
+                    ["Status"] = "failed",
+                    ["Reason"] = $"{module}'s published version has no {DescribeElement(match)}: it may be in a version not published yet. "
+                        + "Open the module in Service Studio, or publish it, then ask again.",
+                });
+            }
+
+            Interlocked.Increment(ref work.Done);
+        }
     }
 
     /// <summary>One element's row; cacheAge: the oldest of its kept consumer list and the module list that names the consumers, null when both were fetched now.</summary>
