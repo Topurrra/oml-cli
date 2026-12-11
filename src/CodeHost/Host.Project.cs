@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Shared;
 
 namespace OmlCli.CodeHost;
 
@@ -82,12 +83,10 @@ internal sealed partial class Host
         foreach (var id in doomed)
             foreach (var path in FilesOf(folder, engine, id))
             {
-                try
-                {
-                    if (!path.StartsWith(engine, StringComparison.OrdinalIgnoreCase)) freed += new FileInfo(path).Length; // as the Python host counts
-                    if (!dryRun) File.Delete(path);
-                }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* a file that is gone or locked is left; the next prune takes it */ }
+                var file = new FileInfo(path);
+                if (!file.Exists) continue;
+                if (!path.StartsWith(engine, StringComparison.OrdinalIgnoreCase)) freed += file.Length; // as the Python host counts
+                if (!dryRun) BestEffort.DeleteFile(path);
             }
         if (!dryRun)
         {
@@ -98,7 +97,7 @@ internal sealed partial class Host
                     foreach (var file in Directory.GetFiles(engine, "ex_*.jsonl"))
                         if (!File.Exists(Path.Combine(folder, Path.GetFileName(file)))) File.Delete(file);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort, as above */ }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // best effort, as above
         }
         return new JsonObject { ["removed"] = doomed.Count, ["kept"] = ids.Count - doomed.Count, ["freedBytes"] = freed, ["dryRun"] = dryRun };
     }
@@ -129,15 +128,11 @@ internal sealed partial class Host
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { line = ""; }
             JsonNode? sha = null;
             try { if (PyJson.Parse(line) is JsonObject first) sha = first["helpers_sha256"]; }
-            catch (JsonException) { /* an unreadable first line names no helpers snapshot */ }
+            catch (JsonException) { } // an unreadable first line names no helpers snapshot
             wanted.Add(Py(sha));
         }
         foreach (var file in Directory.GetFiles(dir, "*.json"))
-            if (!wanted.Contains(Path.GetFileNameWithoutExtension(file)))
-            {
-                try { File.Delete(file); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort: a snapshot that stays is pruned next time */ }
-            }
+            if (!wanted.Contains(Path.GetFileNameWithoutExtension(file))) BestEffort.DeleteFile(file);
     }
 
     // records.py holder(): the lock file names a process that is still running.

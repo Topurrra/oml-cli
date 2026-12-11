@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 
 namespace OmlCli.CodeHost;
 
@@ -219,8 +220,8 @@ internal static class Stores
             }
             catch (IOException)
             {
-                try { if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(1)) File.Delete(path); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* another process took the stale lock first */ }
+                if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(1))
+                    BestEffort.DeleteFile(path); // another process may take the stale lock first
                 if (DateTime.UtcNow > until) throw busy();
                 Thread.Sleep(20);
             }

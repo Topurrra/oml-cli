@@ -88,7 +88,7 @@ internal sealed partial class Host
                     File.Delete(Path.Combine(engine, ordered[i].Id + ".jsonl"));
                 }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { /* best effort: a failed prune must not fail the run */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { } // best effort: a failed prune must not fail the run
     }
 
     static void Interrupted(Gateway gateway)

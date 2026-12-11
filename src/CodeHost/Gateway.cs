@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 using OmlCodeMode.Sandbox;
@@ -85,7 +86,7 @@ internal sealed partial class Gateway : ISandboxExecutor
         limit.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.1, _host.Limit("timeout_s"))));
         // `oml code cancel` from another process asks with a file (records.py request_cancel); every pass watches it.
         var cancelFile = Path.Combine(Record.Folder(_host.Home), ExecutionId + ".cancel");
-        try { File.Delete(cancelFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* a stale request that cannot be removed is ignored */ }
+        BestEffort.DeleteFile(cancelFile);
         var cancelled = false;
         using var watching = new CancellationTokenSource();
         _ = Task.Run(async () =>
@@ -123,7 +124,7 @@ internal sealed partial class Gateway : ISandboxExecutor
         finally
         {
             watching.Cancel();
-            try { File.Delete(cancelFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* best effort: the next pass deletes it too */ }
+            BestEffort.DeleteFile(cancelFile);
             Finish();
         }
         if (Abort is not null)

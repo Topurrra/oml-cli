@@ -162,7 +162,7 @@ internal sealed class McpConnector : IConnector, IDisposable
                 while ((read = process.StandardError.Read(buffer, 0, buffer.Length)) > 0)
                     lock (_stderr) { _stderr.Append(buffer, 0, read); if (_stderr.Length > 16000) _stderr.Remove(0, _stderr.Length - 8000); }
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the stderr only feeds a failure note */ }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { } // the stderr only feeds a failure note
         });
         var reader = new Thread(() => ReadLoop(process)) { IsBackground = true, Name = "mcp " + Namespace };
         reader.Start();
@@ -240,7 +240,7 @@ internal sealed class McpConnector : IConnector, IDisposable
                 }
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the server closed its output: the waiters are failed below */ }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { } // the server closed its output: the waiters are failed below
         var gone = new IOException($"the {Namespace} server closed its output{StderrNote()}");
         foreach (var key in _waiting.Keys) if (_waiting.TryRemove(key, out var w)) w.TrySetException(gone);
     }
@@ -293,7 +293,7 @@ internal sealed class McpConnector : IConnector, IDisposable
             {
                 // The runtime's per-call limit (or the program's end): the server may stop the work.
                 try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/cancelled", ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" } }); }
-                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { /* the server is gone: nobody to tell */ }
+                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { } // the server is gone: nobody to tell
                 throw;
             }
             catch (McpError e) { throw Failure("ToolError", Redact(e.Message)); }
@@ -368,9 +368,9 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public void Dispose()
     {
-        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { /* already closed */ }
+        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { } // already closed
         try { if (_process is { HasExited: false }) { if (!_process.WaitForExit(1500)) _process.Kill(true); } }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone, or not ours to kill */ }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // already gone, or not ours to kill
         _process?.Dispose();
     }
 }

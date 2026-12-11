@@ -198,7 +198,7 @@ internal sealed class Catalog(Host host)
         {
             foreach (var c in host.Connectors.Keys)
                 try { foreach (var e in Load(c).Values) Add(e); }
-                catch (Gateway.ToolFail) { /* an unavailable server lists nothing here; calling it says why */ }
+                catch (Gateway.ToolFail) { } // an unavailable server lists nothing here; calling it says why
             foreach (var snippet in Snippets())
             {
                 var name = PyJson.Str(snippet["name"]) ?? "";

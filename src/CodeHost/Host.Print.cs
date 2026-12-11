@@ -168,7 +168,7 @@ internal sealed partial class Host
         if (select.Count == 1 && select[0].Contains(',') && view.Status != "running")
         {
             try { var one = SelectOne(view, select[0].Trim(), full, liveResult); if (one.ContainsKey("select")) return one; }
-            catch (HostError e) when (e.Type == "NotFound") { /* no such path as a whole: the comma separates several paths */ }
+            catch (HostError e) when (e.Type == "NotFound") { } // no such path as a whole: the comma separates several paths
         }
         if (paths.Count == 1) return SelectOne(view, paths[0], full, liveResult);
         var values = new JsonObject();
