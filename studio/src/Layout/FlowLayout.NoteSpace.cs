@@ -129,7 +129,8 @@ namespace ServiceStudioBridge.Layout
                     foreach (var y in (around == null ? new long[] { best } : around).Where(v => v >= 0 && v < BIG / 2))
                     {
                         var cost = costX + AxisCost(ay2, k, (int)y, h);
-                        if (spot == null || cost < lowest || cost == lowest && (y < spot[1] || y == spot[1] && x < spot[0]))
+                        if (spot == null || cost < lowest
+                            || cost == lowest && (y < spot[1] || y == spot[1] && x < spot[0]))
                         {
                             lowest = cost;
                             spot = new[] { x, (int)y, pass };
@@ -192,7 +193,10 @@ namespace ServiceStudioBridge.Layout
         // Top-left corners at which a w by h note would come within gap of another note at (x, y, w, h).
         private static int[] NoteBlock(int w, int h, int[] other, int gap)
         {
-            return new[] { other[0] - w - gap, other[0] + other[2] + gap, other[1] - h - gap, other[1] + other[3] + gap };
+            return new[]
+            {
+                other[0] - w - gap, other[0] + other[2] + gap, other[1] - h - gap, other[1] + other[3] + gap
+            };
         }
     }
 }

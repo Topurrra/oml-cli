@@ -133,7 +133,8 @@ namespace ServiceStudioBridge.Layout
             report.Changing++;
             report.Moving += moved;
             report.Wrapping += wrapped;
-            report.Lines.Add(flowPath + ": " + moved + " of " + all.Count + (wrapped > 0 ? ", " + wrapped + " wrapped" : ""));
+            report.Lines.Add(
+                flowPath + ": " + moved + " of " + all.Count + (wrapped > 0 ? ", " + wrapped + " wrapped" : ""));
         }
     }
 }

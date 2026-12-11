@@ -130,7 +130,8 @@ namespace ServiceStudioBridge.Layout
                     return order.Count(i => seen[i] && !placed[i]);
                 }
                 var exit = new[] { F }.Concat(circuit)
-                    .SelectMany(a => outs[a].Where(t => t != F && !circuit.Contains(t) && !placed[t] && !back.Contains(a * N + t))
+                    .SelectMany(a => outs[a]
+                        .Where(t => t != F && !circuit.Contains(t) && !placed[t] && !back.Contains(a * N + t))
                         .Select(t => new[] { a, t }))
                     .OrderBy(e => isRaise[e[1]] ? 1 : 0).ThenBy(e => -Count(e[1])).ThenBy(e => hops[e[0]])
                     .ThenBy(e => rank[e[0]]).ThenBy(e => outs[e[0]].IndexOf(e[1])).FirstOrDefault();
@@ -140,7 +141,8 @@ namespace ServiceStudioBridge.Layout
             // The nodes the cycle leads to and the way out of the loop doesn't, with nothing outside leading in.
             private List<int> Inside(List<int> stack)
             {
-                var start = isLoop[F] ? new[] { body[F] }.ToList() : outs[F].Where(v => !back.Contains(F * N + v)).ToList();
+                var start = isLoop[F] ? new[] { body[F] }.ToList()
+                    : outs[F].Where(v => !back.Contains(F * N + v)).ToList();
                 var inside = Spread(start, x => x == F || placed[x]);
                 var beyond = Spread(stack, x => false);
                 inside = inside.Where(x => !beyond.Contains(x)).ToList();
@@ -172,13 +174,15 @@ namespace ServiceStudioBridge.Layout
             // The block's connectors and what the search needs to know of each node and connector.
             private void Connect()
             {
-                edges = members.SelectMany(a => outs[a].Where(b => b != a && members.Contains(b)).Select(b => new[] { a, b }))
+                edges = members
+                    .SelectMany(a => outs[a].Where(b => b != a && members.Contains(b)).Select(b => new[] { a, b }))
                     .ToList();
                 loops = new[] { F }.ToList();
                 for (var grew = true; grew;)
                 {
                     grew = false;
-                    foreach (var e in edges) if (loops.Contains(e[1]) && !loops.Contains(e[0])) { loops.Add(e[0]); grew = true; }
+                    foreach (var e in edges)
+                        if (loops.Contains(e[1]) && !loops.Contains(e[0])) { loops.Add(e[0]); grew = true; }
                 }
                 // The nodes that may go in the head's column: from the head to the pivot.
                 column = Array.Empty<int>().ToList();
@@ -214,7 +218,8 @@ namespace ServiceStudioBridge.Layout
                     Collect(body[L], fromCycle);
                     var fromNext = new bool[N];
                     foreach (var v in outs[L]) if (v != body[L] && !back.Contains(L * N + v)) Collect(v, fromNext);
-                    foreach (var x in members) if (x != L && fromCycle[x] && !fromNext[x]) within[seq.IndexOf(x)].Add(seq.IndexOf(L));
+                    foreach (var x in members)
+                        if (x != L && fromCycle[x] && !fromNext[x]) within[seq.IndexOf(x)].Add(seq.IndexOf(L));
                 }
                 E = edges.Select(e => new[] { seq.IndexOf(e[0]), seq.IndexOf(e[1]) }).ToList();
                 cyc = edges.Select(e => loops.Contains(e[0]) && loops.Contains(e[1])).ToList();
@@ -232,10 +237,14 @@ namespace ServiceStudioBridge.Layout
                         for (var q = 0; q + 1 < chain.Length; q++) tail.Add(chain[q] * N + chain[q + 1]);
                     }
                 }
-                leaf = edges.Select(e => outs[e[1]].Count == 0 && outs[e[0]].Count > 1 || tail.Contains(e[0] * N + e[1])).ToList();
+                leaf = edges
+                    .Select(e => outs[e[1]].Count == 0 && outs[e[0]].Count > 1 || tail.Contains(e[0] * N + e[1]))
+                    .ToList();
                 isBack = edges.Select(e => back.Contains(e[0] * N + e[1])).ToList();
-                fork = edges.Select(e => outs[e[0]].Count > 1 && !isLoop[e[0]] || outs[e[1]].Count > 1 && !isLoop[e[1]]).ToList();
-                cycle = edges.Select(e => isLoop[e[0]] ? body[e[0]] == e[1] : e[0] == pivot && loops.Contains(e[1])).ToList();
+                fork = edges.Select(e => outs[e[0]].Count > 1 && !isLoop[e[0]] || outs[e[1]].Count > 1 && !isLoop[e[1]])
+                    .ToList();
+                cycle = edges.Select(e => isLoop[e[0]] ? body[e[0]] == e[1] : e[0] == pivot && loops.Contains(e[1]))
+                    .ToList();
                 par = via.Select(x => seq.IndexOf(x)).ToList();
                 nb = seq.Select(x => Array.Empty<int>().ToList()).ToList();
                 foreach (var e in E)
@@ -260,8 +269,8 @@ namespace ServiceStudioBridge.Layout
                 for (var i = 1; i < m; i++)
                 {
                     var bound = Bounds(i);
-                    var mine = E.Select((e, k) => k).Where(k => (E[k][0] == i && E[k][1] < i) || (E[k][1] == i && E[k][0] < i))
-                        .ToList();
+                    var mine = E.Select((e, k) => k)
+                        .Where(k => (E[k][0] == i && E[k][1] < i) || (E[k][1] == i && E[k][0] < i)).ToList();
                     var old = E.Select((e, k) => k).Where(k => E[k][0] < i && E[k][1] < i).ToList();
                     var next = Array.Empty<int>().Select(q => Array.Empty<int>()).ToList();
                     foreach (var s in states)
@@ -276,7 +285,8 @@ namespace ServiceStudioBridge.Layout
                             var t = s.ToArray();
                             t[2 + i] = cx;
                             t[2 + m + i] = cy;
-                            if (old.Any(k => On(squat, t[2 + E[k][0]], t[2 + m + E[k][0]], t[2 + E[k][1]], t[2 + m + E[k][1]], cx, cy)))
+                            if (old.Any(k => On(
+                                squat, t[2 + E[k][0]], t[2 + m + E[k][0]], t[2 + E[k][1]], t[2 + m + E[k][1]], cx, cy)))
                                 continue;
                             if (!TryCost(t, i, mine, old, ys, squat, out var cost)) continue;
                             var hint = Hint(t, i, bound, cx, cy, ys);
@@ -286,7 +296,13 @@ namespace ServiceStudioBridge.Layout
                         }
                     }
                     if (next.Count == 0 && width > BEAM) return null;
-                    if (next.Count == 0) { width = 4 * BEAM; states = new[] { new int[2 + 2 * m] }.ToList(); i = 0; continue; }
+                    if (next.Count == 0)
+                    {
+                        width = 4 * BEAM;
+                        states = new[] { new int[2 + 2 * m] }.ToList();
+                        i = 0;
+                        continue;
+                    }
                     states = next.OrderBy(s => s[0]).Take(width).ToList();
                 }
                 return states.OrderBy(s => s[1]).First();
@@ -327,11 +343,13 @@ namespace ServiceStudioBridge.Layout
                 var steps = squat
                     ? nb[i].Where(n => n < i).SelectMany(n => new[] { -2, -1, 0, 1, 2 }
                         .SelectMany(d => new[] { -1, 1 }.Select(y => (s[2 + n] + d) * 100000 + y + 50000)))
-                    : nb[i].Where(n => n < i).SelectMany(n => STEPS.Select(d => (s[2 + n] + d[0]) * 100000 + s[2 + m + n] + d[1] + 50000));
+                    : nb[i].Where(n => n < i)
+                        .SelectMany(n => STEPS.Select(d => (s[2 + n] + d[0]) * 100000 + s[2 + m + n] + d[1] + 50000));
                 return steps
                     .Where(c => (seq[i] != pivot && c / 100000 >= 1 || down && c >= 50000 + low + 1 && c < 100000)
                         && within[i].All(j => j >= i || c / 100000 > s[2 + j]))
-                    .Distinct().OrderBy(c => Abs(c % 100000 - 50000)).ThenBy(c => -(c % 100000)).ThenBy(c => c / 100000).ToList();
+                    .Distinct().OrderBy(c => Abs(c % 100000 - 50000)).ThenBy(c => -(c % 100000)).ThenBy(c => c / 100000)
+                    .ToList();
             }
 
             // The energy node i's connectors to the nodes placed before it add, in the state t; false when one of
@@ -347,14 +365,16 @@ namespace ServiceStudioBridge.Layout
                     var dx = t[2 + b] - t[2 + a];
                     var dy = ys * (t[2 + m + b] - t[2 + m + a]);
                     for (var j = 0; j < i; j++)
-                        if (On(squat, t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + j], t[2 + m + j])) return false;
+                        if (On(squat, t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + j], t[2 + m + j]))
+                            return false;
                     var cheb = Max(2 * Abs(dx), Abs(dy));
                     if (!(leaf[k] && dx == 1 && dy == 0))
                     {
                         cost += (leaf[k] ? LEAF : 0) + LATERAL * Abs(dx);
                         if (cheb > 2)
                         {
-                            cost += (isBack[k] ? LONGBACK * Min(cheb - 2, 2 * BACKCAP) : (dx == 0 || dy == 0 ? STRAIGHT : LONG) * (cheb - 2)) / 2
+                            cost += (isBack[k] ? LONGBACK * Min(cheb - 2, 2 * BACKCAP)
+                                    : (dx == 0 || dy == 0 ? STRAIGHT : LONG) * (cheb - 2)) / 2
                                 + (dx == 0 || dy == 0 || 2 * Abs(dx) == Abs(dy) ? 0 : OFFAXIS);
                         }
                         if (dy < 0 && !isBack[k]) cost += (cyc[k] ? CLIMB : UP) * -dy / 2;
@@ -394,7 +414,8 @@ namespace ServiceStudioBridge.Layout
                 var b = E[k][1];
                 var a2 = E[k2][0];
                 var b2 = E[k2][1];
-                if (Crosses(t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + a2], t[2 + m + a2], t[2 + b2], t[2 + m + b2]))
+                if (Crosses(
+                    t[2 + a], t[2 + m + a], t[2 + b], t[2 + m + b], t[2 + a2], t[2 + m + a2], t[2 + b2], t[2 + m + b2]))
                     cost += CROSS;
                 // At a For Each inside the loop, only the path through it (in from
                 // before it, on to the node after it) and its own cycle (back in
@@ -403,11 +424,14 @@ namespace ServiceStudioBridge.Layout
                 var first = b2 == a ? k2 : k;
                 var second = b2 == a ? k : k2;
                 var joint = E[first][1];
-                if (cyc[k] && cyc[k2] && (b2 == a || b == a2) && !(joint != 0 && isLoop[seq[joint]] && isBack[first] != cycle[second]))
+                if (cyc[k] && cyc[k2] && (b2 == a || b == a2)
+                    && !(joint != 0 && isLoop[seq[joint]] && isBack[first] != cycle[second]))
                 {
                     var turn = Abs(
                         Dir(t[2 + E[first][1]] - t[2 + E[first][0]], t[2 + m + E[first][1]] - t[2 + m + E[first][0]])
-                        - Dir(t[2 + E[second][1]] - t[2 + E[second][0]], t[2 + m + E[second][1]] - t[2 + m + E[second][0]]));
+                        - Dir(
+                            t[2 + E[second][1]] - t[2 + E[second][0]],
+                            t[2 + m + E[second][1]] - t[2 + m + E[second][0]]));
                     if (turn > 4) turn = 8 - turn;
                     cost += BEND * turn * turn;
                 }
@@ -475,7 +499,11 @@ namespace ServiceStudioBridge.Layout
                 {
                     var top = 0;
                     var bottom = 0;
-                    for (var i = 1; i < m; i++) { top = Min(top, best[2 + m + i]); bottom = Max(bottom, best[2 + m + i]); }
+                    for (var i = 1; i < m; i++)
+                    {
+                        top = Min(top, best[2 + m + i]);
+                        bottom = Max(bottom, best[2 + m + i]);
+                    }
                     if (bottom - top >= 2)
                     {
                         var squat = Search(true);

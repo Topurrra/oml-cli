@@ -40,8 +40,8 @@ namespace ServiceStudioBridge.Layout
                 noteW = notes.Select(m => NOTE_PAD_X + CHAR_W * (m.Text ?? "").Split((char)10)
                     .Max(l => l.TrimEnd((char)13).Length)).ToArray();
                 noteH = notes.Select(m => NOTE_PAD_Y + LINE_H * (m.Text ?? "").Split((char)10).Length).ToArray();
-                noteLinks = notes.Select(m => m.Targets.Where(t => t != null && known.ContainsKey(t)).Select(t => known[t])
-                    .Distinct().OrderBy(n => n).ToArray()).ToArray();
+                noteLinks = notes.Select(m => m.Targets.Where(t => t != null && known.ContainsKey(t))
+                    .Select(t => known[t]).Distinct().OrderBy(n => n).ToArray()).ToArray();
                 noteIsLabel = notes.Select(m =>
                 {
                     var t = m.Text ?? "";
@@ -68,7 +68,8 @@ namespace ServiceStudioBridge.Layout
                         2L * (x[n] + NODE_R + CLEAR), 2L * (y[n] - ICON / 2 + CLEAR),
                     },
                 }).ToArray();
-                connectors = order.SelectMany(n => outs[n].Select(t => new[] { 2L * x[n], 2L * y[n], 2L * x[t], 2L * y[t] }))
+                connectors = order
+                    .SelectMany(n => outs[n].Select(t => new[] { 2L * x[n], 2L * y[n], 2L * x[t], 2L * y[t] }))
                     .ToArray();
             }
 
@@ -94,7 +95,12 @@ namespace ServiceStudioBridge.Layout
                 PlaceLinked(settled);
                 var moved = 0;
                 for (var j = 0; j < notes.Count; j++)
-                    if (noteX[j] != noteX0[j] || noteY[j] != noteY0[j]) { moved++; notes[j].X = noteX[j]; notes[j].Y = noteY[j]; }
+                    if (noteX[j] != noteX0[j] || noteY[j] != noteY0[j])
+                    {
+                        moved++;
+                        notes[j].X = noteX[j];
+                        notes[j].Y = noteY[j];
+                    }
                 return moved;
             }
 
@@ -110,8 +116,8 @@ namespace ServiceStudioBridge.Layout
             {
                 var labelInfo = notes.Select((m, j) =>
                 {
-                    var anchor = noteLinks[j].OrderBy(n => newY[n]).ThenBy(n => newX[n]).ThenBy(n => n).DefaultIfEmpty(-1)
-                        .First();
+                    var anchor = noteLinks[j].OrderBy(n => newY[n]).ThenBy(n => newX[n]).ThenBy(n => n)
+                        .DefaultIfEmpty(-1).First();
                     var baseY = anchor >= 0 ? AxisBest(PullY(j), 1, noteH[j])
                         : order.Where(n => oldY[n] <= m.Y).OrderByDescending(n => oldY[n]).ThenBy(n => n)
                             .Select(n => newY[n]).DefaultIfEmpty(START_Y).First();
@@ -123,7 +129,8 @@ namespace ServiceStudioBridge.Layout
                     return new LabelSlot(j, baseY, anchor >= 0, labelX);
                 }).Where(q => noteIsLabel[q.J]).ToList();
                 var stacked = Array.Empty<int>().Select(q => new int[3]).ToList();
-                foreach (var label in labelInfo.OrderBy(q => q.IsLinked ? 0 : 1).ThenBy(q => q.IsLinked ? q.BaseY : noteY0[q.J])
+                foreach (var label in labelInfo.OrderBy(q => q.IsLinked ? 0 : 1)
+                    .ThenBy(q => q.IsLinked ? q.BaseY : noteY0[q.J])
                     .ThenBy(q => noteY0[q.J]).ThenBy(q => noteX0[q.J]).ThenBy(q => q.J))
                 {
                     var lx = label.LabelX;
@@ -153,7 +160,8 @@ namespace ServiceStudioBridge.Layout
             private void PlaceUnlinked(List<int[]> settled)
             {
                 var unlinked = notes.Select((m, j) => j).Where(j => !noteIsLabel[j] && noteLinks[j].Length == 0)
-                    .OrderBy(j => noteY0[j]).ThenBy(j => noteX0[j]).ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal)
+                    .OrderBy(j => noteY0[j]).ThenBy(j => noteX0[j])
+                    .ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal)
                     .ThenBy(j => j);
                 foreach (var j in unlinked)
                 {
@@ -171,12 +179,15 @@ namespace ServiceStudioBridge.Layout
                     if (clear)
                     {
                         var o = near.OrderByDescending(p =>
-                            (long)(Min(x + w, p[0] + p[2]) - Max(x, p[0])) * (Min(y + h, p[1] + p[3]) - Max(y, p[1]))).First();
-                        // How far off it the note is along each axis, as a share of the move that would clear it that way.
+                            (long)(Min(x + w, p[0] + p[2]) - Max(x, p[0]))
+                            * (Min(y + h, p[1] + p[3]) - Max(y, p[1]))).First();
+                        // How far off it the note is along each axis, as a share of the move that would clear it
+                        // that way.
                         long offX = x - o[0], offY = y - o[1];
                         long spanX = (offX >= 0 ? o[2] : w) + NOTE_SPACE, spanY = (offY >= 0 ? o[3] : h) + NOTE_SPACE;
                         var across = (offX < 0 ? -offX : offX) * spanY > (offY < 0 ? -offY : offY) * spanX;
-                        spot = Slide(x, y, across ? (offX >= 0 ? 1 : -1) : 0, across ? 0 : (offY >= 0 ? 1 : -1), blocked);
+                        spot = Slide(
+                            x, y, across ? (offX >= 0 ? 1 : -1) : 0, across ? 0 : (offY >= 0 ? 1 : -1), blocked);
                     }
                     // Pulled from half a unit below and right of its centre, so a tie goes down, then right.
                     if (spot == null)
@@ -205,8 +216,8 @@ namespace ServiceStudioBridge.Layout
             {
                 var bodies = notes.Select((m, j) => j).Where(j => !noteIsLabel[j] && noteLinks[j].Length > 0)
                     .OrderBy(j => noteLinks[j].Min(n => newY[n])).ThenBy(j => noteLinks[j].Min(n => newX[n]))
-                    .ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal).ThenBy(j => noteY0[j]).ThenBy(j => noteX0[j])
-                    .ThenBy(j => j).ToList();
+                    .ThenBy(j => notes[j].Text ?? "", StringComparer.Ordinal)
+                    .ThenBy(j => noteY0[j]).ThenBy(j => noteX0[j]).ThenBy(j => j).ToList();
                 var bodyBlocks = bodies.Select(j => NodeBlocks(noteW[j], noteH[j])
                     .Concat(settled.Select(o => NoteBlock(noteW[j], noteH[j], o, NOTE_SPACE))).ToArray()).ToList();
                 var linkEnds = bodies.Select(j => Ends(j)).ToList();
@@ -217,7 +228,8 @@ namespace ServiceStudioBridge.Layout
                 for (var bi = 0; bi < bodies.Count; bi++)
                 {
                     var j = bodies[bi];
-                    var rest = Settle(noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi], linkEnds[bi], linkAvoid[bi],
+                    var rest = Settle(
+                        noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi], linkEnds[bi], linkAvoid[bi],
                         connectors);
                     restX[bi] = rest[0];
                     restY[bi] = rest[1];
@@ -240,7 +252,8 @@ namespace ServiceStudioBridge.Layout
                         for (var bi = 0; bi < bodies.Count; bi++)
                         {
                             var j = bodies[bi];
-                            if (Free(noteX[j], noteY[j], bodyBlocks[bi]) && Clear(j, noteX[j], noteY[j], tiers[bi])) continue;
+                            if (Free(noteX[j], noteY[j], bodyBlocks[bi]) && Clear(j, noteX[j], noteY[j], tiers[bi]))
+                                continue;
                             touching = true;
                             var spot = Settle(noteW[j], noteH[j], new[] { 2 * noteX[j] + noteW[j] },
                                 new[] { 2 * noteY[j] + noteH[j] }, 0, bodyBlocks[bi],
@@ -261,7 +274,8 @@ namespace ServiceStudioBridge.Layout
                     var others = settled.Select(o => NoteBlock(noteW[j], noteH[j], o, NOTE_SPACE / 2)).ToArray();
                     if (!Free(noteX[j], noteY[j], others))
                     {
-                        var spot = Settle(noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi].Concat(others).ToArray(),
+                        var spot = Settle(
+                            noteW[j], noteH[j], PullX(j), PullY(j), 1, bodyBlocks[bi].Concat(others).ToArray(),
                             linkEnds[bi], linkAvoid[bi], connectors);
                         noteX[j] = spot[0];
                         noteY[j] = spot[1];
@@ -281,8 +295,12 @@ namespace ServiceStudioBridge.Layout
                     {
                         var ja = bodies[ba];
                         var jb = bodies[bb];
-                        var ox = Min(noteX[ja] + noteW[ja] + NOTE_SPACE - noteX[jb], noteX[jb] + noteW[jb] + NOTE_SPACE - noteX[ja]);
-                        var oy = Min(noteY[ja] + noteH[ja] + NOTE_SPACE - noteY[jb], noteY[jb] + noteH[jb] + NOTE_SPACE - noteY[ja]);
+                        var ox = Min(
+                            noteX[ja] + noteW[ja] + NOTE_SPACE - noteX[jb],
+                            noteX[jb] + noteW[jb] + NOTE_SPACE - noteX[ja]);
+                        var oy = Min(
+                            noteY[ja] + noteH[ja] + NOTE_SPACE - noteY[jb],
+                            noteY[jb] + noteH[jb] + NOTE_SPACE - noteY[ja]);
                         if (ox <= 0 || oy <= 0) continue;
                         touching = true;
                         if (ox < oy)
@@ -315,11 +333,15 @@ namespace ServiceStudioBridge.Layout
             // link the boxes its line must miss: every other node's.
             private int[] PullX(int j) { return noteLinks[j].Select(n => 2 * midX[n]).ToArray(); }
             private int[] PullY(int j) { return noteLinks[j].Select(n => 2 * midY[n]).ToArray(); }
-            private long[][] Ends(int j) { return noteLinks[j].Select(n => new[] { 2L * midX[n], 2L * midY[n] }).ToArray(); }
+            private long[][] Ends(int j)
+            {
+                return noteLinks[j].Select(n => new[] { 2L * midX[n], 2L * midY[n] }).ToArray();
+            }
 
             private long[][][] Avoid(int j)
             {
-                return noteLinks[j].Select(n => order.Where(o => o != n).SelectMany(o => nodeBoxes[o]).ToArray()).ToArray();
+                return noteLinks[j].Select(n => order.Where(o => o != n).SelectMany(o => nodeBoxes[o]).ToArray())
+                    .ToArray();
             }
 
             // True when a note at (x, y) keeps to what Settle's tier asks: up to tier 1,
@@ -327,7 +349,10 @@ namespace ServiceStudioBridge.Layout
             private bool Clear(int j, int x, int y, int tier)
             {
                 long px = 2L * x + noteW[j], py = 2L * y + noteH[j];
-                var area = new[] { 2L * (x - CLEAR), 2L * (y - CLEAR), 2L * (x + noteW[j] + CLEAR), 2L * (y + noteH[j] + CLEAR) };
+                var area = new[]
+                {
+                    2L * (x - CLEAR), 2L * (y - CLEAR), 2L * (x + noteW[j] + CLEAR), 2L * (y + noteH[j] + CLEAR)
+                };
                 return (tier > 1 || connectors.All(line => Misses(line[0], line[1], line[2], line[3], area)))
                     && (tier > 0 || noteLinks[j].All(n => order.All(o => o == n
                         || nodeBoxes[o].All(box => Misses(px, py, 2L * midX[n], 2L * midY[n], box)))));

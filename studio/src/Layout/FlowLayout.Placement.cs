@@ -43,15 +43,18 @@ namespace ServiceStudioBridge.Layout
             /// <summary>Places every node: each root's flow, then whatever no root leads to.</summary>
             public void PlaceAll()
             {
-                foreach (var root0 in roots) if (!placed[root0]) { reach = 0; Place(root0, top + ROOT_GAP, 0, false, false); }
-                foreach (var rest in order) if (!placed[rest]) { reach = 0; Place(rest, top + ROOT_GAP, 0, false, false); }
+                foreach (var root0 in roots)
+                    if (!placed[root0]) { reach = 0; Place(root0, top + ROOT_GAP, 0, false, false); }
+                foreach (var rest in order)
+                    if (!placed[rest]) { reach = 0; Place(rest, top + ROOT_GAP, 0, false, false); }
             }
 
             /// <summary>The nodes' positions in model units, from their cells.</summary>
             public (int[] X, int[] Y) Positions()
             {
                 var newX = order.Select(i => isStart[i] ? START_X
-                    : X0 + (int)FloorDiv(2L * PITCH_N * col[i] - (half[i] ? PITCH_N : 0) + PITCH_D, 2 * PITCH_D)).ToArray();
+                    : X0 + (int)FloorDiv(2L * PITCH_N * col[i] - (half[i] ? PITCH_N : 0) + PITCH_D, 2 * PITCH_D))
+                    .ToArray();
                 var newY = order.Select(i => isStart[i] ? START_Y : (PITCH_N * (row[i] + 1) + PITCH_D) / (2 * PITCH_D))
                     .ToArray();
                 return (newX, newY);
@@ -113,7 +116,8 @@ namespace ServiceStudioBridge.Layout
             // and no drawn connector runs through or right beside one.
             private bool Fits(int[] chain, int c0, int r)
             {
-                return chain.Select((x, i) => c0 + i).All(k => free[k] <= r && !drawn.Any(s => Near(s[0], s[1], s[2], s[3], k, r)));
+                return chain.Select((x, i) => c0 + i)
+                    .All(k => free[k] <= r && !drawn.Any(s => Near(s[0], s[1], s[2], s[3], k, r)));
             }
 
             /// <summary>
@@ -173,7 +177,8 @@ namespace ServiceStudioBridge.Layout
                 private int[] Chain(int a, int v) => grid.Chain(a, v);
                 private int[] Rejoin(int a, int v) => grid.Rejoin(a, v);
                 private bool Fits(int[] chain, int c0, int q) => grid.Fits(chain, c0, q);
-                private void Place(int v, int at, int from, bool along, bool fanned) => grid.Place(v, at, from, along, fanned);
+                private void Place(int v, int at, int from, bool along, bool fanned) =>
+                    grid.Place(v, at, from, along, fanned);
 
                 public void Run()
                 {
@@ -184,7 +189,8 @@ namespace ServiceStudioBridge.Layout
                     // another branch and that join will stay in this column. A join that a
                     // node already placed further left also leads to goes in that column
                     // instead, so it doesn't stop the flow going down here.
-                    detour = waiting.Any(w => !preds[w].Any(p => placed[p] && col[p] < c) && ready.Any(v => Reaches(v, w, new bool[N])));
+                    detour = waiting.Any(w => !preds[w].Any(p => placed[p] && col[p] < c)
+                        && ready.Any(v => Reaches(v, w, new bool[N])));
                     ChooseSpine();
                     sides = ready.Where(v => v != spine).ToList();
                     ChooseLean();
@@ -203,7 +209,8 @@ namespace ServiceStudioBridge.Layout
                     if (isSwitch[u]) { PlaceFan(); return; }
                     var split = Split();
                     PlaceSides(split);
-                    if (spine >= 0 && !placed[spine]) Place(spine, across ? c + 1 : c, across ? r : r + 2, across, false);
+                    if (spine >= 0 && !placed[spine])
+                        Place(spine, across ? c + 1 : c, across ? r : r + 2, across, false);
                 }
 
                 // A node where branches join goes in the leftmost column of the nodes
@@ -246,7 +253,8 @@ namespace ServiceStudioBridge.Layout
                 private void TakeLoop()
                 {
                     var loop = isLoop[u] ? (body[u] >= 0 && !placed[body[u]] ? new LoopBlock(grid, placed, u) : null)
-                        : order.Any(s => !placed[s] && back.Contains(s * N + u)) ? new LoopBlock(grid, placed, u) : null;
+                        : order.Any(s => !placed[s] && back.Contains(s * N + u))
+                            ? new LoopBlock(grid, placed, u) : null;
                     block = loop?.Cells ?? Array.Empty<int[]>();
                     links = block.Length > 0 ? loop!.Edges.ToList() : new List<int[]>();
                     loopPivot = block.Length > 0 ? loop!.Pivot : -1;
@@ -272,14 +280,17 @@ namespace ServiceStudioBridge.Layout
                 {
                     ready = outs[u].Where(v => !placed[v] && !inBlock[v] && !back.Contains(u * N + v)
                         && preds[v].All(p => p == u || placed[p] || inBlock[p])).ToList();
-                    waiting = outs[u].Where(v => !placed[v] && !inBlock[v] && !back.Contains(u * N + v) && !ready.Contains(v))
+                    waiting = outs[u]
+                        .Where(v => !placed[v] && !inBlock[v] && !back.Contains(u * N + v) && !ready.Contains(v))
                         .ToList();
-                    if (isSwitch[u] || isLoop[u] || block.Length != 0 || outs[u].Count != 2 || ready.Count != 1 || waiting.Count != 1)
+                    if (isSwitch[u] || isLoop[u] || block.Length != 0 || outs[u].Count != 2 || ready.Count != 1
+                        || waiting.Count != 1)
                         return;
                     var w = waiting[0];
                     var reached = new bool[N];
                     Collect(ready[0], reached);
-                    if (isRaise[w] && outs[w].Count == 0 && Straight(ready[0], w) && order.Any(e => reached[e] && e != w && outs[e].Count == 0))
+                    if (isRaise[w] && outs[w].Count == 0 && Straight(ready[0], w)
+                        && order.Any(e => reached[e] && e != w && outs[e].Count == 0))
                     {
                         early[w] = true;
                         waiting.Clear();
@@ -292,7 +303,8 @@ namespace ServiceStudioBridge.Layout
                     var need = preds[w].Where(p => p != u).ToList();
                     for (int x = v, steps = 0; steps < N; steps++)
                     {
-                        if (placed[x] || inBlock[x] || isLoop[x] || preds[x].Count != 1 || outs[x].Any(y => back.Contains(x * N + y))
+                        if (placed[x] || inBlock[x] || isLoop[x] || preds[x].Count != 1
+                            || outs[x].Any(y => back.Contains(x * N + y))
                             || order.Any(s => back.Contains(s * N + x)))
                             return false;
                         need.Remove(x);
@@ -339,18 +351,22 @@ namespace ServiceStudioBridge.Layout
                         aside = exits.Where(v => Chain(u, v).Length <= longest).OrderBy(v => Chain(u, v).Length)
                             .ThenBy(v => -outs[u].IndexOf(v)).DefaultIfEmpty(-1).First();
                         var lead = going.Where(v => Shared(u, v) > 0).ToList();
-                        if (lead.Count == 0) lead = going.OrderBy(v => -Own(u, v)).ThenBy(v => outs[u].IndexOf(v)).Take(1).ToList();
-                        fan = lead.Concat(going.Where(v => !lead.Contains(v))).Concat(exits.Where(v => v != aside)).ToList();
+                        if (lead.Count == 0)
+                            lead = going.OrderBy(v => -Own(u, v)).ThenBy(v => outs[u].IndexOf(v)).Take(1).ToList();
+                        fan = lead.Concat(going.Where(v => !lead.Contains(v))).Concat(exits.Where(v => v != aside))
+                            .ToList();
                         if (!detour && fan.Count > 0) spine = fan[0];
                     }
                     else if (!detour)
                     {
-                        var pool = outs[u].Count < 2 || outs[u].All(v => isRaise[v]) ? ready : ready.Where(v => !isRaise[v]).ToList();
-                        var rejoining = pool.Count > 1 ? pool.Where(v => Rejoin(u, v).Length > 0).ToList() : pool.Take(0).ToList();
+                        var pool = outs[u].Count < 2 || outs[u].All(v => isRaise[v]) ? ready
+                            : ready.Where(v => !isRaise[v]).ToList();
+                        var rejoining = pool.Count > 1 ? pool.Where(v => Rejoin(u, v).Length > 0).ToList()
+                            : pool.Take(0).ToList();
                         spine = rejoining.Count > 0
                             ? rejoining.OrderBy(v => Rejoin(u, v).Length).ThenBy(v => -outs[u].IndexOf(v)).First()
-                            : pool.OrderBy(v => outs[v].Count == 0 ? 0 : 1).ThenBy(v => Own(u, v)).ThenBy(v => outs[u].IndexOf(v))
-                                .DefaultIfEmpty(-1).Last();
+                            : pool.OrderBy(v => outs[v].Count == 0 ? 0 : 1).ThenBy(v => Own(u, v))
+                                .ThenBy(v => outs[u].IndexOf(v)).DefaultIfEmpty(-1).Last();
                     }
                 }
 
@@ -367,7 +383,8 @@ namespace ServiceStudioBridge.Layout
                 // come down past the chain.
                 private void ChooseLean()
                 {
-                    pending = order.Any(p => placed[p] && col[p] > c && outs[p].Any(t => t != u && !placed[t] && !back.Contains(p * N + t)));
+                    pending = order.Any(p => placed[p] && col[p] > c
+                        && outs[p].Any(t => t != u && !placed[t] && !back.Contains(p * N + t)));
                     lean = isSwitch[u] || sides.Count != 1 || pending ? Array.Empty<int>()
                         : Chain(u, sides[0]).Length > 0 ? Chain(u, sides[0]) : Rejoin(u, sides[0]);
                 }
@@ -375,7 +392,8 @@ namespace ServiceStudioBridge.Layout
                 private bool Lean(int q)
                 {
                     if (lean.Length > 1 && Chain(u, sides[0]).Length > 0 && Fits(lean, c + 1, q)) return true;
-                    return free[c + 1] <= q && lean.Select((x, i) => q + 2 * i).All(y => !drawn.Any(s => Near(s[0], s[1], s[2], s[3], c + 1, y)));
+                    return free[c + 1] <= q && lean.Select((x, i) => q + 2 * i)
+                        .All(y => !drawn.Any(s => Near(s[0], s[1], s[2], s[3], c + 1, y)));
                 }
 
                 // Rows on a whole row: half rows rounded up to an even one.
@@ -408,15 +426,18 @@ namespace ServiceStudioBridge.Layout
                     for (var shifts = 0; shifts < OWN_PUSH; shifts++)
                     {
                         var jr = r;
-                        var w = order.Where(p => placed[p] && preds[u].Contains(p) && col[p] != c && !isLoop[p] && !ringed[p] && !half[p]
+                        var w = order.Where(p => placed[p] && preds[u].Contains(p) && col[p] != c
+                                && !isLoop[p] && !ringed[p] && !half[p]
                                 && outs[p].All(t => t == u || !placed[t])
-                                && order.Any(o => placed[o] && o != p && Through(col[p], row[p], c, jr, col[o], row[o])))
+                                && order.Any(o => placed[o] && o != p
+                                    && Through(col[p], row[p], c, jr, col[o], row[o])))
                             .OrderBy(p => row[p]).ThenBy(p => col[p]).DefaultIfEmpty(-1).First();
                         if (w < 0) break;
                         var wc = col[w];
                         var nr = row[w] + 2;
                         if (nr >= r || order.Any(o => placed[o] && o != w && col[o] == wc && Abs(row[o] - nr) < 2)
-                            || drawn.Any(seg => !(seg[0] == wc && seg[1] == row[w]) && !(seg[2] == wc && seg[3] == row[w])
+                            || drawn.Any(seg => !(seg[0] == wc && seg[1] == row[w])
+                                && !(seg[2] == wc && seg[3] == row[w])
                                 && Near(seg[0], seg[1], seg[2], seg[3], wc, nr))
                             || preds[w].Any(p => placed[p] && order.Any(o => placed[o] && o != p && o != w
                                 && Through(col[p], row[p], wc, nr, col[o], row[o]))))
@@ -454,7 +475,8 @@ namespace ServiceStudioBridge.Layout
                 // through a node moved half a row.
                 private void SettleRow()
                 {
-                    ends = order.Where(w => placed[w] && col[w] != c && (outs[w].Contains(u) || outs[u].Contains(w))).ToList();
+                    ends = order.Where(w => placed[w] && col[w] != c && (outs[w].Contains(u) || outs[u].Contains(w)))
+                        .ToList();
                     var centredRow = Descend(r);
                     if (loopCentre != 0)
                     {
@@ -471,14 +493,15 @@ namespace ServiceStudioBridge.Layout
                     for (var tries = 0; tries < 4 * N + 4; tries++)
                     {
                         if ((at >= High() || Lean(at)) && block.All(b => at + b[2] >= 0 && at + b[2] >= free[c + b[1]])
-                            && !drawn.Any(s => (level ? Through(s[0], s[1], s[2], s[3], c, at) : Near(s[0], s[1], s[2], s[3], c, at))
+                            && !drawn.Any(s =>
+                                (level ? Through(s[0], s[1], s[2], s[3], c, at) : Near(s[0], s[1], s[2], s[3], c, at))
                                 || block.Any(b => Near(s[0], s[1], s[2], s[3], c + b[1], at + b[2])))
                             && (tries >= OWN_PUSH || !ends.Any(w => order.Any(o => placed[o] && o != w
                                 && (join || level || early[w] ? Through(col[w], row[w], c, at, col[o], row[o])
                                     : tries < 3 ? Near(col[w], row[w], c, at, col[o], row[o])
                                     : Through(col[w], row[w], c, at, col[o], row[o])))))
-                            && !links.Any(e => order.Any(o => placed[o]
-                                && Through(c + dxOf[e[0]], at + dyOf[e[0]], c + dxOf[e[1]], at + dyOf[e[1]], col[o], row[o]))))
+                            && !links.Any(e => order.Any(o => placed[o] && Through(
+                                c + dxOf[e[0]], at + dyOf[e[0]], c + dxOf[e[1]], at + dyOf[e[1]], col[o], row[o]))))
                             break;
                         at += 2;
                     }
@@ -504,7 +527,8 @@ namespace ServiceStudioBridge.Layout
                         var kept = drawn.Where(z => z[0] == pc && z[1] == pr || z[2] == pc && z[3] == pr).ToList();
                         var rest = drawn.Where(z => !kept.Contains(z)).ToList();
                         if (rest.Any(z => Near(z[0], z[1], z[2], z[3], pc, r))) continue;
-                        if (preds[bp].Concat(new[] { u }).Any(q => rest.Any(z => Crosses(col[q], row[q], pc, r, z[0], z[1], z[2], z[3]))))
+                        if (preds[bp].Concat(new[] { u })
+                            .Any(q => rest.Any(z => Crosses(col[q], row[q], pc, r, z[0], z[1], z[2], z[3]))))
                             continue;
                         foreach (var seg in kept)
                         {
@@ -584,8 +608,8 @@ namespace ServiceStudioBridge.Layout
                 // they meet at isn't a loop's head (its ring may reach up beside them).
                 private bool Split()
                 {
-                    if (isSwitch[u] || isLoop[u] || block.Length != 0 || across || level || detour || pending || outs[u].Count != 2
-                        || sides.Count != 1 || spine < 0)
+                    if (isSwitch[u] || isLoop[u] || block.Length != 0 || across || level || detour || pending
+                        || outs[u].Count != 2 || sides.Count != 1 || spine < 0)
                         return false;
                     var right = Rejoin(u, sides[0]);
                     var left = Rejoin(u, spine);
@@ -594,7 +618,8 @@ namespace ServiceStudioBridge.Layout
                     var split = outs[left[left.Length - 1]][0] == meet && preds[meet].Count == 2 && !isLoop[meet]
                         && !order.Any(q => back.Contains(q * N + meet)) && free[c + 1] <= r + 2
                         && (c == 0 || free[c - 1] <= r + 2
-                            && !order.Any(p => placed[p] && col[p] == c - 1 && outs[p].Any(t => !placed[t] && !back.Contains(p * N + t))));
+                            && !order.Any(p => placed[p] && col[p] == c - 1
+                                && outs[p].Any(t => !placed[t] && !back.Contains(p * N + t))));
                     if (split)
                     {
                         foreach (var x in right.Concat(left)) half[x] = true;
