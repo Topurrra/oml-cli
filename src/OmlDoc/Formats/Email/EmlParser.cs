@@ -447,10 +447,7 @@ internal static class EmlParser
                     CodePages.EnsureRegistered();
                     return Encoding.GetEncoding(cs).GetString(bytes);
                 }
-                catch (Exception e) when (e is ArgumentException or NotSupportedException)
-                {
-                    // Unknown charset name: fall through to strict UTF-8 / Win1252.
-                }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException) { } // unknown charset: use UTF-8
             }
         }
         return Csv.CsvParser.Decode(bytes);

@@ -47,9 +47,7 @@ public static partial class XmlParser
             string head = StrictUtf8.GetString(bytes, 0, headLen);
             label = DeclaredEncoding(head);
         }
-        catch (DecoderFallbackException)
-        {
-        }
+        catch (DecoderFallbackException) { } // the head is not valid UTF-8: no declared encoding to read
         if (label is not null)
         {
             var enc = LookupEncoding(label);

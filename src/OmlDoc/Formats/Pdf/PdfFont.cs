@@ -103,10 +103,7 @@ internal sealed class PdfFont
             {
                 cmap = PdfCMap.Parse(doc.ReadStreamBytes(cmapStm));
             }
-            catch (ConvertException e) when (!e.IsFatal)
-            {
-                // Ignore corrupt ToUnicode and fall back to encoding.
-            }
+            catch (ConvertException e) when (!e.IsFatal) { } // corrupt ToUnicode: fall back to the font encoding
         }
 
         int firstChar = (int)(doc.Resolve(dict.DictGet("FirstChar"))?.AsInt() ?? 0);
