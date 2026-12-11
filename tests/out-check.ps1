@@ -120,7 +120,7 @@ try {
   $steps = @{ steps = @(
       @('inspect', 'S.oml', '--own', '--out', 'step1.json'),
       @('find', 'Customer', 'S.oml', '--select', 'matches[*].name', '--out', 'step2.json'),
-      @('stats', 'S.oml')) } | ConvertTo-Json -Depth 5 -Compress
+      @('inspect', 'S.oml', '--stats')) } | ConvertTo-Json -Depth 5 -Compress
   Set-Content -LiteralPath (Join-Path $work 'steps.json') -Value $steps -Encoding utf8NoBOM
   $r = Invoke-Oml @('batch', 'steps.json', '--continue')
   Require ($r.Json.results.Count -eq 3 -and $r.Json.results[0].output.savedTo -eq (Join-Path $work 'step1.json') -and $r.Json.results[1].output.kind -eq 'array' -and $null -eq $r.Json.results[2].output.savedTo) "batch: $($r.Out)"
@@ -190,7 +190,7 @@ try {
   Require ($null -eq @($a.Body.output)[0].savedTo -and @($a.Body.output).Count -eq 3) "a call with --select is whole: $($a.Raw)"
   $a = Ask 'read' @('inspect', 'NoSuchFile.oml')
   Require ($null -ne $a.Body.output.error -and $null -eq $a.Body.output.savedTo) "an error is never saved: $($a.Raw)"
-  $a = Ask 'read' @('stats', 'S.oml')
+  $a = Ask 'read' @('inspect', 'S.oml', '--stats')
   Require ($null -ne $a.Body.output) "a small answer: $($a.Raw)"
   # 0 = never save; the default (32) keeps a small answer whole. mcp reads the profile on each call.
   & $Oml config set mcp.maxAnswerKb 0 --dir $work | Out-Null

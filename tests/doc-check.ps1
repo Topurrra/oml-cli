@@ -79,24 +79,24 @@ $r = Run 'doc', 'ui-reactive#nosuchsection'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'forms-and-validation') { Fail "unknown section: exit $($r.Exit), $($r.Text)" }
 
 # 5. oml explain-warning: by id (any case), by title words, unknown
-$r = Run 'explain-warning', 'NoErrorHandlingInFlow'
+$r = Run 'doc', 'warning', 'NoErrorHandlingInFlow'
 if ($r.Exit -ne 0 -or $r.Text -notmatch '\| `NoErrorHandlingInFlow` \| No Exception Handling \|' -or $r.Text -notmatch '^## Warnings') { Fail "warn by id: $($r.Text)" }
-$r = Run 'explain-warning', 'noerrorhandlinginflow'
+$r = Run 'doc', 'warning', 'noerrorhandlinginflow'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'NoErrorHandlingInFlow') { Fail "warn by id, lower case: $($r.Text)" }
-$r = Run 'explain-warning', 'security', 'warning'
+$r = Run 'doc', 'warning', 'security', 'warning'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'EntityActionClientSide' -or $r.Text -notmatch 'ServerActionInAnonymousScreen') { Fail "warn by title: $($r.Text)" }
-$r = Run 'explain-warning', 'locked module'
+$r = Run 'doc', 'warning', 'locked module'
 if ($r.Exit -ne 0 -or $r.Text -notmatch 'Stop:') { Fail "warn environment row: $($r.Text)" }
 # oml's own warning ids (apply raises them in newWarnings) have rows too.
-foreach ($id in 'PublicServerAction', 'UniqueIndexOnExistingEntity') { $r = Run 'explain-warning', $id; if ($r.Exit -ne 0 -or $r.Text -notmatch "\| ``$id`` \| \(oml\)") { Fail "warn $id`: $($r.Text)" } }
+foreach ($id in 'PublicServerAction', 'UniqueIndexOnExistingEntity') { $r = Run 'doc', 'warning', $id; if ($r.Exit -ne 0 -or $r.Text -notmatch "\| ``$id`` \| \(oml\)") { Fail "warn $id`: $($r.Text)" } }
 # An oml check rule id is explained from the check catalog (agents look up a check finding's rule here too).
-$r = Run 'explain-warning', 'query-in-loop'
+$r = Run 'doc', 'warning', 'query-in-loop'
 if ($r.Exit -ne 0 -or $r.Text -notmatch '^## query-in-loop \(oml check rule: high, Performance\)' -or $r.Text -notmatch 'Fix: ') { Fail "warn on a check rule: exit $($r.Exit), $($r.Text)" }
-$r = Run 'explain-warning', 'NoSuchMessageId'
+$r = Run 'doc', 'warning', 'NoSuchMessageId'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'none is a close match' -or $r.Text -match 'Closest:') { Fail "warn unknown: exit $($r.Exit), $($r.Text)" }
-$r = Run 'explain-warning', 'NoErrorHandlingInFlw'
+$r = Run 'doc', 'warning', 'NoErrorHandlingInFlw'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'Closest: NoErrorHandlingInFlow') { Fail "warn closest by id: $($r.Text)" }
-$r = Run 'explain-warning', 'unused zzz'
+$r = Run 'doc', 'warning', 'unused zzz'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'Closest: Unused') { Fail "warn closest by words: $($r.Text)" }
 
 # 6. warnings.md: every table row has 4 cells, and an id is in one row only (a hint must not be ambiguous)

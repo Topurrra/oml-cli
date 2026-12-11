@@ -40,7 +40,7 @@ sealed class EvolveAnalysis
             .Where(g => g.Count() >= MinSpecKey)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => (g.Key, g.ToList())).ToList();
-        a.Warnings = a.Rows.Where(r => r.Cmd == "explain-warning" && r.Topic is not null)
+        a.Warnings = a.Rows.Where(r => r.Cmd == "doc warning" && r.Topic is not null)
             .GroupBy(r => r.Topic!, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() >= MinWarnLookups)
             .OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
                 .Select(g => (g.Key, g.ToList(), WarningTable.Hint(g.Key))).ToList();

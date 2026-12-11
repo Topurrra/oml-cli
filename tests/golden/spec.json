@@ -117,7 +117,7 @@
       "args": ["spec", "--search", "entity", "--top", "3"],
       "exit": 0,
       "stdout": [
-        "{\"query\":\"entity\",\"hits\":[{\"kind\":\"key\",\"title\":\"entities, structures, exceptions\",\"open\":\"oml spec \\\"Data model\\\"\",\"snippet\":\"Data model. New entities get an Id. Entity indexes, identifier and options.\",\"score\":26.64},{\"kind\":\"spec\",\"title\":\"entity\",\"open\":\"oml spec \\\"Layouts and scaffolding\\\"\",\"snippet\":\"Existing entity, or one created in the same spec.\",\"score\":26.69},{\"kind\":\"spec\",\"title\":\"Static entities\",\"open\":\"oml spec \\\"Static entities\\\"\",\"snippet\":\"Root; `staticEntities`; Static entity definitions.\",\"score\":1.69}]}\r\n"
+        "{\"query\":\"entity\",\"hits\":[{\"kind\":\"key\",\"title\":\"entities, structures, exceptions\",\"open\":\"oml spec \\\"Data model\\\"\",\"snippet\":\"Data model. New entities get an Id. Entity indexes, identifier and options.\",\"score\":26.65},{\"kind\":\"spec\",\"title\":\"entity\",\"open\":\"oml spec \\\"Layouts and scaffolding\\\"\",\"snippet\":\"Existing entity, or one created in the same spec.\",\"score\":26.7},{\"kind\":\"spec\",\"title\":\"Static entities\",\"open\":\"oml spec \\\"Static entities\\\"\",\"snippet\":\"Root; `staticEntities`; Static entity definitions.\",\"score\":1.7}]}\r\n"
       ],
       "stderr": []
     },

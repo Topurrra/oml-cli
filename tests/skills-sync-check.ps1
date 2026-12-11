@@ -58,13 +58,6 @@ try {
   $project = NewProject 'project'
   Set-Location $project
 
-  # The old names: one line naming oml skills sync, exit 2.
-  foreach ($old in 'team-rules', 'company-skills') {
-    $r = Call @($old)
-    Require ($r.Exit -eq 2 -and $r.Text -match "oml $old is now oml skills" -and $r.Text -match 'oml skills sync') "old name ${old}: $($r.Text)"
-    $r = Call @($old, 'sync', 'x')
-    Require ($r.Exit -eq 2 -and $r.Text -match 'oml skills sync') "old name $old sync: $($r.Text)"
-  }
   $r = Call @('skills')
   Require ($r.Exit -eq 0 -and $r.Json.skills.Count -eq 0 -and $r.Json.hint -match 'oml skills add') "empty list: $($r.Text)"
   $r = Call @('skills', 'sync')

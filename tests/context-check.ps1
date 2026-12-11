@@ -97,7 +97,7 @@ try {
     $settings = (Run config show).Json.settings
     foreach ($k in 'context.session', 'context.firstTouch', 'context.onError') { $s = $settings | Where-Object { $_.key -eq $k }; Require ($s.value -eq 'false') "$k is not off by default: $($s | ConvertTo-Json -Compress)" }
     Require (($settings | Where-Object { $_.key -eq 'context.budget' }).value -eq '300') 'context.budget default is not 300'
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($r.Exit -eq 0 -and $null -ne $r.Json -and $null -eq $r.Json.context) "default config: a module command carries a context field: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
     $r = Run inspect Missing.oml
     Require ($r.Exit -ne 0 -and $r.Text -notmatch 'oml context \(') "default config: a failed command carries traps: $($r.Text)"
@@ -128,20 +128,20 @@ try {
 
     # 9. context.firstTouch on: the first command on a module in a session carries the pack, once per module per session.
     $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.firstTouch', 'on')
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($r.Exit -eq 0 -and $r.Json.path -and $r.Json.context -match '^oml context CtxOne' -and $r.Json.context -match 'T#0') "first touch of CtxOne: $($r.Text.Substring(0, [Math]::Min(400, $r.Text.Length)))"
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($null -eq $r.Json.context) "second touch of CtxOne in the same session carries a context field again: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
     $r = Run describe CtxOne.oml
     Require ($null -eq $r.Json.context) 'another command on the same module in the same session carries context again'
-    $r = Run header CtxTwo.oml
+    $r = Run inspect CtxTwo.oml --header
     Require ($r.Json.context -match '^oml context CtxTwo') "first touch of CtxTwo: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
-    $r = Run header CtxTwo.oml
+    $r = Run inspect CtxTwo.oml --header
     Require ($null -eq $r.Json.context) 'second touch of CtxTwo'
     $env:CLAUDE_SESSION_ID = 'session-b'
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($r.Json.context -match '^oml context CtxOne') 'a new session gets the first touch again'
-    $r = Run header CtxOne.oml --help
+    $r = Run inspect CtxOne.oml --header --help
     Require ($null -eq $r.Json.context) '--help carries context'
     Require ((Test-Path $marker) -and (Get-Content $marker -Raw | ConvertFrom-Json).modules.Count -eq 1) 'the marker holds the modules of the current session only'
     # onError is still off: a failed command carries the first-touch pack of its module (once), never the failure traps.
@@ -151,14 +151,14 @@ try {
     Require ($r.Exit -ne 0 -and $null -eq $r.Json.context) "firstTouch only: the second failure of the same module carries context again: $($r.Text)"
     $null = Run config set context.firstTouch off
     $env:CLAUDE_SESSION_ID = 'session-c'
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($null -eq $r.Json.context) 'context.firstTouch off again still adds context'
     Write-Host 'ok   context: context.firstTouch adds the pack once per module per session, a new session again, nothing with it off'
 
     # 10. context.onError on (firstTouch off): a failed command carries its traps, a successful one nothing.
     Remove-Item $marker -Force -ErrorAction SilentlyContinue
     $null = Invoke-OmlAsPerson $Oml @('config', 'set', 'context.onError', 'on')
-    $r = Run header CtxOne.oml
+    $r = Run inspect CtxOne.oml --header
     Require ($r.Exit -eq 0 -and $null -eq $r.Json.context -and -not (Test-Path $marker)) "onError only: a successful command changed: $($r.Text.Substring(0, [Math]::Min(300, $r.Text.Length)))"
     $r = Run inspect Missing.oml
     Require ($r.Exit -ne 0 -and $r.Json.error -and $r.Json.context -match 'this command failed' -and $r.Json.context -match 'T#0 Inspect of a missing module') "onError: a failed command carries its trap: $($r.Text)"

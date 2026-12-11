@@ -192,8 +192,8 @@ static class UsageLog
     // The learning fields, read from oml's own output (never from the arguments, except the id of `oml doc warning`).
     static IEnumerable<(string Name, JsonNode Value)> Extras(IReadOnlyList<string> args, int exitCode, string stdout)
     {
-        if (args[0] == "explain-warning" && args.Count > 1 && Regex.IsMatch(args[1], "^[A-Za-z][A-Za-z0-9_]{1,60}$"))
-            yield return ("topic", args[1]);
+        if (args is ["doc", "warning", var topic, ..] && Regex.IsMatch(topic, "^[A-Za-z][A-Za-z0-9_]{1,60}$"))
+            yield return ("topic", topic);
         var memoryRecall = args[0] == "memory" && args.Count > 1 && args[1] == "recall";
         var search = args[0] is "doc" or "spec" && args.Contains("--search");
         if (!memoryRecall && !search && exitCode == 0) yield break;
@@ -238,6 +238,7 @@ static class UsageLog
     // afk) can tell them from `test data module`.
     static string CommandName(IReadOnlyList<string> args)
     {
+        if (args.Count > 2 && args[0] == "doc" && args[1] == "warning") return "doc warning";
         var name =
             Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1])
             ? $"{args[0]} {args[1]}" : args[0];

@@ -16,8 +16,8 @@ $reactive = Join-Path $Fixtures 'r0.oml'
 # --- 1. Redirected output is byte-identical JSON, as in 1.8.0. ---
 $cases = @(
   @{ Name = 'inspect-entities'; Args = @('inspect', $reactive, '--only', 'entities') },
-  @{ Name = 'expr-add'; Args = @('expression', '1 + 2') },
-  @{ Name = 'expr-invalid'; Args = @('expression', '1 +') },
+  @{ Name = 'expr-add'; Args = @('spec', 'expr', '1 + 2') },
+  @{ Name = 'expr-invalid'; Args = @('spec', 'expr', '1 +') },
   @{ Name = 'validate-r0'; Args = @('validate', $reactive) },
   @{ Name = 'describe-missing'; Args = @('describe', $reactive, 'NoSuchElement') },
   @{ Name = 'find-id'; Args = @('find', 'Id', $reactive) },

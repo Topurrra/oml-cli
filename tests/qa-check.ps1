@@ -18,44 +18,44 @@ function Call([string[]]$a) {
 }
 function File([string]$name, [string]$text) { $p = Join-Path $work $name; Set-Content $p $text; $p }
 
-$r = Call 'qa', '--help'
+$r = Call 'browser', '--help'
 foreach ($line in 'oml browser page', 'oml browser run', 'oml browser record', 'oml browser start', 'oml browser stop', 'oml browser raw') { Require ($r.Exit -eq 0 -and $r.Text -match $line) "help misses ${line}: $($r.Text)" }
 
 # record: refused before a window opens. (browser stop is not called: it would stop a real session on this machine.)
-$r = Call 'qa', 'record', 'not-a-url'
+$r = Call 'browser', 'record', 'not-a-url'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'not an http') "record without URL: $($r.Text)"
 $taken = File 'taken.jsonc' '{}'
-$r = Call 'qa', 'record', 'https://dev.example.com/App/Home', '--out', $taken
+$r = Call 'browser', 'record', 'https://dev.example.com/App/Home', '--out', $taken
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'exists') "record over an existing file: $($r.Text)"
-$r = Call 'qa', 'frobnicate', 'x'
+$r = Call 'browser', 'frobnicate', 'x'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'oml browser run') "unknown subcommand: $($r.Text)"
 
-$r = Call @('qa')
+$r = Call @('browser')
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'oml browser run') "no arguments: $($r.Text)"
 
-$r = Call 'qa', 'page', 'not-a-url'
+$r = Call 'browser', 'page', 'not-a-url'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'not an http') "page without URL: $($r.Text)"
 
-$r = Call 'qa', 'run', (Join-Path $work 'missing.json')
+$r = Call 'browser', 'run', (Join-Path $work 'missing.json')
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'No browser script') "missing file: $($r.Text)"
 
 $bad = File 'bad.json' '{ "steps": [ '
-$r = Call 'qa', 'run', $bad
+$r = Call 'browser', 'run', $bad
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'not valid JSON') "bad JSON: $($r.Text)"
 
 $nosteps = File 'nosteps.json' '{ "baseUrl": "https://dev.example.com/App/" }'
-$r = Call 'qa', 'run', $nosteps
+$r = Call 'browser', 'run', $nosteps
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'steps') "no steps: $($r.Text)"
 
 # JSONC comments and trailing commas are read; these refusals still come before any browser starts.
 $good = File 'good.jsonc' "{`n  // a comment`n  `"baseUrl`": `"https://dev.example.com/App/`",`n  `"steps`": [ { `"open`": `"Home`" }, ],`n}"
-$r = Call 'qa', 'run', $good, '--engine', 'bogus'
+$r = Call 'browser', 'run', $good, '--engine', 'bogus'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'auto, cdp or uia') "unknown engine: $($r.Text)"
-$r = Call 'qa', 'run', $good, '--width', '0'
+$r = Call 'browser', 'run', $good, '--width', '0'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'positive number') "zero width: $($r.Text)"
-$r = Call 'qa', 'run', $good, '--frobnicate'
+$r = Call 'browser', 'run', $good, '--frobnicate'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'Unknown or incomplete option') "unknown option: $($r.Text)"
-$r = Call 'qa', 'run', $good, '--base-url', 'relative/path'
+$r = Call 'browser', 'run', $good, '--base-url', 'relative/path'
 Require ($r.Exit -eq 2 -and $r.Json.error -match 'not an absolute URL') "relative base URL: $($r.Text)"
 
 # browser raw and --attach: refused before any browser or session. The session state file is the test's own, so a

@@ -232,7 +232,13 @@ static partial class DocSearch
     {
         if (!line.StartsWith("oml ", StringComparison.Ordinal)) return null;
         var words = line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeWhile(w => !w.StartsWith('(')).ToList();
-        foreach (var form in CommandWords.Keys.Where(k => k.Contains(' ')))
+        string[] forms =
+        [
+            "inspect --header", "inspect --stats", "doc library", "doc warning", "doc recipes",
+            "spec model-types", "spec widget-types", "spec expr", "new --templates",
+            "learn usage", "menu explorer", "doctor --selftest --show", "dashboard --change", "map mock",
+        ];
+        foreach (var form in forms)
         {
             var parts = form.Split(' ');
             if (words.Count > 0 && words[0] == parts[0] && parts.Skip(1).All(p =>
@@ -261,6 +267,7 @@ static partial class DocSearch
         ["install"] = "copy staged module over the original target replace overwrite backup",
         ["spec expr"] = "expression valid parse syntax formula check",
         ["inspect --header"] = "module header version upgrade level key without loading",
+        ["inspect --stats"] = "stats count elements kinds",
         ["query"] = "modelql graphql model graph query fields all elements of a type filter",
         ["doc library"] = "download outsystems documentation docs offline local copy",
         ["learn usage"] = "usage log slow slowest commands failures statistics",

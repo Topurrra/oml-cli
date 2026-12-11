@@ -18,7 +18,7 @@ $module = Join-Path $Tmp 'M.oml'
 & $Oml new $module --name McpCheck --kind CrossDevice | Out-Null
 Require ($LASTEXITCODE -eq 0) 'oml new failed'
 Set-Content (Join-Path $Tmp 'spec.json') '{ "entities": [ { "name": "Widget", "attributes": [ { "name": "Label", "type": "Text" } ] } ] }' -Encoding utf8
-Set-Content (Join-Path $Tmp 'reads.json') '{ "steps": [ ["inspect", "M.oml", "--own"], ["stats", "M.oml"] ] }' -Encoding utf8
+Set-Content (Join-Path $Tmp 'reads.json') '{ "steps": [ ["inspect", "M.oml", "--own"], ["inspect", "M.oml", "--stats"] ] }' -Encoding utf8
 Set-Content (Join-Path $Tmp 'smuggle-write.json') '{ "steps": [ ["inspect", "M.oml"], ["apply", "M.oml", "spec.json", "Smuggled.oml"] ] }' -Encoding utf8
 Set-Content (Join-Path $Tmp 'smuggle-gated.json') '{ "steps": [ ["inspect", "M.oml"], ["install", "Staged.oml", "M.oml"] ] }' -Encoding utf8
 
@@ -77,7 +77,7 @@ Require ($list.result.tools[0].description -match '\binspect\b' -and $list.resul
 Write-Host 'ok   mcp: tools/list read, write, gated'
 
 # 3. Four read calls at once: all answered, each once, with the command's JSON.
-$calls = @{ 10 = @('inspect', 'M.oml', '--own'); 11 = @('stats', 'M.oml'); 12 = @('validate', 'M.oml'); 13 = @('doc') }
+$calls = @{ 10 = @('inspect', 'M.oml', '--own'); 11 = @('inspect', 'M.oml', '--stats'); 12 = @('validate', 'M.oml'); 13 = @('doc') }
 foreach ($id in $calls.Keys) { Call $id 'read' $calls[$id] }
 $answers = @{}
 foreach ($i in 1..4) { $m = Receive; $answers["$($m.id)"] = $m }
@@ -129,7 +129,7 @@ Write-Host 'ok   mcp: other bytes with the same length and write time are read a
 # 5. Refusals: a gated command through read, an unknown command, bad args, memory add through read.
 $r = Ask 30 'read' @('install', 'Staged.oml', 'M.oml')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated' -and (Body $r).output.error -match 'gated') "install through read: $($r.result.content[0].text)"
-$r = Ask 31 'read' @('selftest')
+$r = Ask 31 'read' @('doctor', '--selftest', '--show')
 Require ($r.result.isError -eq $true -and (Body $r).output.error -match 'not a command of oml mcp') "unknown command: $($r.result.content[0].text)"
 Send @{ jsonrpc = '2.0'; id = 32; method = 'tools/call'; params = @{ name = 'read'; arguments = @{ args = 'inspect M.oml' } } }
 $r = Receive
@@ -318,7 +318,7 @@ Wait-Ready 1
 Set-Content (Join-Path $Tmp 'long.json') ('{ "steps": [ ' + ((1..80 | ForEach-Object { '["check", "M.oml"]' }) -join ', ') + ' ] }') -Encoding utf8
 Call 501 'read' @('batch', 'long.json')
 Start-Sleep -Milliseconds 100
-Call 502 'read' @('stats', 'M.oml')
+Call 502 'read' @('inspect', 'M.oml', '--stats')
 $a = @{}; foreach ($i in 1..2) { $m = Receive; $a["$($m.id)"] = $m }
 Require ((Body $a['501']).exit -eq 0 -and @((Body $a['501']).output.results).Count -eq 80 -and (Body $a['502']).exit -eq 0) "mcp warm: priming reads: $($a['501'].result.content[0].text.Length) / $($a['502'].result.content[0].text)"
 Wait-Ready 2

@@ -135,7 +135,7 @@ Require ($r[2].exitCode -ne 0 -and $r[3].exitCode -eq 0 -and $r[3].output.text -
 # oml batch --timings: every step but spec reports its phases; the args stay as written.
 $timedRun = (& $Oml batch $steps --continue --timings) | ConvertFrom-Json
 Require ($null -ne $timedRun.results[0].output.timings.load -and $null -ne $timedRun.results[3].output.timings -and $timedRun.results[0].args.Count -eq 3) 'run --timings: steps have no timings, or their args changed'
-foreach ($c in @(@('spec', 'check', $logic), @('doc'), @('doctor'), @('explain-warning', 'x'), @('config', 'show'))) {
+foreach ($c in @(@('spec', 'check', $logic), @('doc'), @('doctor'), @('doc', 'warning', 'x'), @('config', 'show'))) {
   $refusal = & $Oml @c --timings 2>$null | ConvertFrom-Json
   Require ($LASTEXITCODE -eq 2 -and $refusal.error -eq "--timings is not available for $($c[0]).") "timings: '$($c[0]) --timings' was not refused: $($refusal | ConvertTo-Json -Compress)"
 }

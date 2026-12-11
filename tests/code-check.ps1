@@ -79,7 +79,7 @@ try {
   Set-Content -LiteralPath (Join-Path $work '.oml\code\reads.py') -Encoding utf8NoBOM -Value @'
 oml = helpers.oml
 made = oml.write("apply", "M.oml", args["spec"], "S.oml")
-info, stats, header = oml.many([("read", ["inspect", "S.oml", "--only", "entities", "--own"]), ("read", ["stats", "S.oml"]), ("read", ["header", "S.oml"])])
+info, stats, header = oml.many([("read", ["inspect", "S.oml", "--only", "entities", "--own"]), ("read", ["inspect", "S.oml", "--stats"]), ("read", ["inspect", "--header", "S.oml"])])
 raw = parallel([("oml.read", {"args": ["validate", "S.oml"]}), ("oml.read", {"args": ["find", "Customer", "S.oml"]})])
 {"saved": made["saved"], "entities": sorted(e["name"] for e in info["entities"]), "name": header["info"]["Name"],
  "exits": [r["exit"] for r in raw], "found": oml.J(raw[1]["output"]) is not None, "text": "a\\b"}
@@ -117,7 +117,7 @@ nodes = list(walk(tree))
   Assert (@($x.plain).Count -gt 0 -and (($x.plain | Sort-Object) -join "`n") -ceq (($x.byRule | Sort-Object) -join "`n") -and $x.moved -and $x.alias) "shapes.py check, --flat and --by-rule: $($r.Out)"
 
   # 5. A program on stdin (run -), with --json before the subcommand.
-  $r = Invoke-Code @('--json', 'run', '-') 'len(parallel([("oml.read", {"args": ["header", "M.oml"]}), ("oml.read", {"args": ["header", "S.oml"]})]))'
+  $r = Invoke-Code @('--json', 'run', '-') 'len(parallel([("oml.read", {"args": ["inspect", "--header", "M.oml"]}), ("oml.read", {"args": ["inspect", "--header", "S.oml"]})]))'
   Assert ($r.Exit -eq 0 -and $r.Json.result -eq 2) "run - : exit $($r.Exit) $($r.Out) $($r.Err)"
 
   # 5b. The helpers take one list as well as separate arguments (many() too, and many() without the tool: a read, and a
@@ -127,10 +127,10 @@ nodes = list(walk(tree))
   #     error (the sandbox frame cap follows limits.max_value_bytes).
   Set-Content -LiteralPath (Join-Path $work '.oml\code\forms.py') -Encoding utf8NoBOM -Value @'
 oml = helpers.oml
-a = oml.read("header", "M.oml")
-b = oml.read(["header", "M.oml"])
-c, d = oml.many([("read", ["header", "M.oml"]), ("read", ("header", "M.oml"))])
-e, f = oml.many([["header", "M.oml"], ("header", ["M.oml"])])
+a = oml.read("inspect", "--header", "M.oml")
+b = oml.read(["inspect", "--header", "M.oml"])
+c, d = oml.many([("read", ["inspect", "--header", "M.oml"]), ("read", ("inspect", "--header", "M.oml"))])
+e, f = oml.many([["inspect", "--header", "M.oml"], ("inspect", ["--header", "M.oml"])])
 g = oml.many([("new", ["ManyNew.oml", "--name", "ManyNew", "--kind", "CrossDevice"])])[0]
 big = "x" * 2_000_000
 if a == b == c == d == e == f and g.get("name") == "ManyNew":
@@ -153,7 +153,7 @@ raise ValueError("own error")'
 
   # 6. Gated calls pause before they run: two in one many() wait together, so one approve would cover both.
   Set-Content -LiteralPath (Join-Path $work '.oml\code\gated.py') -Encoding utf8NoBOM -Value @'
-before = helpers.oml.read("header", "M.oml")["info"]["Name"]
+before = helpers.oml.read("inspect", "--header", "M.oml")["info"]["Name"]
 helpers.oml.many([("gated", ["references", "--help"]), ("gated", ["pull", "--help"])])
 before
 '@

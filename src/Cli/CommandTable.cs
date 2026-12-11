@@ -180,6 +180,7 @@ internal static class CommandTable
             && CliUsage.For("code").Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Contains(sub))
             return ["code", sub, "--help"];
         if (f[0] == "doc" && sub == "read") return ["doc", "read", "--help"];
+        if (f[0] == "doc" && sub is "library" or "warning" or "recipes") return null;
         return [f[0], "--help"];
     }
 

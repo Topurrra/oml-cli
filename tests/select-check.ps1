@@ -138,7 +138,7 @@ try {
       @('inspect', 'S.oml', '--only', 'entities', '--own', '--select', 'entities[*].name'),
       @('find', 'Customer', 'S.oml', '--select', 'matches.length'),
       @('inspect', 'S.oml', '--only', 'entities', '--own', '--select', 'entities[*].zzz'),
-      @('stats', 'S.oml')) } | ConvertTo-Json -Depth 5 -Compress
+      @('inspect', 'S.oml', '--stats')) } | ConvertTo-Json -Depth 5 -Compress
   Set-Content -LiteralPath (Join-Path $work 'steps.json') -Value $steps -Encoding utf8NoBOM
   $r = Invoke-Oml @('batch', 'steps.json', '--continue')
   Require ($r.Json.results.Count -eq 4) "batch: $($r.Out)"

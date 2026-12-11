@@ -79,7 +79,7 @@ static class EvolveProposals
         foreach (var (id, rows, fix) in a.Warnings.Where(w => w.Fix is not null))
             lessons.Add(new Lesson($"warn|{id}", "warnings", "Warnings looked up often",
                 $"Agents looked up {Code(id)} {rows.Count} times. The fix from oml doc warning: {fix} ({EvolveAnalysis.Lines(rows)})",
-                EvolveAnalysis.Cites(rows), "explain-warning"));
+                EvolveAnalysis.Cites(rows), "doc warning"));
         foreach (var (rule, count, files) in a.CheckRules)
         {
             var r = CheckCatalog.All.First(x => x.Id == rule);

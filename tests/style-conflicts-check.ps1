@@ -40,7 +40,7 @@ Start-Process pwsh -ArgumentList '-NoProfile', '-File', $serverScript -PassThru 
 $port = $started.Port; $server = $started.Handle
 $url = "http://127.0.0.1:$port/index.html"
 
-$r = Call 'qa', 'page', $url, '--style-conflicts', 'sc-', '--no-session', '--engine', 'cdp'
+$r = Call 'browser', 'page', $url, '--style-conflicts', 'sc-', '--no-session', '--engine', 'cdp'
 if ($r.Exit -eq 2 -and $r.Text -match 'DevTools|browser|Edge|Chrome|policy') { Write-Host "skip style-conflicts: no browser with DevTools ($($r.Json.error))"; return }
 Require ($r.Exit -eq 0 -and $r.Json.styleConflicts) "browser page: $($r.Text)"
 $s = $r.Json.styleConflicts

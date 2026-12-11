@@ -140,7 +140,7 @@
       "args": ["doc", "--search", "aggregate", "--top", "3"],
       "exit": 0,
       "stdout": [
-        "{\"query\":\"aggregate\",\"hits\":[{\"kind\":\"key\",\"title\":\"aggregate\",\"open\":\"oml spec Queries\",\"snippet\":\"Sources, joins, filters, sorts, group by (with group filters and sorts), calculated attributes, fetch, cache.\",\"score\":26.93},{\"kind\":\"spec\",\"title\":\"aggregates, dataActions, lifecycle keys\",\"open\":\"oml spec \\\"Traditional Web UI\\\"\",\"snippet\":\"Refused. Use Preparation and server-side actions.\",\"score\":26.54},{\"kind\":\"doc\",\"title\":\"Aggregates\",\"open\":\"oml doc data-rules#aggregates\",\"snippet\":\"An aggregate reads only the attributes used. Returning its rows from an action fetches every column: pass a small structure.\",\"score\":27.01}]}\r\n"
+        "{\"query\":\"aggregate\",\"hits\":[{\"kind\":\"key\",\"title\":\"aggregate\",\"open\":\"oml spec Queries\",\"snippet\":\"Sources, joins, filters, sorts, group by (with group filters and sorts), calculated attributes, fetch, cache.\",\"score\":26.94},{\"kind\":\"spec\",\"title\":\"aggregates, dataActions, lifecycle keys\",\"open\":\"oml spec \\\"Traditional Web UI\\\"\",\"snippet\":\"Refused. Use Preparation and server-side actions.\",\"score\":26.54},{\"kind\":\"doc\",\"title\":\"Aggregates\",\"open\":\"oml doc data-rules#aggregates\",\"snippet\":\"An aggregate reads only the attributes used. Returning its rows from an action fetches every column: pass a small structure.\",\"score\":27.01}]}\r\n"
       ],
       "stderr": []
     },

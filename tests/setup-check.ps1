@@ -127,7 +127,7 @@ try {
     # --no-ui goes right after the action, so the path stays the last argument, as in the real entry.
     function Run-Registered([string]$Verb, [string]$Placeholder, [string]$Path) {
         $command = $hkcu.OpenSubKey("$root\$Verb\command").GetValue('')
-        Require ($command -match '^"([^"]+)" (explorer-menu run \w+) (.*)$') "Unexpected command shape: $command"
+        Require ($command -match '^"([^"]+)" (menu explorer run \w+) (.*)$') "Unexpected command shape: $command"
         $start = [Diagnostics.ProcessStartInfo]::new($Matches[1], "$($Matches[2]) --no-ui $($Matches[3].Replace($Placeholder, $Path))")
         $start.RedirectStandardOutput = $true; $start.UseShellExecute = $false
         $process = [Diagnostics.Process]::Start($start)

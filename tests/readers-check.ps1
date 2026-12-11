@@ -29,7 +29,7 @@ foreach ($name in 'Attachment', 'Registered', 'Anonymous') {
   Require ($null -eq $d.Json.history) "$name got a history"
 }
 Clean (Oml @('inspect', $reactive, '--history')) 'inspect --history'
-Clean (Oml @('stats', $service)) 'census of a Service module'
+Clean (Oml @('inspect', $service, '--stats')) 'census of a Service module'
 
 # A referenced block is a proxy: its Widgets getter throws NotSupportedException.
 $consumer = Join-Path $Tmp 'readers-consumer.oml'
@@ -49,7 +49,7 @@ Require (-not $f.Json.matches -and @($f.Json.close | Where-Object qualified -eq 
 $f = Oml @('find', 'GetCustomerById', $consumer); Clean $f 'find of a whole name'
 Require (@($f.Json.matches).Count -ge 1 -and $null -eq $f.Json.close) "find GetCustomerById: $($f.Text)"
 # stats --own (agents give inspect's --own to inspect --stats): the module's own elements, none a reference brings in.
-$all = Oml @('stats', $consumer); $own = Oml @('stats', $consumer, '--own'); Clean $own 'stats --own'
+$all = Oml @('inspect', $consumer, '--stats'); $own = Oml @('inspect', $consumer, '--own', '--stats'); Clean $own 'stats --own'
 Require ($own.Json.total -lt $all.Json.total -and @($own.Json.byType.PSObject.Properties.Name | Where-Object { $_ -like 'Reference*' }).Count -eq 0 -and @($all.Json.byType.PSObject.Properties.Name | Where-Object { $_ -like 'Reference*' }).Count -gt 0) "stats --own: $($own.Text.Substring(0, [Math]::Min(300, $own.Text.Length)))"
 
 # A file that is not a module: a JSON error and exit 2, not a crash with a stack trace.

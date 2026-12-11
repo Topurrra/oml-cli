@@ -51,7 +51,7 @@ POLICIES = {
     "two argument patterns on one rule": dict(OML, deny=[{"tool": "kanzo.update_task", "args": {"id": "2", "status": "do*"}}]),
 }
 CALLS = [
-    ("oml.read", {"args": ["header", "M.oml"]}, None),
+    ("oml.read", {"args": ["inspect", "--header", "M.oml"]}, None),
     ("oml.write", {"args": ["apply", "M.oml", "s.json"]}, None),
     ("oml.write", {"args": ["new", "W.oml"]}, None),
     ("oml.gated", {"args": ["references", "--help"]}, None),

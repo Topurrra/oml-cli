@@ -377,7 +377,7 @@ Write-Host "ok   search output: fields, 3 hits by default, at most $maxTokens to
 $r = Run 'spec', '--search', 'load data only when a row is picked'
 $o = $r.Text | ConvertFrom-Json
 if ($r.Exit -ne 0 -or @($o.hits | Where-Object { $_.kind -notin 'spec', 'key' })) { Fail "spec --search kinds: $($r.Text)" }
-$r = Run 'explain-warning', 'input', 'value', 'missing', 'from', 'mandatory', 'block', 'argument'
+$r = Run 'doc', 'warning', 'input', 'value', 'missing', 'from', 'mandatory', 'block', 'argument'
 if ($r.Exit -ne 2 -or $r.Text -notmatch 'Closest: [^.]*(RequiredPropertyValue_PropertyIn|InputMandatoryMismatch)') { Fail "warn ranking: $($r.Text)" }
 
 # 7. --in: a folder of the user's own markdown, read at run time
@@ -445,7 +445,7 @@ function ModuleBench($file, $cases) {
   $steps = Join-Path $work ("steps-" + [IO.Path]::GetFileNameWithoutExtension($file) + '.json')
   $list = @(foreach ($c in $cases) { , @('find', $file, '--text', $c.q, '--top', '3') })
   $list += , @('doc', '--search', 'block event', '--top', '1')
-  $list += , @('explain-warning', 'NoErrorHandlingInFlow')
+  $list += , @('doc', 'warning', 'NoErrorHandlingInFlow')
   @{ steps = $list } | ConvertTo-Json -Depth 5 | Set-Content $steps -Encoding utf8
   $run = (& $Oml batch $steps) | ConvertFrom-Json
   if ($LASTEXITCODE -ne 0) { Fail "module bench run exit $LASTEXITCODE" }

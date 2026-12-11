@@ -97,9 +97,9 @@ if ($bash) {
 $steps = Join-Path $dir 'steps.json'
 @{ steps = @(@('inspect', $module, '--own'), @('describe', $module, 'Home')) } | ConvertTo-Json -Depth 5 | Set-Content $steps -Encoding utf8
 $env:ENC_STEPS = $steps
-$r = $utf8.GetString((Capture 'powershell.exe' 437 'run $env:ENC_STEPS' 'run-ps5')) | ConvertFrom-Json
+$r = $utf8.GetString((Capture 'powershell.exe' 437 'batch $env:ENC_STEPS' 'run-ps5')) | ConvertFrom-Json
 Require ($r.results.Count -eq 2 -and $r.results[0].exitCode -eq 0 -and $r.results[0].output.module.description -ceq $want.description -and $r.results[1].output.text.Contains($wantText)) 'encoding: oml batch in PowerShell 5.1 lost text'
-$piped = Run-Ps 'pwsh' "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437); `$x = Get-Content `$env:ENC_STEPS -Raw | & `$env:ENC_OML run -; [IO.File]::WriteAllText((Join-Path `$env:ENC_DIR 'run-stdin.out'), (`$x -join ""``n""), (New-Object Text.UTF8Encoding `$false))" 'run-stdin'
+$piped = Run-Ps 'pwsh' "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding(437); `$x = Get-Content `$env:ENC_STEPS -Raw | & `$env:ENC_OML batch -; [IO.File]::WriteAllText((Join-Path `$env:ENC_DIR 'run-stdin.out'), (`$x -join ""``n""), (New-Object Text.UTF8Encoding `$false))" 'run-stdin'
 $r = $utf8.GetString($piped) | ConvertFrom-Json
 Require ($r.results.Count -eq 2 -and $r.results[0].exitCode -eq 0 -and $r.results[0].output.module.description -ceq $want.description) "encoding: oml batch - (steps on stdin, non-ASCII path) failed: $($r.results[0].output.error)"
 Write-Host 'ok   encoding: oml batch (PowerShell 5.1 capture, steps from a UTF-8 pipe)'
