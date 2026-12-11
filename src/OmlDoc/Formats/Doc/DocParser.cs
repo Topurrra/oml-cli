@@ -56,31 +56,8 @@ internal static partial class DocParser
         var stylesheet = Stsh.Parse(wordDoc, table);
         var listTables = Lists.Parse(wordDoc, table);
 
-        // Note references (CP-indexed) and note body ranges.
-        var noteRefs = new Dictionary<int, string>();
-        var noteRanges = new List<(int Lo, int Hi, string Id, NoteKind Kind)>();
-        long ftnBase = ccpText;
         long ednBase = ccpText + ccpFtn + ccpHdd + ccpMcr + ccpAtn;
-        var noteTables = new (int RefOff, int TxtOff, long NoteBase, string Prefix, NoteKind Kind)[]
-        {
-            (0xAA, 0xB2, ftnBase, "fn", NoteKind.Footnote),
-            (0x20A, 0x212, ednBase, "en", NoteKind.Endnote),
-        };
-        foreach (var (refOff, txtOff, noteBase, prefix, kind) in noteTables)
-        {
-            var (refCps, nRefs) = ParsePlc(wordDoc, table, refOff, 2);
-            var (txtCps, _) = ParsePlc(wordDoc, table, txtOff, 0);
-            for (int i = 0; i < nRefs; i++)
-            {
-                noteRefs[text.IndexOfCp(refCps[i])] = $"{prefix}{i}";
-                if (i + 1 < txtCps.Count)
-                {
-                    int lo = text.IndexOfCp(noteBase + txtCps[i]);
-                    int hi = text.IndexOfCp(noteBase + txtCps[i + 1]);
-                    noteRanges.Add((lo, hi, $"{prefix}{i}", kind));
-                }
-            }
-        }
+        var (noteRefs, noteRanges) = ReadNoteTables(wordDoc, table, text, ccpText, ednBase);
         int mainEnd = text.IndexOfCp(ccpText);
 
         var assembler = new Assembler(
@@ -119,6 +96,35 @@ internal static partial class DocParser
             Notes = notes,
             Assets = assembler.Assets.Assets,
         };
+    }
+
+    /// Note references (CP-indexed) and note body ranges of the footnote and endnote tables.
+    private static (Dictionary<int, string> NoteRefs, List<(int Lo, int Hi, string Id, NoteKind Kind)> NoteRanges)
+        ReadNoteTables(byte[] wordDoc, byte[] table, TextStream text, long ftnBase, long ednBase)
+    {
+        var noteRefs = new Dictionary<int, string>();
+        var noteRanges = new List<(int Lo, int Hi, string Id, NoteKind Kind)>();
+        var noteTables = new (int RefOff, int TxtOff, long NoteBase, string Prefix, NoteKind Kind)[]
+        {
+            (0xAA, 0xB2, ftnBase, "fn", NoteKind.Footnote),
+            (0x20A, 0x212, ednBase, "en", NoteKind.Endnote),
+        };
+        foreach (var (refOff, txtOff, noteBase, prefix, kind) in noteTables)
+        {
+            var (refCps, nRefs) = ParsePlc(wordDoc, table, refOff, 2);
+            var (txtCps, _) = ParsePlc(wordDoc, table, txtOff, 0);
+            for (int i = 0; i < nRefs; i++)
+            {
+                noteRefs[text.IndexOfCp(refCps[i])] = $"{prefix}{i}";
+                if (i + 1 < txtCps.Count)
+                {
+                    int lo = text.IndexOfCp(noteBase + txtCps[i]);
+                    int hi = text.IndexOfCp(noteBase + txtCps[i + 1]);
+                    noteRanges.Add((lo, hi, $"{prefix}{i}", kind));
+                }
+            }
+        }
+        return (noteRefs, noteRanges);
     }
 
     private static (byte[] WordDoc, byte[] Table, byte[] Data, ushort Flags) OpenContainer(byte[] bytes)
