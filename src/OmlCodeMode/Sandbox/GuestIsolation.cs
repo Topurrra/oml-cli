@@ -21,7 +21,7 @@ public static class GuestIsolationLevel
     /// <summary>Job Object + low-integrity restricted token + clean environment. Reads and network stay open.</summary>
     public const string Job = "job";
 
-    /// <summary>Plain child process, as before phase C1.</summary>
+    /// <summary>Plain child process: no confinement.</summary>
     public const string Off = "off";
 
     public static bool IsValid(string? value) =>

@@ -253,7 +253,6 @@ public static class StubGenerator
         return sb.ToString();
     }
 
-    // ---- parameters ----
 
     private sealed record Param(
         string Name, string Type, bool Required, string? Default, string? Description, string? EnumText);
@@ -298,7 +297,6 @@ public static class StubGenerator
 
     private static string ArgLine(Param p) => p.Name + ": " + ArgBody(p);
 
-    // ---- types and literals ----
 
     private static string PyType(JsonElement s, int depth)
     {
@@ -425,7 +423,6 @@ public static class StubGenerator
 
     private static string EndSafe(string s) => s.EndsWith('"') ? s + " " : s;
 
-    // ---- schema from a textual signature ----
 
     private static string SynthesizeSchema(string signature)
     {

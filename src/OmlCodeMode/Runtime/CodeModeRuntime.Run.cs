@@ -93,7 +93,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                     Logs: cutLogs,
                     LogsDroppedChars: droppedLogs,
                     StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                    // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
+                    // run.Isolation = guest isolation level actually used (null for the in-process DSL).
                     Stats: StatsOf(gateway, sw, run.Isolation),
                     Warnings: errWarnings.Length > 0 ? errWarnings : null,
                     ExitCode: ExitCodes.Failed), gateway.RunOutJson);
@@ -119,7 +119,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
                 Logs: cutLogs,
                 LogsDroppedChars: droppedLogs,
-                // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
+                // run.Isolation = guest isolation level actually used (null for the in-process DSL).
                 Stats: StatsOf(gateway, sw, run.Isolation),
                 Warnings: okWarnings.Length > 0 ? okWarnings : null,
                 ExitCode: ExitCodes.Ok), gateway.RunOutJson);

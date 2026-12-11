@@ -84,7 +84,6 @@ public sealed class ConnectorConfig
     public string? BaseUrl { get; set; }
     public Dictionary<string, string>? Headers { get; set; }
 
-    // ---- type "mcp_stdio": a stdio MCP server, started on its first use ----
 
     /// <summary>mcp_stdio: the server's executable (a bare name is looked up on PATH). <c>{repoRoot}</c> is replaced as
     /// in commands tools.</summary>

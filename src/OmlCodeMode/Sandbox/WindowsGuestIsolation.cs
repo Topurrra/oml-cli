@@ -9,7 +9,7 @@ using OmlCodeMode.Errors;
 namespace OmlCodeMode.Sandbox;
 
 /// <summary>
-/// Windows guest confinement (phase C1).
+/// Windows guest confinement.
 /// <list type="bullet">
 /// <item><b>appcontainer</b>: Job Object + AppContainer (lowbox) token with zero capabilities (no network, no user
 /// files). The container SID is derived from a fixed name and the lowbox token is built directly, so no AppContainer
@@ -33,7 +33,6 @@ internal static partial class WindowsGuestIsolation
     private static nint s_containerSid;
     private static string? s_containerSidString;
 
-    // ---------------------------------------------------------------- plan
 
     internal static GuestPlan ResolvePlan(
         string executable, string[] arguments, GuestIsolationOptions options, string mode)
