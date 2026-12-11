@@ -7,7 +7,7 @@
       "args": ["create", "--help"],
       "exit": 0,
       "stdout": [
-        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n"
+        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--speckit <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n"
       ],
       "stderr": []
     },
@@ -16,7 +16,7 @@
       "args": ["create"],
       "exit": 2,
       "stdout": [
-        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n",
+        "oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author \"<name>\"] [--hooks <agent>] [--speckit <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)\r\n",
         "The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value.\r\n"
       ],
       "stderr": []
