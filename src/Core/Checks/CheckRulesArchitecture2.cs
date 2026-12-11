@@ -100,8 +100,6 @@ static partial class Architecture
         List<Edge> edges,
         List<Finding> result)
     {
-        void Add(string id, string severity, string title, string[] names, string detail, string fix) =>
-            result.Add(new(id, severity, title, names, detail, fix));
         bool Own(string name) => snapshots.ContainsKey(name);
         var apps =
             snapshots.Values.Select(s => s.data).Where(m => RealApp(Text(m, "application")))
@@ -123,7 +121,16 @@ static partial class Architecture
             if (!pairs.TryGetValue((a, b), out var list)) pairs[(a, b)] = list = [];
             list.Add(e);
         }
-        string Uses(List<Edge> list) =>
+        ApplicationPairFindings(apps, pairs, result);
+        ApplicationCycleFindings(apps, pairs, result);
+    }
+
+    static void ApplicationPairFindings(
+        Dictionary<string, string> apps,
+        Dictionary<(string from, string to), List<Edge>> pairs,
+        List<Finding> result)
+    {
+        static string Uses(List<Edge> list) =>
             string.Join(
                 ", ",
                 list.Select(e => $"{e.from} uses {e.to}").Distinct(StringComparer.OrdinalIgnoreCase)
@@ -133,38 +140,52 @@ static partial class Architecture
         {
             var service = list.Where(Services).ToList();
             if (service.Count > 0 && apps[b] == "EndUser")
-                Add(
+                result.Add(new(
                     "enduser-app-provides-services",
                     "high",
                     "An end-user application provides services to other applications",
                     [b, a],
-                    $"Application {b} is an end-user application and {a} uses its elements ({Uses(service)}). End-user applications should not provide reusable elements.", "Move the shared elements into a Core or Foundation application.");
+                    $"Application {b} is an end-user application and {a} uses its elements ({Uses(service)}). End-user applications should not provide reusable elements.",
+                    "Move the shared elements into a Core or Foundation application."));
             if (service.Count > 0 && apps[b] == Orchestration && apps[a] != "EndUser")
-                Add(
+                result.Add(new(
                     "orchestration-app-provides-services",
                     "medium",
                     "An Orchestration application provides services to applications that are not end-user",
                     [b, a],
-                    $"Application {b} is an Orchestration application and {a} ({apps[a]}) uses its elements ({Uses(service)}). Only end-user applications should consume orchestration.", "Move the elements the other applications use into a Core application.");
+                    $"Application {b} is an Orchestration application and {a} ({apps[a]}) uses its elements ({Uses(service)}). Only end-user applications should consume orchestration.",
+                    "Move the elements the other applications use into a Core application."));
             if (apps[a] == "Foundation" && apps[b] == "Core")
-                Add("core-app-used-by-foundation", "high", "A Foundation application uses a Core application", [a, b],
-                    $"Foundation application {a} uses Core application {b} ({Uses(list)}). Foundation must not depend on business logic.", "Move the shared contract into the Foundation application, or remove this dependency.");
+                result.Add(new(
+                    "core-app-used-by-foundation",
+                    "high",
+                    "A Foundation application uses a Core application",
+                    [a, b],
+                    $"Foundation application {a} uses Core application {b} ({Uses(list)}). Foundation must not depend on business logic.",
+                    "Move the shared contract into the Foundation application, or remove this dependency."));
         }
-        // Cycles between applications: one finding per cyclic group, with a closed path.
-        var graph =
-            apps.Keys.ToDictionary(
-                k => k,
-                k =>
-                    pairs.Keys.Where(p => p.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(p => p.to)
-                        .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Order(StringComparer.OrdinalIgnoreCase).ToArray(), StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Cycles between applications: one finding per cyclic group, with a closed path.
+    static void ApplicationCycleFindings(
+        Dictionary<string, string> apps,
+        Dictionary<(string from, string to), List<Edge>> pairs,
+        List<Finding> result)
+    {
+        var graph = apps.Keys.ToDictionary(
+            k => k,
+            k => pairs.Keys.Where(p => p.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(p => p.to)
+                .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+            StringComparer.OrdinalIgnoreCase);
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var low = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var stack = new Stack<string>();
         var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Visit(string v)
         {
-            index[v] = low[v] = index.Count; stack.Push(v); active.Add(v);
+            index[v] = low[v] = index.Count;
+            stack.Push(v);
+            active.Add(v);
             foreach (var w in graph[v])
                 if (!index.TryGetValue(w, out var value)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
                 else if (active.Contains(w)) low[v] = Math.Min(low[v], value);
@@ -179,34 +200,17 @@ static partial class Architecture
             } while (!x.Equals(v, StringComparison.OrdinalIgnoreCase));
             if (group.Count < 2) return;
             group.Sort(StringComparer.OrdinalIgnoreCase);
-            var allowed = group.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var path = new List<string>();
-            bool Walk(string current)
-            {
-                path.Add(current);
-                foreach (var next in graph[current].Where(allowed.Contains))
-                {
-                    if (path.Contains(next, StringComparer.OrdinalIgnoreCase))
-                    {
-                        path.RemoveRange(0, path.FindIndex(p => p.Equals(next, StringComparison.OrdinalIgnoreCase)));
-                        path.Add(next);
-                        return true;
-                    }
-                    if (Walk(next)) return true;
-                }
-                path.RemoveAt(path.Count - 1); return false;
-            }
-            Walk(group[0]);
-            Add(
+            var path = FindCyclePath(group, graph);
+            result.Add(new(
                 "app-cycle",
                 "high",
                 "Applications form a dependency cycle",
                 group.ToArray(),
-                "Application cycle: " + string.Join(
-                    " → ", path) + ". These applications cannot be deployed or changed independently.",
-                "Move shared contracts into a lower application and remove one direction of the cycle.");
+                "Application cycle: " + string.Join(" → ", path)
+                    + ". These applications cannot be deployed or changed independently.",
+                "Move shared contracts into a lower application and remove one direction of the cycle."));
         }
-        foreach (var name in apps.Keys.Order(StringComparer.OrdinalIgnoreCase)) if (!index.ContainsKey(name))
-            Visit(name);
+        foreach (var name in apps.Keys.Order(StringComparer.OrdinalIgnoreCase))
+            if (!index.ContainsKey(name)) Visit(name);
     }
 }

@@ -49,89 +49,126 @@ static partial class Architecture
         Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> edges)
     {
         var result = new List<Finding>();
-        void Add(string id, string severity, string title, string[] names, string detail, string fix) =>
-            result.Add(new(id, severity, title, names, detail, fix));
+        AnalyzeEdges(modules, edges, result);
+        AnalyzeSnapshots(snapshots, edges, result);
+        AnalyzeCycles(modules, edges, result);
+        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2)
+            .ThenBy(f => f.id, StringComparer.Ordinal)
+            .ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase)
+            .ThenBy(f => string.Join("\n", f.modules), StringComparer.Ordinal)
+            .ThenBy(f => f.detail, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    static void AnalyzeEdges(Dictionary<string, JsonObject> modules, List<Edge> edges, List<Finding> result)
+    {
         int Rank(string name) => Array.IndexOf(Layers, Text(modules[name], "layer"));
         foreach (var e in edges)
         {
             if (Rank(e.from) > Rank(e.to))
-                Add("upward-reference", "high", "A module references a higher layer", [e.from, e.to],
-                $"{e.from} ({Text(modules[e.from], "layer")}) references {e.to} ({Text(modules[e.to], "layer")}). Higher layers should depend on lower layers so lower layers stay reusable.", "Move the shared contract and implementation to a lower layer, or remove this dependency.");
+                result.Add(new(
+                    "upward-reference",
+                    "high",
+                    "A module references a higher layer",
+                    [e.from, e.to],
+                    $"{e.from} ({Text(modules[e.from], "layer")}) references {e.to} ({Text(modules[e.to], "layer")}). Higher layers should depend on lower layers so lower layers stay reusable.",
+                    "Move the shared contract and implementation to a lower layer, or remove this dependency."));
             // Screen destinations are weak links between user modules (OutSystems docs); any other element is a side
             // reference.
             if (Rank(e.from) == 0 && Rank(e.to) == 0 && e.elements.Any(x => x.kind != "Screen"))
-                Add("side-reference-enduser", "high", "EndUser modules reference each other", [e.from, e.to],
-                $"{e.from} uses elements from {e.to}. End-user modules should not provide reusable elements; this couples the user applications.", "Move the shared elements into a Core or Foundation module.");
+                result.Add(new(
+                    "side-reference-enduser",
+                    "high",
+                    "EndUser modules reference each other",
+                    [e.from, e.to],
+                    $"{e.from} uses elements from {e.to}. End-user modules should not provide reusable elements; this couples the user applications.",
+                    "Move the shared elements into a Core or Foundation module."));
         }
+    }
+
+    static void AnalyzeSnapshots(
+        Dictionary<string, Snapshot> snapshots, List<Edge> edges, List<Finding> result)
+    {
         foreach (var s in snapshots.Values)
         {
             var m = s.data;
             var name = Text(m, "name");
             if (Text(m, "layer") == "Core" && Count(m, "screens") > 0)
-                Add(
+                result.Add(new(
                     "core-ui",
                     "medium",
                     "A Core module contains screens",
                     [name],
                     "Core screens couple reusable business logic to a user interface.",
-                    "Move user screens into an EndUser module.");
+                    "Move user screens into an EndUser module."));
             if (Text(m, "layer") == "Foundation" && Count(m, "entities") > 0)
-                Add(
+                result.Add(new(
                     "foundation-business",
                     "medium",
                     "A Foundation module owns business entities",
                     [name],
                     "Non-static entities in Foundation can tie technical utilities to business data.",
-                    "Move business entities into a Core module.");
+                    "Move business entities into a Core module."));
             var size = SizeCounts.Sum(k => Count(m, k));
             if (size > 150)
-                Add(
+                result.Add(new(
                     "large-module",
                     "low",
                     "A module has more than 150 actions, screens and entities",
                     [name],
                     $"{name} has {size} actions, screens and entities, which can make maintenance harder.",
-                    "Split independent responsibilities into smaller modules.");
+                    "Split independent responsibilities into smaller modules."));
             if (s.missingDescriptions > 0)
-                Add(
+                result.Add(new(
                     "missing-description",
                     "low",
                     "Public elements have no description",
                     [name],
                     $"{s.missingDescriptions} public elements in {name} have no description. Consumers lack guidance about their contract.",
-                    "Describe the purpose and expected use of public elements.");
-            if (snapshots.Count >= 2)
-            {
-                var used =
-                    edges.Where(
-                        e =>
-                            e.to.Equals(name, StringComparison.OrdinalIgnoreCase) && snapshots.ContainsKey(e.from)
-                            && !e.from.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(e => e.elements)
-                                .ToHashSet();
-                var unused =
-                    s.exports.Where(
-                        e =>
-                            e.kind is "Entity" or "StaticEntity" or "ServerAction" or "ServiceAction" or "ClientAction"
-                            or "Block").Where(e => !used.Contains(e)).ToArray();
-                if (unused.Length > 0) Add("unused-public", "low", "Public elements have no input consumer", [name],
-                    $"No other input module imports these elements: {string.Join(", ", unused.Select(e => e.name).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal))}. Consumers outside the input may still use them.", "Check other applications before making unused contracts private.");
-            }
+                    "Describe the purpose and expected use of public elements."));
+            if (snapshots.Count < 2) continue;
+            var used = edges.Where(
+                e => e.to.Equals(name, StringComparison.OrdinalIgnoreCase) && snapshots.ContainsKey(e.from)
+                    && !e.from.Equals(name, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(e => e.elements)
+                .ToHashSet();
+            var unused = s.exports.Where(
+                e => e.kind is "Entity" or "StaticEntity" or "ServerAction" or "ServiceAction"
+                    or "ClientAction" or "Block")
+                .Where(e => !used.Contains(e))
+                .ToArray();
+            if (unused.Length > 0)
+                result.Add(new(
+                    "unused-public",
+                    "low",
+                    "Public elements have no input consumer",
+                    [name],
+                    $"No other input module imports these elements: {string.Join(", ", unused.Select(e => e.name).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal))}. Consumers outside the input may still use them.",
+                    "Check other applications before making unused contracts private."));
         }
-        // Tarjan SCC: one finding per cyclic component, with an actual closed path in the detail.
-        var adjacency =
-            modules.Keys.ToDictionary(
-                k => k,
-                k =>
-                    edges.Where(e => e.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(e => e.to)
-                        .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
-                StringComparer.OrdinalIgnoreCase);
+    }
+
+    // Tarjan SCC: one finding per cyclic component, with an actual closed path in the detail.
+    static void AnalyzeCycles(
+        Dictionary<string, JsonObject> modules, List<Edge> edges, List<Finding> result)
+    {
+        var adjacency = modules.Keys.ToDictionary(
+            k => k,
+            k => edges.Where(e => e.from.Equals(k, StringComparison.OrdinalIgnoreCase))
+                .Select(e => e.to)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToArray(),
+            StringComparer.OrdinalIgnoreCase);
         var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var low = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var stack = new Stack<string>();
         var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         void Visit(string v)
         {
-            index[v] = low[v] = index.Count; stack.Push(v); active.Add(v);
+            index[v] = low[v] = index.Count;
+            stack.Push(v);
+            active.Add(v);
             foreach (var w in adjacency[v])
                 if (!index.TryGetValue(w, out var value)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
                 else if (active.Contains(w)) low[v] = Math.Min(low[v], value);
@@ -146,38 +183,43 @@ static partial class Architecture
             } while (!w2.Equals(v, StringComparison.OrdinalIgnoreCase));
             if (component.Count == 1 && !adjacency[v].Contains(v, StringComparer.OrdinalIgnoreCase)) return;
             component.Sort(StringComparer.OrdinalIgnoreCase);
-            var allowed = component.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var path = new List<string>();
-            var onPath = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool Cycle(string current)
-            {
-                path.Add(current); onPath.Add(current);
-                foreach (var next in adjacency[current].Where(allowed.Contains))
-                {
-                    if (onPath.Contains(next))
-                    {
-                        path.RemoveRange(0, path.FindIndex(p => p.Equals(next, StringComparison.OrdinalIgnoreCase)));
-                        path.Add(next);
-                        return true;
-                    }
-                    if (Cycle(next)) return true;
-                }
-                onPath.Remove(current); path.RemoveAt(path.Count - 1); return false;
-            }
-            Cycle(component[0]);
-            Add(
+            var path = FindCyclePath(component, adjacency);
+            result.Add(new(
                 "cycle",
                 "high",
                 "Modules form a dependency cycle",
                 component.ToArray(),
                 "Dependency cycle: " + string.Join(" → ", path) + ". These modules cannot evolve independently.",
-                "Move shared contracts to a lower module and remove one direction of the cycle.");
+                "Move shared contracts to a lower module and remove one direction of the cycle."));
         }
-        foreach (var name in modules.Keys.Order(StringComparer.OrdinalIgnoreCase)) if (!index.ContainsKey(name))
-            Visit(name);
-        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2)
-            .ThenBy(f => f.id, StringComparer.Ordinal).ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase)
-            .ThenBy(f => string.Join("\n", f.modules), StringComparer.Ordinal)
-                .ThenBy(f => f.detail, StringComparer.Ordinal).ToList();
+        foreach (var name in modules.Keys.Order(StringComparer.OrdinalIgnoreCase))
+            if (!index.ContainsKey(name)) Visit(name);
+    }
+
+    static List<string> FindCyclePath(List<string> component, Dictionary<string, string[]> adjacency)
+    {
+        var allowed = component.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var path = new List<string>();
+        var onPath = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool Cycle(string current)
+        {
+            path.Add(current);
+            onPath.Add(current);
+            foreach (var next in adjacency[current].Where(allowed.Contains))
+            {
+                if (onPath.Contains(next))
+                {
+                    path.RemoveRange(0, path.FindIndex(p => p.Equals(next, StringComparison.OrdinalIgnoreCase)));
+                    path.Add(next);
+                    return true;
+                }
+                if (Cycle(next)) return true;
+            }
+            onPath.Remove(current);
+            path.RemoveAt(path.Count - 1);
+            return false;
+        }
+        Cycle(component[0]);
+        return path;
     }
 }

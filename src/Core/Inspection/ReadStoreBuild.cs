@@ -219,106 +219,114 @@ static class ReadStoreBuild
         JsonOutput.Pretty = false;
         var modules = new List<object>();
         var allSame = true;
-        static string NoMs(JsonNode node)
-        {
-            var copy = node.DeepClone();
-            copy.AsObject().Remove("ms");
-            return JsonOutput.Serialize(copy);
-        }
         try
         {
             foreach (var file in files)
-            {
-                var store = ReadStore.Open(file, Model.ServiceStudioDir, ReadStore.DescribePart);
-                var findStore = ReadStore.Open(file, Model.ServiceStudioDir, ReadStore.FindPart);
-                if (store is null && findStore is null)
-                {
-                    modules.Add(new { file, error = "no fresh store" });
-                    allSame = false;
-                    continue;
-                }
-                using var m = Model.Load(file);
-                var (same, differ) = (0, new List<object>());
-                foreach (var alias in store?.Aliases() ?? [])
-                {
-                    // Compact and --pretty (which keeps the empty values the compact answer leaves out), one after the
-                    // other.
-                    static string Both(object o)
-                    {
-                        JsonOutput.Pretty = false;
-                        var compact = JsonOutput.Serialize(o is JsonNode n ? n.DeepClone() : o);
-                        JsonOutput.Pretty = true;
-                        try { return compact + "\n" + JsonOutput.Serialize(o is JsonNode p ? p.DeepClone() : o); }
-                        finally { JsonOutput.Pretty = false; }
-                    }
-                    var stored = Both(store!.Describe(alias)!);
-                    string live;
-                    try { live = Both(Describe.Run(m, alias, 1, [])); }
-                    catch (Exception e) when (e is not OutOfMemoryException) { live = "live error: " + e.Message; }
-                    if (live == stored) { same++; continue; }
-                    // Live twice: a difference that live reading has with itself is the model's, not the store's.
-                    string again;
-                    try
-                    {
-                        again = Both(Describe.Run(m, alias, 1, []));
-                    } catch (Exception e) when (e is not OutOfMemoryException) { again = "live error: " + e.Message; }
-                    differ.Add(
-                        new { alias, liveAgreesWithItself = again == live, at = FirstDifference(
-                            live,
-                            stored), live = Around(live, FirstDifference(live, stored)), stored = Around(
-                                stored, FirstDifference(live, stored)) });
-                }
-                var finds = new List<object>();
-                if (findStore?.Find() is { } data)
-                    foreach (var q in queries)
-                    {
-                        var live =
-                            NoMs(ModuleSearch.Find(m, q, 5) as JsonNode ?? throw new InvalidOperationException());
-                        var fromStore =
-                            NoMs(
-                                ModuleSearchRank.One(
-                                    data.Documents(""), d => data.PathOf(d.Id), q, 5, Stopwatch.StartNew()));
-                        if (live != fromStore) finds.Add(new { query = q, live, store = fromStore });
-                    }
-                if (differ.Count > 0 || finds.Count > 0) allSame = false;
-                modules.Add(
-                    new { file, aliases = same + differ.Count, same, differ, findChecked = findStore?.HasFind == true
-                        ? queries.Count : 0, findDiffer = finds });
-            }
-            // Several modules together: live (each module loaded) against the stores.
+                if (!VerifyFile(file, queries, modules)) allSame = false;
             var many = new List<object>();
-            if (files.Count > 1)
-                foreach (var q in queries)
-                {
-                    var live =
-                        NoMs(
-                            (JsonNode)ModuleSearch.FindMany(
-                                files, f => { var o = Model.Borrow(f); return (o.Module, o); }, q, 10));
-                    var stores =
-                        files.Select(f => ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart)?.Find())
-                            .ToList();
-                    if (stores.Any(s => s is null))
-                    {
-                        many.Add(new { query = q, skipped = "a module has no stored find" });
-                        continue;
-                    }
-                    var fromStore =
-                        NoMs(
-                            ModuleSearchRank.Many(
-                                files,
-                                (i, prefix) =>
-                                    new ModuleSearchRank.Source(stores[i]!.Module, stores[i]!.Documents(prefix)),
-                                (i, hits) => stores[i]!.Paths(hits),
-                                q,
-                                10,
-                                Stopwatch.StartNew()));
-                    if (live != fromStore) { allSame = false; many.Add(new { query = q, live, store = fromStore }); }
-                    else many.Add(new { query = q, same = true });
-                }
+            if (files.Count > 1 && !VerifyMany(files, queries, many)) allSame = false;
             Cli.Emit(new { identical = allSame, modules, many });
             return allSame ? 0 : 1;
         }
         finally { JsonOutput.Pretty = pretty; }
+    }
+
+    static string NoMs(JsonNode node)
+    {
+        var copy = node.DeepClone();
+        copy.AsObject().Remove("ms");
+        return JsonOutput.Serialize(copy);
+    }
+
+    // Compact and --pretty (which keeps the empty values the compact answer leaves out), one after the other.
+    static string BothFormats(object o)
+    {
+        JsonOutput.Pretty = false;
+        var compact = JsonOutput.Serialize(o is JsonNode n ? n.DeepClone() : o);
+        JsonOutput.Pretty = true;
+        try { return compact + "\n" + JsonOutput.Serialize(o is JsonNode p ? p.DeepClone() : o); }
+        finally { JsonOutput.Pretty = false; }
+    }
+
+    static bool VerifyFile(string file, List<string> queries, List<object> modules)
+    {
+        var store = ReadStore.Open(file, Model.ServiceStudioDir, ReadStore.DescribePart);
+        var findStore = ReadStore.Open(file, Model.ServiceStudioDir, ReadStore.FindPart);
+        if (store is null && findStore is null)
+        {
+            modules.Add(new { file, error = "no fresh store" });
+            return false;
+        }
+        using var m = Model.Load(file);
+        var (same, differ) = (0, new List<object>());
+        foreach (var alias in store?.Aliases() ?? [])
+        {
+            var stored = BothFormats(store!.Describe(alias)!);
+            string live;
+            try { live = BothFormats(Describe.Run(m, alias, 1, [])); }
+            catch (Exception e) when (e is not OutOfMemoryException) { live = "live error: " + e.Message; }
+            if (live == stored) { same++; continue; }
+            // Live twice: a difference that live reading has with itself is the model's, not the store's.
+            string again;
+            try { again = BothFormats(Describe.Run(m, alias, 1, [])); }
+            catch (Exception e) when (e is not OutOfMemoryException) { again = "live error: " + e.Message; }
+            var at = FirstDifference(live, stored);
+            differ.Add(new
+            {
+                alias,
+                liveAgreesWithItself = again == live,
+                at,
+                live = Around(live, at),
+                stored = Around(stored, at)
+            });
+        }
+        var finds = new List<object>();
+        if (findStore?.Find() is { } data)
+            foreach (var q in queries)
+            {
+                var live = NoMs(ModuleSearch.Find(m, q, 5) as JsonNode ?? throw new InvalidOperationException());
+                var fromStore = NoMs(
+                    ModuleSearchRank.One(data.Documents(""), d => data.PathOf(d.Id), q, 5, Stopwatch.StartNew()));
+                if (live != fromStore) finds.Add(new { query = q, live, store = fromStore });
+            }
+        modules.Add(new
+        {
+            file,
+            aliases = same + differ.Count,
+            same,
+            differ,
+            findChecked = findStore?.HasFind == true ? queries.Count : 0,
+            findDiffer = finds
+        });
+        return differ.Count == 0 && finds.Count == 0;
+    }
+
+    static bool VerifyMany(List<string> files, List<string> queries, List<object> many)
+    {
+        var allSame = true;
+        foreach (var q in queries)
+        {
+            var live = NoMs(
+                (JsonNode)ModuleSearch.FindMany(files, f => { var o = Model.Borrow(f); return (o.Module, o); }, q, 10));
+            var stores = files
+                .Select(f => ReadStore.Open(f, Model.ServiceStudioDir, ReadStore.FindPart)?.Find())
+                .ToList();
+            if (stores.Any(s => s is null))
+            {
+                many.Add(new { query = q, skipped = "a module has no stored find" });
+                continue;
+            }
+            var fromStore = NoMs(ModuleSearchRank.Many(
+                files,
+                (i, prefix) => new ModuleSearchRank.Source(stores[i]!.Module, stores[i]!.Documents(prefix)),
+                (i, hits) => stores[i]!.Paths(hits),
+                q,
+                10,
+                Stopwatch.StartNew()));
+            if (live != fromStore) { allSame = false; many.Add(new { query = q, live, store = fromStore }); }
+            else many.Add(new { query = q, same = true });
+        }
+        return allSame;
     }
 
     static int FirstDifference(string a, string b)

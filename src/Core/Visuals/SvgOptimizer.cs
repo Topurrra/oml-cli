@@ -216,13 +216,34 @@ static partial class SvgOptimizer
     internal static void Optimize(
         XDocument doc, int decimals, bool stripTitle, bool aggressive = false, bool removeIds = false)
     {
+        StripMetadataAndEditor(doc, stripTitle);
+
+        // Scripts and animation can reach any element or attribute: then only text-level changes are made. A stylesheet
+        // can select elements by name, structure or class, so it also keeps the structure and the style attributes,
+        // but unused definitions and ids can still go (its #id references count as references).
+        var scripted = doc.Descendants().Any(e => e.Name == Ns + "script" || Animation.Contains(e.Name.LocalName))
+            || doc.Descendants().Attributes()
+                .Any(a => a.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase)
+                    && a.Name.Namespace == XNamespace.None);
+        var structural = !scripted && !doc.Descendants(Ns + "style").Any();
+        var markers = doc.Descendants(Ns + "marker").Any()
+            || doc.Descendants().Attributes()
+                .Any(a => a.Name.LocalName.StartsWith("marker", StringComparison.Ordinal));
+
+        OptimizeStructure(doc, decimals, aggressive, removeIds, structural, scripted, markers);
+        RoundNumericAttributes(doc, decimals, scripted);
+        CleanupNamespacesAndWhitespace(doc);
+    }
+
+    static void StripMetadataAndEditor(XDocument doc, bool stripTitle)
+    {
         var root = doc.Root!;
         doc.Declaration = null;
         // Comments go, except "<!--!" legal notices.
         doc.DescendantNodes().OfType<XComment>().Where(c => !c.Value.StartsWith('!')).Remove();
         foreach (var e in doc.Descendants().Where(e => e != root && (Editor(e.Name.NamespaceName)
-                     || (e.Name == Ns + "metadata")
-                         || (stripTitle && (e.Name == Ns + "title" || e.Name == Ns + "desc")))).ToArray()) e.Remove();
+                     || e.Name == Ns + "metadata"
+                     || (stripTitle && (e.Name == Ns + "title" || e.Name == Ns + "desc")))).ToArray()) e.Remove();
         foreach (var e in doc.Descendants())
             foreach (var a in e.Attributes().ToArray())
                 if (Editor(a.Name.NamespaceName) || (a.IsNamespaceDeclaration && Editor(a.Value))
@@ -230,42 +251,41 @@ static partial class SvgOptimizer
                     || (a.Value.Trim().Length == 0 && a.Name.Namespace == XNamespace.None
                         && (a.Name.LocalName is "style" or "class" || Presentation.Contains(a.Name.LocalName))))
                     a.Remove();
-        foreach (var style in doc.Descendants(Ns + "style")) foreach (var t in style.Nodes().OfType<XText>())
-            t.Value = Minify.Css(t.Value);
+        foreach (var style in doc.Descendants(Ns + "style"))
+            foreach (var t in style.Nodes().OfType<XText>())
+                t.Value = Minify.Css(t.Value);
+    }
 
-        // Scripts and animation can reach any element or attribute: then only text-level changes are made. A stylesheet
-        // can select elements by name, structure or class, so it also keeps the structure and the style attributes,
-        // but unused definitions and ids can still go (its #id references count as references).
-        var scripted = doc.Descendants().Any(e => e.Name == Ns + "script" || Animation.Contains(e.Name.LocalName))
-            || doc.Descendants().Attributes()
-                .Any(
-                    a =>
-                        a.Name.LocalName.StartsWith("on", StringComparison.OrdinalIgnoreCase)
-                        && a.Name.Namespace == XNamespace.None);
-        var structural = !scripted && !doc.Descendants(Ns + "style").Any();
-        var markers =
-            doc.Descendants(Ns + "marker").Any()
-            || doc.Descendants().Attributes().Any(a => a.Name.LocalName.StartsWith("marker", StringComparison.Ordinal));
-
+    static void OptimizeStructure(
+        XDocument doc,
+        int decimals,
+        bool aggressive,
+        bool removeIds,
+        bool structural,
+        bool scripted,
+        bool markers)
+    {
         // Content that a <use> shows inherits the <use>'s own properties, so an explicit initial value there matters.
-        var shown =
-            doc.Descendants(Ns + "use")
-                .Select(u => u.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value)
-            .Where(h => h?.StartsWith('#') == true).Select(h => h![1..]).ToHashSet();
+        var shown = doc.Descendants(Ns + "use")
+            .Select(u => u.Attributes().FirstOrDefault(a => a.Name.LocalName == "href")?.Value)
+            .Where(h => h?.StartsWith('#') == true)
+            .Select(h => h![1..])
+            .ToHashSet();
         bool Shown(XElement e) => e.AncestorsAndSelf().Any(a => Attr(a, "id") is { } id && shown.Contains(id));
         foreach (var e in doc.Descendants().Where(IsSvg).ToArray())
         {
             if (scripted) break;
             foreach (var a in e.Attributes()
                 .Where(a => a.Name.Namespace == XNamespace.None && ColorProps.Contains(a.Name.LocalName)).ToArray())
-                    a.Value = Color(a.Value);
+                a.Value = Color(a.Value);
             RemoveDefaults(e, inherited: aggressive && structural && !Shown(e), styles: aggressive && structural);
             if (aggressive && structural) StyleToAttributes(e);
         }
         if (structural)
         {
-            if (aggressive) foreach (var e in doc.Descendants().Where(IsSvg).ToArray())
-                ShapeToPath(e, decimals, markers);
+            if (aggressive)
+                foreach (var e in doc.Descendants().Where(IsSvg).ToArray())
+                    ShapeToPath(e, decimals, markers);
             for (var changed = true; changed;)
             {
                 changed = CollapseGroups(doc, removeIds);
@@ -282,13 +302,20 @@ static partial class SvgOptimizer
                 MergePaths(doc);
             }
         }
-        else if (!scripted) while (RemoveUnused(doc, removeIds)) { }
+        else if (!scripted)
+            while (RemoveUnused(doc, removeIds)) { }
+    }
+
+    static void RoundNumericAttributes(XDocument doc, int decimals, bool scripted)
+    {
+        if (scripted) return;
+        var root = doc.Root!;
         // A path morph animation or a script may depend on the exact numbers and commands: then they stay as written.
-        foreach (var e in doc.Descendants().Where(IsSvg).Where(_ => !scripted))
+        foreach (var e in doc.Descendants().Where(IsSvg))
         {
             // Filters, masks, patterns, gradients, clips and markers often use fractions of a bounding box.
-            var local =
-                e.AncestorsAndSelf().Any(a => Paint.Contains(a.Name.LocalName)) ? Math.Max(decimals, 3) : decimals;
+            var local = e.AncestorsAndSelf().Any(a => Paint.Contains(a.Name.LocalName))
+                ? Math.Max(decimals, 3) : decimals;
             foreach (var a in e.Attributes().Where(a => a.Name.Namespace == XNamespace.None).ToArray())
             {
                 var name = a.Name.LocalName;
@@ -300,28 +327,30 @@ static partial class SvgOptimizer
                 // Scale and rotation entries multiply coordinates, so transforms keep at least 5 decimals.
                 else if (name is "transform" or "gradientTransform" or "patternTransform")
                     a.Value = Round(a.Value, Math.Max(local + 2, 5));
-                else if (RatioAttributes.Contains(name)) a.Value = Round(a.Value, Math.Max(local, 3));
+                else if (RatioAttributes.Contains(name))
+                    a.Value = Round(a.Value, Math.Max(local, 3));
                 else if (LengthAttributes.Contains(name) && !(e == root && name is "width" or "height" or "x" or "y"))
                     a.Value = Round(a.Value, local);
             }
         }
+    }
+
+    static void CleanupNamespacesAndWhitespace(XDocument doc)
+    {
         // Namespace declarations nothing uses any more (xlink after hrefs went, editor prefixes).
-        var used =
-            doc.Descendants().Select(e => e.Name.Namespace)
-                .Concat(
-                    doc.Descendants().Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.Namespace))
-                        .ToHashSet();
+        var used = doc.Descendants().Select(e => e.Name.Namespace)
+            .Concat(doc.Descendants().Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.Namespace))
+            .ToHashSet();
         foreach (var a in doc.Descendants().Attributes()
             .Where(a => a.IsNamespaceDeclaration && a.Name.Namespace == XNamespace.Xmlns && !used.Contains(a.Value))
             .ToArray()) a.Remove();
         // Whitespace in text/tspan/style is meaningful. Remove only inter-element indentation outside these trees.
         foreach (var t in doc.DescendantNodes().OfType<XText>().Where(t => string.IsNullOrWhiteSpace(t.Value)
-                     && !t.Ancestors()
-                         .Any(
-                             a =>
-                                 a.Name.LocalName is "text" or "tspan" or "style" or "script" or "title" or "desc"
-                                 or "foreignObject" || (string?)a.Attribute(XNamespace.Xml + "space") == "preserve"))
-                                     .ToArray()) t.Remove();
+                     && !t.Ancestors().Any(
+                         a => a.Name.LocalName is "text" or "tspan" or "style" or "script" or "title" or "desc"
+                             or "foreignObject"
+                             || (string?)a.Attribute(XNamespace.Xml + "space") == "preserve"))
+                     .ToArray()) t.Remove();
     }
 
 }

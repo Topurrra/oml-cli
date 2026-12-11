@@ -304,35 +304,7 @@ static partial class Architecture
             packageOf.TryGetValue(path, out var pkg) ? pkg + "!" + Path.GetFileName(path) : path;
         try
         {
-            var n = 0;
-            foreach (var package in files.Where(
-                f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
-            {
-                var folder = Path.Combine(temp, (n++).ToString(CultureInfo.InvariantCulture));
-                try
-                {
-                    var members =
-                        Packages.Read(
-                            package,
-                            (applications, _) =>
-                                applications.SelectMany(a => a.Modules.Select(m => (name: m.Name, app: a.Name)))
-                                    .ToArray());
-                    Packages.Extract(package, folder);
-                    foreach (var m in members)
-                    {
-                        if (membership.TryGetValue(m.name, out var old) && old != m.app)
-                            warnings.Add($"Module {m.name} is listed in both {old} and {m.app}; using {old}.");
-                        else membership[m.name] = m.app;
-                    }
-                    foreach (var file in Directory.EnumerateFiles(folder)
-                        .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".xif"))
-                        {
-                            pending.Add((file, ""));
-                            packageOf[file] = package;
-                        }
-                }
-                catch (Exception e) { Skip(package, (e.InnerException ?? e).Message); }
-            }
+            ExtractPackages(files, temp, pending, membership, packageOf, warnings, Skip);
             var snapshots = new Dictionary<string, Snapshot>(StringComparer.OrdinalIgnoreCase);
             var allEdges = new List<Edge>();
             var producerKinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -340,50 +312,20 @@ static partial class Architecture
             var duplicates = new List<string>();
             // Loose files win duplicate names; package membership still supplies their application.
             foreach (var file in pending)
-            {
-                try
-                {
-                    if (Path.GetExtension(file.path).Equals(".xif", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var extension =
-                            (OutSystems.Model.Extensions.IExtension)Reflect.Call(
-                                Model.Services(), "LoadExtension", File.ReadAllBytes(file.path))!;
-                        var extensionName = ((IModule)extension).Name;
-                        var extensionApp = membership.GetValueOrDefault(extensionName, "(no application)");
-                        if (apps.Count > 0 && !apps.Contains(extensionApp, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides)))
-                            duplicates.Add(extensionName);
-                        else if (fileOf is not null) fileOf[extensionName] = Shown(file.path);
-                        continue;
-                    }
-                    using var module = Model.Load(file.path);
-                    var name = Name(module);
-                    if (snapshots.ContainsKey(name)) { duplicates.Add(name); continue; }
-                    var app =
-                        membership.GetValueOrDefault(name)
-                        ?? (packageOf.ContainsKey(file.path) ? null : ApplicationHint(file.path)) ?? "(no application)";
-                    if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
-                    var snapshot = ReadModule(module, app, overrides);
-                    var edges = ReadEdges(module);
-                    visit?.Invoke(module, app);
-                    foreach (var reference in module.References)
-                        producerKinds[reference.Name] =
-                            reference.Kind.ToString().Contains("Extension", StringComparison.OrdinalIgnoreCase)
-                            ? "Extension"
-                            : reference.ModuleType.ToString().Contains("Library", StringComparison.OrdinalIgnoreCase)
-                                ? "Library" : "Unknown";
-                    snapshots.Add(name, snapshot);
-                    if (fileOf is not null) fileOf[name] = Shown(file.path);
-                    allEdges.AddRange(edges);
-                }
-                // --debug adds where it failed, for a bug report.
-                catch (Exception e)
-                {
-                    Skip(
-                        file.path,
-                        TerminalOutput.Debug ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message);
-                }
-            }
+                ReadPendingFile(
+                    file.path,
+                    apps,
+                    overrides,
+                    visit,
+                    fileOf,
+                    Shown,
+                    membership,
+                    packageOf,
+                    snapshots,
+                    allEdges,
+                    producerKinds,
+                    duplicates,
+                    Skip);
             if (duplicates.Count > 0)
                 warnings.Add(
                     $"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");
@@ -396,7 +338,100 @@ static partial class Architecture
             return new(
                 BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
         }
-        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+        finally { BestEffort.DeleteFolder(temp); }
+    }
+
+    static void ExtractPackages(
+        SortedSet<string> files,
+        string temp,
+        List<(string path, string app)> pending,
+        Dictionary<string, string> membership,
+        Dictionary<string, string> packageOf,
+        List<string> warnings,
+        Action<string, string> skip)
+    {
+        var n = 0;
+        foreach (var package in files.Where(
+            f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
+        {
+            var folder = Path.Combine(temp, (n++).ToString(CultureInfo.InvariantCulture));
+            try
+            {
+                var members = Packages.Read(
+                    package,
+                    (applications, _) =>
+                        applications.SelectMany(a => a.Modules.Select(m => (name: m.Name, app: a.Name))).ToArray());
+                Packages.Extract(package, folder);
+                foreach (var m in members)
+                {
+                    if (membership.TryGetValue(m.name, out var old) && old != m.app)
+                        warnings.Add($"Module {m.name} is listed in both {old} and {m.app}; using {old}.");
+                    else membership[m.name] = m.app;
+                }
+                foreach (var file in Directory.EnumerateFiles(folder)
+                    .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".xif"))
+                {
+                    pending.Add((file, ""));
+                    packageOf[file] = package;
+                }
+            }
+            catch (Exception e) { skip(package, (e.InnerException ?? e).Message); }
+        }
+    }
+
+    static void ReadPendingFile(
+        string path,
+        IReadOnlyList<string> apps,
+        IReadOnlyDictionary<string, string> overrides,
+        Action<IESpace, string>? visit,
+        Dictionary<string, string>? fileOf,
+        Func<string, string> shown,
+        Dictionary<string, string> membership,
+        Dictionary<string, string> packageOf,
+        Dictionary<string, Snapshot> snapshots,
+        List<Edge> allEdges,
+        Dictionary<string, string> producerKinds,
+        List<string> duplicates,
+        Action<string, string> skip)
+    {
+        try
+        {
+            if (Path.GetExtension(path).Equals(".xif", StringComparison.OrdinalIgnoreCase))
+            {
+                using var extension = (OutSystems.Model.Extensions.IExtension)Reflect.Call(
+                    Model.Services(), "LoadExtension", File.ReadAllBytes(path))!;
+                var extensionName = ((IModule)extension).Name;
+                var extensionApp = membership.GetValueOrDefault(extensionName, "(no application)");
+                if (apps.Count > 0 && !apps.Contains(extensionApp, StringComparer.OrdinalIgnoreCase)) return;
+                if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides)))
+                    duplicates.Add(extensionName);
+                else if (fileOf is not null) fileOf[extensionName] = shown(path);
+                return;
+            }
+            using var module = Model.Load(path);
+            var name = Name(module);
+            if (snapshots.ContainsKey(name)) { duplicates.Add(name); return; }
+            var app = membership.GetValueOrDefault(name)
+                ?? (packageOf.ContainsKey(path) ? null : ApplicationHint(path)) ?? "(no application)";
+            if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) return;
+            var snapshot = ReadModule(module, app, overrides);
+            var edges = ReadEdges(module);
+            visit?.Invoke(module, app);
+            foreach (var reference in module.References)
+                producerKinds[reference.Name] =
+                    reference.Kind.ToString().Contains("Extension", StringComparison.OrdinalIgnoreCase)
+                    ? "Extension"
+                    : reference.ModuleType.ToString().Contains("Library", StringComparison.OrdinalIgnoreCase)
+                        ? "Library" : "Unknown";
+            snapshots.Add(name, snapshot);
+            if (fileOf is not null) fileOf[name] = shown(path);
+            allEdges.AddRange(edges);
+        }
+        // --debug adds where it failed, for a bug report.
+        catch (Exception e)
+        {
+            skip(path, TerminalOutput.Debug ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message);
+        }
     }
 
     // A module that others use but that no input holds (a library, an extension, a platform module) is listed as
