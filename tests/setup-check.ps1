@@ -212,7 +212,7 @@ Write-Host 'ok   setup: the real HKCU\Software\Classes keys did not change'
 
 # ---- The actions, without UI. ----
 function Act([string]$Action, [string]$Path) {
-    $text = & $exe explorer-menu run $Action $Path --no-ui
+    $text = & $exe menu explorer run $Action $Path --no-ui
     $json = $text | ConvertFrom-Json
     $json | Add-Member Code $LASTEXITCODE
     return $json

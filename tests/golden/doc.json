@@ -344,7 +344,7 @@
         "timer-role-site-property  -  Build a timer action reading a site property, a role, and a role-only screen.  (skill/recipes/timer-role-site-property.jsonc)\r\n",
         "web-screen  -  Build a Traditional Web screen with Preparation, a table, and a save button.  (skill/recipes/web-screen.jsonc)\r\n",
         "\r\n",
-        "oml recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.\r\n"
+        "oml doc recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.\r\n"
       ],
       "stderr": []
     },

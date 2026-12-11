@@ -51,7 +51,7 @@ static class RecipesCommand
                 : names.Select(n => (n, d: SpecDocs.Distance(SpecDocs.Norm(n), q))).OrderBy(x => x.d)
                     .ThenBy(x => x.n.Length).Take(3).Select(x => x.n).ToList();
             Console.Error.WriteLine(
-                $"{(found.Count > 1 ? "Several recipes match" : "No recipe named")} '{args[0]}'. Closest: {string.Join(", ", close)}. Run 'oml recipes' for the list.");
+                $"{(found.Count > 1 ? "Several recipes match" : "No recipe named")} '{args[0]}'. Closest: {string.Join(", ", close)}. Run 'oml doc recipes' for the list.");
             return 2;
         }
         Console.WriteLine(SpecDocs.Resource(Prefix + found[0] + ".jsonc").TrimEnd());
@@ -72,7 +72,7 @@ static class RecipesCommand
         foreach (var r in rows) Console.WriteLine($"{r.name}  -  {r.description}  ({r.path})");
         Console.WriteLine();
         Console.WriteLine(
-            "oml recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.");
+            "oml doc recipes <name> prints one recipe. Copy it, replace the names, and apply it to a new staged output.");
         return 0;
     }
 }

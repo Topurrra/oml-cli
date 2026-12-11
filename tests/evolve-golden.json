@@ -339,17 +339,17 @@
           {
             "usage": 15,
             "ts": "2026-10-03T10:07:00Z",
-            "command": "oml explain-warning"
+            "command": "oml doc warning"
           },
           {
             "usage": 23,
             "ts": "2026-10-05T08:05:00Z",
-            "command": "oml explain-warning"
+            "command": "oml doc warning"
           },
           {
             "usage": 24,
             "ts": "2026-10-05T08:06:00Z",
-            "command": "oml explain-warning"
+            "command": "oml doc warning"
           }
         ]
       }

@@ -175,7 +175,7 @@ foreach ($w in @(
     @(@('map', 'impact', 'X', '--html', 'i.html'), 'i.html'),
     # Default outputs, no file option (CommandTable.WritesByDefault).
     @(@('openapi', 'M.oml'), 'McpCheck.Api.openapi.json'), @(@('test', 'bdd', 'M.oml', 'Act', '--bdd', 'B.oml'), 'McpCheck_Tests.bdd-spec.json'),
-    @(@('test', 'scaffold', 'M.oml', 'Act', '--bdd', 'B.oml'), 'McpCheck_Tests.bdd-spec.json'), @(@('test', 'scenarios', 'M.oml', 'Staged.oml'), 'Staged.scenarios'),
+    @(@('test', 'bdd', 'M.oml', 'Act', '--bdd', 'B.oml'), 'McpCheck_Tests.bdd-spec.json'), @(@('test', 'scenarios', 'M.oml', 'Staged.oml'), 'Staged.scenarios'),
     @(@('test', 'data', 'module', 'M.oml', '--entity', 'E:Create=C,Delete=D'), 'McpCheckTestData.spec.json'),
     @(@('memory', 'bench', 'benchstore', '--records', '10'), 'benchstore'))) {
   $r = Ask $id 'read' $w[0]; $id++
