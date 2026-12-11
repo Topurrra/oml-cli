@@ -36,7 +36,7 @@ static class Timings
             return;
         }
         if (!enabled || !first) return;
-        var since = DateTime.Now - Process.GetCurrentProcess().StartTime;
+        var since = DateTime.UtcNow - Process.GetCurrentProcess().StartTime.ToUniversalTime();
         phases.Add(("startup", (long)(since.TotalSeconds * Stopwatch.Frequency)));
         origin -= phases[0].ticks;
     }

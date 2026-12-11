@@ -89,7 +89,7 @@ internal static class MenuApp
     }
 
     // Returns when the person quits (q or Ctrl+C anywhere, or Esc at the main list).
-    internal static void Loop(Screen s, Func<string[], int> exec, string cwd)
+    internal static void Loop(Screen s, Func<string[], int> run, string cwd)
     {
         var st = new PickState();
         try
@@ -105,10 +105,10 @@ internal static class MenuApp
                 s.Clear();
                 switch (picked.Item.Tag)
                 {
-                    case MenuTask task: RunTask(s, task, exec, cwd); break;
+                    case MenuTask task: RunTask(s, task, run, cwd); break;
                     case MenuGroup { Special: "settings" }: Settings(s, cwd); break;
-                    case MenuGroup { Special: "commands" }: Commands(s, exec); break;
-                    case MenuGroup g: Group(s, g, exec, cwd); break;
+                    case MenuGroup { Special: "commands" }: Commands(s, run); break;
+                    case MenuGroup g: Group(s, g, run, cwd); break;
                 }
                 s.Clear();
             }
@@ -116,20 +116,20 @@ internal static class MenuApp
         catch (QuitMenu) { s.Clear(); }
     }
 
-    static void Group(Screen s, MenuGroup g, Func<string[], int> exec, string cwd)
+    static void Group(Screen s, MenuGroup g, Func<string[], int> run, string cwd)
     {
         var st = new PickState();
         var items = MenuModel.Tasks(g).Select(t => new Item(t.Title, t.About, t)).ToList();
         while (s.Pick(g.Title + ": " + g.About, items, st, PickHint) is { } picked)
         {
             s.Clear();
-            RunTask(s, (MenuTask)picked.Item.Tag!, exec, cwd);
+            RunTask(s, (MenuTask)picked.Item.Tag!, run, cwd);
             s.Clear();
         }
     }
 
     // Questions, then the exact command line, then the run with the human view, then "Press any key to go back".
-    static void RunTask(Screen s, MenuTask t, Func<string[], int> exec, string cwd)
+    static void RunTask(Screen s, MenuTask t, Func<string[], int> run, string cwd)
     {
         var answers = new Dictionary<string, string>();
         foreach (var ask in t.Asks)
@@ -147,10 +147,10 @@ internal static class MenuApp
         lines.Add("The command is what you would type yourself: oml <command> --help explains its options.");
         if (!s.Confirm(t.Title, lines, "Enter runs it   Esc goes back")) return;
         s.Clear();
-        RunSteps(s, steps, exec);
+        RunSteps(s, steps, run);
     }
 
-    static void RunSteps(Screen s, IEnumerable<string[]> steps, Func<string[], int> exec)
+    static void RunSteps(Screen s, IEnumerable<string[]> steps, Func<string[], int> run)
     {
         s.Suspend();
         var first = true;
@@ -159,7 +159,7 @@ internal static class MenuApp
             if (!first) s.Out.WriteLine();
             first = false;
             s.Out.WriteLine("> " + MenuModel.Line(step));
-            var code = exec(step);
+            var code = run(step);
             if (code != 0) s.Out.WriteLine($"(exit code {code})");
         }
         s.Resume();
@@ -211,7 +211,7 @@ internal static class MenuApp
         }
     }
 
-    static void Commands(Screen s, Func<string[], int> exec)
+    static void Commands(Screen s, Func<string[], int> run)
     {
         var st = new PickState();
         var items = MenuModel.Commands().Select(c => new Item(c.Name, c.Lines[0][(4 + c.Name.Length)..].Trim(), c))
@@ -229,7 +229,7 @@ internal static class MenuApp
                 s.Clear();
                 continue;
             }
-            RunSteps(s, [args], exec);
+            RunSteps(s, [args], run);
             s.Clear();
         }
     }

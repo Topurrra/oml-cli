@@ -29,7 +29,7 @@ static partial class QaCache
     public const int StrictExit = 5;   // --strict-cache: an agent step's recording is missing, truncated or stale
     public const int MaxActions = 50, MaxTyped = 4096;
     const string KeyVersion = "oml-cache/1";
-    public const string SecretReference = "$env:APP_PASSWORD";
+    const string PasswordPlaceholder = "$env:APP_PASSWORD";
 
     // In a session (`oml browser serve`): the pending file of the agent step the last run stopped at; `browser do` adds
     // to it.
@@ -169,7 +169,7 @@ static partial class QaCache
     static readonly string[] Kinds = ["click", "fill", "select", "check", "uncheck", "press"];
 
     // The action to store from what was done, or a usage error. A secret never stays: a reference stays a reference, a
-    // password field typed by hand becomes SecretReference (with a note), a text over MaxTyped is dropped and truncates
+    // password field typed by hand becomes PasswordPlaceholder (with a note), a text over MaxTyped is dropped and truncates
     // the recording.
     public static JsonObject Stored(string kind, JsonObject? target, string? value, string? key, bool secret,
         List<string> notes, ref bool truncated)
@@ -196,10 +196,10 @@ static partial class QaCache
             }
             else if (password)
             {
-                a["value"] = SecretReference;
+                a["value"] = PasswordPlaceholder;
                 a["secret"] = true;
                 var note =
-                    $"a password field was typed by hand; the recording stores {SecretReference} (never the value). Set it before a replay, or change the recording to another $env: or $account:<role>.password reference.";
+                    $"a password field was typed by hand; the recording stores {PasswordPlaceholder} (never the value). Set it before a replay, or change the recording to another $env: or $account:<role>.password reference.";
                 if (!notes.Contains(note)) notes.Add(note);
             }
             else if (value is null || value.Length > MaxTyped)
