@@ -477,10 +477,7 @@ internal static partial class Studio
                     return property.Name;
                 }
             }
-            catch (Exception ex) when (ex is TargetInvocationException or NotSupportedException or InvalidOperationException)
-            {
-                // A getter that refuses (not loaded, not supported) holds nothing to name.
-            }
+            catch (Exception ex) when (ex is TargetInvocationException or NotSupportedException or InvalidOperationException) { } // A getter that refuses (not loaded, not supported) holds nothing to name.
         }
 
         return null;

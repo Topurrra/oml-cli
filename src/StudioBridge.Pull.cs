@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
@@ -44,7 +45,7 @@ static partial class StudioBridge
             }
             return (o, 0);
         }
-        finally { TryDeleteFolder(staging); }
+        finally { BestEffort.DeleteFolder(staging); }
     }
 
     // pull --app A[,B] | --all --out <folder>: every module into <folder>/<App>/<Module>.oml, the manifest and the
@@ -247,13 +248,13 @@ static partial class StudioBridge
                 }
             }
         }
-        finally { TryDeleteFolder(staging); }
+        finally { BestEffort.DeleteFolder(staging); }
         string? manifestProblem = null;
         try
         {
             manifest.Write(folder);
             // The file an older oml left behind a failed write (the exact old name only).
-            try { File.Delete(Path.Combine(folder, ManifestName + ".tmp")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup
+            BestEffort.DeleteFile(Path.Combine(folder, ManifestName + ".tmp"));
         }
         catch (BridgeError e) { manifestProblem = e.Message; }
         WriteApplications(folder, manifest);   // derived from the manifest; a failure here still stops the command (oml watch relies on it)

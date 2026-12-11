@@ -100,10 +100,7 @@ internal static partial class Studio
                 }
             }
         }
-        catch (Exception)
-        {
-            // The tabs can't be read now: the environment's list still answers for a module on the server.
-        }
+        catch (Exception) { } // The tabs can't be read now: the environment's list still answers for a module on the server.
 
         if (found.Count == 0)
         {

@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Project;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli;
@@ -123,7 +124,7 @@ static partial class StudioBridge
                 // them, so the move is finished now instead of deleting them. Otherwise previous.next/ is left by a run that failed
                 // before it wrote pending.json, and no report uses it.
                 if (LastCopiesIn(statePath, staging, previous)) foreach (var w in FinishMove(statePath, staging, previous)) warnings.Add(w);
-                else TryDeleteFolder(staging);
+                else BestEffort.DeleteFolder(staging);
             }
             var hadEntry = Manifest.Read(modules).Modules.Values.Select(e => e?["name"]?.GetValue<string>()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var before = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

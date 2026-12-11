@@ -160,10 +160,7 @@ internal static partial class Studio
                         Interlocked.Increment(ref work.Done);
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the modules without a row weren't reached in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the modules without a row weren't reached in time.
 
                 lock (manifestGate)
                 {
@@ -414,10 +411,7 @@ internal static partial class Studio
                 Directory.Delete(directory);
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // An empty folder left behind is harmless.
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // An empty folder left behind is harmless.
     }
 
     private static Dictionary<string, object?> Skip(Dictionary<string, object?> row, string reason)

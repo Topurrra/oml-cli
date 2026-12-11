@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 
 namespace OmlCli;
 
@@ -107,7 +108,7 @@ static partial class StudioBridge
                 }
             }
         }
-        finally { try { File.Delete(tmp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }   // best-effort cleanup of the temp file
+        finally { BestEffort.DeleteFile(tmp); }
     }
 
     static void CreateFolder(string folder)
@@ -115,12 +116,6 @@ static partial class StudioBridge
         try { Directory.CreateDirectory(folder); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { throw new BridgeError($"Could not create the folder {folder}. Check the path."); }
-    }
-
-    static void TryDeleteFolder(string folder)
-    {
-        try { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup of the staging folder
     }
 
     static string Sha256(string file)

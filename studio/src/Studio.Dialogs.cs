@@ -286,10 +286,7 @@ internal static partial class Studio
                 var left = deadline - DateTime.UtcNow;
                 probe?.Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
             }
-            catch (Exception)
-            {
-                // A probe that failed has run: the tab isn't busy.
-            }
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException or ObjectDisposedException) { } // A probe that failed has run: the tab isn't busy.
         }
 
         return probes.Select(p => p == null ? (bool?)null : !p.IsCompleted).ToList();

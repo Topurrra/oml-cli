@@ -22,10 +22,7 @@ public static class StartupHook
                 .GetMethod("Start", BindingFlags.Public | BindingFlags.Static)!
                 .Invoke(null, null);
         }
-        catch
-        {
-            // Nothing may escape: an exception here stops the host process from starting.
-        }
+        catch { } // Nothing may escape: an exception here stops the host process from starting.
     }
 
     // Only Service Studio's main process, not ODC Studio, its helper processes or any other .NET

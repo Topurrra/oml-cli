@@ -113,10 +113,7 @@ internal static class Reflect
             {
                 picked[name] = Get(source, name);
             }
-            catch
-            {
-                // Missing in this build: leave it out.
-            }
+            catch (Exception) { } // Missing in this build: leave it out.
         }
 
         return picked;

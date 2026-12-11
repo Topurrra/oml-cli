@@ -225,9 +225,6 @@ internal static class Log
                 File.AppendAllText(Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }
-        catch
-        {
-            // Logging never breaks oml studio.
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // Logging never breaks oml studio.
     }
 }

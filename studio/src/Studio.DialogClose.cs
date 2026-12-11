@@ -102,10 +102,7 @@ internal static partial class Studio
                         byId.TryAdd(otherId, other);
                     }
                 }
-                catch (Exception)
-                {
-                    // An entry Service Studio can't build is one no dialog shows.
-                }
+                catch (Exception) { } // An entry Service Studio can't build is one no dialog shows.
             }
 
             messageCatalogueById = byId;

@@ -115,10 +115,7 @@ internal static partial class Studio
                         Interlocked.Increment(ref work.Done);
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the modules without a row weren't reached in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the modules without a row weren't reached in time.
 
                 return ConsumersOutcome(work, "Modules", ModuleBulkNote);
             }
@@ -292,10 +289,7 @@ internal static partial class Studio
                         }
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the elements without a row weren't reached in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the elements without a row weren't reached in time.
 
                 return ConsumersOutcome(work, "Elements", ElementBulkNote);
             }

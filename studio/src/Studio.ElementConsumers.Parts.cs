@@ -146,10 +146,7 @@ internal static partial class Studio
                         Interlocked.Increment(ref job.Done);
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the consumers without one weren't searched in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the consumers without one weren't searched in time.
 
                 return UsageOutcome(match, readFrom, toSearch, addedFromTabs, new Dictionary<string, UsageResult>(found), part, modules);
             }

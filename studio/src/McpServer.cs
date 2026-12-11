@@ -42,10 +42,7 @@ internal sealed class McpServer(int port, string token)
             {
                 Respond(context.Response, 500, null);
             }
-            catch
-            {
-                // The client is gone.
-            }
+            catch (Exception sendEx) when (sendEx is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { } // The client is gone.
         }
     }
 
