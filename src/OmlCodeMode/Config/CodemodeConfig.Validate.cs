@@ -35,36 +35,7 @@ public sealed partial class CodemodeConfig
                     if (c.Tools is not null)
                     {
                         foreach (var t in c.Tools)
-                        {
-                            if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.Executable))
-                                throw CodemodeException.ConfigError(
-                                    $"Command tool in '{c.Namespace}' requires 'name' and 'executable'.");
-                            if (t.TailLines < 0)
-                                throw CodemodeException.ConfigError(
-                                    $"Command tool '{c.Namespace}.{t.Name}': 'tailLines' must be >= 0 (got {t.TailLines}).");
-                            CommandConnector.CheckTemplates($"{c.Namespace}.{t.Name}", t.ArgTemplates);
-                            CommandConnector.CheckEnv($"{c.Namespace}.{t.Name}", t.Env, t.StdinFile);
-                            if (t.InputSchema is { } schema)
-                                CommandConnector.CheckInputSchema($"{c.Namespace}.{t.Name}", schema.GetRawText());
-                            CommandConnector.CheckDedupe($"{c.Namespace}.{t.Name}", t.DedupeLines, t.DedupeStrip);
-                            if (t.CountPatterns is not null)
-                            {
-                                foreach (var (pname, pattern) in t.CountPatterns)
-                                    CommandConnector.CompileCountPattern($"{c.Namespace}.{t.Name}", pname, pattern);
-                            }
-                            if (t.SumPatterns is not null)
-                            {
-                                foreach (var (pname, pattern) in t.SumPatterns)
-                                {
-                                    if (t.CountPatterns is not null && t.CountPatterns.ContainsKey(pname))
-                                        throw CodemodeException.ConfigError(
-                                            $"Command tool '{c.Namespace}.{t.Name}': '{pname}' is in both countPatterns and sumPatterns.",
-                                            "Use a different name for one of them.");
-                                    CommandConnector.CompileSumPattern($"{c.Namespace}.{t.Name}", pname, pattern);
-                                }
-                            }
-                            CommandConnector.CompileKeepLines($"{c.Namespace}.{t.Name}", t.KeepLines);
-                        }
+                            ValidateCommandTool(c.Namespace, t);
                     }
                     break;
                 case "openapi":
@@ -216,6 +187,39 @@ public sealed partial class CodemodeConfig
                     "of Python 3.13 to a folder codemode owns and set sandbox.pythonHome to that folder.");
             }
         }
+    }
+
+    private static void ValidateCommandTool(string ns, CommandToolConfig t)
+    {
+        var tool = $"{ns}.{t.Name}";
+        if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.Executable))
+            throw CodemodeException.ConfigError(
+                $"Command tool in '{ns}' requires 'name' and 'executable'.");
+        if (t.TailLines < 0)
+            throw CodemodeException.ConfigError(
+                $"Command tool '{tool}': 'tailLines' must be >= 0 (got {t.TailLines}).");
+        CommandConnector.CheckTemplates(tool, t.ArgTemplates);
+        CommandConnector.CheckEnv(tool, t.Env, t.StdinFile);
+        if (t.InputSchema is { } schema)
+            CommandConnector.CheckInputSchema(tool, schema.GetRawText());
+        CommandConnector.CheckDedupe(tool, t.DedupeLines, t.DedupeStrip);
+        if (t.CountPatterns is not null)
+        {
+            foreach (var (pname, pattern) in t.CountPatterns)
+                CommandConnector.CompileCountPattern(tool, pname, pattern);
+        }
+        if (t.SumPatterns is not null)
+        {
+            foreach (var (pname, pattern) in t.SumPatterns)
+            {
+                if (t.CountPatterns is not null && t.CountPatterns.ContainsKey(pname))
+                    throw CodemodeException.ConfigError(
+                        $"Command tool '{tool}': '{pname}' is in both countPatterns and sumPatterns.",
+                        "Use a different name for one of them.");
+                CommandConnector.CompileSumPattern(tool, pname, pattern);
+            }
+        }
+        CommandConnector.CompileKeepLines(tool, t.KeepLines);
     }
 
     private string? ResolvePythonHome(string? baseDir)

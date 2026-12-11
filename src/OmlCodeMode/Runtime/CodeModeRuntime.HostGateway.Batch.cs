@@ -223,82 +223,84 @@ public sealed partial class CodeModeRuntime : IDisposable
                     continue;
 
                 var idx = i;
-                liveTasks.Add(Task.Run(async () =>
-                {
-                    await gate.WaitAsync(ct);
-                    try
-                    {
-                        var slot = slots[idx];
-                        var rawResult =
-                            await CallWithTimeoutAsync(
-                                slot.Connector!, slot.ToolPath, slot.ToolName!, slot.ArgsJson, ct);
-                        var safeResult = _rt.ScrubOutput(rawResult, this, slot.ToolPath, _opts.EnableSecretFirewall);
-
-                        if (safeResult.Length > _opts.MaxValueBytes)
-                        {
-                            var tf =
-                                new ToolFailureException(
-                                    "ValueTooLarge",
-                                    $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
-                            slots[idx] = slot with
-                            {
-                                Failure = tf,
-                                LogEntryToWrite = new LogEntry
-                                {
-                                    Kind = "call_failed",
-                                    Seq = slot.Seq,
-                                    Tool = slot.ToolPath,
-                                    ArgsJson = slot.ArgsJson,
-                                    ErrorType = tf.Kind,
-                                    ErrorMessage = tf.Detail,
-                                    Rule = slot.Rule,
-                                },
-                            };
-                            return;
-                        }
-
-                        slots[idx] = slot with
-                        {
-                            Result = safeResult,
-                            LogEntryToWrite = new LogEntry
-                            {
-                                Kind = "call",
-                                Seq = slot.Seq,
-                                Tool = slot.ToolPath,
-                                ArgsJson = slot.ArgsJson,
-                                ResultJson = safeResult,
-                                Rule = slot.Rule,
-                            },
-                        };
-                    }
-                    catch (ToolFailureException tf)
-                    {
-                        var slot = slots[idx];
-                        slots[idx] = slot with
-                        {
-                            Failure = tf,
-                            LogEntryToWrite = new LogEntry
-                            {
-                                Kind = "call_failed",
-                                Seq = slot.Seq,
-                                Tool = slot.ToolPath,
-                                ArgsJson = slot.ArgsJson,
-                                ErrorType = tf.Kind,
-                                ErrorMessage = tf.Detail,
-                                Rule = slot.Rule,
-                            },
-                        };
-                    }
-                    finally
-                    {
-                        gate.Release();
-                    }
-                }, ct));
+                liveTasks.Add(Task.Run(() => RunLiveSlotAsync(slots, idx, gate, ct), ct));
             }
 
             if (liveTasks.Count > 0)
             {
                 await Task.WhenAll(liveTasks);
+            }
+        }
+
+        private async Task RunLiveSlotAsync(BatchSlot[] slots, int idx, SemaphoreSlim gate, CancellationToken ct)
+        {
+            await gate.WaitAsync(ct);
+            try
+            {
+                var slot = slots[idx];
+                var rawResult =
+                    await CallWithTimeoutAsync(
+                        slot.Connector!, slot.ToolPath, slot.ToolName!, slot.ArgsJson, ct);
+                var safeResult = _rt.ScrubOutput(rawResult, this, slot.ToolPath, _opts.EnableSecretFirewall);
+
+                if (safeResult.Length > _opts.MaxValueBytes)
+                {
+                    var tf =
+                        new ToolFailureException(
+                            "ValueTooLarge",
+                            $"Result size ({safeResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                    slots[idx] = slot with
+                    {
+                        Failure = tf,
+                        LogEntryToWrite = new LogEntry
+                        {
+                            Kind = "call_failed",
+                            Seq = slot.Seq,
+                            Tool = slot.ToolPath,
+                            ArgsJson = slot.ArgsJson,
+                            ErrorType = tf.Kind,
+                            ErrorMessage = tf.Detail,
+                            Rule = slot.Rule,
+                        },
+                    };
+                    return;
+                }
+
+                slots[idx] = slot with
+                {
+                    Result = safeResult,
+                    LogEntryToWrite = new LogEntry
+                    {
+                        Kind = "call",
+                        Seq = slot.Seq,
+                        Tool = slot.ToolPath,
+                        ArgsJson = slot.ArgsJson,
+                        ResultJson = safeResult,
+                        Rule = slot.Rule,
+                    },
+                };
+            }
+            catch (ToolFailureException tf)
+            {
+                var slot = slots[idx];
+                slots[idx] = slot with
+                {
+                    Failure = tf,
+                    LogEntryToWrite = new LogEntry
+                    {
+                        Kind = "call_failed",
+                        Seq = slot.Seq,
+                        Tool = slot.ToolPath,
+                        ArgsJson = slot.ArgsJson,
+                        ErrorType = tf.Kind,
+                        ErrorMessage = tf.Detail,
+                        Rule = slot.Rule,
+                    },
+                };
+            }
+            finally
+            {
+                gate.Release();
             }
         }
 
