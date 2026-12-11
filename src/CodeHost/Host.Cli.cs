@@ -29,11 +29,16 @@ internal sealed partial class Host
         {
             var a = args[i];
             string? inline = null;
-            if (a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 2 and var eq) { inline = a[(eq + 1)..]; a = a[..eq]; }
+            if (a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 2 and var eq)
+            {
+                inline = a[(eq + 1)..];
+                a = a[..eq];
+            }
             string Value()
             {
                 if (inline is not null) return inline;
-                if (i + 1 >= args.Length) throw new HostError("UsageError", $"argument {a}: expected one argument", null, 2);
+                if (i + 1 >= args.Length)
+                    throw new HostError("UsageError", $"argument {a}: expected one argument", null, 2);
                 return args[++i];
             }
             switch (a)
@@ -61,7 +66,8 @@ internal sealed partial class Host
                 case "--limit": o.Limit = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "-": positional.Add(a); break;
                 default:
-                    if (a.StartsWith('-')) return null; // --interactive, --detach, --check, --reuse, --daemon, --help, ...
+                    // --interactive, --detach, --check, --reuse, --daemon, --help, ...
+                    if (a.StartsWith('-')) return null;
                     positional.Add(a);
                     break;
             }
@@ -71,9 +77,25 @@ internal sealed partial class Host
         var rest = positional.Skip(1).ToList();
         var allowed = o.Command switch
         {
-            "run" => new[] { "--json", "--config", "--home", "--agent", "-f", "--file", "--session", "--arg", "--arg-text", "--arg-json", "--args-json", "--args-file", "--select" },
+            "run" => new[]
+            {
+                "--json",
+                "--config",
+                "--home",
+                "--agent",
+                "-f",
+                "--file",
+                "--session",
+                "--arg",
+                "--arg-text",
+                "--arg-json",
+                "--args-json",
+                "--args-file",
+                "--select"
+            },
             "get" => ["--json", "--config", "--home", "--agent", "--full", "--select"],
-            "approve" => ["--json", "--config", "--home", "--agent", "--by", "--stale", "--same-tool", "--all-remaining"],
+            "approve" => [
+                "--json", "--config", "--home", "--agent", "--by", "--stale", "--same-tool", "--all-remaining"],
             "reject" => ["--json", "--config", "--home", "--agent", "--by", "--reason"],
             "cancel" => ["--json", "--config", "--home", "--agent", "--by"],
             "wait" => ["--json", "--config", "--home", "--agent", "--timeout", "--until-done", "--every", "--select"],
@@ -82,7 +104,8 @@ internal sealed partial class Host
             _ => null,
         };
         if (allowed is null) return null;
-        foreach (var a in args.Where(x => x.StartsWith('-') && x != "-").Select(x => x.Contains('=') && x.StartsWith("--", StringComparison.Ordinal) ? x[..x.IndexOf('=')] : x))
+        foreach (var a in args.Where(x => x.StartsWith('-') && x != "-")
+            .Select(x => x.Contains('=') && x.StartsWith("--", StringComparison.Ordinal) ? x[..x.IndexOf('=')] : x))
             if (!allowed.Contains(a)) return null;
         if (o.Command == "run") { if (rest.Count > 1) return null; o.Code = rest.FirstOrDefault(); }
         else if (o.Command == "executions") { if (rest.Count != 0) return null; }
@@ -105,9 +128,11 @@ internal sealed partial class Host
             id = ResolveId(home, o.Id!);
             if (id is null) return null; // the Python host says what is wrong
             // show reads any record; the others act through the runtime's log, which only this host's executions have.
-            if (o.Command != "show" && !File.Exists(Path.Combine(home, "host", "executions", id + ".jsonl"))) return null;
+            if (o.Command != "show" && !File.Exists(Path.Combine(home, "host", "executions", id + ".jsonl")))
+                return null;
         }
-        // A listed execution that says "running" may have lost its process; the Python host settles that (runtime.py _settled).
+        // A listed execution that says "running" may have lost its process; the Python host settles that (runtime.py
+        // _settled).
         if (o.Command == "executions" && Listed(home, o.Limit).Any(r => r.Status == "running")) return null;
         JsonObject config;
         try { config = PyJson.Parse(File.ReadAllText(configPath)) as JsonObject ?? new JsonObject(); }
@@ -118,7 +143,8 @@ internal sealed partial class Host
         // A pass starts its sandbox first, while the host is built: the guest's start-up is most of a short run.
         var sandbox = exe.Length > 0 ? Sandbox.Start(exe, codemode, config) : null;
         try { host = new Host(home, codemode, exe, config); }
-        catch (Exception e) when (e is UnsupportedConfig or HostError) // the Python host runs it (a policy it refuses: it says why)
+        // the Python host runs it (a policy it refuses: it says why)
+        catch (Exception e) when (e is UnsupportedConfig or HostError)
         {
             if (sandbox is not null) Stop(sandbox);
             return null;

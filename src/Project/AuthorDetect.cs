@@ -12,7 +12,8 @@ static class AuthorDetect
     internal static string? FromUserName(string? userName)
     {
         var name = userName?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl) || SharedNames.Contains(name)) return null;
+        if (string.IsNullOrEmpty(name) || name.Length > 100 || name.Any(char.IsControl) || SharedNames.Contains(name))
+            return null;
         return name;
     }
 }

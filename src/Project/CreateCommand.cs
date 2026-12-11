@@ -7,17 +7,17 @@ using OmlCli.Shared.Terminal;
 namespace OmlCli.Project;
 
 // `oml create <project | path> [--dir <parent>] [--in <folder|file.oap|file.oml>]... [--author "<name>"]
-// [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]`; `oml create --ask` asks a person for each
-// of these (Ask). A path (C:\work\orders) is the parent folder and the name; missing
+// [--hooks claude|copilot|codex|gemini|all] [--no-skill] [--no-library] [--no-doctor]`; `oml create --ask` asks a
+// person for each of these (Ask). A path (C:\work\orders) is the parent folder and the name; missing
 // folders are created. a project that is ready to work in, from one command. The output's `ready` list has one row per
 // step (done, skipped or failed, with the command that repeats it): folders, memory (as oml memory init), the project
 // profile (.oml/oml-config.json, see ProjectConfig), the skill, the OutSystems docs for oml doc --search
 // --library (downloaded once per machine; skipped when they are there), the modules and the map, and a setup check
-// (oml doctor). The starting point of a project. A new folder with a place for every kind of work (modules, staged copies, change files, browser scripts, mocks,
-// scenarios), the project memory, the agent's instructions (the skill, AGENTS.md, CLAUDE.md), a
-// .gitignore and a PROJECT.md with the next steps. With --in it copies the project's modules in and builds the
-// application map under the project's name, so `oml map ...` works there at once. Nothing outside the new folder changes,
-// except the map store (%LOCALAPPDATA%\oml-cli\maps\<project>).
+// (oml doctor). The starting point of a project. A new folder with a place for every kind of work (modules, staged
+// copies, change files, browser scripts, mocks, scenarios), the project memory, the agent's instructions (the skill,
+// AGENTS.md, CLAUDE.md), a .gitignore and a PROJECT.md with the next steps. With --in it copies the project's modules
+// in and builds the application map under the project's name, so `oml map ...` works there at once. Nothing outside the
+// new folder changes, except the map store (%LOCALAPPDATA%\oml-cli\maps\<project>).
 static class CreateCommand
 {
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
@@ -32,7 +32,8 @@ static class CreateCommand
     public static int Run(string[] args)
     {
         // No name: a person is asked for one and for the rest; options typed after oml create still apply.
-        if ((args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal) && args[0] is not ("--help" or "-h")) && Person())
+        if ((args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal)
+            && args[0] is not ("--help" or "-h")) && Person())
         {
             if (Ask() is not { } asked) return Fail("Nothing was created.");
             args = [.. asked, .. args];
@@ -40,11 +41,19 @@ static class CreateCommand
         if (args.Length == 0 || args[0] is "--help" or "-h")
         {
             Console.WriteLine(CliUsage.For("create"));
-            if (args.Length == 0) Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value.");
+            if (args.Length == 0)
+                Console.WriteLine(
+                    "The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value.");
             return args.Length == 0 ? 2 : 0;
         }
         // Options but no name (oml create --in X): the name is missing, not "--in".
-        if (args[0].StartsWith("--", StringComparison.Ordinal)) { Console.WriteLine(CliUsage.For("create")); Console.WriteLine("The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value."); return 2; }
+        if (args[0].StartsWith("--", StringComparison.Ordinal))
+        {
+            Console.WriteLine(CliUsage.For("create"));
+            Console.WriteLine(
+                "The project name comes first: oml create <name> [options], or oml create --ask to be asked for each value.");
+            return 2;
+        }
         if (ParseOptions(args, out var o) is { } invalid) return invalid;
         var p = new Progress();
 
@@ -78,7 +87,8 @@ static class CreateCommand
         public readonly List<string> Created = [];
         public readonly List<string> Notes = [];
         public readonly List<object> Ready = [];
-        public void Step(string step, string status, string? detail = null, string? fix = null) => Ready.Add(new { step, status, detail, fix });
+        public void Step(string step, string status, string? detail = null, string? fix = null) =>
+            Ready.Add(new { step, status, detail, fix });
     }
 
     // The name, the options and the new folder; an exit code when something is wrong.
@@ -108,7 +118,10 @@ static class CreateCommand
                 case "--no-hooks": break; // hooks are opt-in now: oml hooks install
                 case "--no-library": o.Library = false; break;
                 case "--no-doctor": o.Doctor = false; break;
-                default: return Fail($"Unknown or incomplete option {args[i]}.{CliUsage.DidYouMean("create", args[i])}", "Usage: " + CliUsage.For("create").Trim());
+                default:
+                    return Fail(
+                        $"Unknown or incomplete option {args[i]}.{CliUsage.DidYouMean("create", args[i])}",
+                        "Usage: " + CliUsage.For("create").Trim());
             }
         }
         // The name oml writes as creator and last modifier in this project (`author` in .oml/oml-config.json).
@@ -121,11 +134,14 @@ static class CreateCommand
         if (o.Hooks is not null && o.Hooks is not ("claude" or "copilot" or "codex" or "gemini" or "all" or "none"))
             return Fail($"--hooks {o.Hooks}: use claude, copilot, codex, gemini, all or none.");
         foreach (var input in o.Inputs)
-            if (!Directory.Exists(input) && !(File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml"))
+            if (!Directory.Exists(input)
+                && !(File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml"))
                 return Fail($"--in {input}: not a folder, .oap or .oml file.");
         o.Root = Path.GetFullPath(Path.Combine(o.Parent ?? Environment.CurrentDirectory, name));
         if (File.Exists(o.Root) || Directory.Exists(o.Root) && Directory.EnumerateFileSystemEntries(o.Root).Any())
-            return Fail($"{o.Root} exists and is not empty.", "Choose another name or --dir; oml create never writes into a folder that has files.");
+            return Fail(
+                $"{o.Root} exists and is not empty.",
+                "Choose another name or --dir; oml create never writes into a folder that has files.");
         return null;
     }
 
@@ -135,11 +151,13 @@ static class CreateCommand
         Directory.CreateDirectory(root);
         foreach (var f in Folders) { Directory.CreateDirectory(Path.Combine(root, f)); p.Created.Add(f + "/"); }
 
-        // Memory: the store of this project (the folder holds no module yet, so the wrong-folder check of init does not apply).
+        // Memory: the store of this project (the folder holds no module yet, so the wrong-folder check of init does not
+        // apply).
         MemStore.Create(root);
         p.Created.Add(".oml/memory/memory.wal");
         Directory.CreateDirectory(Path.Combine(root, ".oml"));
-        File.WriteAllText(Path.Combine(root, ".oml", "map.json"), new JsonObject { ["project"] = o.Name }.ToJsonString() + "\n");
+        File.WriteAllText(
+            Path.Combine(root, ".oml", "map.json"), new JsonObject { ["project"] = o.Name }.ToJsonString() + "\n");
         p.Created.Add(".oml/map.json");
         p.Step("folders", "done");
         p.Step("memory", "done", "oml memory recall and add work here");
@@ -149,8 +167,8 @@ static class CreateCommand
     {
         var root = o.Root;
         // The project profile with every default, for the person to edit (oml config set, or the file).
-        // Every setting with its value and a comment. Values of the old per-user config (oml 2.4 to 2.7) that are not defaults
-        // are copied once; the author is --author, else what the old file had, else the detected name.
+        // Every setting with its value and a comment. Values of the old per-user config (oml 2.4 to 2.7) that are not
+        // defaults are copied once; the author is --author, else what the old file had, else the detected name.
         var profile = new ProjectConfig.Values();
         var oldGlobal = ProjectConfig.CopyOldGlobal(profile);
         if (o.Author is { Length: > 0 }) profile.Put("author", o.Author);
@@ -163,10 +181,15 @@ static class CreateCommand
         // The app's test accounts per role, for the person to fill in; agents never read it, and it stays out of git.
         File.WriteAllText(Path.Combine(root, ".oml", Qa.TestAccounts.FileName), Qa.TestAccounts.Template());
         p.Created.Add(".oml/" + Qa.TestAccounts.FileName);
-        p.Step("config", "done", (o.Author is { Length: > 0 } ? $"author {o.Author}, the rest " : "") + "defaults; oml config show explains every setting");
+        p.Step(
+            "config",
+            "done",
+            (o.Author is { Length: > 0 } ? $"author {o.Author}, the rest " : "")
+                + "defaults; oml config show explains every setting");
     }
 
-    // The agent's instructions: a copy of the skill that came with this oml, AGENTS.md for any agent, CLAUDE.md for Claude Code.
+    // The agent's instructions: a copy of the skill that came with this oml, AGENTS.md for any agent, CLAUDE.md for
+    // Claude Code.
     static void CopySkill(Options o, Progress p)
     {
         var root = o.Root;
@@ -182,8 +205,13 @@ static class CreateCommand
         }
         else
         {
-            p.Notes.Add("The skill folder was not found next to oml, so no skill/, AGENTS.md or CLAUDE.md was written. Copy skill/ from the oml release.");
-            p.Step("skill", "failed", "skill/ was not found next to oml", "copy skill/ from the oml release, then: oml project refresh --dir " + root);
+            p.Notes.Add(
+                "The skill folder was not found next to oml, so no skill/, AGENTS.md or CLAUDE.md was written. Copy skill/ from the oml release.");
+            p.Step(
+                "skill",
+                "failed",
+                "skill/ was not found next to oml",
+                "copy skill/ from the oml release, then: oml project refresh --dir " + root);
         }
     }
 
@@ -191,15 +219,21 @@ static class CreateCommand
     static void FetchLibrary(Options o, Progress p)
     {
         if (!o.Library) p.Step("library", "skipped", "--no-library", "oml doc library fetch");
-        else if (Library.Folders().Count == Library.Sources.Length) p.Step("library", "done", "already on this machine: " + Library.Root);
+        else if (Library.Folders().Count == Library.Sources.Length)
+            p.Step("library", "done", "already on this machine: " + Library.Root);
         else
         {
             var (code, output) = Captured(() => Library.Run(["fetch"]));
             if (code == 0) p.Step("library", "done", "downloaded to " + Library.Root);
             else
             {
-                p.Step("library", "failed", output?["error"]?.ToString() ?? "the download did not finish (no network, or a proxy)", "oml doc library fetch");
-                p.Notes.Add("The OutSystems docs were not downloaded; platform questions (oml doc --search ... --library) need them. Run: oml doc library fetch");
+                p.Step(
+                    "library",
+                    "failed",
+                    output?["error"]?.ToString() ?? "the download did not finish (no network, or a proxy)",
+                    "oml doc library fetch");
+                p.Notes.Add(
+                    "The OutSystems docs were not downloaded; platform questions (oml doc --search ... --library) need them. Run: oml doc library fetch");
             }
         }
     }
@@ -210,8 +244,24 @@ static class CreateCommand
             "# oml: staged copies and outputs are rebuilt, never committed",
             "staged/", "*.staged.oml", "browser/out/", "*.blank.oml",
             "# oml: caches and local state (memory.wal itself is kept)",
-            ".oml/memory/search/", ".oml/memory/.lock", ".oml/memory/.wal.lock", ".oml/memory/memory.wal.torn-*", ".oml/memory/memory.idx", ".oml/memory/memory.log.torn-*", ".oml/testdata/", ".oml/evolve/*/", ".oml/codemode/", ".oml/code/", ".oml/test-accounts.local.json",
-            ".oml/work/", ".oml/out/", ".claude/settings.local.json", ".github/hooks/oml.json", ".codex/hooks.json", ".gemini/settings.json", ""));
+            ".oml/memory/search/",
+                ".oml/memory/.lock",
+                ".oml/memory/.wal.lock",
+                ".oml/memory/memory.wal.torn-*",
+                ".oml/memory/memory.idx",
+                ".oml/memory/memory.log.torn-*",
+                ".oml/testdata/",
+                ".oml/evolve/*/",
+                ".oml/codemode/",
+                ".oml/code/",
+                ".oml/test-accounts.local.json",
+            ".oml/work/",
+                ".oml/out/",
+                ".claude/settings.local.json",
+                ".github/hooks/oml.json",
+                ".codex/hooks.json",
+                ".gemini/settings.json",
+                ""));
         p.Created.Add(".gitignore");
     }
 
@@ -219,48 +269,78 @@ static class CreateCommand
     static object? AddModulesAndMap(Options o, Progress p)
     {
         var (root, name, inputs, created, notes) = (o.Root, o.Name, o.Inputs, p.Created, p.Notes);
-        void Step(string step, string status, string? detail = null, string? fix = null) => p.Step(step, status, detail, fix);
+        void Step(string step, string status, string? detail = null, string? fix = null) =>
+            p.Step(step, status, detail, fix);
         object? map = null;
         if (inputs.Count > 0)
         {
             var modules = Path.Combine(root, "modules");
             var copied = 0;
             foreach (var input in inputs)
-                foreach (var file in Directory.Exists(input) ? Directory.EnumerateFiles(input, "*", SearchOption.AllDirectories).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oap" or ".oml") : [input])
+                foreach (var file in Directory.Exists(input)
+                    ? Directory.EnumerateFiles(input, "*", SearchOption.AllDirectories)
+                        .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oap" or ".oml") : [input])
                 {
                     var target = Path.Combine(modules, Path.GetFileName(file));
-                    if (File.Exists(target)) { notes.Add($"Two inputs are named {Path.GetFileName(file)}; kept the first."); continue; }
+                    if (File.Exists(target))
+                    {
+                        notes.Add($"Two inputs are named {Path.GetFileName(file)}; kept the first.");
+                        continue;
+                    }
                     File.Copy(file, target);
                     copied++;
                 }
             created.Add($"modules/ ({copied} file(s))");
             // An .oap holds several modules and no module command reads it: its modules go next to it as .oml files
             // (modules/<package>/), so the agent finds them at once. The map counts each module once.
-            foreach (var package in Directory.EnumerateFiles(modules, "*.oap").Order(StringComparer.OrdinalIgnoreCase).ToList())
+            foreach (var package in Directory.EnumerateFiles(modules, "*.oap").Order(StringComparer.OrdinalIgnoreCase)
+                .ToList())
             {
                 var folder = Path.Combine(modules, Path.GetFileNameWithoutExtension(package));
                 var relative = "modules/" + Path.GetFileName(folder) + "/";
-                if (Directory.Exists(folder)) { notes.Add($"{relative} exists already; {Path.GetFileName(package)} was not extracted."); continue; }
+                if (Directory.Exists(folder))
+                {
+                    notes.Add($"{relative} exists already; {Path.GetFileName(package)} was not extracted.");
+                    continue;
+                }
                 var (code, text) = Program.RunCoreCaptured(["app", "extract", package, folder]);
                 var count = code == 0 && JsonNode.Parse(text)?["extracted"] is JsonArray list ? list.Count : 0;
                 if (code == 0) created.Add($"{relative} ({count} module(s) from {Path.GetFileName(package)})");
-                Step("extract", code == 0 ? "done" : "failed", $"{Path.GetFileName(package)}: {count} module(s) in {relative}",
+                Step(
+                    "extract",
+                    code == 0 ? "done" : "failed",
+                    $"{Path.GetFileName(package)}: {count} module(s) in {relative}",
                     code == 0 ? null : $"oml app extract modules/{Path.GetFileName(package)} {relative.TrimEnd('/')}");
             }
             var previous = Environment.CurrentDirectory;
-            Environment.CurrentDirectory = root; // map build remembers the project in the current folder's .oml/map.json
+            // map build remembers the project in the current folder's .oml/map.json
+            Environment.CurrentDirectory = root;
             try
             {
                 var (code, text) = Program.RunCoreCaptured(["map", "build", name, "--in", modules]);
                 JsonNode? output = null;
-                try { output = JsonNode.Parse(text); } catch (JsonException) { /* not JSON: the text becomes the error below */ }
-                map = output ?? (object)new { error = text.Trim().Length > 0 ? text.Trim() : "map build printed nothing" };
-                if (code != 0) notes.Add($"The map was not built (exit {code}); run in the project folder: oml map build {name} --in modules");
-                Step("map", code == 0 ? "done" : "failed", $"{copied} file(s) in modules/", code == 0 ? null : $"cd {root}; oml map build {name} --in modules");
+                // not JSON: the text becomes the error below
+                try { output = JsonNode.Parse(text); } catch (JsonException) { }
+                map =
+                    output
+                    ?? (object)new { error = text.Trim().Length > 0 ? text.Trim() : "map build printed nothing" };
+                if (code != 0)
+                    notes.Add(
+                        $"The map was not built (exit {code}); run in the project folder: oml map build {name} --in modules");
+                Step(
+                    "map",
+                    code == 0 ? "done" : "failed",
+                    $"{copied} file(s) in modules/",
+                    code == 0 ? null : $"cd {root}; oml map build {name} --in modules");
             }
             finally { Environment.CurrentDirectory = previous; }
         }
-        else Step("map", "skipped", "no --in: modules/ is empty", $"put .oap or .oml files in modules/, then: oml map build {name} --in modules");
+        else
+            Step(
+                "map",
+                "skipped",
+                "no --in: modules/ is empty",
+                $"put .oap or .oml files in modules/, then: oml map build {name} --in modules");
         return map;
     }
 
@@ -269,9 +349,15 @@ static class CreateCommand
     {
         if (o.Hooks is null or "none") return;
         var (code, output) = Captured(() => AgentHooks.Run(["install", "--dir", o.Root, "--agent", o.Hooks]));
-        var files = (output?["agents"] as JsonArray)?.Select(a => Path.GetRelativePath(o.Root, a?["file"]?.ToString() ?? "").Replace('\\', '/')).ToList() ?? [];
+        var files =
+            (output?["agents"] as JsonArray)?.Select(
+                a => Path.GetRelativePath(o.Root, a?["file"]?.ToString() ?? "").Replace('\\', '/')).ToList() ?? [];
         p.Created.AddRange(files);
-        p.Step("hooks", code == 0 ? "done" : "failed", code == 0 ? string.Join(", ", files) : output?["error"]?.ToString(), code == 0 ? null : $"oml hooks install --dir {o.Root} --agent {o.Hooks}");
+        p.Step(
+            "hooks",
+            code == 0 ? "done" : "failed",
+            code == 0 ? string.Join(", ", files) : output?["error"]?.ToString(),
+            code == 0 ? null : $"oml hooks install --dir {o.Root} --agent {o.Hooks}");
     }
 
     // The setup check: what on this machine still stops the work (Service Studio, its MCP server).
@@ -282,7 +368,11 @@ static class CreateCommand
         var open = (report?["checks"] as JsonArray)?.Where(c => c?["status"]?.ToString() is "fail" or "warn")
             .Select(c => $"{c!["name"]}: {c["detail"]}" + (c["fix"] is { } fix ? " Fix: " + fix : "")).ToList();
         if (report is null) p.Step("doctor", "failed", "oml doctor printed no report", "oml doctor");
-        else if (open is { Count: > 0 }) { p.Step("doctor", "attention", $"{open.Count} item(s), see notes", "oml doctor"); p.Notes.AddRange(open); }
+        else if (open is { Count: > 0 })
+        {
+            p.Step("doctor", "attention", $"{open.Count} item(s), see notes", "oml doctor");
+            p.Notes.AddRange(open);
+        }
         else p.Step("doctor", "done", "the setup is complete");
     }
 
@@ -299,18 +389,26 @@ static class CreateCommand
             notes = notes.Count == 0 ? null : notes,
             optional = new[]
             {
-                author is { Length: > 0 } ? null : "oml config set author \"<name>\"   (the name Service Studio shows as creator and last modifier of what oml creates)",
+                author is { Length: > 0 } ? null
+                    : "oml config set author \"<name>\"   (the name Service Studio shows as creator and last modifier of what oml creates)",
                 "oml config set ui.targets desktop   (and the other settings: what agents do, skip and ask; oml config show)",
                 "oml skills add <file.md>   (your team's own rules)",
                 "oml agents install --agent claude|copilot|codex|gemini|qwen|cursor   (optional review agent oml-review; the agent that does the work loads the skills oml-data, oml-logic and oml-ui with oml doc <name>)",
-                hooks is null or "none" ? "oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)" : null,
+                hooks is null or "none"
+                    ? "oml hooks install --agent claude|copilot|codex|gemini   (optional agent hooks: guards, a memory reminder, the profile at session start)" : null,
                 "fill .oml/test-accounts.local.json   (a test account of your app per role: browser scripts log in with {\"login\": \"<role>\"})",
                 "oml browser start --headed   (log in to the app once; later browser runs keep the login)",
                 "oml menu explorer   (right-click entries in Windows Explorer, once per machine)",
             }.OfType<string>().ToArray(),
             next = inputs.Count > 0
                 ? new[] { $"cd {root}", "oml map overview", "Start your agent in this folder and give it a task." }
-                : new[] { $"cd {root}", "Put the project's .oap or .oml files in modules/ (saved with oml pull or oml studio pull).", $"oml map build {name} --in modules", "Start your agent in this folder and give it a task." },
+                : new[]
+                {
+                    $"cd {root}",
+                    "Put the project's .oap or .oml files in modules/ (saved with oml pull or oml studio pull).",
+                    $"oml map build {name} --in modules",
+                    "Start your agent in this folder and give it a task."
+                },
         });
     }
 
@@ -324,11 +422,17 @@ static class CreateCommand
         string C(string text, string color) => TerminalColors.Paint(text, color);
         string? Line(string question, string keep)
         {
-            Console.Write(C("? ", TerminalColors.Cyan) + TerminalColors.BoldText(question) + (keep.Length > 0 ? C($" [{keep}]", TerminalColors.Dim) : "") + " ");
+            Console.Write(
+                C("? ", TerminalColors.Cyan) + TerminalColors.BoldText(
+                    question) + (keep.Length > 0 ? C($" [{keep}]", TerminalColors.Dim) : "") + " ");
             var line = Console.ReadLine();
             return line is null ? null : line.Trim().Length == 0 ? keep : line.Trim().Trim('"');
         }
-        Console.WriteLine(C("oml create", TerminalColors.Bold + TerminalColors.Cyan) + ": a new project folder for your modules and your agent. Enter keeps the value in [brackets]; Ctrl+C stops.");
+        Console.WriteLine(
+            C(
+                "oml create",
+                TerminalColors.Bold + TerminalColors.Cyan)
+                    + ": a new project folder for your modules and your agent. Enter keeps the value in [brackets]; Ctrl+C stops.");
         string? name;
         while (true)
         {
@@ -345,20 +449,35 @@ static class CreateCommand
         {
             input = Line("Modules to copy in: a folder, .oap or .oml (Enter: none yet)", "");
             if (input is null) return null;
-            if (input.Length == 0 || Directory.Exists(input) || File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml") break;
+            if (input.Length == 0 || Directory.Exists(input) || File.Exists(input)
+                && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml") break;
             Console.WriteLine(C("  Not a folder, .oap or .oml file.", TerminalColors.Yellow));
         }
         // The default is found without asking: the Windows user name (AuthorDetect).
         var detected = AuthorDetect.Detect() ?? "";
-        var author = Line("Your name, shown in Service Studio as creator of what oml makes (Enter keeps it" + (detected.Length > 0 ? "" : ": later") + ")", detected);
+        var author =
+            Line(
+                "Your name, shown in Service Studio as creator of what oml makes (Enter keeps it"
+                    + (detected.Length > 0 ? "" : ": later") + ")",
+                detected);
         if (author is null) return null;
-        Console.WriteLine("  Agents: 1 Claude Code   2 GitHub Copilot (VS Code, app, CLI)   3 Codex   4 Gemini CLI   5 Cursor   6 all of them   0 none");
+        Console.WriteLine(
+            "  Agents: 1 Claude Code   2 GitHub Copilot (VS Code, app, CLI)   3 Codex   4 Gemini CLI   5 Cursor   6 all of them   0 none");
         string? hooks;
         while (true)
         {
             var pick = Line("Which agent do you use? oml adds its safety hooks for it", "0");
             if (pick is null) return null;
-            hooks = pick switch { "1" or "5" => "claude", "2" => "copilot", "3" => "codex", "4" => "gemini", "6" => "all", "0" => "none", _ => null };
+            hooks = pick switch
+            {
+                "1" or "5" => "claude",
+                "2" => "copilot",
+                "3" => "codex",
+                "4" => "gemini",
+                "6" => "all",
+                "0" => "none",
+                _ => null
+            };
             if (hooks is not null) break;
             Console.WriteLine(C("  Type a number from 0 to 6.", TerminalColors.Yellow));
         }
@@ -367,7 +486,8 @@ static class CreateCommand
         if (author.Length > 0) args.AddRange(["--author", author]);
         if (hooks != "none") args.AddRange(["--hooks", hooks]);
         string Quote(string a) => a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a;
-        Console.WriteLine(C("  The same as: ", TerminalColors.Dim) + "oml create " + string.Join(" ", args.Select(Quote)));
+        Console.WriteLine(
+            C("  The same as: ", TerminalColors.Dim) + "oml create " + string.Join(" ", args.Select(Quote)));
         var go = Line($"Create {Path.Combine(Path.GetFullPath(parent), name!)}? (y/n)", "y");
         return go is "y" or "Y" or "yes" ? args.ToArray() : null;
     }
@@ -382,10 +502,12 @@ static class CreateCommand
     {
         var skill = Path.Combine(folder, "skill");
         if (!File.Exists(Path.Combine(skill, "SKILL.md")) || SkillFolder() is not { } source
-            || string.Equals(Path.GetFullPath(skill), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)) return null;
+            || string.Equals(Path.GetFullPath(skill), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
+            return null;
         var stamp = Path.Combine(skill, VersionFile);
         var version = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
-        return version is not null && Version.TryParse(version, out var v) && Version.TryParse(OmlVersion, out var now) && v >= now ? null : (skill, version);
+        return version is not null && Version.TryParse(version, out var v) && Version.TryParse(OmlVersion, out var now)
+            && v >= now ? null : (skill, version);
     }
 
     // The skill next to this oml: <release>/skill beside bin/, or the repository's skill/ for a build from source.
@@ -394,7 +516,8 @@ static class CreateCommand
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
             var candidate = Path.Combine(dir.FullName, "skill");
-            if (File.Exists(Path.Combine(candidate, "SKILL.md")) && File.Exists(Path.Combine(candidate, "AGENTS.md"))) return candidate;
+            if (File.Exists(Path.Combine(candidate, "SKILL.md")) && File.Exists(Path.Combine(candidate, "AGENTS.md")))
+                return candidate;
         }
         return null;
     }
@@ -420,7 +543,8 @@ static class CreateCommand
         try { code = run(); }
         finally { Console.SetOut(previous); TerminalOutput.InRun = previousRun; }
         JsonNode? json = null;
-        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { /* the command printed text, not JSON: json stays null */ }
+        // the command printed text, not JSON: json stays null
+        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { }
         return (code, json);
     }
 

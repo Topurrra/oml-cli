@@ -5,8 +5,8 @@ using System.Text.RegularExpressions;
 namespace OmlCli.CodeHost;
 
 // The part of argparse these commands use: --name value, --name=value, flags and positionals, exact option names only.
-// Anything else (an abbreviation, -h, --, an option without its value, a value that starts with a dash) is null, and the
-// Python host's argparse says what is wrong.
+// Anything else (an abbreviation, -h, --, an option without its value, a value that starts with a dash) is null, and
+// the Python host's argparse says what is wrong.
 internal sealed class ProjectArgs
 {
     public List<string> Positional { get; } = [];
@@ -35,8 +35,11 @@ internal sealed class ProjectArgs
                 {
                     if (i + 1 >= rest.Count) return null;
                     inline = rest[++i];
-                    // A value that starts with a dash is another option to argparse, except a negative number where the option is a number.
-                    if (inline.StartsWith('-') && inline.Length > 1 && !(numeric?.Contains(name) == true && Regex.IsMatch(inline, @"^-[0-9]+$|^-[0-9]*\.[0-9]+$"))) return null;
+                    // A value that starts with a dash is another option to argparse, except a negative number where the
+                    // option is a number.
+                    if (inline.StartsWith('-') && inline.Length > 1
+                        && !(numeric?.Contains(name) == true && Regex.IsMatch(inline, @"^-[0-9]+$|^-[0-9]*\.[0-9]+$")))
+                        return null;
                 }
                 a.Values[name] = inline;
             }
@@ -63,7 +66,8 @@ internal sealed class ProjectArgs
     public static string Fixed1(double x)
     {
         var quarters = x * 4;
-        if (quarters == Math.Floor(quarters) && ((long)quarters & 1) == 1) return (Math.Round(x * 10, MidpointRounding.ToEven) / 10).ToString("F1", CultureInfo.InvariantCulture);
+        if (quarters == Math.Floor(quarters) && ((long)quarters & 1) == 1)
+            return (Math.Round(x * 10, MidpointRounding.ToEven) / 10).ToString("F1", CultureInfo.InvariantCulture);
         return x.ToString("F1", CultureInfo.InvariantCulture);
     }
 }

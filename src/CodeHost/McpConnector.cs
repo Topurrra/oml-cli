@@ -17,26 +17,35 @@ namespace OmlCli.CodeHost;
 // when marked isError). OmlCodeMode's McpStdioConnector has tool schemas (ListToolInfos), a lazy start (Create),
 // notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. What the library's
 // lacks: a reply nested deeper than 64 levels (JsonDocument's default) is dropped as stray output, so the call hangs
-// until its time limit (this connector parses with PyJson.Deep); inherit_env with glob patterns, "!" exclusions and true
-// (the connector takes exact names); the secrets of env and inherited variables masked as "[redacted]" in results and
-// failures; the result unwrapping above; startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not set"
-// error; the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would re-do
-// all of it around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
+// until its time limit (this connector parses with PyJson.Deep); inherit_env with glob patterns, "!" exclusions and
+// true (the connector takes exact names); the secrets of env and inherited variables masked as "[redacted]" in results
+// and failures; the result unwrapping above; startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not
+// set" error; the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would
+// re-do all of it around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
 //
 // A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
-// same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when it
-// cancels a call this side tells the server (notifications/cancelled), as Python does.
+// same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when
+// it cancels a call this side tells the server (notifications/cancelled), as Python does.
 internal sealed class McpConnector : IConnector, IDisposable
 {
     public const string Redacted = "[redacted]";
 
-    static readonly string[] BaseEnv = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
+    static readonly string[] BaseEnv =
+        ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TERM", "TMPDIR",
         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
         "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC",
-        "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432",
+        "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "PROGRAMW6432",
+            "COMMONPROGRAMFILES",
+            "COMMONPROGRAMFILES(X86)",
+            "COMMONPROGRAMW6432",
         "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "TEMP", "TMP", "USERNAME",
         "OS", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"];
-    static readonly Regex SecretName = new("TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex SecretName =
+        new(
+            "TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|COOKIE|BEARER|API[_-]?KEY|PRIVATE[_-]?KEY|ACCESS[_-]?KEY",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     static readonly Regex Reference = new(@"\$\{([A-Za-z_][A-Za-z0-9_]*)\}");
 
     readonly JsonObject _spec;
@@ -69,7 +78,14 @@ internal sealed class McpConnector : IConnector, IDisposable
     public IReadOnlyList<string> Secrets => _secrets;
 
     public IReadOnlyList<ToolDescriptor> ListTools() =>
-        Tools.Select(t => new ToolDescriptor(Namespace, PyJson.Str(t["name"]) ?? "", PyJson.Str(t["description"]) ?? "", Namespace + "." + PyJson.Str(t["name"]) + "(...)", "ask")).ToList();
+        Tools.Select(
+            t =>
+                new ToolDescriptor(
+                    Namespace,
+                    PyJson.Str(t["name"]) ?? "",
+                    PyJson.Str(t["description"]) ?? "",
+                    Namespace + "." + PyJson.Str(t["name"]) + "(...)",
+                    "ask")).ToList();
 
     // Starts the server (once) and lists its tools. Returns null, or why the server is not available.
     public async Task<string?> EnsureStartedAsync(CancellationToken ct = default)
@@ -79,7 +95,8 @@ internal sealed class McpConnector : IConnector, IDisposable
         finally { _startLock.Release(); }
         try { await _started.WaitAsync(ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception e) { _startError ??= e.Message; } // whatever stopped the start is the reason the server is unavailable
+        // whatever stopped the start is the reason the server is unavailable
+        catch (Exception e) { _startError ??= e.Message; }
         return _startError;
     }
 
@@ -115,8 +132,17 @@ internal sealed class McpConnector : IConnector, IDisposable
             var key = (string)e.Key;
             var upper = key.ToUpperInvariant();
             var wanted = inherit is JsonValue all && all.TryGetValue<bool>(out var everything) && everything
-                || inherit is JsonArray list && list.Any(x => PyJson.Str(x) is { } g && !g.StartsWith('!') && OmlPolicy.Glob(upper, g.ToUpperInvariant()));
-            var leftOut = inherit is JsonArray l2 && l2.Any(x => PyJson.Str(x) is { } g && g.StartsWith('!') && OmlPolicy.Glob(upper, g[1..].ToUpperInvariant()));
+                || inherit is JsonArray list
+                    && list.Any(
+                        x =>
+                            PyJson.Str(x) is { } g && !g.StartsWith('!')
+                            && OmlPolicy.Glob(upper, g.ToUpperInvariant()));
+            var leftOut =
+                inherit is JsonArray l2
+                && l2.Any(
+                    x =>
+                        PyJson.Str(x) is { } g && g.StartsWith('!')
+                        && OmlPolicy.Glob(upper, g[1..].ToUpperInvariant()));
             if (leftOut) continue;
             if (BaseEnv.Contains(upper)) start.Environment[key] = (string?)e.Value;
             else if (wanted)
@@ -133,10 +159,12 @@ internal sealed class McpConnector : IConnector, IDisposable
                 var value = Expand(text, $"connectors.{Namespace}.env.{key}");
                 start.Environment[key] = value;
                 var refs = Reference.Matches(text).Select(m => m.Groups[1].Value).ToList();
-                if (listed.Contains(key) || (refs.Count > 0 && (SecretName.IsMatch(key) || refs.Any(r => SecretName.IsMatch(r)))))
+                if (listed.Contains(key)
+                    || (refs.Count > 0 && (SecretName.IsMatch(key) || refs.Any(r => SecretName.IsMatch(r)))))
                 {
                     _secrets.Add(value);
-                    _secrets.AddRange(value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 12));
+                    _secrets.AddRange(
+                        value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 12));
                 }
             }
         _secrets = _secrets.Where(s => s.Length >= 6).Distinct().ToList();
@@ -150,7 +178,8 @@ internal sealed class McpConnector : IConnector, IDisposable
         try { _process = Process.Start(start) ?? throw new InvalidOperationException("the server did not start"); }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            throw new InvalidOperationException($"could not start the {Namespace} server ({string.Join(" ", parts)}): {e.Message}");
+            throw new InvalidOperationException(
+                $"could not start the {Namespace} server ({string.Join(" ", parts)}): {e.Message}");
         }
         var process = _process;
         _ = Task.Run(() =>
@@ -160,9 +189,14 @@ internal sealed class McpConnector : IConnector, IDisposable
             try
             {
                 while ((read = process.StandardError.Read(buffer, 0, buffer.Length)) > 0)
-                    lock (_stderr) { _stderr.Append(buffer, 0, read); if (_stderr.Length > 16000) _stderr.Remove(0, _stderr.Length - 8000); }
+                    lock (_stderr)
+                    {
+                        _stderr.Append(buffer, 0, read);
+                        if (_stderr.Length > 16000) _stderr.Remove(0, _stderr.Length - 8000);
+                    }
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the stderr only feeds a failure note */ }
+            // the stderr only feeds a failure note
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
         var reader = new Thread(() => ReadLoop(process)) { IsBackground = true, Name = "mcp " + Namespace };
         reader.Start();
@@ -173,7 +207,11 @@ internal sealed class McpConnector : IConnector, IDisposable
             {
                 ["protocolVersion"] = "2025-06-18",
                 ["capabilities"] = new JsonObject(),
-                ["clientInfo"] = new JsonObject { ["name"] = "oml-code", ["version"] = typeof(McpConnector).Assembly.GetName().Version?.ToString(3) },
+                ["clientInfo"] = new JsonObject
+                {
+                    ["name"] = "oml-code",
+                    ["version"] = typeof(McpConnector).Assembly.GetName().Version?.ToString(3)
+                },
             }, timeout.Token);
             Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" });
             var tools = new List<JsonObject>();
@@ -190,7 +228,9 @@ internal sealed class McpConnector : IConnector, IDisposable
         }
         catch (OperationCanceledException)
         {
-            throw new InvalidOperationException(FormattableString.Invariant($"the {Namespace} server did not answer within {_startupS:0.#}s{StderrNote()}"));
+            throw new InvalidOperationException(
+                FormattableString.Invariant(
+                    $"the {Namespace} server did not answer within {_startupS:0.#}s{StderrNote()}"));
         }
     }
 
@@ -207,10 +247,15 @@ internal sealed class McpConnector : IConnector, IDisposable
     static string Which(string exe)
     {
         if (Path.IsPathRooted(exe) || exe.Contains('/') || exe.Contains('\\')) return exe;
-        var exts = OperatingSystem.IsWindows() ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries) : [""];
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        var exts =
+            OperatingSystem.IsWindows()
+            ? (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+                .Split(';', StringSplitOptions.RemoveEmptyEntries) : [""];
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "")
+            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
         {
-            if (OperatingSystem.IsWindows() && Path.HasExtension(exe) && File.Exists(Path.Combine(dir, exe))) return Path.Combine(dir, exe);
+            if (OperatingSystem.IsWindows() && Path.HasExtension(exe) && File.Exists(Path.Combine(dir, exe)))
+                return Path.Combine(dir, exe);
             foreach (var ext in exts)
                 if (File.Exists(Path.Combine(dir, exe + ext))) return Path.Combine(dir, exe + ext);
         }
@@ -229,18 +274,33 @@ internal sealed class McpConnector : IConnector, IDisposable
                 catch (JsonException) { continue; }
                 if (message is null) continue;
                 var hasMethod = message["method"] is not null;
-                if (!hasMethod && PyJson.IsInteger(message["id"], out var id) && _waiting.TryRemove(id, out var waiter)) { waiter.TrySetResult(message); continue; }
+                if (!hasMethod && PyJson.IsInteger(message["id"], out var id) && _waiting.TryRemove(id, out var waiter))
+                {
+                    waiter.TrySetResult(message);
+                    continue;
+                }
                 if (hasMethod && message["id"] is { } requestId)
                 {
                     // A request of the server's own (ping, roots/list): ping is answered, the rest are not supported.
                     var method = PyJson.Str(message["method"]);
                     Send(method == "ping"
-                        ? new JsonObject { ["jsonrpc"] = "2.0", ["id"] = requestId.DeepClone(), ["result"] = new JsonObject() }
-                        : new JsonObject { ["jsonrpc"] = "2.0", ["id"] = requestId.DeepClone(), ["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Method not found" } });
+                        ? new JsonObject
+                        {
+                            ["jsonrpc"] = "2.0",
+                            ["id"] = requestId.DeepClone(),
+                            ["result"] = new JsonObject()
+                        }
+                        : new JsonObject
+                        {
+                            ["jsonrpc"] = "2.0",
+                            ["id"] = requestId.DeepClone(),
+                            ["error"] = new JsonObject { ["code"] = -32601, ["message"] = "Method not found" }
+                        });
                 }
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { /* the server closed its output: the waiters are failed below */ }
+        // the server closed its output: the waiters are failed below
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
         var gone = new IOException($"the {Namespace} server closed its output{StderrNote()}");
         foreach (var key in _waiting.Keys) if (_waiting.TryRemove(key, out var w)) w.TrySetException(gone);
     }
@@ -256,7 +316,8 @@ internal sealed class McpConnector : IConnector, IDisposable
         }
     }
 
-    async Task<JsonObject> RequestAsync(string method, JsonObject parameters, CancellationToken ct, Action<long>? sent = null)
+    async Task<JsonObject> RequestAsync(
+        string method, JsonObject parameters, CancellationToken ct, Action<long>? sent = null)
     {
         var id = Interlocked.Increment(ref _nextId);
         var waiter = new TaskCompletionSource<JsonObject>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -277,9 +338,15 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
-        var tool = toolName.Split('!')[0]; // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
-        var original = Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
-        if (await EnsureStartedAsync(ct) is { } why) throw Failure("ConnectorUnavailable", $"the {Namespace} server is not available: {why}", "Check the connector's command in the config, or run: oml code doctor.");
+        // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
+        var tool = toolName.Split('!')[0];
+        var original =
+            Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
+        if (await EnsureStartedAsync(ct) is { } why)
+            throw Failure(
+                "ConnectorUnavailable",
+                $"the {Namespace} server is not available: {why}",
+                "Check the connector's command in the config, or run: oml code doctor.");
         await _gate.WaitAsync(ct);
         long sentId = 0;
         try
@@ -287,13 +354,32 @@ internal sealed class McpConnector : IConnector, IDisposable
             JsonObject result;
             try
             {
-                result = await RequestAsync("tools/call", new JsonObject { ["name"] = original, ["arguments"] = PyJson.Parse(argsJson) ?? new JsonObject() }, ct, id => sentId = id);
+                result =
+                    await RequestAsync(
+                        "tools/call",
+                        new JsonObject
+                        {
+                            ["name"] = original,
+                            ["arguments"] = PyJson.Parse(argsJson) ?? new JsonObject()
+                        },
+                        ct,
+                        id => sentId = id);
             }
             catch (OperationCanceledException) when (sentId != 0)
             {
                 // The runtime's per-call limit (or the program's end): the server may stop the work.
-                try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/cancelled", ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" } }); }
-                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { /* the server is gone: nobody to tell */ }
+                try
+                {
+                    Send(
+                        new JsonObject
+                        {
+                            ["jsonrpc"] = "2.0",
+                            ["method"] = "notifications/cancelled",
+                            ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" }
+                        });
+                }
+                // the server is gone: nobody to tell
+                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
                 throw;
             }
             catch (McpError e) { throw Failure("ToolError", Redact(e.Message)); }
@@ -309,22 +395,35 @@ internal sealed class McpConnector : IConnector, IDisposable
     string Unwrap(JsonObject result)
     {
         var content = result["content"] as JsonArray ?? [];
-        var texts = content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) == "text").Select(b => PyJson.Str(b["text"]) ?? "").ToList();
+        var texts =
+            content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) == "text")
+                .Select(b => PyJson.Str(b["text"]) ?? "").ToList();
         if (result["isError"] is JsonValue flag && flag.TryGetValue<bool>(out var isError) && isError)
         {
-            if (texts.Count == 1 && TryJson(texts[0], out var envelope) && envelope is JsonObject e && e.ContainsKey("exit") && e.ContainsKey("output"))
+            if (texts.Count == 1 && TryJson(texts[0], out var envelope) && envelope is JsonObject e
+                && e.ContainsKey("exit") && e.ContainsKey("output"))
                 return Value(e);
-            throw Failure("ToolError", Redact(texts.Count > 0 ? string.Join("\n", texts) : "the tool reported an error"));
+            throw Failure(
+                "ToolError", Redact(texts.Count > 0 ? string.Join("\n", texts) : "the tool reported an error"));
         }
         if (result["structuredContent"] is { } structured) return Value(structured);
-        var others = content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) != "text").Select(b => (JsonNode?)new JsonObject
-        {
-            ["type"] = b["type"]?.DeepClone(),
-            ["mimeType"] = b["mimeType"]?.DeepClone(),
-            ["chars"] = (PyJson.Str(b["data"]) ?? b["data"]?.ToJsonString() ?? "").Length,
-        }).ToArray();
-        if (others.Length > 0) return Value(new JsonObject { ["text"] = new JsonArray(texts.Select(t => (JsonNode?)t).ToArray()), ["other"] = new JsonArray(others) });
-        if (texts.Count == 1) return TryJson(texts[0], out var parsed) ? Value(parsed) : Value(JsonValue.Create(texts[0]));
+        var others =
+            content.OfType<JsonObject>().Where(b => PyJson.Str(b["type"]) != "text")
+                .Select(b => (JsonNode?)new JsonObject
+                {
+                    ["type"] = b["type"]?.DeepClone(),
+                    ["mimeType"] = b["mimeType"]?.DeepClone(),
+                    ["chars"] = (PyJson.Str(b["data"]) ?? b["data"]?.ToJsonString() ?? "").Length,
+                }).ToArray();
+        if (others.Length > 0)
+            return Value(
+                new JsonObject
+                {
+                    ["text"] = new JsonArray(texts.Select(t => (JsonNode?)t).ToArray()),
+                    ["other"] = new JsonArray(others)
+                });
+        if (texts.Count == 1)
+            return TryJson(texts[0], out var parsed) ? Value(parsed) : Value(JsonValue.Create(texts[0]));
         return texts.Count == 0 ? "null" : Value(new JsonArray(texts.Select(t => (JsonNode?)t).ToArray()));
     }
 
@@ -340,7 +439,8 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public string Redact(string text)
     {
-        foreach (var s in _secrets) if (text.Contains(s, StringComparison.Ordinal)) text = text.Replace(s, Redacted, StringComparison.Ordinal);
+        foreach (var s in _secrets) if (text.Contains(s, StringComparison.Ordinal))
+            text = text.Replace(s, Redacted, StringComparison.Ordinal);
         return text;
     }
 
@@ -368,9 +468,15 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public void Dispose()
     {
-        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { /* already closed */ }
+        // already closed
+        try
+        {
+            _process?.StandardInput.Close();
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException) { }
         try { if (_process is { HasExited: false }) { if (!_process.WaitForExit(1500)) _process.Kill(true); } }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { /* already gone, or not ours to kill */ }
+        // already gone, or not ours to kill
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _process?.Dispose();
     }
 }

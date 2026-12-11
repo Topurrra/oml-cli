@@ -1,8 +1,9 @@
 namespace OmlCli.Project;
 
-// The environment variables oml used to read for a setting, each with the key of the project configuration that replaced it
-// (`oml config set <key> <value>`). oml reads none of them any more: a value in the environment is ignored, and `oml config show`
-// and `oml doctor` say so, one line for each variable that is set. This is the one place where the old names are spelled.
+// The environment variables oml used to read for a setting, each with the key of the project configuration that
+// replaced it (`oml config set <key> <value>`). oml reads none of them any more: a value in the environment is ignored,
+// and `oml config show` and `oml doctor` say so, one line for each variable that is set. This is the one place where
+// the old names are spelled.
 static class RemovedVariables
 {
     static readonly (string Variable, string Replacement)[] Table =

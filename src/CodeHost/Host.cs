@@ -25,9 +25,10 @@ namespace OmlCli.CodeHost;
 //     record replays and verifies on either host. The engine's result repr, notes and failed-program variables need a
 //     run context (a compile of the engine's report code on every run, 0.76 ms measured) and differ in detail (the
 //     engine computes every result's repr, adds reprs of variables, and its trailing-block rules are its own); oml's
-//     helper does those as the Python host's runner did. The engine's preload of helper modules (sandbox.preloadHelpers)
-//     is not used: it measured slower for a one-shot command (Executor). The engine's search/describe/describe_many/
-//     catalog/snippet/skills read its own catalog and write no record; oml's are requests to oml's catalog.
+//     helper does those as the Python host's runner did. The engine's preload of helper modules
+//     (sandbox.preloadHelpers) is not used: it measured slower for a one-shot command (Executor). The engine's
+//     search/describe/describe_many/ catalog/snippet/skills read its own catalog and write no record; oml's are
+//     requests to oml's catalog.
 //   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
 //   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
 //   - McpStdioConnector: oml keeps McpConnector (its result shapes, inherit_env and masking match the Python host's).
@@ -53,7 +54,8 @@ namespace OmlCli.CodeHost;
 internal sealed partial class Host : IDisposable
 {
     public const string Version = "OmlCodeMode f52b9a1";
-    const string NoProgramHint = "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
+    const string NoProgramHint =
+        "Write the program to a file with your editor or file tool and pass it with -f FILE. A short one can be the argument; - reads it from stdin.";
     static readonly JsonObject DefaultLimits = new()
     {
         ["timeout_s"] = 60,
@@ -98,10 +100,12 @@ internal sealed partial class Host : IDisposable
                 if (k == "call_timeouts")
                 {
                     foreach (var (p, s) in v as JsonObject ?? throw Unsupported())
-                        _callTimeouts.Add((p, s is JsonValue sv && sv.TryGetValue<double>(out var sec) ? sec : throw Unsupported()));
+                        _callTimeouts.Add(
+                            (p, s is JsonValue sv && sv.TryGetValue<double>(out var sec) ? sec : throw Unsupported()));
                     continue;
                 }
-                if (!DefaultLimits.ContainsKey(k) || v is not JsonValue n || !n.TryGetValue<double>(out _)) throw Unsupported();
+                if (!DefaultLimits.ContainsKey(k) || v is not JsonValue n || !n.TryGetValue<double>(out _))
+                    throw Unsupported();
                 Limits[k] = v.DeepClone();
             }
         Policy = OmlPolicy.From(config["policy"] as JsonObject);
@@ -109,9 +113,13 @@ internal sealed partial class Host : IDisposable
             foreach (var (k, v) in approval)
                 switch (k)
                 {
-                    case "require_terminal" when v is JsonValue b && b.TryGetValue<bool>(out var on): RequireTerminal = on; break;
+                    case "require_terminal" when v is JsonValue b && b.TryGetValue<bool>(out var on):
+                        RequireTerminal = on;
+                        break;
                     case "ttl_s" when v is JsonValue t && t.TryGetValue<double>(out var ttl): ApprovalTtl = ttl; break;
-                    case "standing" when PyJson.Str(v) is "off" or "same-tool" or "all": Standing = PyJson.Str(v)!; break;
+                    case "standing" when PyJson.Str(v) is "off" or "same-tool" or "all":
+                        Standing = PyJson.Str(v)!;
+                        break;
                     default: throw Unsupported();
                 }
         if (config["executor"] is JsonObject executor)
@@ -119,14 +127,17 @@ internal sealed partial class Host : IDisposable
                 switch (k)
                 {
                     case "warm_pool_size": break;
-                    // The engine's sandbox starts with a clean environment and passes nothing through: the Python host runs it.
+                    // The engine's sandbox starts with a clean environment and passes nothing through: the Python host
+                    // runs it.
                     case "env_passthrough" when v is JsonArray { Count: 0 }: break;
                     case "command" when v is null: break;
                     default: throw Unsupported(); // a container or jail command: the Python host runs it
                 }
-        if (config["compact_results"] is JsonValue compact && compact.TryGetValue<bool>(out var c) && c) throw Unsupported();
+        if (config["compact_results"] is JsonValue compact && compact.TryGetValue<bool>(out var c) && c)
+            throw Unsupported();
         foreach (var key in config.Select(p => p.Key))
-            if (key is not ("connectors" or "policy" or "approval" or "limits" or "executor" or "helpers" or "retention" or "work_dir" or "guidance" or "llm" or "agent" or "compact_results"))
+            if (key is not ("connectors" or "policy" or "approval" or "limits" or "executor" or "helpers" or "retention"
+                or "work_dir" or "guidance" or "llm" or "agent" or "compact_results"))
                 throw Unsupported();
         foreach (var (name, spec) in config["connectors"] as JsonObject ?? [])
         {
@@ -151,7 +162,8 @@ internal sealed partial class Host : IDisposable
     {
         foreach (var (pattern, seconds) in _callTimeouts) if (OmlPolicy.Glob(path, pattern)) return seconds;
         var spec = Config["connectors"]?[connector] as JsonObject;
-        return spec?["call_timeout_s"] is JsonValue v && v.TryGetValue<double>(out var s) && s > 0 ? s : Limit("call_timeout_s");
+        return spec?["call_timeout_s"] is JsonValue v && v.TryGetValue<double>(out var s) && s > 0 ? s
+            : Limit("call_timeout_s");
     }
 
     // procutil.stdin_is_terminal: a console handle, not merely a character device (NUL is one).

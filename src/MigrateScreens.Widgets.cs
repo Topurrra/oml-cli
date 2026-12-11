@@ -15,15 +15,24 @@ static partial class ScreenTranslator
             var nodeName = S(n["name"]);
             var leaf = Leaf(action);
             if (block && IsNotify(n)) { ExecuteNotify(n, o, at, nodeName); return; }
-            if (leaf.Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase)) { ExecuteMessage(n, o, at, nodeName); return; }
-            // A Traditional UI library action with an OutSystems UI client action (by the map), called directly or through a local copy of RichWidgets.
-            if ((UiLibraryMap.IsLibrary(action) || !action.Contains('.')) && UiLibraryMap.Action(action.Contains('.') ? action : "RichWidgets." + leaf) is { ReactiveKind: "clientAction", Reactive: { Length: > 0 } ra } row)
+            if (leaf.Equals("Feedback_Message", StringComparison.OrdinalIgnoreCase))
+            {
+                ExecuteMessage(n, o, at, nodeName);
+                return;
+            }
+            // A Traditional UI library action with an OutSystems UI client action (by the map), called directly or
+            // through a local copy of RichWidgets.
+            if ((UiLibraryMap.IsLibrary(action) || !action.Contains('.'))
+                && UiLibraryMap.Action(
+                    action.Contains('.') ? action
+                        : "RichWidgets." + leaf) is { ReactiveKind: "clientAction", Reactive: { Length: > 0 } ra } row)
             {
                 ExecuteLibrary(n, o, at, nodeName, action, leaf, ra, row);
                 return;
             }
             if (leaf.Equals("List_Navigation_ResetStartIndex", StringComparison.OrdinalIgnoreCase)
-                && (n["args"] as JsonObject)?.Select(kv => Regex.Match(S(kv.Value) ?? "", @"^\s*(\w+)\.Id\s*$")).FirstOrDefault(x => x.Success && paging.ContainsKey(x.Groups[1].Value)) is { } rt)
+                && (n["args"] as JsonObject)?.Select(kv => Regex.Match(S(kv.Value) ?? "", @"^\s*(\w+)\.Id\s*$"))
+                    .FirstOrDefault(x => x.Success && paging.ContainsKey(x.Groups[1].Value)) is { } rt)
             {
                 o["kind"] = "assign";
                 if (nodeName is not null) o["name"] = nodeName;
@@ -40,7 +49,8 @@ static partial class ScreenTranslator
             o["kind"] = "triggerEvent";
             if (nodeName is not null) o["name"] = nodeName;
             o["event"] = "Notify";
-            if ((n["args"] as JsonObject)?.FirstOrDefault().Value is { } msg && S(msg) is { Length: > 0 } mt) o["args"] = new JsonObject { ["Message"] = Rw(mt, at) };
+            if ((n["args"] as JsonObject)?.FirstOrDefault().Value is { } msg && S(msg) is { Length: > 0 } mt)
+                o["args"] = new JsonObject { ["Message"] = Rw(mt, at) };
             if (S(n["next"]) is { } tn) o["next"] = tn;
             notifies = true;
         }
@@ -48,18 +58,31 @@ static partial class ScreenTranslator
         void ExecuteMessage(JsonObject n, JsonObject o, string at, string? nodeName)
         {
             var args = n["args"] as JsonObject;
-            string? Arg(string key) => args?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } v ? S(v) : null;
-            var typeArg = Arg("Type") ?? Arg("MessageType");   // the RichWidgets action names its inputs MessageText and MessageType
+            string? Arg(string key) =>
+                args?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } v ? S(v)
+                : null;
+            // the RichWidgets action names its inputs MessageText and MessageType
+            var typeArg = Arg("Type") ?? Arg("MessageType");
             var type = MessageType(typeArg);
             o["kind"] = "message";
             if (nodeName is not null) o["name"] = nodeName;
             o["message"] = Rw(Arg("Message") ?? Arg("MessageText") ?? "\"\"", at);
             o["type"] = type ?? "info";
-            if (type is null && typeArg is { } raw) Todo($"{at} shows a message whose type {raw} is not Info, Success, Warning or Error, so it was built as info; set the type");
+            if (type is null && typeArg is { } raw)
+                Todo(
+                    $"{at} shows a message whose type {raw} is not Info, Success, Warning or Error, so it was built as info; set the type");
             if (S(n["next"]) is { } nx) o["next"] = nx;
         }
 
-        void ExecuteLibrary(JsonObject n, JsonObject o, string at, string? nodeName, string action, string leaf, string ra, UiLibraryMap.Row row)
+        void ExecuteLibrary(
+            JsonObject n,
+            JsonObject o,
+            string at,
+            string? nodeName,
+            string action,
+            string leaf,
+            string ra,
+            UiLibraryMap.Row row)
         {
             o["kind"] = "execute";
             if (nodeName is not null) o["name"] = nodeName;
@@ -74,7 +97,9 @@ static partial class ScreenTranslator
             if (leaf.Equals("Input_FocusFirstInvalid", StringComparison.OrdinalIgnoreCase))
             {
                 if (forms.Count == 1) mapped["WidgetId"] = forms.Keys.First() + ".Id";
-                else Todo($"{at} calls Input_FocusFirstInvalid, now {ra}: set its WidgetId to the Id of the form or container to search");
+                else
+                    Todo(
+                        $"{at} calls Input_FocusFirstInvalid, now {ra}: set its WidgetId to the Id of the form or container to search");
             }
             if (mapped.Count > 0) o["args"] = mapped;
             if (S(n["next"]) is { } ln) o["next"] = ln;
@@ -88,33 +113,45 @@ static partial class ScreenTranslator
             var wrapper = cx.Wrappers.FirstOrDefault(kv => kv.Key.Equals(action, StringComparison.OrdinalIgnoreCase));
             var m = EntityAction.Match(action);
             var isEntity = wrapper.Key is not null
-                || (m.Success && !action.Contains('.') && argKeys.Count == 1 && (m.Groups[1].Value == "Delete" ? argKeys[0] == "Id" : argKeys[0] == "Source"));
+                || (m.Success && !action.Contains('.') && argKeys.Count == 1
+                    && (m.Groups[1].Value == "Delete" ? argKeys[0] == "Id" : argKeys[0] == "Source"));
             if (isEntity)
             {
                 var entityName = wrapper.Key ?? action;
-                if (!entityActions.Contains(entityName, StringComparer.OrdinalIgnoreCase)) entityActions.Add(entityName);
+                if (!entityActions.Contains(entityName, StringComparer.OrdinalIgnoreCase))
+                    entityActions.Add(entityName);
                 if (wrapper.Key is not null) o["action"] = $"{cx.OldModule}.{wrapper.Value}";
                 else
                 {
                     o["action"] = action;
-                    Todo($"{at} calls the entity action {action}, which a Reactive module does not have and for which no wrapper is known; add the wrapper {m.Groups[2].Value}_{m.Groups[1].Value} to the old module and call it as {cx.OldModule}.{m.Groups[2].Value}_{m.Groups[1].Value}");
+                    Todo(
+                        $"{at} calls the entity action {action}, which a Reactive module does not have and for which no wrapper is known; add the wrapper {m.Groups[2].Value}_{m.Groups[1].Value} to the old module and call it as {cx.OldModule}.{m.Groups[2].Value}_{m.Groups[1].Value}");
                 }
                 o["name"] = nodeName ?? action;
             }
             else
             {
                 o["action"] = action;
-                // Calls that would be built but do nothing, or nothing right, from a client action: said here rather than left to a person to find.
+                // Calls that would be built but do nothing, or nothing right, from a client action: said here rather
+                // than left to a person to find.
                 if (UiLibraryMap.IsLibrary(action))
-                    Todo($"{at} calls {action} of a Traditional UI library, which the new module does not reference" + (UiLibraryMap.Action(action) is { } lib
-                        ? (lib.Reactive is { Length: > 0 } r ? $"; the map gives {r} ({lib.ReactiveKind}): {lib.Notes}" : $"; {lib.Notes}") : "; replace or remove the call"));
-                else if (!InData && PageOnly.TryGetValue(leaf, out var instead) && (!action.Contains('.') || action.StartsWith("(System).", StringComparison.OrdinalIgnoreCase) || action.StartsWith("System.", StringComparison.OrdinalIgnoreCase)))
-                    Todo($"{at} calls {leaf}, which works on the page a Traditional server request renders; a Reactive screen action runs in the browser: {instead}");
+                    Todo(
+                        $"{at} calls {action} of a Traditional UI library, which the new module does not reference"
+                            + (UiLibraryMap.Action(action) is { } lib
+                        ? (lib.Reactive is { Length: > 0 } r ? $"; the map gives {r} ({lib.ReactiveKind}): {lib.Notes}"
+                            : $"; {lib.Notes}") : "; replace or remove the call"));
+                else if (!InData && PageOnly.TryGetValue(leaf, out var instead)
+                    && (!action.Contains('.') || action.StartsWith("(System).", StringComparison.OrdinalIgnoreCase)
+                    || action.StartsWith("System.", StringComparison.OrdinalIgnoreCase)))
+                    Todo(
+                        $"{at} calls {leaf}, which works on the page a Traditional server request renders; a Reactive screen action runs in the browser: {instead}");
             }
             if (n["args"] is JsonObject args2 && args2.Count > 0) o["args"] = RwTree(args2, at);
-            if (cx.SessionInputs?.GetValueOrDefault(action) is { Count: > 0 } carried)   // the client variable that used to be a session variable
+            // the client variable that used to be a session variable
+            if (cx.SessionInputs?.GetValueOrDefault(action) is { Count: > 0 } carried)
             {
-                if (InData) daProblem ??= $"{at} calls {action}, which takes a client variable that a data action cannot read";
+                if (InData)
+                    daProblem ??= $"{at} calls {action}, which takes a client variable that a data action cannot read";
                 var a3 = o["args"] as JsonObject ?? new JsonObject();
                 foreach (var (input, variable) in carried) if (!a3.ContainsKey(input)) a3[input] = "Client." + variable;
                 o["args"] = a3;
@@ -129,18 +166,20 @@ static partial class ScreenTranslator
             return t is "info" or "success" or "warning" or "error" ? t : null;
         }
 
-        // WIDGET FACTS AND THE SPEC: for every fact of a widget that the translator reads, the spec key that carries it, or null when the spec has none
-        // (then a Todo says what to set by hand). The widget code asks Carry, so turning a fact on is one line here: put the key's name in the table.
-        // A widget key is the model property name with its first letter lowered, set through the generic path (Core's finding). Null stays a Todo with a hint.
-        // radioGroup would be a widget type (the key's value is the type of the widget that replaces a Radio Button), imageSize is the attributes map
-        // (width and height are written inside it), the others are property keys.
+        // WIDGET FACTS AND THE SPEC: for every fact of a widget that the translator reads, the spec key that carries
+        // it, or null when the spec has none (then a Todo says what to set by hand). The widget code asks Carry, so
+        // turning a fact on is one line here: put the key's name in the table. A widget key is the model property name
+        // with its first letter lowered, set through the generic path (Core's finding). Null stays a Todo with a hint.
+        // radioGroup would be a widget type (the key's value is the type of the widget that replaces a Radio Button),
+        // imageSize is the attributes map (width and height are written inside it), the others are property keys.
         internal static readonly Dictionary<string, string?> SpecKeys = new(StringComparer.Ordinal)
         {
             ["confirm"] = "confirmationMessage", // Button, Link: the confirmation text (expression)
             ["linkUrl"] = null,             // Link: an external address
             ["icon"] = "icon",                // Icon: the icon name (plain text)
             ["radioGroup"] = "RadioGroup",  // Radio Button: a Radio Group widget (Ws groups the buttons of a variable)
-            ["moreInputTypes"] = "inputType",  // Input: types other than Password, Email, Number (Phone Number, ...), passed through as typed
+            // Input: types other than Password, Email, Number (Phone Number, ...), passed through as typed
+            ["moreInputTypes"] = "inputType",
             ["prompt"] = "prompt",          // Input: the prompt (placeholder) text
             ["maxLength"] = "maxLength",    // Input, Text Area: the maximum length
             ["validationMessage"] = null,   // Input: the validation message
@@ -149,7 +188,8 @@ static partial class ScreenTranslator
             ["imageSize"] = "attributes",   // Image: its width and height, as attributes.width / attributes.height
             ["tableSort"] = null,           // Table Records: sorting by a column
             ["tablePaging"] = null,         // Table Records: lines per page
-            ["dropdownEmpty"] = "emptyValue",  // Dropdown: the text of the empty entry (a special list with values has no key)
+            // Dropdown: the text of the empty entry (a special list with values has no key)
+            ["dropdownEmpty"] = "emptyValue",
         };
 
         // Writes the fact under its spec key when there is one (true), else says in a Todo what was left (false).
@@ -162,11 +202,14 @@ static partial class ScreenTranslator
 
         static IEnumerable<JsonObject> Children(JsonObject w)
         {
-            foreach (var key in new[] { "children", "true", "false", "header", "row" }) foreach (var c in Objs(w[key])) yield return c;
-            if (w["placeholders"] is JsonObject ph) foreach (var (_, list) in ph) foreach (var c in Objs(list)) yield return c;
+            foreach (var key in new[] { "children", "true", "false", "header", "row" }) foreach (var c in Objs(w[key]))
+                yield return c;
+            if (w["placeholders"] is JsonObject ph) foreach (var (_, list) in ph) foreach (var c in Objs(list))
+                yield return c;
         }
 
-        // Before anything is translated: names that rewrites and refreshes need (forms, tables and lists, every widget by name).
+        // Before anything is translated: names that rewrites and refreshes need (forms, tables and lists, every widget
+        // by name).
         void Collect(JsonNode? list)
         {
             foreach (var w in Objs(list))
@@ -176,10 +219,15 @@ static partial class ScreenTranslator
                 if (!Blank(wn))
                 {
                     widgetByName[wn!] = w;
-                    // A form on the whole record of a Preparation aggregate binds to it, as Reactive scaffolding does (no local); others get a local.
+                    // A form on the whole record of a Preparation aggregate binds to it, as Reactive scaffolding does
+                    // (no local); others get a local.
                     if (kind is "form" or "editrecord" or "showrecord")
-                        forms[wn!] = Prop(w, "source", "sourceRecord")?.Trim() is { } fs && Regex.Match(fs, @"^(\w+)\.List\.Current$") is { Success: true } fm && PrepAggregate(fm.Groups[1].Value) ? fs : wn + "Record";
-                    if (kind is "tablerecords" or "listrecords" && Prop(w, "source", "sourceRecordList") is { } src && Regex.IsMatch(src, @"^\w+\.List$")) tables[wn!] = src;
+                        forms[wn!] =
+                            Prop(w, "source", "sourceRecord")?.Trim() is { } fs
+                            && Regex.Match(fs, @"^(\w+)\.List\.Current$") is { Success: true } fm
+                            && PrepAggregate(fm.Groups[1].Value) ? fs : wn + "Record";
+                    if (kind is "tablerecords" or "listrecords" && Prop(w, "source", "sourceRecordList") is { } src
+                        && Regex.IsMatch(src, @"^\w+\.List$")) tables[wn!] = src;
                 }
                 foreach (var c in Children(w)) Collect(new JsonArray(c.DeepClone()));
             }
@@ -191,23 +239,31 @@ static partial class ScreenTranslator
         static string? Prop(JsonObject w, HashSet<string>? used, params string[] names)
         {
             if (w["props"] is not JsonObject p) return null;
-            foreach (var nm in names) foreach (var kv in p) if (kv.Key.Equals(nm, StringComparison.OrdinalIgnoreCase)) used?.Add(kv.Key.ToLowerInvariant());
-            foreach (var nm in names) foreach (var kv in p) if (kv.Key.Equals(nm, StringComparison.OrdinalIgnoreCase) && S(kv.Value) is { } s && !Blank(s)) return s;
+            foreach (var nm in names) foreach (var kv in p) if (kv.Key.Equals(nm, StringComparison.OrdinalIgnoreCase))
+                used?.Add(kv.Key.ToLowerInvariant());
+            foreach (var nm in names) foreach (var kv in p)
+                if (kv.Key.Equals(nm, StringComparison.OrdinalIgnoreCase) && S(kv.Value) is { } s && !Blank(s))
+                    return s;
             return null;
         }
 
         static string Label(JsonObject w)
         {
             var kind = S(w["type"]) ?? S(w["kind"]) ?? "widget";
-            return !Blank(S(w["name"])) ? $"the widget {S(w["name"])} ({kind})" : S(w["path"]) is { Length: > 0 } p ? $"the {kind} widget at {p}" : $"a {kind} widget";
+            return !Blank(S(w["name"])) ? $"the widget {S(w["name"])} ({kind})" : S(w["path"]) is { Length: > 0 } p
+                ? $"the {kind} widget at {p}" : $"a {kind} widget";
         }
 
         // Properties that were read but have no key in the spec: one Todo per widget.
         void Unhandled(JsonObject w, HashSet<string> used)
         {
             if (w["props"] is not JsonObject p) return;
-            var left = p.Where(kv => !used.Contains(kv.Key.ToLowerInvariant()) && !Blank(S(kv.Value))).Select(kv => kv.Key).ToList();
-            if (left.Count > 0) Todo($"{Label(w)} has the properties {string.Join(", ", left)}, which were not carried over because the spec has no key for them");
+            var left =
+                p.Where(kv => !used.Contains(kv.Key.ToLowerInvariant()) && !Blank(S(kv.Value))).Select(kv => kv.Key)
+                    .ToList();
+            if (left.Count > 0)
+                Todo(
+                    $"{Label(w)} has the properties {string.Join(", ", left)}, which were not carried over because the spec has no key for them");
         }
 
         JsonObject New(string type, JsonObject w, HashSet<string> used)
@@ -219,38 +275,53 @@ static partial class ScreenTranslator
             var attrs = new JsonObject();
             foreach (var (k, v) in w["attrs"] as JsonObject ?? [])
             {
-                if (k.Equals("id", StringComparison.OrdinalIgnoreCase)) { Todo($"{at} has an HTML attribute id, which Reactive refuses (the platform sets it); use the widget name in expressions instead"); continue; }
+                if (k.Equals("id", StringComparison.OrdinalIgnoreCase))
+                {
+                    Todo(
+                        $"{at} has an HTML attribute id, which Reactive refuses (the platform sets it); use the widget name in expressions instead");
+                    continue;
+                }
                 if (S(v) is { } s) attrs[k] = Rw(s, at);
             }
             if (Prop(w, used, "inlineStyle") is { } inline) attrs["style"] = StyleText(inline);
             var css = new List<string>();
             if (Prop(w, used, "width") is { } wd && Css("width", wd) is { } cw) css.Add(cw);
             if (Prop(w, used, "height") is { } ht && Css("height", ht) is { } ch) css.Add(ch);
-            if (Prop(w, used, "verticalAlignment") is { } va && Norm(va) is "top" or "middle" or "bottom") css.Add("vertical-align: " + Norm(va));
-            if (Prop(w, used, "marginLeft") is { } ml && Regex.IsMatch(ml.Trim(), @"^[1-9]\d*(px|%)?$")) css.Add("margin-left: " + (Regex.IsMatch(ml.Trim(), @"^\d+$") ? ml.Trim() + "px" : ml.Trim()));
+            if (Prop(w, used, "verticalAlignment") is { } va && Norm(va) is "top" or "middle" or "bottom")
+                css.Add("vertical-align: " + Norm(va));
+            if (Prop(w, used, "marginLeft") is { } ml && Regex.IsMatch(ml.Trim(), @"^[1-9]\d*(px|%)?$"))
+                css.Add("margin-left: " + (Regex.IsMatch(ml.Trim(), @"^\d+$") ? ml.Trim() + "px" : ml.Trim()));
             if (css.Count > 0)
             {
                 var add = string.Join("; ", css);
                 attrs["style"] = S(attrs["style"]) is not { } had ? Quote(add)
-                    : Literal(had) is { } lit ? Quote(lit.TrimEnd().TrimEnd(';') + "; " + add) : had + " + " + Quote("; " + add);
+                    : Literal(had) is { } lit ? Quote(lit.TrimEnd().TrimEnd(';') + "; " + add)
+                        : had + " + " + Quote("; " + add);
             }
-            if (Prop(w, used, "align") is { } al && Norm(al) is "left" or "center" or "right" or "justify") AddClass(o, "text-align-" + Norm(al));
+            if (Prop(w, used, "align") is { } al && Norm(al) is "left" or "center" or "right" or "justify")
+                AddClass(o, "text-align-" + Norm(al));
             if (Prop(w, used, "title") is { } ti) attrs["title"] = Rw(ti, at);
             Quiet(w, used);
             if (attrs.Count > 0) o["attributes"] = attrs;
             return o;
         }
 
-        // Style Classes and the inline style of a Traditional widget are plain text; in Reactive both are expressions: "btn btn-primary" in quotes.
-        // A value that is a string literal already is kept.
+        // Style Classes and the inline style of a Traditional widget are plain text; in Reactive both are expressions:
+        // "btn btn-primary" in quotes. A value that is a string literal already is kept.
         static string StyleText(string value) => Literal(value.Trim()) is not null ? value.Trim() : Quote(value.Trim());
 
-        // A Traditional width or height as CSS: 40char is 40ch, a number is pixels, px and % stay. (fill parent) and empty are the Reactive default.
+        // A Traditional width or height as CSS: 40char is 40ch, a number is pixels, px and % stay. (fill parent) and
+        // empty are the Reactive default.
         static string? Css(string prop, string value)
         {
             var v = value.Trim();
-            if (Regex.Match(v, @"^(\d+)\s*char$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } m) return prop == "width" ? $"{prop}: {m.Groups[1].Value}ch" : null;
-            if (Regex.IsMatch(v, @"^\d+(\.\d+)?(px|%)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return prop == "height" && v.EndsWith('%') ? null : $"{prop}: {v}";
+            if (Regex.Match(
+                v,
+                @"^(\d+)\s*char$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } m)
+                return prop == "width" ? $"{prop}: {m.Groups[1].Value}ch" : null;
+            if (Regex.IsMatch(v, @"^\d+(\.\d+)?(px|%)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                return prop == "height" && v.EndsWith('%') ? null : $"{prop}: {v}";
             if (prop == "width" && Regex.IsMatch(v, @"^\d+$")) return $"{prop}: {v}px";
             return null;   // (fill parent), Null, an Input height in lines: nothing to carry
         }
@@ -259,14 +330,34 @@ static partial class ScreenTranslator
         static void AddClass(JsonObject o, string cls)
         {
             var had = S(o["style"]);
-            o["style"] = had is null ? Quote(cls) : Literal(had) is { } lit ? Quote((lit + " " + cls).Trim()) : had + " + " + Quote(" " + cls);
+            o["style"] =
+                had is null ? Quote(cls) : Literal(had) is { } lit ? Quote((lit + " " + cls).Trim())
+                : had + " + " + Quote(" " + cls);
         }
 
-        // Properties with no Reactive meaning: design-time text, Ajax and validation-parent settings, Edit Record and table layout, values that are the default.
-        static readonly string[] Dropped = ["example", "isAjaxRefreshed", "validationParent", "cellSpacing", "displayColumns", "lineSeparator", "effectiveCaptionWidth", "effectiveValueWidth", "masterEntity",
-            "description", "marginLeft", "isEditable", "labelsPosition"];   // a widget description is a design note; Adaptive and 0 margins are the default
-        static readonly string[] DefaultStyles = ["evenLineStyle=TableRecords_EvenLine", "oddLineStyle=TableRecords_OddLine", "headerStyle=TableRecords_Header",
-            "labelStyle=EditRecord_Label", "labelStyle=EditRecord_Caption", "valueStyle=EditRecord_Value", "labelStyle=ShowRecord_Label", "valueStyle=ShowRecord_Value"];
+        // Properties with no Reactive meaning: design-time text, Ajax and validation-parent settings, Edit Record and
+        // table layout, values that are the default.
+        static readonly string[] Dropped =
+            ["example",
+            "isAjaxRefreshed",
+            "validationParent",
+            "cellSpacing",
+            "displayColumns",
+            "lineSeparator",
+            "effectiveCaptionWidth",
+            "effectiveValueWidth",
+            "masterEntity",
+            // a widget description is a design note; Adaptive and 0 margins are the default
+            "description", "marginLeft", "isEditable", "labelsPosition"];
+        static readonly string[] DefaultStyles =
+            ["evenLineStyle=TableRecords_EvenLine",
+            "oddLineStyle=TableRecords_OddLine",
+            "headerStyle=TableRecords_Header",
+            "labelStyle=EditRecord_Label",
+                "labelStyle=EditRecord_Caption",
+                "valueStyle=EditRecord_Value",
+                "labelStyle=ShowRecord_Label",
+                "valueStyle=ShowRecord_Value"];
         static void Quiet(JsonObject w, HashSet<string> used)
         {
             if (w["props"] is not JsonObject p) return;
@@ -274,19 +365,24 @@ static partial class ScreenTranslator
             {
                 var val = S(v)?.Trim() ?? "";
                 if (Dropped.Contains(k, StringComparer.OrdinalIgnoreCase)
-                    || k.Equals("align", StringComparison.OrdinalIgnoreCase) || k.Equals("verticalAlignment", StringComparison.OrdinalIgnoreCase)
-                    || k.Equals("width", StringComparison.OrdinalIgnoreCase) || k.Equals("height", StringComparison.OrdinalIgnoreCase)
+                    || k.Equals("align", StringComparison.OrdinalIgnoreCase)
+                        || k.Equals("verticalAlignment", StringComparison.OrdinalIgnoreCase)
+                    || k.Equals("width", StringComparison.OrdinalIgnoreCase)
+                        || k.Equals("height", StringComparison.OrdinalIgnoreCase)
                     || k.Equals("display", StringComparison.OrdinalIgnoreCase) && IsTrue(val)
                     || k.Equals("textLines", StringComparison.OrdinalIgnoreCase) && val == "1"
                     || k.Equals("startIndex", StringComparison.OrdinalIgnoreCase) && val == "0"
                     || k.Equals("lineCount", StringComparison.OrdinalIgnoreCase) && WType(w) == "listrecords"
                     || k.Equals("type", StringComparison.OrdinalIgnoreCase) && WType(w) == "image"
-                    // the record type of a list or form (the source decides it in Reactive), and the default Traditional styles of tables and records
-                    || k.Equals("type", StringComparison.OrdinalIgnoreCase) && val.StartsWith("List of ", StringComparison.Ordinal)
+                    // the record type of a list or form (the source decides it in Reactive), and the default
+                    // Traditional styles of tables and records
+                    || k.Equals("type", StringComparison.OrdinalIgnoreCase)
+                        && val.StartsWith("List of ", StringComparison.Ordinal)
                     || k.Equals("recordDefinition", StringComparison.OrdinalIgnoreCase)
                     || DefaultStyles.Contains(k + "=" + val.Trim('"'), StringComparer.OrdinalIgnoreCase)
                     // an input's Null Value that is the type's own null: Reactive shows an empty input for it
-                    || k.Equals("nullValue", StringComparison.OrdinalIgnoreCase) && Regex.IsMatch(val, @"^(Null\w*\(\)|#1900-01-01( 00:00:00)?#|#00:00:00#|0|""""|)$"))
+                    || k.Equals("nullValue", StringComparison.OrdinalIgnoreCase)
+                        && Regex.IsMatch(val, @"^(Null\w*\(\)|#1900-01-01( 00:00:00)?#|#00:00:00#|0|""""|)$"))
                     used.Add(k.ToLowerInvariant());
             }
         }
@@ -301,14 +397,20 @@ static partial class ScreenTranslator
         JsonObject Wrapped(JsonObject w, HashSet<string> used, JsonObject o)
         {
             if (Prop(w, used, "visible", "display") is { } v && !IsTrue(v))
-                return new JsonObject { ["type"] = "Container", ["visible"] = Rw(v, Label(w)), ["children"] = new JsonArray(o) };
+                return new JsonObject
+                {
+                    ["type"] = "Container",
+                    ["visible"] = Rw(v, Label(w)),
+                    ["children"] = new JsonArray(o)
+                };
             return o;
         }
 
         JsonObject TodoBox(JsonObject w, string what, bool withChildren = true)
         {
             Todo($"{Label(w)} {what}");
-            var children = new JsonArray(new JsonObject { ["type"] = "Text", ["text"] = $"TODO migrate: {Label(w)} {what}" });
+            var children =
+                new JsonArray(new JsonObject { ["type"] = "Text", ["text"] = $"TODO migrate: {Label(w)} {what}" });
             if (withChildren) Many(Children(w), children);
             var o = new JsonObject { ["type"] = "Container" };
             if (!Blank(S(w["name"]))) o["name"] = S(w["name"]);
@@ -318,7 +420,11 @@ static partial class ScreenTranslator
 
         // A widget label (a Text or an Expression) from an expression text.
         static JsonObject LabelWidget(string expr, Func<string, string> rewrite) =>
-            Literal(expr) is { } lit ? new JsonObject { ["type"] = "Text", ["text"] = lit } : new JsonObject { ["type"] = "Expression", ["value"] = rewrite(expr) };
+            Literal(expr) is { } lit ? new JsonObject { ["type"] = "Text", ["text"] = lit } : new JsonObject
+            {
+                ["type"] = "Expression",
+                ["value"] = rewrite(expr)
+            };
 
         JsonArray Ws(JsonNode? widgets) { var a = new JsonArray(); Many(Objs(widgets), a); return a; }
 
@@ -328,11 +434,18 @@ static partial class ScreenTranslator
             var list = widgets.ToList();
             for (var i = 0; i < list.Count; i++)
             {
-                // Traditional Radio Buttons are loose widgets that share a variable; Reactive puts them in a Radio Group that holds it. The group
-                // takes the siblings from the first Radio Button of a variable to its last one, so the labels between them stay in place.
-                if (WType(list[i]) == "radiobutton" && SpecKeys["radioGroup"] is { } groupType && !inRadioGroup && Prop(list[i], "variable") is { Length: > 0 } variable)
+                // Traditional Radio Buttons are loose widgets that share a variable; Reactive puts them in a Radio
+                // Group that holds it. The group takes the siblings from the first Radio Button of a variable to its
+                // last one, so the labels between them stay in place.
+                if (WType(list[i]) == "radiobutton" && SpecKeys["radioGroup"] is { } groupType && !inRadioGroup
+                    && Prop(list[i], "variable") is { Length: > 0 } variable)
                 {
-                    var last = list.FindLastIndex(x => WType(x) == "radiobutton" && string.Equals(Prop(x, "variable")?.Trim(), variable.Trim(), StringComparison.OrdinalIgnoreCase));
+                    var last =
+                        list.FindLastIndex(
+                            x =>
+                                WType(x) == "radiobutton"
+                                && string.Equals(
+                                    Prop(x, "variable")?.Trim(), variable.Trim(), StringComparison.OrdinalIgnoreCase));
                     a.Add(RadioGroup(groupType, list.GetRange(i, last - i + 1), variable));
                     i = last;
                     continue;
@@ -346,7 +459,8 @@ static partial class ScreenTranslator
         {
             var at = Label(members[0]);
             var group = new JsonObject { ["type"] = type, ["variable"] = Rw(variable, at) };
-            // A Radio Group holds Radio Buttons only: the widgets after a button (its label, in Traditional) become the button's content.
+            // A Radio Group holds Radio Buttons only: the widgets after a button (its label, in Traditional) become the
+            // button's content.
             var kids = new JsonArray();
             JsonArray? label = null;
             inRadioGroup = true;
@@ -354,14 +468,20 @@ static partial class ScreenTranslator
             {
                 if (WType(m) == "radiobutton")
                 {
-                    if (!group.ContainsKey("onChange") && Prop(m, "onChange") is not null && ActionRef(m, [], "its On Change", "onChange") is { } change) group["onChange"] = change;
+                    if (!group.ContainsKey("onChange") && Prop(m, "onChange") is not null
+                        && ActionRef(m, [], "its On Change", "onChange") is { } change) group["onChange"] = change;
                     One(m, kids);
-                    if (kids[^1] is JsonObject button && S(button["type"]) == "RadioButton") { label = new JsonArray(); button["children"] = label; }
+                    if (kids[^1] is JsonObject button && S(button["type"]) == "RadioButton")
+                    {
+                        label = new JsonArray();
+                        button["children"] = label;
+                    }
                     continue;
                 }
                 One(m, label ?? kids);
             }
-            foreach (var b in kids.OfType<JsonObject>()) if (b["children"] is JsonArray { Count: 0 }) b.Remove("children");
+            foreach (var b in kids.OfType<JsonObject>()) if (b["children"] is JsonArray { Count: 0 })
+                b.Remove("children");
             inRadioGroup = false;
             group["children"] = kids;
             return group;
@@ -396,7 +516,9 @@ static partial class ScreenTranslator
                 case "label": o = LabelOf(w, used); break;
                 case "input":
                 case "textarea":   // an Input of more than one line is a Text Area in Reactive
-                    var multi = Prop(w, used, "textLines") is { } tl && int.TryParse(tl.Trim(), CultureInfo.InvariantCulture, out var lines) && lines > 1;
+                    var multi =
+                        Prop(w, used, "textLines") is { } tl
+                        && int.TryParse(tl.Trim(), CultureInfo.InvariantCulture, out var lines) && lines > 1;
                     o = Input(w, used, kind == "textarea" || multi); break;
                 case "inputpassword":   // a Password Input of Traditional Web is an Input of type Password
                     o = Input(w, used, false); o["inputType"] = "Password"; used.Add("passwordtype"); break;
@@ -409,7 +531,12 @@ static partial class ScreenTranslator
                 case "image": o = ImageWidget(w, used); break;
                 case "icon":
                     o = New("Icon", w, used); Visible(w, used, o);
-                    if (Prop(w, used, "icon") is { } icon) Carry(o, "icon", icon, $"{Label(w)} shows the icon {icon}, which the spec cannot set; choose it in Service Studio");
+                    if (Prop(w, used, "icon") is { } icon)
+                        Carry(
+                            o,
+                            "icon",
+                            icon,
+                            $"{Label(w)} shows the icon {icon}, which the spec cannot set; choose it in Service Studio");
                     break;
                 case "placeholder": o = New("Placeholder", w, used); break;
                 case "upload":
@@ -420,26 +547,49 @@ static partial class ScreenTranslator
                     if (ActionRef(w, used, "its On Change", "onChange") is { } cc) o["onChange"] = cc;
                     break;
                 case "combobox": case "combo": case "dropdown": o = Combo(w, used); break;
-                case "radiobutton" when SpecKeys["radioGroup"] is not null && inRadioGroup:   // inside the Radio Group that Ws made, which holds the variable and On Change
+                // inside the Radio Group that Ws made, which holds the variable and On Change
+                case "radiobutton" when SpecKeys["radioGroup"] is not null && inRadioGroup:
                     o = New("RadioButton", w, used); Visible(w, used, o);
                     Prop(w, used, "variable"); Prop(w, used, "onChange"); Prop(w, used, "radioGroup", "groupName");
                     if (Prop(w, used, "value", "valueText") is { } rval) o["value"] = Rw(rval, Label(w));
                     break;
                 case "radiobutton":
                 case "radiogroup":
-                    o = TodoBox(w, $"is a Radio Button (variable {Prop(w, "variable") ?? "none"}, value {Prop(w, "value", "valueText") ?? "none"}); " + (SpecKeys["radioGroup"] is null
-                        ? "the spec has no Radio Group widget, so build the group in Service Studio" : "it has no variable to group it by, so put it in a Radio Group by hand"), false);
-                    used.UnionWith(["variable", "value", "valuetext", "style", "visible", "enabled", "display", "onchange", "mandatory"]);
+                    o =
+                        TodoBox(
+                            w,
+                            $"is a Radio Button (variable {Prop(w, "variable") ?? "none"}, value {Prop(w, "value", "valueText") ?? "none"}); " + (SpecKeys["radioGroup"] is null
+                        ? "the spec has no Radio Group widget, so build the group in Service Studio"
+                            : "it has no variable to group it by, so put it in a Radio Group by hand"), false);
+                    used.UnionWith(
+                        [
+                            "variable",
+                            "value",
+                            "valuetext",
+                            "style",
+                            "visible",
+                            "enabled",
+                            "display",
+                            "onchange",
+                            "mandatory"]);
                     break;
                 case "tablerecords": o = Records(w, used, true); break;
                 case "listrecords": o = Records(w, used, false); break;
-                case "blockinstance": o = Instance(w, used); if (o is null) return; break;   // a library block Reactive does not need
+                // a library block Reactive does not need
+                case "blockinstance": o = Instance(w, used); if (o is null) return; break;
                 case "form": case "editrecord": case "showrecord": o = Form(w, used); break;
                 case "popup": o = Popup(w, used, w["children"]); break;
-                case "editabletable": o = TodoBox(w, "is an Editable Table, which Reactive does not have; rebuild it as a Table with inputs"); break;
-                case "listbox": o = TodoBox(w, "is a List Box, which Reactive does not have; rebuild it as a list of Checkboxes"); break;
+                case "editabletable":
+                    o =
+                        TodoBox(
+                            w, "is an Editable Table, which Reactive does not have; rebuild it as a Table with inputs");
+                    break;
+                case "listbox":
+                    o = TodoBox(w, "is a List Box, which Reactive does not have; rebuild it as a list of Checkboxes");
+                    break;
                 case "comment": return;
-                case "table": o = HtmlTable(w, used); break;   // a plain HTML table (layout): the same table as HTML elements
+                // a plain HTML table (layout): the same table as HTML elements
+                case "table": o = HtmlTable(w, used); break;
                 case "row":
                 case "tablerow":
                 case "cell":
@@ -449,11 +599,15 @@ static partial class ScreenTranslator
                     Many(Objs(w["children"]), into);   // a Reactive Form has no rows and cells: the content moves up
                     return;
                 default:
-                    o = TodoBox(w, $"is a {S(w["type"]) ?? S(w["kind"])} widget that has no Reactive translation here; rebuild it (its content is kept inside)");
+                    o =
+                        TodoBox(
+                            w,
+                            $"is a {S(w["type"]) ?? S(w["kind"])} widget that has no Reactive translation here; rebuild it (its content is kept inside)");
                     used.UnionWith(w["props"] is JsonObject props ? props.Select(kv => kv.Key.ToLowerInvariant()) : []);
                     break;
             }
-            if (kind is not ("editabletable" or "listbox" or "popup") && !(kind is "radiobutton" or "radiogroup" && SpecKeys["radioGroup"] is null)) Unhandled(w, used);
+            if (kind is not ("editabletable" or "listbox" or "popup")
+                && !(kind is "radiobutton" or "radiogroup" && SpecKeys["radioGroup"] is null)) Unhandled(w, used);
             into.Add(o);
         }
 
@@ -461,8 +615,11 @@ static partial class ScreenTranslator
         {
             var o = New("Expression", w, used);
             o["value"] = Rw(Prop(w, used, "value") ?? "\"\"", Label(w));
-            if (Prop(w, used, "escapeContent", "escape") is { } esc && (esc.Trim().Equals("No", StringComparison.OrdinalIgnoreCase) || esc.Trim().Equals("False", StringComparison.OrdinalIgnoreCase)))
-                Todo($"{Label(w)} has escaping turned off, so it shows unescaped content (an XSS risk) and was built as an ordinary Expression; sanitize the content or build an unescaped expression block by hand");
+            if (Prop(w, used, "escapeContent", "escape") is { } esc
+                && (esc.Trim().Equals("No", StringComparison.OrdinalIgnoreCase)
+                || esc.Trim().Equals("False", StringComparison.OrdinalIgnoreCase)))
+                Todo(
+                    $"{Label(w)} has escaping turned off, so it shows unescaped content (an XSS risk) and was built as an ordinary Expression; sanitize the content or build an unescaped expression block by hand");
             return Wrapped(w, used, o);
         }
 
@@ -478,11 +635,19 @@ static partial class ScreenTranslator
         JsonObject LabelOf(JsonObject w, HashSet<string> used)
         {
             var o = New("Label", w, used);
-            o["children"] = new JsonArray(Prop(w, used, "text") is { } lt ? new JsonObject { ["type"] = "Text", ["text"] = lt } : LabelWidget(Prop(w, used, "value", "label") ?? "\"\"", x => Rw(x, Label(w))));
+            o["children"] =
+                new JsonArray(
+                    Prop(w, used, "text") is { } lt ? new JsonObject
+                    {
+                        ["type"] = "Text",
+                        ["text"] = lt
+                    } : LabelWidget(Prop(w, used, "value", "label") ?? "\"\"", x => Rw(x, Label(w))));
             if (Prop(w, used, "targetWidget") is { } target)
             {
                 if (widgetByName.ContainsKey(target)) o["targetWidget"] = target;
-                else Todo($"{Label(w)} describes the input {target}, which is not a widget of this {kindWord.ToLowerInvariant()}; set its targetWidget");
+                else
+                    Todo(
+                        $"{Label(w)} describes the input {target}, which is not a widget of this {kindWord.ToLowerInvariant()}; set its targetWidget");
             }
             return o;
         }
@@ -493,18 +658,33 @@ static partial class ScreenTranslator
             if (Prop(w, used, "image", "resource", "imageName") is { } image)
             {
                 o["image"] = image;
-                if (image.Contains('.')) Todo($"{Label(w)} shows the image {image} of another module, which the new module must reference or have");
+                if (image.Contains('.'))
+                    Todo(
+                        $"{Label(w)} shows the image {image} of another module, which the new module must reference or have");
                 else images.Add(image);   // the plan copies it into the new module (3-new-module.json)
             }
-            if (Prop(w, used, "url") is { } url) Carry(o, "imageUrl", Rw(url, Label(w)), $"{Label(w)} shows the image at {url}, which the spec cannot set; set the source in Service Studio");
+            if (Prop(w, used, "url") is { } url)
+                Carry(
+                    o,
+                    "imageUrl",
+                    Rw(url, Label(w)),
+                    $"{Label(w)} shows the image at {url}, which the spec cannot set; set the source in Service Studio");
             var sizes = new JsonObject();
             foreach (var dim in new[] { "width", "height" }) if (Prop(w, used, dim) is { } dv) sizes[dim] = dv;
             if (sizes.Count > 0)
             {
-                if (Run.SpecKeys["imageSize"] is { } sizeKey) { var map = o[sizeKey] as JsonObject ?? new JsonObject(); o[sizeKey] = map; foreach (var (dk, dv2) in sizes) map[dk] = Rw(S(dv2), Label(w)); }
-                else Todo($"{Label(w)} has the size {string.Join(", ", sizes.Select(kv => kv.Key + " " + kv.Value))}, which the spec cannot set; set it in Service Studio");
+                if (Run.SpecKeys["imageSize"] is { } sizeKey)
+                {
+                    var map = o[sizeKey] as JsonObject ?? new JsonObject();
+                    o[sizeKey] = map;
+                    foreach (var (dk, dv2) in sizes) map[dk] = Rw(S(dv2), Label(w));
+                }
+                else
+                    Todo(
+                        $"{Label(w)} has the size {string.Join(", ", sizes.Select(kv => kv.Key + " " + kv.Value))}, which the spec cannot set; set it in Service Studio");
             }
-            if (Prop(w, used, "alt", "altText", "alternativeText") is { } alt) o["attributes"] = new JsonObject { ["alt"] = Rw(alt, Label(w)) };
+            if (Prop(w, used, "alt", "altText", "alternativeText") is { } alt)
+                o["attributes"] = new JsonObject { ["alt"] = Rw(alt, Label(w)) };
             Visible(w, used, o);
             return o;
         }
@@ -516,24 +696,52 @@ static partial class ScreenTranslator
             var o = New(area ? "TextArea" : "Input", w, used); Visible(w, used, o);
             if (Prop(w, used, "variable") is { } v) o["variable"] = Rw(v, at);
             if (Prop(w, used, "mandatory", "isMandatory") is { } m && !IsFalse(m)) o["mandatory"] = Rw(m, at);
-            if (Prop(w, used, "prompt") is { } pr) Carry(o, "prompt", Rw(pr, at), $"{at} has the prompt {pr}, which the spec cannot set; set it in Service Studio");
-            if (Prop(w, used, "maxLength") is { } ml && int.TryParse(ml, CultureInfo.InvariantCulture, out var len)) Carry(o, "maxLength", len, $"{at} has the maximum length {len}, which the spec cannot set; set it in Service Studio");
+            if (Prop(w, used, "prompt") is { } pr)
+                Carry(
+                    o,
+                    "prompt",
+                    Rw(pr, at),
+                    $"{at} has the prompt {pr}, which the spec cannot set; set it in Service Studio");
+            if (Prop(w, used, "maxLength") is { } ml && int.TryParse(ml, CultureInfo.InvariantCulture, out var len))
+                Carry(
+                    o,
+                    "maxLength",
+                    len,
+                    $"{at} has the maximum length {len}, which the spec cannot set; set it in Service Studio");
             if (ActionRef(w, used, "its On Change", "onChange") is { } oc) o["onChange"] = oc;
-            if (area && Prop(w, used, "type", "inputType") is { } at2 && Norm(at2) is not ("text" or "")) Todo($"{at} has the input type {at2}, which a Text Area does not have");
+            if (area && Prop(w, used, "type", "inputType") is { } at2 && Norm(at2) is not ("text" or ""))
+                Todo($"{at} has the input type {at2}, which a Text Area does not have");
             if (!area)
             {
                 string? type = null;
-                foreach (var raw in new[] { Prop(w, used, "inputType", "type"), Prop(w, used, "validationType") })   // inputType is a fact, the others generic properties
+                // inputType is a fact, the others generic properties
+                foreach (var raw in new[] { Prop(w, used, "inputType", "type"), Prop(w, used, "validationType") })
                 {
                     if (Blank(raw)) continue;
                     var t = Norm(raw);
-                    var mapped = t switch { "password" => "Password", "email" => "Email", "number" or "integer" or "decimal" or "longinteger" => "Number", _ => null };
+                    var mapped = t switch
+                    {
+                        "password" => "Password",
+                        "email" => "Email",
+                        "number" or "integer" or "decimal" or "longinteger" => "Number",
+                        _ => null
+                    };
                     if (mapped is not null) type ??= mapped;
-                    else if (t is not ("text" or "none" or "default" or "noneselected")) Carry(o, "moreInputTypes", raw, $"{at} has the input or validation type {raw}, which the spec cannot express (it has Password, Email and Number); set it in Service Studio");
+                    else if (t is not ("text" or "none" or "default" or "noneselected"))
+                        Carry(
+                            o,
+                            "moreInputTypes",
+                            raw,
+                            $"{at} has the input or validation type {raw}, which the spec cannot express (it has Password, Email and Number); set it in Service Studio");
                 }
                 if (type is not null) o["inputType"] = type;
             }
-            if (Prop(w, used, "validationMessage") is { } vm) Carry(o, "validationMessage", Rw(vm, at), $"{at} has the validation message {vm}, which is not a widget property; assign <Input>.ValidationMessage in a client action instead");
+            if (Prop(w, used, "validationMessage") is { } vm)
+                Carry(
+                    o,
+                    "validationMessage",
+                    Rw(vm, at),
+                    $"{at} has the validation message {vm}, which is not a widget property; assign <Input>.ValidationMessage in a client action instead");
             return o;
         }
 

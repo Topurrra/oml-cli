@@ -5,12 +5,25 @@ namespace OmlCli.CodeHost;
 
 // The subcommands that are not run/get/approve/...: search, describe, prompt, instructions, config, doctor, init,
 // prune, snippet, agent, demo, bench. Each lives in its own file (Host.Query.cs, Host.Project.cs, Host.Misc.cs) as an
-// `int? CmdX(List<string> rest)` that returns null for anything it does not take (an option or a config it does not know),
-// and the Python host then answers (argparse says what is wrong). serve and daemon stay on the Python host.
+// `int? CmdX(List<string> rest)` that returns null for anything it does not take (an option or a config it does not
+// know), and the Python host then answers (argparse says what is wrong). serve and daemon stay on the Python host.
 // Command words are routed here only unless --host python was given (CodeMode.Run does not call TryRun then).
 internal sealed partial class Host
 {
-    static readonly string[] Ported = ["search", "describe", "prompt", "instructions", "config", "doctor", "init", "prune", "snippet", "agent", "demo", "bench"];
+    static readonly string[] Ported =
+        [
+            "search",
+            "describe",
+            "prompt",
+            "instructions",
+            "config",
+            "doctor",
+            "init",
+            "prune",
+            "snippet",
+            "agent",
+            "demo",
+            "bench"];
 
     // The command word of the arguments (after --json/--config/--home/--agent and their values), when this host has it.
     // The interpreter lookup oml gave TryRun (remembered between commands); null result: no Python 3.9+.
@@ -42,7 +55,8 @@ internal sealed partial class Host
             if (!seen && !a.StartsWith('-')) { seen = true; continue; }
             if (a == "--json") { json = true; continue; }
             if (a is "--config" or "--home") { i++; continue; }
-            if (a.StartsWith("--config=", StringComparison.Ordinal) || a.StartsWith("--home=", StringComparison.Ordinal)) continue;
+            if (a.StartsWith("--config=", StringComparison.Ordinal)
+                || a.StartsWith("--home=", StringComparison.Ordinal)) continue;
             if (a == "--agent" && i + 1 < args.Length) { agent = args[++i]; continue; }
             if (a.StartsWith("--agent=", StringComparison.Ordinal)) { agent = a["--agent=".Length..]; continue; }
             rest.Add(a);
@@ -50,7 +64,8 @@ internal sealed partial class Host
         return rest;
     }
 
-    static int? RunPorted(string word, string[] args, string home, string configPath, string codemode, Func<string?> python)
+    static int? RunPorted(
+        string word, string[] args, string home, string configPath, string codemode, Func<string?> python)
     {
         var rest = After(args, out var json, out var agent);
         // No config, no Host: these two run before any config is loaded (cmd_init, run_demo).

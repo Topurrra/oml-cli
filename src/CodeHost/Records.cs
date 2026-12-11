@@ -2,13 +2,15 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 
 namespace OmlCli.CodeHost;
 
 // The execution record agents, people and the dashboard read: <home>/executions/<id>.jsonl in the Python runtime's
 // format (codemode_runtime/records.py), written by the C# host as the Python host writes it. OmlCodeMode keeps its own
 // hash-chained log beside it (<home>/host/executions/<id>.jsonl); that one decides replay and approval, this one is
-// what `oml code get`, `show`, `executions`, the dashboard and `--select` read, so they see the same fields on both hosts.
+// what `oml code get`, `show`, `executions`, the dashboard and `--select` read, so they see the same fields on both
+// hosts.
 internal sealed class Record
 {
     public string Id { get; }
@@ -36,7 +38,8 @@ internal sealed class Record
         var record = new Record(id, System.IO.Path.Combine(Folder(home), id + ".jsonl"));
         if (File.Exists(record.Path))
         {
-            using var stream = new FileStream(record.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream =
+                new FileStream(record.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             while (reader.ReadLine() is { } line)
             {
@@ -59,10 +62,19 @@ internal sealed class Record
             case "log": LiveLogs.Add(PyJson.Str(entry["text"]) ?? ""); break;
             case "call" when PyJson.IsInteger(entry["seq"], out var seq): Calls[(int)seq] = entry; break;
             case "approval":
-                foreach (var s in entry["seqs"] as JsonArray ?? []) if (PyJson.IsInteger(s, out var n)) Approved.Add((int)n);
-                if (entry["policy_changed"] is JsonValue pc && pc.TryGetValue<bool>(out var changed) && changed) PolicyChanged = true;
+                foreach (var s in entry["seqs"] as JsonArray ?? []) if (PyJson.IsInteger(s, out var n))
+                    Approved.Add((int)n);
+                if (entry["policy_changed"] is JsonValue pc && pc.TryGetValue<bool>(out var changed) && changed)
+                    PolicyChanged = true;
                 if (entry["standing"] is JsonArray { Count: > 0 } tools)
-                    Standing.Add(new JsonObject { ["tools"] = tools.DeepClone(), ["by"] = entry["by"]?.DeepClone(), ["ts"] = entry["ts"]?.DeepClone(), ["seqs"] = new JsonArray() });
+                    Standing.Add(
+                        new JsonObject
+                        {
+                            ["tools"] = tools.DeepClone(),
+                            ["by"] = entry["by"]?.DeepClone(),
+                            ["ts"] = entry["ts"]?.DeepClone(),
+                            ["seqs"] = new JsonArray()
+                        });
                 else if (PyJson.Str(entry["via"]) == "standing")
                     for (var i = Standing.Count - 1; i >= 0; i--)
                         if (PyJson.Str(Standing[i]["ts"]) == PyJson.Str(entry["granted"]))
@@ -93,7 +105,8 @@ internal sealed class Record
         {
             try
             {
-                using var stream = new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+                using var stream =
+                    new FileStream(Path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
                 var bytes = Encoding.ASCII.GetBytes(line);
                 stream.Write(bytes);
                 break;
@@ -105,7 +118,9 @@ internal sealed class Record
     }
 
     // How this execution was checked: none, replay-ok or replay-failed (the last `oml code verify`).
-    public string Verification => Verify is null ? "none" : Verify["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes ? "replay-ok" : "replay-failed";
+    public string Verification =>
+        Verify is null ? "none" : Verify["ok"] is JsonValue ok && ok.TryGetValue<bool>(out var yes) && yes ? "replay-ok"
+        : "replay-failed";
 
     // records.py summary(): one row of `oml code executions`.
     public JsonObject Summary() => new()
@@ -120,7 +135,9 @@ internal sealed class Record
         ["verification"] = Verification,
     };
 
-    public List<JsonObject> Pending => Calls.Where(c => PyJson.Str(c.Value["state"]) == "pending" && !Approved.Contains(c.Key)).Select(c => c.Value).ToList();
+    public List<JsonObject> Pending =>
+        Calls.Where(c => PyJson.Str(c.Value["state"]) == "pending" && !Approved.Contains(c.Key)).Select(c => c.Value)
+            .ToList();
 
     public JsonObject? StandingFor(string path, double ttlS)
     {
@@ -136,7 +153,8 @@ internal sealed class Record
         return null;
     }
 
-    public double PausedFor() => PyJson.ParseTimestamp(PausedAt) is { } at ? Math.Max(0, (DateTime.UtcNow - at).TotalSeconds) : 0;
+    public double PausedFor() =>
+        PyJson.ParseTimestamp(PausedAt) is { } at ? Math.Max(0, (DateTime.UtcNow - at).TotalSeconds) : 0;
 }
 
 // Session state and snippets, in the files the Python runtime uses (sessions.py): <home>/sessions/<name>.json and
@@ -147,12 +165,17 @@ internal static class Stores
     static readonly System.Text.RegularExpressions.Regex SnippetName = new(@"^[a-z][a-z0-9_]{0,63}$");
 
     public static string CheckSession(string name) => SessionName.IsMatch(name) ? name
-        : throw new HostError("UsageError", $"session name '{name}' is not valid", "Use letters, digits, dot, dash or underscore, at most 64 characters.", 2);
+        : throw new HostError(
+            "UsageError",
+            $"session name '{name}' is not valid",
+            "Use letters, digits, dot, dash or underscore, at most 64 characters.",
+            2);
 
     public static JsonObject LoadSession(string home, string name)
     {
         var path = Path.Combine(home, "sessions", CheckSession(name) + ".json");
-        return File.Exists(path) && PyJson.Parse(File.ReadAllText(path, Encoding.ASCII)) is JsonObject o ? o : new JsonObject();
+        return File.Exists(path) && PyJson.Parse(File.ReadAllText(path, Encoding.ASCII)) is JsonObject o ? o
+            : new JsonObject();
     }
 
     public static void ApplyDelta(string home, string name, JsonObject set, IReadOnlyList<string> delete)
@@ -161,7 +184,12 @@ internal static class Stores
         var path = Path.Combine(home, "sessions", CheckSession(name) + ".json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var _ = FileLock(path + ".lock", TimeSpan.FromSeconds(15),
-            () => new HostError("Busy", $"the state of session '{name}' is being written by another process", "Run the program again. Agents that work in parallel are better off with a session each (--session NAME).", 1));
+            () =>
+                new HostError(
+                    "Busy",
+                    $"the state of session '{name}' is being written by another process",
+                    "Run the program again. Agents that work in parallel are better off with a session each (--session NAME).",
+                    1));
         var state = LoadSession(home, name);
         foreach (var key in delete) state.Remove(key);
         foreach (var (k, v) in set) state[k] = v?.DeepClone();
@@ -170,9 +198,16 @@ internal static class Stores
 
     public static JsonObject GetSnippet(string home, string name)
     {
-        if (!SnippetName.IsMatch(name)) throw new HostError("UsageError", $"snippet name '{name}' is not valid", "Use lowercase letters, digits and underscores, starting with a letter.", 2);
+        if (!SnippetName.IsMatch(name))
+            throw new HostError(
+                "UsageError",
+                $"snippet name '{name}' is not valid",
+                "Use lowercase letters, digits and underscores, starting with a letter.",
+                2);
         var path = Path.Combine(home, "snippets", name + ".json");
-        if (!File.Exists(path)) throw new HostError("NotFound", $"no snippet '{name}'", "List them with: " + Host.Cmd("snippet", "list"), 5);
+        if (!File.Exists(path))
+            throw new HostError(
+                "NotFound", $"no snippet '{name}'", "List them with: " + Host.Cmd("snippet", "list"), 5);
         return PyJson.Parse(File.ReadAllText(path, Encoding.ASCII)) as JsonObject ?? new JsonObject();
     }
 
@@ -184,7 +219,10 @@ internal static class Stores
         for (var attempt = 1; ; attempt++)
         {
             try { File.Move(temp, path, overwrite: true); return; }
-            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 20) { Thread.Sleep(10 * attempt); }
+            catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 20)
+            {
+                Thread.Sleep(10 * attempt);
+            }
         }
     }
 
@@ -195,9 +233,13 @@ internal static class Stores
         switch (node)
         {
             case JsonObject o when o.Count > 0:
-                return "{\n" + string.Join(",\n", o.Select(p => pad + PyJson.Quote(p.Key) + ": " + Indented(p.Value, indent, level + 1))) + "\n" + close + "}";
+                return "{\n" + string.Join(
+                    ",\n",
+                    o.Select(p => pad + PyJson.Quote(p.Key) + ": " + Indented(p.Value, indent, level + 1))) + "\n"
+                        + close + "}";
             case JsonArray a when a.Count > 0:
-                return "[\n" + string.Join(",\n", a.Select(v => pad + Indented(v, indent, level + 1))) + "\n" + close + "]";
+                return "[\n" + string.Join(
+                    ",\n", a.Select(v => pad + Indented(v, indent, level + 1))) + "\n" + close + "]";
             default:
                 return PyJson.Dumps(node);
         }
@@ -211,7 +253,9 @@ internal static class Stores
         {
             try
             {
-                var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
+                var stream =
+                    new FileStream(
+                        path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
                 var pid = Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
                 stream.Write(pid);
                 stream.Flush();
@@ -219,8 +263,8 @@ internal static class Stores
             }
             catch (IOException)
             {
-                try { if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(1)) File.Delete(path); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* another process took the stale lock first */ }
+                if (File.Exists(path) && DateTime.UtcNow - File.GetLastWriteTimeUtc(path) > TimeSpan.FromMinutes(1))
+                    BestEffort.DeleteFile(path); // another process may take the stale lock first
                 if (DateTime.UtcNow > until) throw busy();
                 Thread.Sleep(20);
             }
