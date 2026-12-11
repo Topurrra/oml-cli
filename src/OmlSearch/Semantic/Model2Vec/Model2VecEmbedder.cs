@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using OmlSearch.Index;
 using OmlSearch.Storage;
 
 namespace OmlSearch.Semantic.Model2Vec;
@@ -196,9 +197,7 @@ public sealed class Model2VecEmbedder : ITextEmbedder
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-                {
-                    // config.json only names the model; an unreadable or malformed one falls back to the folder name.
-                }
+                { } // config.json only names the model; the folder name stands in
             }
         }
 
@@ -262,7 +261,7 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort temp cleanup; the original error is rethrown */ }
+                BestEffortFile.Delete(temp);
             }
         }
     }

@@ -130,10 +130,7 @@ public static class BuildMemory
         {
             limit = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
         }
-        catch (Exception)
-        {
-            // Broad on purpose: a probe of the runtime; any failure means "limit unknown" (0).
-        }
+        catch (Exception) { } // broad on purpose: a runtime probe; any failure means "limit unknown" (0)
 
         long free = 0;
         if (OperatingSystem.IsWindows())
@@ -170,10 +167,7 @@ public static class BuildMemory
                 }
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // /proc/meminfo missing or unreadable (restricted container): available memory is unknown (0).
-        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // no /proc/meminfo: 0
 
         return 0;
     }

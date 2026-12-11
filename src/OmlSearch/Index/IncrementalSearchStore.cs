@@ -305,7 +305,7 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             var isSegment = name.StartsWith("seg_", StringComparison.Ordinal) && name.EndsWith(".oml2", StringComparison.Ordinal);
             if ((isTmp || isSegment) && !referenced.Contains(name))
             {
-                try { File.Delete(file); } catch (IOException) { /* leave locked orphan for next open */ }
+                BestEffortFile.Delete(file); // a locked orphan stays for the next open
             }
         }
     }
@@ -370,14 +370,7 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
 
     private static void TryDeleteFile(string path)
     {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (IOException) { /* superseded file still locked; cleaned on next open */ }
+        BestEffortFile.Delete(path); // a superseded file still locked is cleaned on the next open
     }
 
     public void Dispose()

@@ -82,9 +82,7 @@ internal static class SymSidecar
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or System.Security.SecurityException)
         {
             // Read-only folder, a concurrent reader holding the file, a full disk: the cache is optional.
-            try { File.Delete(tmp); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            BestEffortFile.Delete(tmp);
         }
     }
 }

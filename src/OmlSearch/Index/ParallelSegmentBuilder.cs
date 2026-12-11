@@ -170,7 +170,7 @@ public static partial class ParallelSegmentBuilder
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort temp cleanup; the original error is rethrown */ }
+                BestEffortFile.Delete(temp);
             }
         }
     }
