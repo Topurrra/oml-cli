@@ -67,8 +67,11 @@ internal static partial class McpServer
                         Envelope(
                             CrashGuard.ExitCode,
                             JsonOutput.Serialize(
-                                new { error = $"oml mcp could not shape the answer: {e.Message}",
-                                    hint = "This is a bug in oml. Report the command and this message." }),
+                                new
+                                {
+                                    error = $"oml mcp could not shape the answer: {e.Message}",
+                                    hint = "This is a bug in oml. Report the command and this message."
+                                }),
                             ""),
                         true));
             }

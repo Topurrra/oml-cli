@@ -196,7 +196,7 @@ static partial class CliUsage
         // --out given where --html is meant: only a value that is an .html file (map mock's --out is a folder).
         if (from == "--out"
             && !(at + 1 < args.Length && args[at + 1].EndsWith(".html", StringComparison.OrdinalIgnoreCase)))
-                return args;
+            return args;
         var copy = (string[])args.Clone();
         copy[at] = to!;
         return copy;

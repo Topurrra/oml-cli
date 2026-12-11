@@ -108,7 +108,7 @@ internal static class TerminalOutput
         for (var i = 0; i < args.Length; i++)
             if (args[i] == "--json"
                 && (!takesValue || i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)))
-                    return true;
+                return true;
         return false;
     }
 

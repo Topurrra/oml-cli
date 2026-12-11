@@ -288,13 +288,13 @@ internal static partial class TerminalRender
 
     static string Cell(JsonObject row, string column) =>
         !row.TryGetPropertyValue(column, out var node) ? "-" : node switch
-    {
-        null => "null",
-        JsonValue v => Scalar(v),
-        JsonArray a => $"{a.Count} item{(a.Count == 1 ? "" : "s")}",
-        JsonObject => "{}",
-        _ => "-",
-    };
+        {
+            null => "null",
+            JsonValue v => Scalar(v),
+            JsonArray a => $"{a.Count} item{(a.Count == 1 ? "" : "s")}",
+            JsonObject => "{}",
+            _ => "-",
+        };
 
     static string Scalar(JsonNode? node)
     {

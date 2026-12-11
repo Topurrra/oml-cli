@@ -133,7 +133,8 @@ static partial class Dashboard
                 if (Directory.Exists(folder))
                     foreach (var file in Directory.GetFiles(folder, "ex_*.jsonl"))
                         if (Path.GetFileName(file) is var n && Regex.IsMatch(n, "^ex_[A-Za-z0-9_]+\\.jsonl$")
-                            && Finished(file)) files.Add(file); else kept++;
+                            && Finished(file)) files.Add(file);
+                        else kept++;
                 return ("the logs of finished code-mode programs", files, kept, folder);
             }
             default:

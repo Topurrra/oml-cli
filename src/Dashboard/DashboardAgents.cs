@@ -222,7 +222,8 @@ static partial class Dashboard
             try
             {
                 full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input));
-            } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
             {
                 return false;
             }

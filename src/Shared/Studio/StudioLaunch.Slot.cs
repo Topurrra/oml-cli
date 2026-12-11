@@ -76,7 +76,8 @@ static partial class StudioLaunch
                 stream = OpenRecord(file);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException
-                or System.Security.SecurityException) { continue; }   // this user cannot write here: the next folder
+                or System.Security.SecurityException)
+            { continue; }   // this user cannot write here: the next folder
             if (stream is null)
                 return $"The launch record {file} is held open by another program, so oml cannot count this launch and does not launch Service Studio. Close that program (or wait a moment), then run this again; or open the file in Service Studio yourself and run with the module name.";
             try

@@ -143,7 +143,8 @@ static class SemanticModel
         long size = 0;
         try { size = new FileInfo(Path!).Length; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException) { } // size 0 only changes the key
+            or NotSupportedException)
+        { } // size 0 only changes the key
         return $"{e.ModelId}:{e.Dimensions}:{size}";
     }
 }

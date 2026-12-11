@@ -315,9 +315,9 @@ static partial class StudioLaunch
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
             or InvalidOperationException or FormatException)
-            {
-                why = "the record of the last environment oml studio saw cannot be read";
-            }
+        {
+            why = "the record of the last environment oml studio saw cannot be read";
+        }
         return null;
     }
 
@@ -394,7 +394,8 @@ static partial class StudioLaunch
                 Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/initialized" }, false);
             }
             catch (Exception e) when (e is HttpRequestException
-                or TaskCanceledException) { }   // a notification has no answer to lose; the status call below decides
+                or TaskCanceledException)
+            { }   // a notification has no answer to lose; the status call below decides
             var answer =
                 Send(
                     new JsonObject

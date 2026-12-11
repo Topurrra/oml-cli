@@ -139,7 +139,8 @@ internal static class WarmWorker
             }
         }
         catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException
-            or InvalidOperationException or EndOfStreamException) { } // client disconnected or sent a malformed frame
+            or InvalidOperationException or EndOfStreamException)
+        { } // client disconnected or sent a malformed frame
         finally { if (!handed) pipe.Dispose(); }
     }
 
@@ -224,7 +225,8 @@ internal static class WarmWorker
                 Environment.CurrentDirectory = home;
             }
             catch (Exception e) when (e is IOException
-                or UnauthorizedAccessException) { } // home folder missing or inaccessible; next Run sets cwd anyway
+                or UnauthorizedAccessException)
+            { } // home folder missing or inaccessible; next Run sets cwd anyway
         }
         sink.Flush();
         sink.Send('x', new JsonObject { ["code"] = code, ["crash"] = crash }.ToJsonString());

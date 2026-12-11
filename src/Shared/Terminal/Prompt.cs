@@ -64,7 +64,7 @@ internal static class Prompt
                 return options[n - 1].Value;
             if (options.FirstOrDefault(
                 o => o.Value.Equals(answer, StringComparison.OrdinalIgnoreCase)) is { Value: not null } hit)
-                    return hit.Value;
+                return hit.Value;
             Console.WriteLine(
                 TerminalColors.Paint($"  Type a number from 1 to {options.Count}.", TerminalColors.Yellow));
         }

@@ -224,7 +224,7 @@ static class ReadStore
                 || header["size"]?.GetValue<long>() != info.Length
                     || header["mtime"]?.GetValue<long>() != info.LastWriteTimeUtc.Ticks
                 || !string.Equals(header["file"]?.GetValue<string>(), full, StringComparison.OrdinalIgnoreCase))
-                    return null;
+                return null;
             // A store cut short (a write that did not finish, a damaged disk): every answer it lists must be there.
             var end = (header["describe"]?["blobs"] as JsonArray ?? []).Append(header["find"]).OfType<JsonArray>()
                 .Select(at => at[0]!.GetValue<long>() + at[1]!.GetValue<long>()).DefaultIfEmpty(0).Max();

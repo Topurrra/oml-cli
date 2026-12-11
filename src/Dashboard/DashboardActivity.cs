@@ -143,15 +143,15 @@ static partial class Dashboard
                 row["failures"] =
                     new JsonArray(
                         tools.Where(c => c["state"]?.ToString() == "error").Select(c => (JsonNode?)new JsonObject
-                {
-                    ["seq"] = c["seq"]?.DeepClone(),
-                    ["tool"] = c["name"]?.DeepClone(),
-                    ["command"] = CallText(c),
-                    ["error"] =
+                        {
+                            ["seq"] = c["seq"]?.DeepClone(),
+                            ["tool"] = c["name"]?.DeepClone(),
+                            ["command"] = CallText(c),
+                            ["error"] =
                         c["error"] is JsonObject fe ? fe["message"]?.DeepClone() ?? fe.DeepClone()
                         : c["error"]?.DeepClone() ?? "the log holds no message for this call",
-                    ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
-                }).ToArray());
+                            ["hint"] = (c["error"] as JsonObject)?["hint"]?.DeepClone(),
+                        }).ToArray());
                 row["tools"] =
                     new JsonObject(tools.GroupBy(c => c["name"]?.ToString() ?? "?").OrderByDescending(g => g.Count())
                     .Select(g => KeyValuePair.Create(g.Key, (JsonNode?)g.Count())));

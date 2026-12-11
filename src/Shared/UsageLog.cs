@@ -158,7 +158,8 @@ static class UsageLog
             stream.Write(bytesOut, 0, bytesOut.Length);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException) { } // a log that cannot be written is skipped silently, so logging never breaks a command
+            or NotSupportedException)
+        { } // a log that cannot be written is skipped silently, so logging never breaks a command
     }
 
     // At MaxBytes the log becomes <file>.1 (replacing an older one), and a new file starts. Readers (Evidence) read

@@ -480,10 +480,10 @@ static class CheckInput
             if (option == "--flat") { flat = true; continue; }
             if (!option.StartsWith("--", StringComparison.Ordinal)
                 && Path.GetExtension(option).Equals(".oml", StringComparison.OrdinalIgnoreCase))
-                {
-                    sources.Add(option);
-                    continue;
-                }
+            {
+                sources.Add(option);
+                continue;
+            }
             if (option is not ("--in" or "--app" or "--rules" or "--baseline" or "--layers" or "--out" or "--json"
                 or "--fail-on" or "--team-label")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
@@ -499,7 +499,7 @@ static class CheckInput
         {
             if (flat || byRule || allRules || sources.Count > 0 || apps.Count > 0
                 || singles.Keys.Any(k => k != "--out"))
-                    throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
+                throw new CheckInputError("--init-rules accepts only --out <oml-rules.json>.");
             var target = Full("--out") ?? Path.GetFullPath("oml-rules.json");
             NewOutput(target);
             return new(sources, apps, null, null, null, null, null, null, null, target, ReadSettings(null), null);

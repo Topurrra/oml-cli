@@ -201,7 +201,8 @@ internal static class CodeMode
                 return exe;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException) { } // an unusable cache is only a cache miss: look for Python again
+            or InvalidOperationException)
+        { } // an unusable cache is only a cache miss: look for Python again
         var found = FindPython(out _);
         if (found is null) return null;
         try

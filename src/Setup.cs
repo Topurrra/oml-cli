@@ -541,9 +541,11 @@ static class Setup
         return true;
     }
 
-    [DllImport("kernel32.dll", SetLastError = true)] static extern uint GetConsoleProcessList(
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern uint GetConsoleProcessList(
         uint[] processList, uint count);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool FreeConsole();
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBoxW(
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBoxW(
         IntPtr window, string text, string caption, uint type);
 }

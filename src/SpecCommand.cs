@@ -116,8 +116,12 @@ static class SpecCommand
         problems.RemoveAll(p => p.message.StartsWith("warning ", StringComparison.Ordinal));
         var report =
             JsonSerializer.SerializeToNode(
-                new { ok = problems.Count == 0, problems = problems.Select(p => new { p.path, p.message })
-                    .ToArray() })!;
+                new
+                {
+                    ok = problems.Count == 0,
+                    problems = problems.Select(p => new { p.path, p.message })
+                    .ToArray()
+                })!;
         if (warnings.Count > 0)
             report["warnings"] = new System.Text.Json.Nodes.JsonArray(warnings.Select(w =>
             {

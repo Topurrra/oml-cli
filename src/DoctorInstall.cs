@@ -125,7 +125,8 @@ static partial class Doctor
             try
             {
                 file = Path.Combine(Environment.ExpandEnvironmentVariables(raw.Trim('"')), "oml.exe");
-            } catch (ArgumentException) { continue; }
+            }
+            catch (ArgumentException) { continue; }
             if (File.Exists(file) && !found.Contains(file, StringComparer.OrdinalIgnoreCase)) found.Add(file);
         }
         var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);

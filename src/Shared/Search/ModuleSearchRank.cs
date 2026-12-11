@@ -91,9 +91,13 @@ static class ModuleSearchRank
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 errors.Add(
-                    new { file = files[
-                        group.Key], error = "Read, but not again for the paths of its hits (they have none): "
-                            + e.Message });
+                    new
+                    {
+                        file = files[
+                        group.Key],
+                        error = "Read, but not again for the paths of its hits (they have none): "
+                            + e.Message
+                    });
             }
         }
         var hits = ranked.Select(r => new

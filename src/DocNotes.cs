@@ -349,7 +349,8 @@ static class DocNotes
             candidate = Path.GetFullPath(name);
         }
         catch (Exception e) when (e is ArgumentException or NotSupportedException
-            or PathTooLongException) { } // not a path: it may still be a wikilink name
+            or PathTooLongException)
+        { } // not a path: it may still be a wikilink name
         if (candidate is not null && candidate.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
             && File.Exists(candidate))
         {

@@ -63,7 +63,8 @@ internal static class WarmPool
             return new Build(key, ss, build, bin);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException) { return null; }
+            or NotSupportedException)
+        { return null; }
     }
 
     internal static bool Alive(string key, int slot)
@@ -174,7 +175,8 @@ internal static class WarmPool
         }
         catch (ArgumentException) { return true; }   // no process with that id
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException or System.ComponentModel.Win32Exception) { return false; }
+            or InvalidOperationException or System.ComponentModel.Win32Exception)
+        { return false; }
     }
 
     static bool SelfTestRecorded(string build)
@@ -243,14 +245,18 @@ internal static class WarmPool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
             or InvalidDataException or InvalidOperationException
-            or ObjectDisposedException) { } // worker disconnected or sent an incomplete frame
+            or ObjectDisposedException)
+        { } // worker disconnected or sent an incomplete frame
         if (!wrote) return (Outcome.Lost, 0);
         // The worker died in the middle of the command, after it printed part of the answer: the same report and exit
         // code (CrashGuard.ExitCode, 4) as a crash the launcher catches (Program.Guard), and the usage log notes it.
         crash = "WarmWorkerLost";
         var lost =
-            new { error = "The warm oml worker stopped in the middle of this command.",
-            hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker." };
+            new
+            {
+                error = "The warm oml worker stopped in the middle of this command.",
+                hint = "This is a bug in oml. Report the command and this message; the usage log notes it as a crash. Run the command again; oml warm stop stops every worker."
+            };
         if (ReferenceEquals(output, Console.Out)) TerminalOutput.PrintObject(lost);
         else output.WriteLine(JsonOutput.Serialize(lost));   // a parallel read of oml mcp: its own buffer, machine JSON
         return (Outcome.Ran, CrashGuard.ExitCode);
@@ -301,7 +307,8 @@ internal static class WarmPool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException
             or System.ComponentModel.Win32Exception
-            or InvalidOperationException) { } // worker failed to start; caller runs the command itself
+            or InvalidOperationException)
+        { } // worker failed to start; caller runs the command itself
     }
 
     // bin-<key>: oml's files for this build. Copied to a new folder that is renamed into place when complete, so two
@@ -387,7 +394,8 @@ internal static class WarmPool
                 ? JsonNode.Parse(frame.Text) as JsonObject : null;
         }
         catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or JsonException
-            or InvalidDataException) { return null; }
+            or InvalidDataException)
+        { return null; }
     }
 
     const string Usage = "Usage: oml warm [status] | oml warm stop [--all]";
@@ -441,16 +449,22 @@ internal static class WarmPool
                         process.WaitForExit(5_000);
                     }
                     catch (Exception e) when (e is ArgumentException or InvalidOperationException
-                        or System.ComponentModel.Win32Exception) { }
+                        or System.ComponentModel.Win32Exception)
+                    { }
                     try
                     {
                         File.Delete(StatePath(s.Key, s.Slot));
-                    } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
                     stopped++;
                 }
                 TerminalOutput.PrintObject(
-                    new { stopped, note = stopped == 0
-                        ? "No warm worker ran" + (all ? "." : " for this oml build (--all: any build).") : null });
+                    new
+                    {
+                        stopped,
+                        note = stopped == 0
+                        ? "No warm worker ran" + (all ? "." : " for this oml build (--all: any build).") : null
+                    });
                 return 0;
             default:
                 TerminalOutput.PrintObject(new { error = $"Unknown warm command. {Usage}" });

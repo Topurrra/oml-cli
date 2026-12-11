@@ -110,7 +110,7 @@ static partial class StudioLaunch
                     || !string.Equals(
                         Path.GetFullPath(image), Path.GetFullPath(own), StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(FirstCommand(CommandLine(parent)), "mcp", StringComparison.OrdinalIgnoreCase))
-                        return false;
+                    return false;
                 fromMcp = true;
                 // oml mcp's client: the program that started it, above any wrapper.
                 var through = new List<string>();
@@ -217,16 +217,21 @@ static partial class StudioLaunch
 
     const int QueryLimitedInformation = 0x1000, CommandLineInformation = 60;
     [StructLayout(LayoutKind
-        .Sequential)] struct BasicInformation { public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId; }
-    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(
+        .Sequential)]
+    struct BasicInformation { public IntPtr ExitStatus, PebBaseAddress, AffinityMask, BasePriority, UniqueProcessId, InheritedFromUniqueProcessId; }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(
         IntPtr process, int infoClass, ref BasicInformation info, int length, out int returned);
-    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(
         IntPtr process, int infoClass, IntPtr info, int length, out int returned);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(int access, bool inherit, int id);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
-    [DllImport("kernel32.dll")] static extern bool GetProcessTimes(
+    [DllImport("kernel32.dll")]
+    static extern bool GetProcessTimes(
         IntPtr process, out long creation, out long exit, out long kernel, out long user);
     [DllImport("kernel32.dll", CharSet = CharSet
-        .Unicode, SetLastError = true, EntryPoint = "QueryFullProcessImageNameW")] static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+        .Unicode, SetLastError = true, EntryPoint = "QueryFullProcessImageNameW")]
+    static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
 }

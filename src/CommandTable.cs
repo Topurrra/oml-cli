@@ -204,7 +204,7 @@ internal static class CommandTable
         var sub = f.Length > 1 && System.Text.RegularExpressions.Regex.IsMatch(f[1], "^[a-z][a-z-]*$") ? f[1] : null;
         if (f[0] == "code" && sub is not null
             && CliUsage.For("code").Split([' ', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Contains(sub))
-                return ["code", sub, "--help"];
+            return ["code", sub, "--help"];
         if (f[0] == "doc" && sub == "read") return ["doc", "read", "--help"];
         return [f[0], "--help"];
     }

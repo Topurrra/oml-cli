@@ -33,9 +33,12 @@ static class CrashGuard
         var message = e?.Message ?? exceptionObject?.ToString() ?? "unknown exception";
         var type = e?.GetType().FullName ?? exceptionObject?.GetType().FullName ?? "unknown";
         return JsonSerializer.Serialize(
-            new { error = message,
+            new
+            {
+                error = message,
                 type,
-                hint = "This is a bug in oml (an unhandled exception). Report the command and this message." });
+                hint = "This is a bug in oml (an unhandled exception). Report the command and this message."
+            });
     }
 
     static void OnUnhandled(object? sender, UnhandledExceptionEventArgs args)
@@ -56,11 +59,12 @@ static class CrashGuard
         {
             Thread.Sleep(5000);
             if (OperatingSystem.IsWindows()) try
-            {
-                TerminateProcess(GetCurrentProcess(), ExitCode);
-            }
-            catch (Exception e) when (e is DllNotFoundException
-                or EntryPointNotFoundException) { } // not Windows: below
+                {
+                    TerminateProcess(GetCurrentProcess(), ExitCode);
+                }
+                catch (Exception e) when (e is DllNotFoundException
+                    or EntryPointNotFoundException)
+                { } // not Windows: below
             Environment.FailFast("oml: the crash handler could not end the process with exit code 4.");
         })
         { IsBackground = true };

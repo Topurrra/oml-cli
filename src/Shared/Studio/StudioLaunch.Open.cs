@@ -39,7 +39,8 @@ static partial class StudioLaunch
                 }
                 catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception
                     or ArgumentException or NotSupportedException
-                    or IOException) { }   // a process that ended or cannot be read does not count as running
+                    or IOException)
+                { }   // a process that ended or cannot be read does not count as running
             }
             return true;
         }
@@ -63,7 +64,8 @@ static partial class StudioLaunch
                 || !company.Contains("OutSystems", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-            or NotSupportedException) { return false; }
+            or NotSupportedException)
+        { return false; }
     }
 
     // The record folder and lock name of stand-in hosts: the temp folder of this process (regress gives every unit its
@@ -127,7 +129,8 @@ static partial class StudioLaunch
                 ? Path.Combine(Path.GetFullPath(studio), "ServiceStudio.exe") : null;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException
-            or NotSupportedException or IOException or System.Security.SecurityException) { return null; }
+            or NotSupportedException or IOException or System.Security.SecurityException)
+        { return null; }
     }
 
     // The folder of the program that opens a .oml file (see StartsStudio), or null.
@@ -143,7 +146,8 @@ static partial class StudioLaunch
             return Locations.ServiceStudio is { Length: > 0 } studio ? Path.GetFullPath(studio) : null;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException
-            or NotSupportedException or IOException or System.Security.SecurityException) { return null; }
+            or NotSupportedException or IOException or System.Security.SecurityException)
+        { return null; }
     }
 
     // The path with 8.3 short names (RUNNER~1) spelled out, so two spellings of one file compare equal; as given when
@@ -156,11 +160,13 @@ static partial class StudioLaunch
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet
-        .Unicode, EntryPoint = "GetLongPathNameW")] static extern int GetLongPathName(
+        .Unicode, EntryPoint = "GetLongPathNameW")]
+    static extern int GetLongPathName(
             string shortPath, StringBuilder longPath, int length);
     const int AssocExecutable = 2;   // ASSOCSTR_EXECUTABLE
     [DllImport("shlwapi.dll", CharSet = CharSet
-        .Unicode, EntryPoint = "AssocQueryStringW")] static extern int AssocQueryString(
+        .Unicode, EntryPoint = "AssocQueryStringW")]
+    static extern int AssocQueryString(
             int flags, int str, string assoc, string? extra, StringBuilder? output, ref int length);
 
     // Opens a .oml file in Service Studio (its file association), or in the test seam's program (OpenWith). When this
@@ -270,7 +276,8 @@ static partial class StudioLaunch
     }
 
     [StructLayout(LayoutKind
-        .Sequential)] struct StartupInfoEx { public StartupInfo Startup; public IntPtr AttributeList; }
+        .Sequential)]
+    struct StartupInfoEx { public StartupInfo Startup; public IntPtr AttributeList; }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     struct StartupInfo
@@ -280,7 +287,8 @@ static partial class StudioLaunch
         public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
     }
     [StructLayout(LayoutKind
-        .Sequential)] struct ProcessInfo { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+        .Sequential)]
+    struct ProcessInfo { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, EntryPoint = "CreateProcessW")]
     static extern bool CreateProcess(
         string? application,

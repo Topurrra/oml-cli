@@ -31,22 +31,22 @@ static class ProfileSteps
     // while the project asks first (null: none).
     internal static string? Publish(string module, string? asked = null) =>
         Of("publish", InternalEnv.AutoApprovePublish) switch
-    {
-        Mode
-            .Now => $"Publish without asking when the task needs it: oml publish {module} (project profile: autoApprove.publish).",
-        Mode.User => $"The user publishes {module} in Service Studio (project profile: commands.publish is off).",
-        _ => asked,
-    };
+        {
+            Mode
+                .Now => $"Publish without asking when the task needs it: oml publish {module} (project profile: autoApprove.publish).",
+            Mode.User => $"The user publishes {module} in Service Studio (project profile: commands.publish is off).",
+            _ => asked,
+        };
 
     // The reference refresh of `module` (a consumer of a changed public element).
     internal static string? References(string module, string? asked = null) =>
         Of("references", InternalEnv.AutoApproveReferences) switch
-    {
-        Mode
-            .Now => $"Refresh references without asking: oml references {module} (project profile: autoApprove.references).",
-        Mode.User => "The user refreshes references in Service Studio (project profile: commands.references is off).",
-        _ => asked,
-    };
+        {
+            Mode
+                .Now => $"Refresh references without asking: oml references {module} (project profile: autoApprove.references).",
+            Mode.User => "The user refreshes references in Service Studio (project profile: commands.references is off).",
+            _ => asked,
+        };
 
     // apply with a staged path where the profile lets it change the module itself: the shorter way, for the saved
     // report.

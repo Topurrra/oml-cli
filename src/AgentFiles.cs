@@ -453,9 +453,16 @@ static class AgentFiles
                 File.WriteAllText(file, rendered, new UTF8Encoding(false));
             }
             list.Add(
-                new { agent = h.Id, role = role.Name, file = Shown(dir, file), result, hint = result == "kept-edited"
+                new
+                {
+                    agent = h.Id,
+                    role = role.Name,
+                    file = Shown(dir, file),
+                    result,
+                    hint = result == "kept-edited"
                     ? "you edited it; oml agents install --force replaces it" : result == "kept-unmarked"
-                    ? "not oml's file (no marker): left alone" : null });
+                    ? "not oml's file (no marker): left alone" : null
+                });
         }
         return list;
     }
@@ -488,12 +495,26 @@ static class AgentFiles
     {
         var file = FileOf(dir, h, role);
         if (!File.Exists(file))
-            return new { role = role.Name, file = Shown(
-                dir, file), installed = false, version = (string?)null, state = "missing" };
+            return new
+            {
+                role = role.Name,
+                file = Shown(
+                dir, file),
+                installed = false,
+                version = (string?)null,
+                state = "missing"
+            };
         var text = File.ReadAllText(file).Replace("\r\n", "\n");
         if (ReadMarker(text) is not { } marker)
-            return new { role = role.Name, file = Shown(
-                dir, file), installed = true, version = (string?)null, state = "unmarked" };
+            return new
+            {
+                role = role.Name,
+                file = Shown(
+                dir, file),
+                installed = true,
+                version = (string?)null,
+                state = "unmarked"
+            };
         string state;
         if (!marker.Intact) state = "edited";
         else
@@ -503,8 +524,15 @@ static class AgentFiles
                 && v < now;
             state = older || text != Render(h, role, source, profile, models, marker.Version) ? "stale" : "current";
         }
-        return new { role = role.Name, file = Shown(
-            dir, file), installed = true, version = (string?)marker.Version, state };
+        return new
+        {
+            role = role.Name,
+            file = Shown(
+            dir, file),
+            installed = true,
+            version = (string?)marker.Version,
+            state
+        };
     }
 
     // A harness has agent files of oml's: any role file with a marker.
@@ -543,8 +571,15 @@ static class AgentFiles
                 if (result == "unchanged") continue;
                 files.Add(
                     result == "kept-edited"
-                        ? new { agent = h.Id, role = Field(item, "role"), file = Field(
-                            item, "file"), result, hint = "run oml agents install --force to replace" } : item);
+                        ? new
+                        {
+                            agent = h.Id,
+                            role = Field(item, "role"),
+                            file = Field(
+                            item, "file"),
+                            result,
+                            hint = "run oml agents install --force to replace"
+                        } : item);
             }
         return files;
     }

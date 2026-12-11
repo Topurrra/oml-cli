@@ -25,7 +25,8 @@ static class StudioAddin
             return client.ConnectAsync(System.Net.IPAddress.Loopback, Port()).Wait(250) && client.Connected;
         }
         catch (Exception e) when (e is System.Net.Sockets.SocketException or AggregateException
-            or ObjectDisposedException) { return false; }
+            or ObjectDisposedException)
+        { return false; }
     }
 
     // Why oml studio cannot be asked now; null when it can (it may still not answer: Call says so).
@@ -66,7 +67,8 @@ static class StudioAddin
                 && c["port"] is JsonValue v && v.TryGetValue<int>(out var p) && p is > 0 and < 65536) return p;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
-            or InvalidOperationException) { }   // an unreadable config keeps the default port
+            or InvalidOperationException)
+        { }   // an unreadable config keeps the default port
         return 48720;
     }
 
@@ -84,7 +86,8 @@ static class StudioAddin
                     UseProxy = false,
                     AllowAutoRedirect = false,
                     ConnectTimeout = TimeSpan.FromSeconds(3)
-                }) { Timeout = timeout };
+                })
+            { Timeout = timeout };
         string? session = null;
         var token = Token()!;
         JsonNode? Rpc(string method, JsonObject parameters, int id)

@@ -45,9 +45,13 @@ internal static partial class McpServer
             var path = CliUsage.PathProblem(e);
             Console.Out.WriteLine(
                 JsonOutput.Serialize(
-                    new { error = e.Message, hint = path
+                    new
+                    {
+                        error = e.Message,
+                        hint = path
                         ? "Check the path and the arguments of the command (oml <command> --help)."
-                        : "This is a bug in oml. Report the command and this message." }));
+                        : "This is a bug in oml. Report the command and this message."
+                    }));
             code = path ? 2 : CrashGuard.ExitCode;
         }
         finally

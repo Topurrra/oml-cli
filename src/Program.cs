@@ -164,9 +164,13 @@ public static class Program
             UsageLog.CrashType = e.GetType().Name; // the usage log still sees a crash, also when the exit code is 2
             var path = CliUsage.PathProblem(e);
             TerminalOutput.PrintObject(
-                new { error = e.Message, hint = path
+                new
+                {
+                    error = e.Message,
+                    hint = path
                     ? "Check the path and the arguments of the command (oml <command> --help)."
-                    : "This is a bug in oml. Report the command and this message; the usage log notes it as a crash." });
+                    : "This is a bug in oml. Report the command and this message; the usage log notes it as a crash."
+                });
             return path ? 2 : CrashGuard.ExitCode;
         }
     }
