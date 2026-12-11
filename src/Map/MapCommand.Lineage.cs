@@ -273,7 +273,7 @@ static partial class MapCommand
         return Print(map, body);
     }
 
-    // A call's arguments in the method's input order, then by name (maps built before 2.4.0 stored them in the model's
+    // A call's arguments in the method's input order, then by name (older maps stored them in the model's
     // changing order).
     static JsonObject? InInputOrder(JsonNode? args, JsonNode? inputs)
     {

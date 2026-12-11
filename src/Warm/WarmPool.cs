@@ -90,8 +90,6 @@ internal static class WarmPool
             concern.Least("performance.warmIdleMinutes"));
     }
 
-    // ---------------------------------------------------------------- the caller
-
     // The command's exit code when a worker ran it, or null: then the caller runs it itself. fromMcp: `oml mcp` sends
     // a call it would run in its own process (oml code starts a new oml mcp for every program, which would load
     // Service Studio again each time); its Console is the call's buffer, so the worker's output lands there.
@@ -356,8 +354,6 @@ internal static class WarmPool
             BestEffort.DeleteFolder(old);
         }
     }
-
-    // ---------------------------------------------------------------- oml warm status | stop
 
     internal sealed record State(
         string Key,

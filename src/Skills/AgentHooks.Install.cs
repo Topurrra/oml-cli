@@ -49,7 +49,7 @@ static partial class AgentHooks
     }
 
     // Hook files in a project whose oml command starts with a quoted path: PowerShell (GitHub Copilot on Windows)
-    // cannot run it, so the hook errors and Copilot denies every tool call. Written by oml before 1.22.
+    // cannot run it, so the hook errors and Copilot denies every tool call.
     internal static List<string> QuotedHooks(string dir)
     {
         var found = new List<string>();

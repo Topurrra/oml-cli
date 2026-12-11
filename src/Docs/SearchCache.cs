@@ -15,7 +15,7 @@ namespace OmlCli.Docs;
 // so parallel runs are safe.
 static class SearchCache
 {
-    const int Format = 2; // 2: OML2 segment (1: oml's own binary index, search-index.bin, no longer read)
+    const int Format = 2; // 2: OML2 segment
 
     // The options of oml's docs: the OutSystems domain pack (synonyms, concept links, glossary entries as documents,
     // kind ranks). Hybrid search: the bundled Model2Vec model is the Embedder when search.semantic allows it and the

@@ -9,7 +9,7 @@ namespace OmlCli.Skills;
 // Markdown file with `name` and `description` frontmatter, as SKILL.md has. `add` checks it and copies it into
 // %LOCALAPPDATA%\oml-cli\skills. Then `oml doc <name>` prints it, `oml doc` lists it,
 // and `oml doc --search` ranks it before oml's own docs: these skills override OutSystems best practices, never
-// rules.md. The class and file names still say CompanySkills (internal); the command was `oml team-rules` before 2.8.
+// rules.md. The class and file names say CompanySkills (internal), not the command's name.
 static partial class CompanySkills
 {
     const string Usage =

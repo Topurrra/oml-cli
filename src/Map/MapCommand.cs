@@ -319,7 +319,7 @@ static partial class MapCommand
     static string S(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
     static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
     static IEnumerable<JsonObject> Each(JsonNode? array) => (array as JsonArray)?.OfType<JsonObject>() ?? [];
-    // An API's methods by name: maps built before 2.4.0 stored them in the model's changing order.
+    // An API's methods by name: older maps stored them in the model's changing order.
     static IEnumerable<JsonObject> Methods(JsonNode? api) => Each(api?["methods"])
         .OrderBy(m => S(m["name"]), StringComparer.Ordinal).ThenBy(m => m.ToJsonString(), StringComparer.Ordinal);
     static IEnumerable<string> Strings(JsonNode? array) => (array as JsonArray)?.Select(S).Where(s => s.Length > 0)

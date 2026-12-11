@@ -13,7 +13,7 @@ static class CheckCatalog
     internal sealed record Rule(string Id, string Category, string Severity, string Title, string Detail, string Fix,
         string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false)
     {
-        // Enabled is the rule's own choice (false: noisy by design). A rule added after 2.2.2 is off by default
+        // Enabled is the rule's own choice (false: noisy by design). A rule outside Classic is off by default
         // whatever Enabled says, so a new rule needs no extra step to be off: --all-rules or "allRules": true in the
         // rules file turns on every rule with Enabled.
         internal bool Default => Enabled && Classic.Contains(Id);
@@ -547,7 +547,7 @@ static class CheckInput
 
     // The team rules file: every rule is optional, so a file from an older oml still works; anything unknown is an
     // error. allRules: --all-rules, or "allRules": true in the file, turns on every rule that is on in the catalog (the
-    // rules added after 2.2.2 included).
+    // rules outside Classic included).
     internal static Settings ReadSettings(string? path, bool allRules = false)
     {
         var rules =

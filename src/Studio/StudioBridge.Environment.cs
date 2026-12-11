@@ -202,7 +202,7 @@ static partial class StudioBridge
             "as getElementConsumers gives them for one element",
             "as oml studio consumers <Producer> --element <Name> gives them for one element"),
         ("as getConsumers gives them for one module", "as oml studio consumers <Module> gives them for one module"),
-        // layout (an add-on before 2.4.0): its refusal of a --flows name and its sizeNote named its tools.
+        // layout (an older add-on): its refusal of a --flows name and its sizeNote named its tools.
         ("as getFlowLayout's Path gives them (\"/Customer_CreateOrUpdate\")", "as each flow's path gives them"),
         ("the way layoutFlows places it", "the way a layout places it"),
     ];
