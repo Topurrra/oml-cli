@@ -50,7 +50,7 @@ try {
   #    nothing is allowed by file, with the reason; a new one fails here until it goes through Concern or is listed.
   $src = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\src'))
   $holders = [ordered]@{   # files that may hold a profile's values (ProjectConfig.Load / ProjectConfig.Values), and why
-    'AgentFiles.cs'           = 'the agents.models.* ids it writes into the agent files (no decision; its gate is ProjectConfig.Refuse)'
+    'Skills\AgentFiles.cs'    = 'the agents.models.* ids it writes into the agent files (no decision; its gate is ProjectConfig.Refuse)'
     'Menu\MenuApp.cs'         = 'the settings editor shows and changes the values'
     'Project\CreateCommand.cs' = 'writes the profile of a new project'
     'Project\ProjectCommand.cs' = 'oml project refresh: rewrites the profile file with its values kept (no decision)'
