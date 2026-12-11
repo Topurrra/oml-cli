@@ -119,7 +119,7 @@ try {
     Push-Location $deadMcp   # Service Studio's own MCP server: nothing there
     try { $r = Studio @() 2 } finally { Pop-Location }
     $s = $r.omlStudio
-    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 30 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
+    Assert ($s.version -eq $omlVersion -and $s.oml -eq $omlVersion -and $s.environment -eq 'mock-env.example.com' -and $s.user -eq 'dev@example.com' -and $s.ready -and $s.tools -eq 31 -and $null -eq $s.missingTools -and $s.url -eq "http://127.0.0.1:$port/mcp" -and $s.next -match '^oml studio apps') "oml studio: $($r | ConvertTo-Json -Compress)"
     Set-StudioHome $studioHome $token ($port + 2)
     Push-Location $deadMcp
     try { $r = Studio @() 2 } finally { Pop-Location }
@@ -330,7 +330,7 @@ try {
     Assert ($r.missingTool -eq 'getApplicationDependencies' -and $r.error -match 'has no tool getApplicationDependencies, which oml studio deps needs' -and $r.next -eq 'oml studio start') "missing tool: $($r | ConvertTo-Json -Compress)"
     Push-Location $deadMcp
     try { $r = Studio @() 2 } finally { Pop-Location }
-    Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadModules,getApplicationApi,getApplicationDependencies,listChanges' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
+    Assert ((($r.omlStudio.missingTools | Sort-Object) -join ',') -eq 'downloadApplication,downloadModules,getApplicationApi,getApplicationDependencies,listChanges' -and $r.omlStudio.version -eq '0.18.0-mock' -and $r.omlStudio.next -match 'older than this oml.*oml studio start') "oml studio lists what an older one lacks: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('apps', '--refresh')
     Assert ($r.studioVersion -eq '0.18.0-mock' -and $r.next -match '^Service Studio runs oml studio 0\.18\.0-mock, older than this oml .*oml studio start\. Then: oml studio modules') "an older one: next says to restart Studio: $($r | ConvertTo-Json -Compress)"
     $r = Studio @('consumers', 'Reg,RegSvc')
@@ -340,6 +340,16 @@ try {
     Assert ($r.downloaded -eq 1 -and (Test-Path -LiteralPath (Join-Path $old 'Orders/Reg.oml'))) "pull --app through an older one (downloadModule per module): $($r | ConvertTo-Json -Depth 5 -Compress)"
     Set-StudioHome $studioHome $token $port
     Write-Host 'ok   studio-addin: an older oml studio: a missing tool named, restart with oml studio start, consumers and pull one call per module'
+
+    # 4b. An application with only an extension: pull --app brings the .xif out of the application's package; again: unchanged.
+    Set-State (@($mods) + [ordered]@{ Name = 'BinData'; Key = 'k-bindata'; App = 'Ext Lib'; Kind = 'Extension'; Version = 1; Published = 1; Fixture = '' })
+    $ext = Join-Path $Tmp 'ext'
+    $r = Studio @('pull', '--app', 'Ext Lib', '--out', $ext)
+    Assert ($r.downloaded -eq 1 -and (Test-Path -LiteralPath (Join-Path $ext 'Ext Lib/BinData.xif'))) "pull --app of an extension-only application: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    $r = Studio @('pull', '--app', 'Ext Lib', '--out', $ext)
+    Assert ($r.downloaded -eq 0 -and $r.unchanged -eq 1) "the extension again: unchanged: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Set-State $mods
+    Write-Host 'ok   studio-addin: an extension-only application: its .xif out of the package, unchanged the second time'
 
     # 5. pull <Module>: the published version by default, a number, latest; an existing file and a bad version refused.
     $one = Join-Path $Tmp 'one'
@@ -547,12 +557,12 @@ try {
     Set-Content -LiteralPath (Join-Path $Tmp 'guard-spec.json') -Value '{ "entities": [ { "name": "X" } ] }'
     $out = & $Oml apply (Join-Path $plat 'OutSystems UI/OutSystemsUI.oml') (Join-Path $Tmp 'guard-spec.json') 2> $stderr
     Assert ($LASTEXITCODE -eq 2 -and ($out -join "`n") -match 'OutSystemsUI belongs to OutSystems UI, an OutSystems application: oml never changes it\. Put a copy of what you need in your own application or a new one\.') "apply in place on a pulled protected module: $out"
-    # What oml studio says has no OML (an extension, a module never published): skipped with the reason, no problem (exit 0).
+    # Extensions come out of the application package as .xif; a module never published is skipped with no problem (exit 0).
     Set-State (@($mods) + @([ordered]@{ Name = 'ExtLib'; Key = 'k-ext'; App = 'Orders'; Kind = 'Extension'; Version = 1; Published = 1; Fixture = '' },
                            [ordered]@{ Name = 'Draft'; Key = 'k-draft'; App = 'Orders'; Version = 1; Published = 0; Fixture = '' }))
     $r = Studio @('pull', '--app', 'Orders', '--out', (Join-Path $Tmp 'noml'))
     $why = @{}; foreach ($x in @($r.skipped)) { $why[$x.name] = $x.reason }
-    Assert ($r.downloaded -ge 1 -and @($r.skipped).Count -eq 2 -and $null -eq $r.failed -and $why['ExtLib'] -match 'extension has no OML' -and $why['Draft'] -match 'no published version') "nothing to pull: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert ($r.downloaded -ge 2 -and (Test-Path -LiteralPath (Join-Path $Tmp 'noml/Orders/ExtLib.xif')) -and @($r.skipped).Count -eq 1 -and $null -eq $r.failed -and $why['Draft'] -match 'no published version') "nothing to pull: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Set-State $mods
     Write-Host 'ok   studio-addin: OutSystems applications: --all skips them (exit 0), --app and pull <Module> pull them marked protected, apply in place refuses; Independent Modules pulled'
 

@@ -362,4 +362,52 @@ internal static partial class Studio
 
         return (data, bytes);
     }
+
+    /// <summary>
+    /// Downloads an application's package (.oap: its modules and extensions, as Service Studio's server keeps them)
+    /// into outputDir as &lt;App&gt;.oap. oml takes the extensions out of it; their own download (DownloadESpace) has none.
+    /// </summary>
+    public static object DownloadApplication(string? host, string application, string? outputDir)
+    {
+        var folder = outputDir ?? Paths.Downloads;
+        if (!Path.IsPathFullyQualified(folder))
+        {
+            throw new ArgumentException("outputDir must be an absolute path.");
+        }
+
+        var connection = Pick(host);
+        var app = FindApplication(connection, application);
+        var key = Reflect.TryGet(app, "Key")
+            ?? throw new BridgeException($"{application} has no key in Service Studio's list.");
+        var downloads = Reflect.Get(connection.Provider, "DownloadService")
+            ?? throw new BridgeException("Service Studio has no download service for this connection.");
+        var data = Run(
+                () => Reflect.Call(downloads, "DownloadApplication", key),
+                timeoutSeconds: 600,
+                what: "DownloadApplication")
+            ?? throw new BridgeException("The server returned no answer to the download.");
+        if (Reflect.TryGet(data, "Success") is false)
+        {
+            throw new BridgeException(
+                "The server refused the download: " + MessageText(Reflect.TryGet(data, "Message")));
+        }
+
+        if (Reflect.TryGet(data, "Data") is not byte[] { Length: > 0 } bytes)
+        {
+            throw new BridgeException("The server returned no application data.");
+        }
+
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, Safe(application) + ".oap");
+        File.WriteAllBytes(file + ".part", bytes);
+        File.Move(file + ".part", file, overwrite: true);
+        return Scoped(connection, new
+        {
+            Application = Reflect.TryGet(app, "Name") as string ?? application,
+            Key = KeyId(key),
+            Path = file.Replace('\\', '/'),
+            Bytes = bytes.Length,
+            Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant(),
+        });
+    }
 }

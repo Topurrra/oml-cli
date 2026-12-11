@@ -145,7 +145,7 @@ static partial class StudioBridge
         var staging = Path.Combine(folder, ".oml-studio-download");
         var (downloaded, moved, skipped, failed) = (new JsonArray(), new JsonArray(), new JsonArray(), new JsonArray());
         var adopted = new JsonArray();   // files in the way with the bytes oml would have pulled: recorded in the manifest, nothing replaced
-        var nothingToPull = new JsonArray();   // what oml studio says has no OML (an extension, no published version): no problem
+        var nothingToPull = new JsonArray();   // what oml studio says has no OML (a module never published, or an extension with an older oml studio): no problem
         var unchanged = 0;
         try
         {
@@ -156,7 +156,7 @@ static partial class StudioBridge
             {
                 var (name, key, app, latest) = (Text(m, "Name"), Text(m, "Key"), AppOf(m), Int(Prop(m, "Version")));
                 if (key.Length == 0) key = "name:" + name;   // an answer without details: the name stands in for the key
-                var rel = manifest.FolderOf(app) + "/" + Safe(name) + ".oml";
+                var rel = manifest.FolderOf(app) + "/" + Safe(name) + (IsExtension(m) ? ".xif" : ".oml");
                 var target = Path.Combine(folder, rel);
                 var entry = manifest.Modules.GetValueOrDefault(key);
                 var oldRel = entry?["file"]?.GetValue<string>();
@@ -200,6 +200,11 @@ static partial class StudioBridge
                 }
                 needs.Add(new Wanted(name, key, app, latest, rel, target, entry, oldRel, ours, isProtected));
             }
+
+            // Extensions have no OML: they come out of their application's package (step 4), not through
+            // downloadModules.
+            var extensions = needs.Where(w => w.Rel.EndsWith(".xif", StringComparison.OrdinalIgnoreCase)).ToList();
+            needs.RemoveAll(extensions.Contains);
 
             // 2. The downloads: one downloadModules call (several at once inside Service Studio), or one call per
             // module
@@ -340,6 +345,38 @@ static partial class StudioBridge
                     }
                 }
             }
+
+            // 4. Extensions: one application package (.oap) per application, the .xif files taken out of it.
+            if (extensions.Count > 0)
+            {
+                if (!client.Takes("downloadApplication", "application"))
+                    foreach (var w in extensions)
+                        nothingToPull.Add(
+                            Row(
+                                ("name", w.Name),
+                                ("application", w.App),
+                                (
+                                    "reason",
+                                    "An extension: the oml studio in Service Studio is older and cannot download it. Restart Service Studio with oml studio start.")));
+                else
+                {
+                    CreateFolder(staging);
+                    foreach (var group in extensions.GroupBy(w => w.App, StringComparer.OrdinalIgnoreCase))
+                        unchanged += PullExtensions(
+                            client,
+                            group.Key,
+                            group.ToList(),
+                            staging,
+                            folder,
+                            manifest,
+                            downloaded,
+                            moved,
+                            adopted,
+                            skipped,
+                            failed,
+                            unchangedNames);
+                }
+            }
         }
         finally { BestEffort.DeleteFolder(staging); }
         string? manifestProblem = null;
@@ -402,7 +439,7 @@ static partial class StudioBridge
                 + "The pulled files are in place. The manifest is not written; run the same pull again after the fix: it continues where it stopped (files with the pulled bytes are adopted).";
         }   // the protected applications --all leaves out are no problem (exit 0)
         foreach (var row in protectedSkips) skipped.Add(row!.DeepClone());
-        foreach (var row in nothingToPull) skipped.Add(row!.DeepClone());   // an extension or a module never published: no OML to pull, no problem
+        foreach (var row in nothingToPull) skipped.Add(row!.DeepClone());   // a module never published (or an extension on an older oml studio): no problem
         if (skipped.Count > 0) o["skipped"] = skipped;
         if (failed.Count > 0) o["failed"] = failed;
         if (gone.Length > 0) o["notListed"] = new JsonArray(gone);   // in the manifest, no longer in the environment's list: left as it is

@@ -22,7 +22,12 @@ static partial class StudioBridge
             "getConsumers",
             "getElementConsumers",
             "searchPublicElements",
-         "getApplicationDependencies", "getApplicationApi", "listChanges", "downloadModule", "downloadModules"];
+         "getApplicationDependencies",
+         "getApplicationApi",
+         "listChanges",
+         "downloadModule",
+         "downloadModules",
+         "downloadApplication"];
 
     // Each group of the add-on's Capabilities (studio/src/Studio.cs) and the tools it decides. A group the add-on adds
     // that oml does not know is still reported, with no tools named.
@@ -49,6 +54,7 @@ static partial class StudioBridge
         ("TrueChange", ["getTrueChange"]),
         ("JavaScriptCheck", ["checkJavaScript"]),
         ("ApplicationApi", ["getApplicationApi", "listChanges"]),
+        ("AppDownload", ["downloadApplication"]),
     ];
 
     sealed record CanaryState(

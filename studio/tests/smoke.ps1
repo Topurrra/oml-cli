@@ -144,11 +144,11 @@ try {
 
     $list = (Rpc 'tools/list') | ConvertFrom-Json
     $tools = @($list.result.tools)
-    Check 'tools/list has 30 tools' 30 $tools.Count
-    foreach ($t in 'status', 'listApplications', 'listModules', 'getModuleVersions', 'getConsumers', 'getElementConsumers', 'searchPublicElements', 'getApplicationDependencies', 'listReferenceable', 'downloadModule', 'downloadModules', 'openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'layoutFlows', 'getFlowLayout', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges', 'forgetKept') {
+    Check 'tools/list has 31 tools' 31 $tools.Count
+    foreach ($t in 'status', 'listApplications', 'listModules', 'getModuleVersions', 'getConsumers', 'getElementConsumers', 'searchPublicElements', 'getApplicationDependencies', 'listReferenceable', 'downloadModule', 'downloadModules', 'downloadApplication', 'openModule', 'closeModule', 'closeDialog', 'addDependency', 'uploadModules', 'layoutFlows', 'getFlowLayout', 'createApplication', 'updateApplication', 'createModule', 'cloneModule', 'moveModule', 'convertModule', 'setReferenceTenantIdentifier', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges', 'forgetKept') {
         Check "tool $t listed" $true ($tools.name -contains $t)
     }
-    Check 'fifteen tools are not read-only' 15 @($tools | Where-Object { -not $_.annotations.readOnlyHint }).Count
+    Check 'sixteen tools are not read-only' 16 @($tools | Where-Object { -not $_.annotations.readOnlyHint }).Count
     Check 'open-module tools take a tabId, key or name' 11 ([regex]::Matches(($list | ConvertTo-Json -Depth 20), 'tabId, key or name').Count)
     $listText = $list | ConvertTo-Json -Depth 20
     Check 'the lists describe Studio''s ownership flags' $true ($listText -match 'IsSystemApplication' -and $listText -match 'IsProtectedModule')
@@ -184,6 +184,8 @@ try {
         @('downloadModules takes published or latest', 'downloadModules', @{ all = $true; version = '12' }, 'version must be'),
         @('downloadModules workers is a number', 'downloadModules', @{ all = $true; workers = 'lots' }, 'workers must be a whole number'),
         @('downloadModules reports an unknown job', 'downloadModules', @{ job = 'nosuchjob' }, 'No download job nosuchjob'),
+        @('downloadApplication needs the application', 'downloadApplication', @{}, 'application is required'),
+        @('downloadApplication refuses a relative outputDir', 'downloadApplication', @{ application = 'X'; outputDir = 'relative/dir' }, 'outputDir must be an absolute path'),
         @('forgetKept needs the time', 'forgetKept', @{}, 'before is required'),
         @('forgetKept refuses a text that is no time', 'forgetKept', @{ before = 'soon' }, 'before is a time such as'),
         @('forgetKept works outside Service Studio (nothing kept)', 'forgetKept', @{ before = '2026-12-04T10:00:00Z' }, 'Dropped'),

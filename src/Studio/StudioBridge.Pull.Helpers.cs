@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Shared;
@@ -286,6 +287,143 @@ static partial class StudioBridge
             Prop(result, "IsPublishedVersion") is JsonValue p && p.TryGetValue<bool>(out var b) ? b
                 : null, Text(result, "UploadedBy") is { Length: > 0 } u ? u
                 : null, sha, Int(Prop(result, "VersionId")));
+    }
+
+    // The extensions of one application, out of its package: downloadApplication saves <App>.oap in staging, and each
+    // <Extension>.xif inside it goes to the file pull named for it. Only those entries are read, by file name, and
+    // written to oml's own path: an entry's path inside the zip is never used as a path on disk (no zip-slip).
+    static int PullExtensions(
+        Client client,
+        string app,
+        List<Wanted> extensions,
+        string staging,
+        string folder,
+        Manifest manifest,
+        JsonArray downloaded,
+        JsonArray moved,
+        JsonArray adopted,
+        JsonArray skipped,
+        JsonArray failed,
+        List<string>? unchangedNames)
+    {
+        string oap;
+        try
+        {
+            var result = Page.ResultOf(
+                client.Call(
+                    "pull",
+                    "downloadApplication",
+                    Args(("application", app), ("outputDir", staging.Replace('\\', '/')))));
+            oap = Path.GetFullPath(Text(result, "Path"));
+            if (!SamePath(Path.GetDirectoryName(oap)!, Path.GetFullPath(staging)) || !File.Exists(oap))
+                throw new BridgeError(
+                    $"oml studio saved {app}'s package to {oap}, not to the folder oml gave it ({staging}).");
+            if (Text(result, "Sha256") is { Length: > 0 } said
+                && !said.Equals(Sha256(oap), StringComparison.OrdinalIgnoreCase))
+            {
+                BestEffort.DeleteFile(oap);
+                throw new BridgeError(
+                    $"The package oml studio saved for {app} does not match its own SHA-256. Nothing was kept; try again.");
+            }
+        }
+        catch (BridgeError e) when (e.MissingTool is null && !e.NotRunning)
+        {
+            foreach (var w in extensions) failed.Add(Row(("name", w.Name), ("reason", e.Message)));
+            return 0;
+        }
+
+        var unchangedAdded = 0;
+        using var zip = ZipFile.OpenRead(oap);
+        foreach (var w in extensions)
+        {
+            var zipEntry = zip.Entries.FirstOrDefault(
+                e => e.Name.Equals(w.Name + ".xif", StringComparison.OrdinalIgnoreCase));
+            if (zipEntry is null)
+            {
+                failed.Add(Row(("name", w.Name), ("reason", $"{app}'s package has no {w.Name}.xif.")));
+                continue;
+            }
+            var part = w.Target + ".part";
+            try
+            {
+                CreateFolder(Path.GetDirectoryName(w.Target)!);
+                zipEntry.ExtractToFile(part, overwrite: true);
+                var sha = Sha256(part);
+                if (w.Adopt)
+                {
+                    if (Sha256(w.Target) == sha)
+                    {
+                        BestEffort.DeleteFile(part);
+                        var info = new FileInfo(w.Target);
+                        manifest.Modules[w.Key] = NewExtensionEntry(w, info, sha);
+                        adopted.Add(Row(("name", w.Name), ("application", w.App), ("file", w.Rel)));
+                        unchangedAdded++;
+                        unchangedNames?.Add(w.Name);
+                    }
+                    else
+                    {
+                        BestEffort.DeleteFile(part);
+                        skipped.Add(
+                            Row(
+                                ("name", w.Name),
+                                ("file", w.Rel),
+                                (
+                                    "reason",
+                                    "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                    }
+                    continue;
+                }
+                if (w.Ours && w.OldRel is not null && File.Exists(Path.Combine(folder, w.OldRel))
+                    && Sha256(Path.Combine(folder, w.OldRel)) != w.Entry!["sha256"]?.GetValue<string>())
+                {
+                    BestEffort.DeleteFile(part);
+                    skipped.Add(
+                        Row(
+                            ("name", w.Name),
+                            ("file", w.OldRel),
+                            (
+                                "reason",
+                                "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                    continue;
+                }
+                File.Move(part, w.Target, overwrite: w.Ours && SamePath(w.OldRel!, w.Rel));
+                if (w.Ours && !SamePath(w.OldRel!, w.Rel))
+                {
+                    File.Delete(Path.Combine(folder, w.OldRel!));
+                    DeleteIfEmpty(Path.GetDirectoryName(Path.Combine(folder, w.OldRel!))!, folder);
+                    moved.Add(Row(("name", w.Name), ("from", w.OldRel), ("to", w.Rel), ("application", w.App)));
+                }
+                var targetInfo = new FileInfo(w.Target);
+                manifest.Modules[w.Key] = NewExtensionEntry(w, targetInfo, sha);
+                downloaded.Add(Row(("name", w.Name), ("application", w.App), ("file", w.Rel)));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                BestEffort.DeleteFile(part);
+                failed.Add(Row(("name", w.Name), ("reason", $"Could not put the file in place: {e.Message}")));
+            }
+        }
+        return unchangedAdded;
+    }
+
+    static JsonObject NewExtensionEntry(Wanted w, FileInfo info, string sha)
+    {
+        var entry = new JsonObject
+        {
+            ["name"] = w.Name,
+            ["key"] = w.Key,
+            ["application"] = w.App,
+            ["file"] = w.Rel,
+            ["kind"] = "Extension",
+            ["mode"] = "published",
+            ["latestSeen"] = w.Latest,
+            ["bytes"] = info.Length,
+            ["sha256"] = sha,
+            ["pulledAt"] = DateTime.UtcNow.ToString("o"),
+            ["mtimeTicks"] = info.LastWriteTimeUtc.Ticks,
+        };
+        if (w.Protected) entry["protected"] = true;
+        return entry;
     }
 
     // retry: the same command on the closest name, as next (deps and api give it too); none, or nothing close: the

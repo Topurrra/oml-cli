@@ -390,6 +390,14 @@ internal static partial class Studio
             // missing. A member a tool does without at run time (it asks every application, gives no description...) is
             // "ok, with less: ...".
             ApplicationApi = FeedStatus(),
+            // pull takes extensions out of the application package.
+            AppDownload = Check(
+                () =>
+                    _ = Reflect.FindType(
+                            "ServiceStudio.ServerCommunications.ServiceCenter.DownloadService",
+                            "ServiceStudio.ServerCommunications.ServiceCenter")
+                        .GetMethod("DownloadApplication")
+                    ?? throw new BridgeException("DownloadService.DownloadApplication is missing")),
         };
     }
 }

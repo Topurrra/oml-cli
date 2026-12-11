@@ -74,6 +74,21 @@ internal static partial class Tools
                 OptionalFlag(a, "changedOnly")
                     ?? true, Flag(a, "refresh"), Number(a, "workers"), Text(a, "job"), Number(a, "limit")),
             ReadOnly: false),
+        new("downloadApplication",
+            "Downloads an application's package (.oap: a zip of its modules and extensions) into outputDir as <App>.oap and returns " +
+            "its path, size and SHA-256. oml studio pull takes the extensions (.xif) out of it; modules come through downloadModules.",
+            [Host,
+                new(
+                    "application",
+                    "string",
+                    "The application's exact name, as listApplications gives it.",
+                    Required: true),
+                new(
+                    "outputDir",
+                    "string",
+                    "Absolute folder to save the .oap in. Defaults to oml studio's downloads folder.")],
+            a => Studio.DownloadApplication(Text(a, "host"), Required(a, "application"), Text(a, "outputDir")),
+            ReadOnly: false),
         new("openModule",
             "Opens a module in Service Studio as Open from environment does: Service Studio downloads it into a new tab itself, so no file is written. " +
             "By default that is the published version (the latest upload when none is published); version opens the latest upload or any other. " +

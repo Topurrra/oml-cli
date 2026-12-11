@@ -2,6 +2,10 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## Unreleased
+
+- **`oml studio pull --app/--all`:** extensions are pulled as `.xif` (from the application package); an application with only extensions is no longer pulled empty.
+
 ## 2.7.0
 
 oml for teams and their agents: oml ships as a plugin for GitHub Copilot and Claude Code (`oml plugin export`), a

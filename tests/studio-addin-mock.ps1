@@ -31,6 +31,7 @@ $readTools = [ordered]@{
     getElementConsumers = @('element', 'elements', 'producer', 'kind', 'job', 'limit', 'refresh', 'countUsages'); searchPublicElements = @('text', 'kind', 'producer', 'limit', 'refresh')
     getApplicationDependencies = @('application', 'refresh'); listReferenceable = @('module', 'filter', 'limit', 'refresh'); downloadModule = @('module', 'version', 'outputDir', 'refresh')
     downloadModules = @('applications', 'modules', 'all', 'version', 'outputDir', 'changedOnly', 'workers', 'job', 'refresh', 'limit')
+    downloadApplication = @('application', 'outputDir')
     getFlowLayout = @('module', 'flows')
     getTrueChange = @('module', 'keys', 'cachedOnly'); checkJavaScript = @('items')
     getApplicationApi = @('application', 'refresh'); listChanges = @('since', 'limit', 'refresh'); forgetKept = @('before')
@@ -43,7 +44,7 @@ $envInfo = [ordered]@{ Host = 'mock-env.example.com'; DisplayName = 'mock-env.ex
 function Tools($mode) {
     $t = [ordered]@{}
     foreach ($k in $readTools.Keys) {
-        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules', 'getFlowLayout', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges', 'forgetKept') { continue }
+        if ($mode -eq 1 -and $k -in 'getApplicationDependencies', 'downloadModules', 'downloadApplication', 'getFlowLayout', 'getTrueChange', 'checkJavaScript', 'getApplicationApi', 'listChanges', 'forgetKept') { continue }
         if ($k -eq 'forgetKept' -and (Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json).noForget) { continue }
         $t[$k] = @($readTools[$k] | Where-Object { -not ($mode -eq 1 -and $_ -in $newArgs) })
     }
@@ -291,6 +292,21 @@ function Invoke-Tool($name, $a, $mode, $state) {
                 $row.Status = 'downloaded'; $row.Version = $v; $row.VersionId = 100 + $v; $row.Path = $path; $row.Bytes = (Get-Item -LiteralPath $path).Length; $row.Sha256 = $sha; $row.IsPublishedVersion = ($v -eq $m.Published)
                 $row })
             return Wrap ([ordered]@{ Folder = $a.outputDir; Selected = $rows.Count; Reached = $rows.Count; Downloaded = @($rows | Where-Object Status -eq 'downloaded').Count; Modules = (Page $rows $null $null) })
+        }
+        'downloadApplication' {
+            if (-not $a.outputDir -or -not [IO.Path]::IsPathRooted($a.outputDir)) { throw "downloadApplication without an absolute outputDir: $($a.outputDir)" }
+            $inApp = @($mods | Where-Object App -eq $a.application)
+            if ($inApp.Count -eq 0) { throw "No application named $($a.application)." }
+            $build = Join-Path $a.outputDir "build-$([guid]::NewGuid().ToString('N'))"
+            New-Item -ItemType Directory -Force (Join-Path $build 'pkg') | Out-Null
+            Set-Content -LiteralPath (Join-Path $build 'Manifest.xml') -Value '<Manifest/>'
+            foreach ($m in $inApp | Where-Object Kind -eq 'Extension') { Set-Content -LiteralPath (Join-Path $build "pkg/$($m.Name).xif") -Value "xif of $($m.Name)" }
+            $path = Join-Path $a.outputDir "$($a.application -replace '[:*?"<>|]', '_').oap"
+            Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            [IO.Compression.ZipFile]::CreateFromDirectory($build, $path)
+            Remove-Item -LiteralPath $build -Recurse -Force
+            $sha = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            return Wrap ([ordered]@{ Application = $a.application; Key = "app-$($a.application)"; Path = $path.Replace('\', '/'); Bytes = (Get-Item -LiteralPath $path).Length; Sha256 = $sha })
         }
         'getTrueChange' {
             # Service Studio's TrueChange of the module open in it: Shop is open (element keys shop*k-a and shop*k-b, <moduleKey>*<elementKey>
