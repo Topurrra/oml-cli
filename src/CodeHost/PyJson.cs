@@ -27,7 +27,8 @@ internal static class PyJson
     // canonical(): sort_keys, compact separators, ASCII. What fingerprints and hashes are taken over.
     public static string Canonical(JsonNode? node) => Dumps(node, compact: true, sortKeys: true);
 
-    public static string Sha256Hex(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+    public static string Sha256Hex(string text) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
 
     public static string Fingerprint(string kind, string name, JsonNode? args) =>
         Sha256Hex(Canonical(new JsonArray(kind, name, args?.DeepClone())));
@@ -96,7 +97,8 @@ internal static class PyJson
                 case '\b': sb.Append("\\b"); break;
                 case '\f': sb.Append("\\f"); break;
                 default:
-                    if (c < ' ' || c > '~') sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
+                    if (c < ' ' || c > '~')
+                        sb.Append("\\u").Append(((int)c).ToString("x4", CultureInfo.InvariantCulture));
                     else sb.Append(c);
                     break;
             }
@@ -104,11 +106,20 @@ internal static class PyJson
         sb.Append('"');
     }
 
-    public static string Quote(string text) { var sb = new StringBuilder(text.Length + 2); WriteString(sb, text); return sb.ToString(); }
+    public static string Quote(string text)
+    {
+        var sb = new StringBuilder(text.Length + 2);
+        WriteString(sb, text);
+        return sb.ToString();
+    }
 
     public static bool IsString(JsonNode? node, out string text)
     {
-        if (node is JsonValue v && v.GetValueKind() == JsonValueKind.String) { text = v.GetValue<string>(); return true; }
+        if (node is JsonValue v && v.GetValueKind() == JsonValueKind.String)
+        {
+            text = v.GetValue<string>();
+            return true;
+        }
         text = "";
         return false;
     }
@@ -118,7 +129,8 @@ internal static class PyJson
     public static bool IsInteger(JsonNode? node, out long value)
     {
         value = 0;
-        return node is JsonValue v && v.GetValueKind() == JsonValueKind.Number && long.TryParse(v.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
+        return node is JsonValue v && v.GetValueKind() == JsonValueKind.Number
+            && long.TryParse(v.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value);
     }
 
     // shape_of(): the structure of a value without its content.
@@ -203,7 +215,11 @@ internal static class PyJson
                 if (kept.Count > 0)
                 {
                     var body = "[" + string.Join(", ", kept) + "]";
-                    return (body + $"\n[... {kept.Count} of {arr.Count} items shown; {total - body.Length} chars dropped ...]\n", true, total);
+                    return (
+                        body
+                            + $"\n[... {kept.Count} of {arr.Count} items shown; {total - body.Length} chars dropped ...]\n",
+                        true,
+                        total);
                 }
             }
             else if (value is JsonObject obj && obj.Count > 0)
@@ -223,7 +239,11 @@ internal static class PyJson
                 if (kept.Count > 0)
                 {
                     var body = "{" + string.Join(", ", kept) + "}";
-                    return (body + $"\n[... {kept.Count} of {obj.Count} keys shown; {total - body.Length} chars dropped ...]\n", true, total);
+                    return (
+                        body
+                            + $"\n[... {kept.Count} of {obj.Count} keys shown; {total - body.Length} chars dropped ...]\n",
+                        true,
+                        total);
                 }
             }
         }
@@ -242,7 +262,8 @@ internal static class PyJson
             }
             else if (node is JsonArray arr)
             {
-                if (!int.TryParse(part, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var index) || index < -arr.Count || index >= arr.Count) { found = null; return false; }
+                if (!int.TryParse(part, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var index)
+                    || index < -arr.Count || index >= arr.Count) { found = null; return false; }
                 node = arr[index < 0 ? arr.Count + index : index];
             }
             else { found = null; return false; }
@@ -251,8 +272,14 @@ internal static class PyJson
         return true;
     }
 
-    public static string Timestamp(DateTime? when = null) => (when ?? DateTime.UtcNow).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    public static string Timestamp(DateTime? when = null) =>
+        (when ?? DateTime.UtcNow).ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     public static DateTime? ParseTimestamp(string? text) =>
-        DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+        DateTime.TryParseExact(
+            text,
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
+            out var t) ? t : null;
 }

@@ -7,10 +7,10 @@ using System.Text.RegularExpressions;
 namespace OmlCli.CodeHost;
 
 // search, describe, prompt, instructions, config (see Host.Ported.cs), with the arguments, JSON, exit codes and text of
-// cmd_search, cmd_describe, cmd_prompt, cmd_instructions and cmd_config in codemode_runtime/cli.py. Each returns null for
-// what it does not take (an option other than the ones argparse has spelled out in full, --daemon, a config that only the
-// Python host reads: a guidance file, a relative helpers folder, an llm endpoint in the environment, a connector that is
-// not plain), and then the Python host answers; nothing has been printed by then.
+// cmd_search, cmd_describe, cmd_prompt, cmd_instructions and cmd_config in codemode_runtime/cli.py. Each returns null
+// for what it does not take (an option other than the ones argparse has spelled out in full, --daemon, a config that
+// only the Python host reads: a guidance file, a relative helpers folder, an llm endpoint in the environment, a
+// connector that is not plain), and then the Python host answers; nothing has been printed by then.
 //
 // The long texts are not copied here. prompt and instructions read them out of the Python files that own them
 // (codemode_runtime/runtime.py, instructions.py, codemode/oml_guide.py), as the Python host does when it imports them:
@@ -20,7 +20,8 @@ namespace OmlCli.CodeHost;
 internal sealed partial class Host
 {
     // argparse for a command of this file: names of flags, names of options that take a value, how many positionals.
-    // Null for anything else (a prefix of a long option, "--", a negative number, an unknown option): argparse says what is wrong.
+    // Null for anything else (a prefix of a long option, "--", a negative number, an unknown option): argparse says
+    // what is wrong.
     static (List<string> Positional, HashSet<string> Flags, Dictionary<string, string> Values)? ParseQuery(
         List<string> rest, string[] flags, string[] valued, int maxPositional)
     {
@@ -34,7 +35,11 @@ internal sealed partial class Host
             {
                 string? inline = null;
                 var name = a;
-                if (a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 2 and var eq) { inline = a[(eq + 1)..]; name = a[..eq]; }
+                if (a.StartsWith("--", StringComparison.Ordinal) && a.IndexOf('=') is > 2 and var eq)
+                {
+                    inline = a[(eq + 1)..];
+                    name = a[..eq];
+                }
                 if (flags.Contains(name) && inline is null) { set.Add(name); continue; }
                 if (!valued.Contains(name)) return null;
                 string value;
@@ -51,49 +56,104 @@ internal sealed partial class Host
         return positional.Count > maxPositional ? null : (positional, set, values);
     }
 
-    // The config as the Python host would take it, or false: the checks of config.py for what Host's constructor lets through.
-    // guidance: false for search and describe, which never read it (a guidance file that cannot be read is not their error).
+    // The config as the Python host would take it, or false: the checks of config.py for what Host's constructor lets
+    // through. guidance: false for search and describe, which never read it (a guidance file that cannot be read is not
+    // their error).
     bool PlainConfig(bool guidance = true)
     {
-        static bool Num(JsonNode? n, out double d) { d = 0; return n is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out d); }
-        static bool Whole(JsonNode? n, out double d) => Num(n, out d) && d == Math.Floor(d) && !(n!.ToJsonString().Contains('.') || n.ToJsonString().Contains('e') || n.ToJsonString().Contains('E'));
-        static bool Names(JsonNode? n) => n is JsonArray list && list.Count > 0 && list.All(x => PyJson.IsString(x, out var s) && s.Length > 0);
-        var reserved = new[] { "tools", "call", "parallel", "search", "describe", "catalog", "state", "step", "run", "snippets", "args", "ToolError" };
+        static bool Num(JsonNode? n, out double d)
+        {
+            d = 0;
+            return n is JsonValue v && v.GetValueKind() == System.Text.Json.JsonValueKind.Number
+                && double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out d);
+        }
+        static bool Whole(JsonNode? n, out double d) =>
+            Num(n, out d) && d == Math.Floor(d)
+            && !(n!.ToJsonString().Contains('.') || n.ToJsonString().Contains('e') || n.ToJsonString().Contains('E'));
+        static bool Names(JsonNode? n) =>
+            n is JsonArray list && list.Count > 0 && list.All(x => PyJson.IsString(x, out var s) && s.Length > 0);
+        var reserved = new[]
+        {
+            "tools",
+            "call",
+            "parallel",
+            "search",
+            "describe",
+            "catalog",
+            "state",
+            "step",
+            "run",
+            "snippets",
+            "args",
+            "ToolError"
+        };
         var connectors = Config["connectors"] as JsonObject;
         if (connectors is null || connectors.Count == 0) return false;
-        var valid = new[] { "type", "call_timeout_s", "startup_timeout_s", "max_concurrency", "serial", "secrets", "parse_json_text", "command", "env", "inherit_env", "cwd", "processes", "on_abandon" };
+        var valid = new[]
+        {
+            "type",
+            "call_timeout_s",
+            "startup_timeout_s",
+            "max_concurrency",
+            "serial",
+            "secrets",
+            "parse_json_text",
+            "command",
+            "env",
+            "inherit_env",
+            "cwd",
+            "processes",
+            "on_abandon"
+        };
         foreach (var (name, node) in connectors)
         {
-            if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$") || name.StartsWith('_') || reserved.Contains(name) || name == "helpers") return false;
-            if (node is not JsonObject spec || spec.Any(p => !valid.Contains(p.Key)) || spec.ContainsKey("inherit_env") || !Names(spec["command"])) return false;
+            if (!Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$") || name.StartsWith('_') || reserved.Contains(name)
+                || name == "helpers") return false;
+            if (node is not JsonObject spec || spec.Any(p => !valid.Contains(p.Key)) || spec.ContainsKey("inherit_env")
+                || !Names(spec["command"])) return false;
             foreach (var key in new[] { "call_timeout_s", "startup_timeout_s" })
                 if (spec.ContainsKey(key) && (!Num(spec[key], out var seconds) || seconds <= 0)) return false;
-            if (spec.ContainsKey("max_concurrency") && (!Whole(spec["max_concurrency"], out var mc) || mc < 1)) return false;
-            if (spec.ContainsKey("processes") && (!Whole(spec["processes"], out var pr) || pr < 1 || pr > 8)) return false;
+            if (spec.ContainsKey("max_concurrency") && (!Whole(spec["max_concurrency"], out var mc) || mc < 1))
+                return false;
+            if (spec.ContainsKey("processes") && (!Whole(spec["processes"], out var pr) || pr < 1 || pr > 8))
+                return false;
             if (spec.ContainsKey("serial") && spec["serial"] is not JsonArray) return false;
             if (spec.ContainsKey("secrets") && spec["secrets"] is not JsonArray) return false;
-            if (spec.ContainsKey("parse_json_text") && !(spec["parse_json_text"] is JsonValue b && b.TryGetValue<bool>(out _))) return false;
-            if (spec.ContainsKey("on_abandon") && PyJson.Str(spec["on_abandon"]) is not ("notify" or "restart")) return false;
+            if (spec.ContainsKey("parse_json_text")
+                && !(spec["parse_json_text"] is JsonValue b && b.TryGetValue<bool>(out _))) return false;
+            if (spec.ContainsKey("on_abandon") && PyJson.Str(spec["on_abandon"]) is not ("notify" or "restart"))
+                return false;
             if (spec.ContainsKey("cwd") && !PyJson.IsString(spec["cwd"], out _)) return false;
-            if (spec["env"] is { } env && (env is not JsonObject map || map.Any(p => !PyJson.IsString(p.Value, out _)))) return false;
+            if (spec["env"] is { } env && (env is not JsonObject map || map.Any(p => !PyJson.IsString(p.Value, out _))))
+                return false;
         }
         if (Config["limits"] is JsonObject limits)
             foreach (var (k, v) in limits)
             {
                 if (k == "call_timeouts")
                 {
-                    if (v is not JsonObject t || t.Any(p => p.Key.Length == 0 || !Num(p.Value, out var s) || s <= 0)) return false;
+                    if (v is not JsonObject t || t.Any(p => p.Key.Length == 0 || !Num(p.Value, out var s) || s <= 0))
+                        return false;
                     continue;
                 }
-                if (!Num(v, out var d) || d < (k == "max_result_chars" ? -1 : 0) || (d == 0 && k is not ("catalog_cache_s" or "max_result_chars"))) return false;
+                if (!Num(v, out var d) || d < (k == "max_result_chars" ? -1 : 0)
+                    || (d == 0 && k is not ("catalog_cache_s" or "max_result_chars"))) return false;
             }
-        if (Config["approval"] is JsonObject approval && approval.ContainsKey("ttl_s") && (!Num(approval["ttl_s"], out var ttl) || ttl < 0)) return false;
-        if (Config["retention"] is { } retention && (retention is not JsonObject r || r.Any(p => !(p.Key is "max_age_days" or "max_executions") || !Num(p.Value, out var n) || n < 0))) return false;
-        if (Config["executor"] is JsonObject executor && executor.ContainsKey("warm_pool_size") && (!Whole(executor["warm_pool_size"], out var warm) || warm < 1 || warm > 8)) return false;
+        if (Config["approval"] is JsonObject approval && approval.ContainsKey("ttl_s")
+            && (!Num(approval["ttl_s"], out var ttl) || ttl < 0)) return false;
+        if (Config["retention"] is { } retention
+            && (retention is not JsonObject r
+            || r.Any(p => !(p.Key is "max_age_days" or "max_executions") || !Num(p.Value, out var n) || n < 0)))
+            return false;
+        if (Config["executor"] is JsonObject executor && executor.ContainsKey("warm_pool_size")
+            && (!Whole(executor["warm_pool_size"], out var warm) || warm < 1 || warm > 8)) return false;
         if (Config["llm"] is { } llm && llm is not JsonObject { Count: 0 }) return false;
         if (Config["agent"] is { } agent && !PyJson.IsString(agent, out _)) return false;
-        // A relative helpers folder is read from the folder of the config or the current one, as config.py decides: the Python host's.
-        if (Config["helpers"] is { } helpers && !(PyJson.IsString(helpers, out var folder) && folder.Length > 0 && Path.IsPathRooted(folder))) return false;
+        // A relative helpers folder is read from the folder of the config or the current one, as config.py decides: the
+        // Python host's.
+        if (Config["helpers"] is { } helpers
+            && !(PyJson.IsString(helpers, out var folder) && folder.Length > 0 && Path.IsPathRooted(folder)))
+            return false;
         if (Config["work_dir"] is { } wd && !PyJson.IsString(wd, out _)) return false;
         return WorkDir() is not null && (!guidance || Guidance(out _));
     }
@@ -107,7 +167,8 @@ internal sealed partial class Host
         return text.Length == 0 || text.Any(c => c < ' ') ? null : text;
     }
 
-    // The guidance text of the config (a string; a file is read by the Python host), cut to nothing: a text over the limit is the Python host's.
+    // The guidance text of the config (a string; a file is read by the Python host), cut to nothing: a text over the
+    // limit is the Python host's.
     bool Guidance(out string text)
     {
         text = "";
@@ -137,7 +198,8 @@ internal sealed partial class Host
         return new HostError("NotFound", e.Message, PyJson.Str(error["hint"]), 5);
     }
 
-    // True when the Python host's cache folder holds a result shape or an arguments example it would add to a description.
+    // True when the Python host's cache folder holds a result shape or an arguments example it would add to a
+    // description.
     bool HasSeenResults()
     {
         var cache = Path.Combine(Home, "cache");
@@ -149,7 +211,9 @@ internal sealed partial class Host
     {
         foreach (var connector in Connectors.Values)
             foreach (var tool in connector.Tools)
-                if (tool is JsonObject o && (o["examples"] is JsonArray { Count: > 0 } || o["input_examples"] is JsonArray { Count: > 0 })) return true;
+                if (tool is JsonObject o
+                    && (o["examples"] is JsonArray { Count: > 0 } || o["input_examples"] is JsonArray { Count: > 0 }))
+                    return true;
         return false;
     }
 
@@ -169,7 +233,16 @@ internal sealed partial class Host
         if (describe && (HasSeenResults() || HasToolExamples())) return null;
         JsonArray hits;
         int total;
-        try { (hits, total) = Catalog.Search(query, limit ?? Catalog.DefaultLimit(query), a.Values.GetValueOrDefault("--namespace"), describe, a.Flags.Contains("--full")); }
+        try
+        {
+            (hits, total) =
+                Catalog.Search(
+                    query,
+                    limit ?? Catalog.DefaultLimit(query),
+                    a.Values.GetValueOrDefault("--namespace"),
+                    describe,
+                    a.Flags.Contains("--full"));
+        }
         catch (Gateway.ToolFail e) { return NotFound(e) is { } error ? throw error : null; }
         if (json) OutU(PyJson.Dumps(hits));
         else
@@ -178,7 +251,8 @@ internal sealed partial class Host
                 OutU($"{PyJson.Str(hit!["signature"])}    [{PyJson.Str(hit["policy"])}]");
                 if (PyJson.Str(hit["description"]) is { Length: > 0 } d) OutU("    " + d);
             }
-        if (total > hits.Count) ErrU($"showing {hits.Count} of {total} matches; pass --limit {total} for all of them, or narrow the query");
+        if (total > hits.Count)
+            ErrU($"showing {hits.Count} of {total} matches; pass --limit {total} for all of them, or narrow the query");
         return 0;
     }
 
@@ -194,10 +268,12 @@ internal sealed partial class Host
             if (PyJson.Str(detail["kind"]) == "tool")
             {
                 var entry = Catalog.Resolve(PyJson.Str(detail["path"])!);
-                // The Python host adds what it has seen of the tool, and the server's own examples; this host cannot read those.
+                // The Python host adds what it has seen of the tool, and the server's own examples; this host cannot
+                // read those.
                 if (HasToolExamples() || (entry.OutputSchema is null && HasSeenResults())) return null;
                 // fit_schema cuts it
-                if (entry.InputSchema is not null && PyJson.Dumps(entry.InputSchema).Length > Limit("max_value_bytes") * 3 / 10) return null;
+                if (entry.InputSchema is not null
+                    && PyJson.Dumps(entry.InputSchema).Length > Limit("max_value_bytes") * 3 / 10) return null;
                 if (entry.Original != entry.Name) detail["originalName"] = entry.Original;
             }
         }
@@ -222,7 +298,11 @@ internal sealed partial class Host
         var file = Path.Combine(Codemode, relative.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(file)) return null;
         var source = File.ReadAllText(file, new UTF8Encoding(false)).Replace("\r\n", "\n");
-        var m = Regex.Match(source, "^" + Regex.Escape(name) + " = \"\"\"\\\\\\n(.*?)\"\"\"", RegexOptions.Multiline | RegexOptions.Singleline);
+        var m =
+            Regex.Match(
+                source,
+                "^" + Regex.Escape(name) + " = \"\"\"\\\\\\n(.*?)\"\"\"",
+                RegexOptions.Multiline | RegexOptions.Singleline);
         if (!m.Success) return null;
         var raw = m.Groups[1].Value;
         var sb = new StringBuilder();
@@ -262,29 +342,51 @@ internal sealed partial class Host
 
     static readonly (string Name, string Text)[] OmlFallback =
     [
-        ("read", "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
+        ("read",
+            "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
                  + "architecture --publish-order, map, doc, spec, explain-warning, memory recall/list, batch, help and a command's --help."),
-        ("write", "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
+        ("write",
+            "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
                   + "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "
                   + "a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>)."),
         ("gated", "install, publish, references, pull, apply --user-approved, studio open."),
     ];
 
-    // oml_guide.prompt(tools): tools are (name, description, policy) as the server and the policy give them; none: the fallback list.
+    // oml_guide.prompt(tools): tools are (name, description, policy) as the server and the policy give them; none: the
+    // fallback list.
     string? OmlPrompt(List<(string Name, string Text, string? Action)> tools)
     {
         var body = PyConst("oml_guide.py", "_BODY");
         string reads;
-        try { reads = File.ReadAllText(Path.Combine(Codemode, "oml_reads.txt"), new UTF8Encoding(false)).Replace("\r\n", "\n").TrimEnd('\n'); }
+        try
+        {
+            reads =
+                File.ReadAllText(Path.Combine(Codemode, "oml_reads.txt"), new UTF8Encoding(false)).Replace("\r\n", "\n")
+                    .TrimEnd('\n');
+        }
         catch (IOException) { return null; }
         if (body is null) return null;
-        var words = new Dictionary<string, string> { ["allow"] = "runs at once", ["ask"] = "pauses until the user approves", ["deny"] = "denied" };
-        var defaults = new Dictionary<string, string> { ["read"] = "allow", ["write"] = "allow", ["gated"] = "ask" };
-        var lines = new List<string> { "The oml namespace runs the oml command line (OutSystems 11 modules). Its tools:" };
-        foreach (var (name, text, action) in tools.Count > 0 ? tools : OmlFallback.Select(f => (f.Name, f.Text, (string?)defaults.GetValueOrDefault(f.Name))).ToList())
+        var words = new Dictionary<string, string>
         {
-            var summary = string.Join(" ", (text.Length > 0 ? text : OmlFallback.FirstOrDefault(f => f.Name == name).Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            lines.Add($"- oml.{name}: {summary}{(words.TryGetValue(action ?? "", out var policy) ? $" ({policy})" : "")}");
+            ["allow"] = "runs at once",
+            ["ask"] = "pauses until the user approves",
+            ["deny"] = "denied"
+        };
+        var defaults = new Dictionary<string, string> { ["read"] = "allow", ["write"] = "allow", ["gated"] = "ask" };
+        var lines = new List<string>
+        {
+            "The oml namespace runs the oml command line (OutSystems 11 modules). Its tools:"
+        };
+        foreach (var (name, text, action) in tools.Count > 0 ? tools
+            : OmlFallback.Select(f => (f.Name, f.Text, (string?)defaults.GetValueOrDefault(f.Name))).ToList())
+        {
+            var summary =
+                string.Join(
+                    " ",
+                    (text.Length > 0 ? text : OmlFallback.FirstOrDefault(f => f.Name == name).Text ?? "")
+                        .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            lines.Add(
+                $"- oml.{name}: {summary}{(words.TryGetValue(action ?? "", out var policy) ? $" ({policy})" : "")}");
         }
         return string.Join("\n", lines) + "\n" + body.Replace("{READS}", reads);
     }
@@ -295,12 +397,18 @@ internal sealed partial class Host
         try
         {
             var (hits, _) = Catalog.Search("", int.MaxValue, "oml", false, full: true);
-            return hits.Select(h => (PyJson.Str(h!["path"])![(PyJson.Str(h["path"])!.IndexOf('.') + 1)..], PyJson.Str(h["description"]) ?? "", PyJson.Str(h["policy"]))).ToList();
+            return hits.Select(
+                h =>
+                    (
+                        PyJson.Str(h!["path"])![(PyJson.Str(h["path"])!.IndexOf('.') + 1)..],
+                        PyJson.Str(h["description"]) ?? "",
+                        PyJson.Str(h["policy"]))).ToList();
         }
         catch (Gateway.ToolFail) { return []; }
     }
 
-    // Runtime.tool_description plus oml's section; null when the Python host has to say it (a server that does not answer, a guidance file).
+    // Runtime.tool_description plus oml's section; null when the Python host has to say it (a server that does not
+    // answer, a guidance file).
     string? ToolDescription()
     {
         var body = PyConst("codemode_runtime/runtime.py", "_TOOL_DESCRIPTION");
@@ -324,14 +432,16 @@ internal sealed partial class Host
         {
             var names = new List<string>();
             foreach (var (name, count) in counts)
-                if (count > 0) names.AddRange(Catalog.Search("", 15, name, false).Hits.Select(h => PyJson.Str(h!["path"])!));
+                if (count > 0)
+                    names.AddRange(Catalog.Search("", 15, name, false).Hits.Select(h => PyJson.Str(h!["path"])!));
             if (names.Count > 0) text += " Tools: " + string.Join(", ", names.Take(15)) + ".";
         }
         List<string> modules;
         try { modules = CurrentHelpers().Select(p => p.Key).Order(StringComparer.Ordinal).ToList(); }
         catch (HostError) { modules = []; }
         if (modules.Count > 0)
-            text += $" Helpers: helpers.<module>.<function>(); modules: {string.Join(", ", modules.Take(30))}. search() lists them.";
+            text +=
+                $" Helpers: helpers.<module>.<function>(); modules: {string.Join(", ", modules.Take(30))}. search() lists them.";
         if (!Guidance(out var own)) return null;
         if (own.Length > 0) text += "\n\nFrom this project:\n" + own;
         if (Connectors.ContainsKey("oml"))
@@ -352,13 +462,15 @@ internal sealed partial class Host
         return 0;
     }
 
-    // project.folder_in_project: the folder below the root with forward slashes, or null when it is the root or not inside it.
+    // project.folder_in_project: the folder below the root with forward slashes, or null when it is the root or not
+    // inside it.
     static string? FolderInProject(string folder, string root)
     {
         var f = Path.GetFullPath(folder).TrimEnd('\\', '/');
         var r = Path.GetFullPath(root).TrimEnd('\\', '/');
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (f.Length <= r.Length + 1 || !f.StartsWith(r, comparison) || (f[r.Length] != '\\' && f[r.Length] != '/')) return null;
+        if (f.Length <= r.Length + 1 || !f.StartsWith(r, comparison) || (f[r.Length] != '\\' && f[r.Length] != '/'))
+            return null;
         return f[(r.Length + 1)..].Replace('\\', '/');
     }
 
@@ -375,17 +487,35 @@ internal sealed partial class Host
         if (!Guidance(out var own)) return null;
         var work = WorkDir()!;
         var approvals = Format(approvalsTemplate, new() { ["data"] = data.TrimEnd('/') });
-        var text = approvals is null ? null : Format(template, new() { ["cmd"] = Cmd(), ["work"] = work.TrimEnd('/'), ["inside"] = inside, ["approvals"] = approvals });
+        var text =
+            approvals is null ? null
+            : Format(
+                template,
+                new()
+                {
+                    ["cmd"] = Cmd(),
+                    ["work"] = work.TrimEnd('/'),
+                    ["inside"] = inside,
+                    ["approvals"] = approvals
+                });
         if (text is null) return null;
         // The project's helper functions, read and never run: (signature, first line of the docstring).
         List<(string Signature, string Doc)> helpers;
-        try { helpers = Catalog.Search("", int.MaxValue, "helpers", false).Hits.Select(h => (PyJson.Str(h!["signature"])!, PyJson.Str(h["description"]) ?? "")).ToList(); }
+        try
+        {
+            helpers =
+                Catalog.Search("", int.MaxValue, "helpers", false).Hits
+                    .Select(h => (PyJson.Str(h!["signature"])!, PyJson.Str(h["description"]) ?? "")).ToList();
+        }
         catch (Exception e) when (e is Gateway.ToolFail or HostError) { helpers = []; }
         if (helpers.Count > 0)
         {
-            var items = helpers.Take(30).Select(h => $"- `{h.Signature}`{(h.Doc.Length > 0 ? ": " + h.Doc : "")}").ToList();
-            if (helpers.Count > 30) items.Add($"- and {helpers.Count - 30} more: `search(namespace=\"helpers\")` lists them all.");
-            text += "\n### This project's helpers\n\nFunctions this project keeps for its programs. Use one before you write the same thing again; `describe(\"helpers.<module>.<function>\")` says more.\n\n"
+            var items =
+                helpers.Take(30).Select(h => $"- `{h.Signature}`{(h.Doc.Length > 0 ? ": " + h.Doc : "")}").ToList();
+            if (helpers.Count > 30)
+                items.Add($"- and {helpers.Count - 30} more: `search(namespace=\"helpers\")` lists them all.");
+            text +=
+                "\n### This project's helpers\n\nFunctions this project keeps for its programs. Use one before you write the same thing again; `describe(\"helpers.<module>.<function>\")` says more.\n\n"
                 + string.Join("\n", items) + "\n";
         }
         if (own.Length > 0) text += "\n### In this project\n\n" + own + "\n";
@@ -406,7 +536,8 @@ internal sealed partial class Host
         if (s.StartsWith(@"\\", StringComparison.Ordinal)) return null;
         var parts = s.Split('\\', StringSplitOptions.RemoveEmptyEntries).Where(p => p != ".").ToList();
         if (parts.Count == 0) return null;
-        var root = parts[0].EndsWith(':') && s.Length > parts[0].Length && s[parts[0].Length] == '\\' ? parts[0] + "\\" : "";
+        var root =
+            parts[0].EndsWith(':') && s.Length > parts[0].Length && s[parts[0].Length] == '\\' ? parts[0] + "\\" : "";
         if (root.Length > 0) parts.RemoveAt(0);
         return root + string.Join("\\", parts);
     }
@@ -414,7 +545,9 @@ internal sealed partial class Host
     // Python's repr of a float that is a plain decimal, as a JSON number node; null for any other.
     static JsonNode? PyFloat(JsonNode? number)
     {
-        if (number is not JsonValue v || !double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)) return null;
+        if (number is not JsonValue v
+            || !double.TryParse(v.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d))
+            return null;
         var text = d.ToString("R", CultureInfo.InvariantCulture);
         if (text.Contains('E') || text.Contains('e') || Math.Abs(d) >= 1e16) return null;
         if (!text.Contains('.')) text += ".0";
@@ -422,12 +555,15 @@ internal sealed partial class Host
     }
 
     // oml code config --engine: this project's config translated to the engine's format (ConfigTranslator), as indented
-    // JSON on stdout; the old keys the project's own file uses and the keys the engine has no counterpart for go to stderr.
-    // Not a Python-host option: it exists only here, and the run path does not read it yet.
+    // JSON on stdout; the old keys the project's own file uses and the keys the engine has no counterpart for go to
+    // stderr. Not a Python-host option: it exists only here, and the run path does not read it yet.
     int CmdConfigEngine(string[] flags)
     {
-        if (flags.Length != 1) throw new HostError("UsageError", "--engine takes no other argument", "oml code config --engine", 2);
-        var root = Environment.GetEnvironmentVariable(InternalEnv.CodeProject) is { Length: > 0 } p ? p : Environment.CurrentDirectory;
+        if (flags.Length != 1)
+            throw new HostError("UsageError", "--engine takes no other argument", "oml code config --engine", 2);
+        var root =
+            Environment.GetEnvironmentVariable(InternalEnv.CodeProject) is { Length: > 0 } p ? p
+            : Environment.CurrentDirectory;
         var runner = Path.Combine(Codemode, "codemode_runtime", "sandbox_runner.py");
         var python = PythonLookup();
         var context = new ConfigTranslator.Context(root, Home, python, File.Exists(runner) ? runner : null, null);
@@ -442,14 +578,25 @@ internal sealed partial class Host
             Out(engine.ToJsonString(JsonOutput.EscapedIndented));
             return 0;
         }
-        catch (ConfigTranslateException e) { throw new HostError("ConfigError", e.Message, e.Hint.Length > 0 ? e.Hint : null, 2); }
-        catch (JsonException e) { throw new HostError("ConfigError", $"{own} is not valid JSON: {e.Message}", "Fix the file, or remove it to use oml's defaults.", 2); }
+        catch (ConfigTranslateException e)
+        {
+            throw new HostError("ConfigError", e.Message, e.Hint.Length > 0 ? e.Hint : null, 2);
+        }
+        catch (JsonException e)
+        {
+            throw new HostError(
+                "ConfigError",
+                $"{own} is not valid JSON: {e.Message}",
+                "Fix the file, or remove it to use oml's defaults.",
+                2);
+        }
     }
 
     // An llm endpoint in the environment is read by the Python host only.
     static readonly string[] LlmEnvironment = ["CODEMODE_BASE_URL", "CODEMODE_MODEL", "CODEMODE_API_KEY"];
 
-    // The connectors as `oml code config` shows them: env, header and query values are hidden unless they are ${NAME} references.
+    // The connectors as `oml code config` shows them: env, header and query values are hidden unless they are ${NAME}
+    // references.
     JsonObject ConnectorsWithSecretsHidden()
     {
         var connectors = new JsonObject();
@@ -460,7 +607,9 @@ internal sealed partial class Host
                 if (spec[key] is JsonObject map)
                 {
                     var hidden = new JsonObject();
-                    foreach (var (k, v) in map) hidden[k] = PyJson.Str(v) is { } s && Regex.IsMatch(s, @"\$\{[A-Za-z_][A-Za-z0-9_]*\}") ? v!.DeepClone() : "(hidden)";
+                    foreach (var (k, v) in map) hidden[k] =
+                        PyJson.Str(v) is { } s && Regex.IsMatch(s, @"\$\{[A-Za-z_][A-Za-z0-9_]*\}") ? v!.DeepClone()
+                        : "(hidden)";
                     shown[key] = hidden;
                 }
             connectors[name] = shown;
@@ -507,9 +656,11 @@ internal sealed partial class Host
         var policy = PolicyJson();
         var approval = ApprovalJson();
         var retention = new JsonObject { ["max_age_days"] = 30, ["max_executions"] = 2000 };
-        if (Config["retention"] is JsonObject rawRetention) foreach (var (k, v) in rawRetention) retention[k] = v!.DeepClone();
+        if (Config["retention"] is JsonObject rawRetention)
+            foreach (var (k, v) in rawRetention) retention[k] = v!.DeepClone();
         var limits = (JsonObject)Limits.DeepClone();
-        if (Config["limits"] is JsonObject { } rawLimits && rawLimits["call_timeouts"] is JsonObject timeouts && timeouts.Count > 0)
+        if (Config["limits"] is JsonObject { } rawLimits && rawLimits["call_timeouts"] is JsonObject timeouts
+            && timeouts.Count > 0)
         {
             var shown = new JsonObject();
             foreach (var (pattern, seconds) in timeouts)
@@ -519,7 +670,12 @@ internal sealed partial class Host
             }
             limits["call_timeouts"] = shown;
         }
-        var executor = new JsonObject { ["command"] = null, ["env_passthrough"] = new JsonArray(), ["warm_pool_size"] = 1 };
+        var executor = new JsonObject
+        {
+            ["command"] = null,
+            ["env_passthrough"] = new JsonArray(),
+            ["warm_pool_size"] = 1
+        };
         if (Config["executor"] is JsonObject rawExecutor)
         {
             if (rawExecutor["env_passthrough"] is JsonArray list) executor["env_passthrough"] = list.DeepClone();

@@ -17,18 +17,26 @@ internal sealed partial class Host
     // (<home>/host/executions/<id>.jsonl) goes with its record; freedBytes leaves it out, as the Python host's does.
     int? CmdPrune(List<string> rest, bool json)
     {
-        var a = ProjectArgs.Parse(rest, ["--older-than", "--max-executions"], ["--dry-run"], numeric: ["--older-than", "--max-executions"]);
+        var a =
+            ProjectArgs.Parse(
+                rest,
+                ["--older-than", "--max-executions"],
+                ["--dry-run"],
+                numeric: ["--older-than", "--max-executions"]);
         if (a is null || a.Positional.Count != 0) return null;
         double? olderThan = null;
         long? maxExecutions = null;
         if (a.Values.TryGetValue("--older-than", out var o))
         {
-            if (!double.TryParse(o.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) || !double.IsFinite(d)) return null;
+            if (!double.TryParse(o.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+                || !double.IsFinite(d)) return null;
             olderThan = d;
         }
         if (a.Values.TryGetValue("--max-executions", out var m))
         {
-            if (!Regex.IsMatch(m, @"^[+-]?[0-9]+$") || !long.TryParse(m, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)) return null;
+            if (!Regex.IsMatch(m, @"^[+-]?[0-9]+$")
+                || !long.TryParse(m, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n))
+                return null;
             maxExecutions = n;
         }
         var retention = Config["retention"];
@@ -45,12 +53,20 @@ internal sealed partial class Host
         var dryRun = a.Flags.Contains("--dry-run");
         var ageDays = olderThan ?? age;
         var keepCount = maxExecutions ?? count;
-        if (ageDays < 0 || keepCount < 0) throw new HostError("UsageError", "the limits of prune cannot be negative", "Use 0 to turn a limit off.", 2);
+        if (ageDays < 0 || keepCount < 0)
+            throw new HostError(
+                "UsageError", "the limits of prune cannot be negative", "Use 0 to turn a limit off.", 2);
         var report = PruneRecords(ageDays * 86400.0, (long)keepCount, dryRun);
         if (json) Out(PyJson.Dumps(report));
         else
-            Out(string.Format(CultureInfo.InvariantCulture, "{0} {1} execution(s), {2} MB; {3} kept", dryRun ? "would remove" : "removed",
-                PyJson.Str(report["removed"]) ?? report["removed"]!.ToJsonString(), ProjectArgs.Fixed1(Number(report["freedBytes"])!.Value / 1e6), report["kept"]!.ToJsonString()));
+            Out(
+                string.Format(
+                    CultureInfo.InvariantCulture,
+                    "{0} {1} execution(s), {2} MB; {3} kept",
+                    dryRun ? "would remove" : "removed",
+                PyJson.Str(report["removed"])
+                    ?? report["removed"]!.ToJsonString(), ProjectArgs.Fixed1(
+                        Number(report["freedBytes"])!.Value / 1e6), report["kept"]!.ToJsonString()));
         return 0;
     }
 
@@ -61,10 +77,13 @@ internal sealed partial class Host
         var folder = Record.Folder(Home);
         var engine = Path.Combine(EngineHome, "executions");
         var ids = Directory.Exists(folder)
-            ? Directory.GetFiles(folder, "ex_*.jsonl").Select(Path.GetFileNameWithoutExtension).OfType<string>().OrderBy(Started).ThenBy(x => x, StringComparer.Ordinal).ToList()
+            ? Directory.GetFiles(folder, "ex_*.jsonl").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+                .OrderBy(Started).ThenBy(x => x, StringComparer.Ordinal).ToList()
             : [];
         var now = DateTime.UtcNow;
-        var surplus = maxExecutions > 0 ? ids.Take((int)Math.Max(0, Math.Min(ids.Count, ids.Count - maxExecutions))).ToHashSet() : [];
+        var surplus =
+            maxExecutions > 0 ? ids.Take((int)Math.Max(0, Math.Min(ids.Count, ids.Count - maxExecutions))).ToHashSet()
+            : [];
         var doomed = new List<string>();
         foreach (var id in ids)
         {
@@ -100,18 +119,30 @@ internal sealed partial class Host
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // best effort, as above
         }
-        return new JsonObject { ["removed"] = doomed.Count, ["kept"] = ids.Count - doomed.Count, ["freedBytes"] = freed, ["dryRun"] = dryRun };
+        return new JsonObject
+        {
+            ["removed"] = doomed.Count,
+            ["kept"] = ids.Count - doomed.Count,
+            ["freedBytes"] = freed,
+            ["dryRun"] = dryRun
+        };
     }
 
-    // The files of one execution: its record, worker log, cancel and lock files, its blobs and outputs, its runtime log.
+    // The files of one execution: its record, worker log, cancel and lock files, its blobs and outputs, its runtime
+    // log.
     IEnumerable<string> FilesOf(string folder, string engine, string id)
     {
         var files = new List<string>
         {
-            Path.Combine(folder, id + ".jsonl"), Path.Combine(folder, id + ".worker.log"), Path.Combine(folder, id + ".cancel"),
+            Path.Combine(folder, id + ".jsonl"), Path.Combine(folder, id + ".worker.log"), Path.Combine(
+                folder, id + ".cancel"),
             Path.Combine(folder, id + ".lock"), Path.Combine(engine, id + ".jsonl"),
         };
-        foreach (var (dir, pattern) in new[] { (Path.Combine(Home, "blobs"), id + "-*.json"), (Path.Combine(Home, "outputs"), id + "-*.txt") })
+        foreach (var (dir, pattern) in new[]
+        {
+            (Path.Combine(Home, "blobs"), id + "-*.json"),
+            (Path.Combine(Home, "outputs"), id + "-*.txt")
+        })
             if (Directory.Exists(dir)) files.AddRange(Directory.GetFiles(dir, pattern));
         return files.Where(File.Exists);
     }
@@ -125,7 +156,11 @@ internal sealed partial class Host
         foreach (var id in remaining)
         {
             string line;
-            try { using var reader = new StreamReader(Path.Combine(folder, id + ".jsonl"), Encoding.UTF8); line = reader.ReadLine() ?? ""; }
+            try
+            {
+                using var reader = new StreamReader(Path.Combine(folder, id + ".jsonl"), Encoding.UTF8);
+                line = reader.ReadLine() ?? "";
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { line = ""; }
             JsonNode? sha = null;
             try { if (PyJson.Parse(line) is JsonObject first) sha = first["helpers_sha256"]; }
@@ -141,7 +176,11 @@ internal sealed partial class Host
     {
         try
         {
-            if (!int.TryParse(File.ReadAllText(lockFile, Encoding.ASCII).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var pid) || pid <= 0) return false;
+            if (!int.TryParse(
+                File.ReadAllText(lockFile, Encoding.ASCII).Trim(),
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var pid) || pid <= 0) return false;
             using var process = Process.GetProcessById(pid);
             return !process.HasExited;
         }
@@ -155,7 +194,8 @@ internal sealed partial class Host
     int? CmdSnippet(List<string> rest, bool json)
     {
         var a = ProjectArgs.Parse(rest, ["--from", "--description"], []);
-        if (a is null || a.Positional.Count is < 1 or > 2 || a.Positional[0] is not ("save" or "list" or "delete")) return null;
+        if (a is null || a.Positional.Count is < 1 or > 2 || a.Positional[0] is not ("save" or "list" or "delete"))
+            return null;
         var action = a.Positional[0];
         var name = a.Positional.Count > 1 ? a.Positional[1] : null;
         a.Values.TryGetValue("--from", out var source);
@@ -164,11 +204,19 @@ internal sealed partial class Host
         if (action == "save")
         {
             if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(source))
-                throw new HostError("UsageError", "snippet save needs a name and --from", Cmd("snippet", "save", "NAME", "--from", "EXECUTION_ID"), 2);
+                throw new HostError(
+                    "UsageError",
+                    "snippet save needs a name and --from",
+                    Cmd("snippet", "save", "NAME", "--from", "EXECUTION_ID"),
+                    2);
             var id = ResolveRef(source, Agent);
             var record = Record.Open(Home, id);
             if (record.Status != "completed")
-                throw new HostError("StateError", $"execution {id} is {record.Status}; only a completed execution can become a snippet", null, 2);
+                throw new HostError(
+                    "StateError",
+                    $"execution {id} is {record.Status}; only a completed execution can become a snippet",
+                    null,
+                    2);
             if (PyJson.Str(record.Start["code"]) is not { } code) return null;
             var path = SnippetPath(dir, name);
             if (path is null) return null;
@@ -201,42 +249,61 @@ internal sealed partial class Host
         }
         var rows = new JsonArray();
         if (Directory.Exists(dir))
-            foreach (var file in Directory.GetFiles(dir, "*.json").Where(f => f.EndsWith(".json", StringComparison.Ordinal)).Order(StringComparer.OrdinalIgnoreCase))
+            foreach (var file in Directory.GetFiles(dir, "*.json")
+                .Where(f => f.EndsWith(".json", StringComparison.Ordinal)).Order(StringComparer.OrdinalIgnoreCase))
             {
-                try { if (PyJson.Parse(File.ReadAllText(file, Encoding.ASCII)) is JsonObject row && row["name"] is not null) rows.Add(row); else return null; }
-                catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException) { return null; }
+                try
+                {
+                    if (PyJson.Parse(File.ReadAllText(file, Encoding.ASCII)) is JsonObject row
+                        && row["name"] is not null) rows.Add(row);
+                    else return null;
+                }
+                catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
             }
         if (json) Out(PyJson.Dumps(rows));
         else
         {
             foreach (var row in rows.OfType<JsonObject>())
-                Out($"{Py(row["name"])}    {(row.ContainsKey("description") ? Py(row["description"]) : "")}  (from {Py(row["sourceExecution"])})");
+                Out(
+                    $"{Py(row["name"])}    {(row.ContainsKey("description") ? Py(row["description"]) : "")}  (from {Py(row["sourceExecution"])})");
             if (rows.Count == 0) Out("no snippets yet");
         }
         return 0;
     }
 
-    // The snippet's file, after sessions.py's name check (a UsageError), or null for a name whose message needs Python's repr.
+    // The snippet's file, after sessions.py's name check (a UsageError), or null for a name whose message needs
+    // Python's repr.
     static string? SnippetPath(string dir, string name)
     {
         if (!SnippetNameRule.IsMatch(name))
         {
             if (ProjectArgs.PyRepr(name) is not { } shown) return null;
-            throw new HostError("UsageError", $"snippet name {shown} is not valid", "Use lowercase letters, digits and underscores, starting with a letter.", 2);
+            throw new HostError(
+                "UsageError",
+                $"snippet name {shown} is not valid",
+                "Use lowercase letters, digits and underscores, starting with a letter.",
+                2);
         }
         return Path.Combine(dir, name + ".json");
     }
 
-    // records.py resolve_id: an id, a unique prefix, "last" (the last of this agent when it has a name), or a log file's name.
+    // records.py resolve_id: an id, a unique prefix, "last" (the last of this agent when it has a name), or a log
+    // file's name.
     string ResolveRef(string reference, string agent)
     {
         var text = reference.Trim();
         var leaf = text.Replace('\\', '/');
         leaf = leaf[(leaf.LastIndexOf('/') + 1)..];
-        var name = leaf.StartsWith("ex_", StringComparison.Ordinal) && leaf.EndsWith(".jsonl", StringComparison.Ordinal) ? leaf[..^".jsonl".Length] : text;
+        var name =
+            leaf.StartsWith("ex_", StringComparison.Ordinal) && leaf.EndsWith(".jsonl", StringComparison.Ordinal)
+            ? leaf[..^".jsonl".Length] : text;
         var folder = Record.Folder(Home);
         var ids = Directory.Exists(folder)
-            ? Directory.GetFiles(folder, "ex_*.jsonl").Select(Path.GetFileNameWithoutExtension).OfType<string>().OrderBy(Started).ThenBy(x => x, StringComparer.Ordinal).ToList()
+            ? Directory.GetFiles(folder, "ex_*.jsonl").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+                .OrderBy(Started).ThenBy(x => x, StringComparer.Ordinal).ToList()
             : [];
         if (name == "last")
         {
@@ -245,7 +312,9 @@ internal sealed partial class Host
             {
                 foreach (var candidate in Enumerable.Reverse(ids.Skip(Math.Max(0, ids.Count - 500))))
                     if (StartedBy(folder, candidate) == agent) return candidate;
-                throw new HostError("NotFound", $"agent {ProjectArgs.PyRepr(agent) ?? "'" + agent + "'"} has no executions here yet",
+                throw new HostError(
+                    "NotFound",
+                    $"agent {ProjectArgs.PyRepr(agent) ?? "'" + agent + "'"} has no executions here yet",
                     "'last' means the last execution of the agent that asks. Use an execution id, or see all of them with: " + Cmd("executions"), 5);
             }
             return ids[^1];
@@ -254,8 +323,16 @@ internal sealed partial class Host
         var matches = ids.Where(i => i.StartsWith(name, StringComparison.Ordinal)).ToList();
         if (matches.Count == 1) return matches[0];
         if (matches.Count > 0)
-            throw new HostError("NotFound", $"{ProjectArgs.PyRepr(name) ?? "'" + name + "'"} matches {matches.Count} executions: {string.Join(", ", matches.Take(5))}", null, 5);
-        throw new HostError("NotFound", $"no execution {ProjectArgs.PyRepr(name) ?? "'" + name + "'"}", "List them with: " + Cmd("executions"), 5);
+            throw new HostError(
+                "NotFound",
+                $"{ProjectArgs.PyRepr(name) ?? "'" + name + "'"} matches {matches.Count} executions: {string.Join(", ", matches.Take(5))}",
+                null,
+                5);
+        throw new HostError(
+            "NotFound",
+            $"no execution {ProjectArgs.PyRepr(name) ?? "'" + name + "'"}",
+            "List them with: " + Cmd("executions"),
+            5);
     }
 
     static string? StartedBy(string folder, string id)
