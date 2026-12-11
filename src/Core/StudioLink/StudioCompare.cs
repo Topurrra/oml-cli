@@ -12,19 +12,27 @@ static class StudioCompare
     // Reads the tool result: { validationMessages: [{ id, type, message, detail, ownerKey, ownerPath, ownerType }] }.
     // The shape comes from the tool's schema, not from a recorded reply, so this reader is tolerant: a bare array or a
     // "messages" field is accepted and names are case-insensitive. The request already asks for errors only, so an
-    // entry is skipped only when its type says warning or info; any other type (a number, "ValidationMessageType.Error") stays.
+    // entry is skipped only when its type says warning or info; any other type (a number,
+    // "ValidationMessageType.Error") stays.
     internal static List<Message> ParseErrors(JsonNode? result)
     {
         var items = result as JsonArray
-            ?? (result as JsonObject)?.FirstOrDefault(p => p.Key.Equals("validationMessages", StringComparison.OrdinalIgnoreCase)
-                                                          || p.Key.Equals("messages", StringComparison.OrdinalIgnoreCase)).Value as JsonArray
-            ?? throw new CliError($"getValidationMessages returned no message list (got: {result?.ToJsonString()}).", 2);
+            ?? (result as JsonObject)?.FirstOrDefault(
+                p => p.Key.Equals("validationMessages", StringComparison.OrdinalIgnoreCase)
+                                                          || p.Key.Equals(
+                                                              "messages",
+                                                              StringComparison.OrdinalIgnoreCase)).Value as JsonArray
+            ?? throw new CliError(
+                $"getValidationMessages returned no message list (got: {result?.ToJsonString()}).", 2);
         var errors = new List<Message>();
         foreach (var item in items.OfType<JsonObject>())
         {
-            string? Field(string name) => item.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value?.ToString();
+            string? Field(string name) =>
+                item.FirstOrDefault(p => p.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value?.ToString();
             var type = Field("type");
-            if (type is not null && (type.Contains("warn", StringComparison.OrdinalIgnoreCase) || type.Contains("info", StringComparison.OrdinalIgnoreCase))) continue;
+            if (type is not null
+                && (type.Contains("warn", StringComparison.OrdinalIgnoreCase)
+                || type.Contains("info", StringComparison.OrdinalIgnoreCase))) continue;
             errors.Add(new Message(Field("id") ?? "", Field("message") ?? ""));
         }
         return errors;

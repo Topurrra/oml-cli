@@ -23,11 +23,14 @@ sealed class CoreEntry : ICoreEntry
     public int Run(string serviceStudioDir, string[] args) => Cli.Run(serviceStudioDir, args);
     public int RunImage(string[] args) => ImageAssets.Run(args);
     public string? Serve() => Cli.Serve();
-    public (int Code, string Stdout, string Stderr) Capture(string serviceStudioDir, string[] args) => Cli.Capture(serviceStudioDir, args);
+    public (int Code, string Stdout, string Stderr) Capture(string serviceStudioDir, string[] args) =>
+        Cli.Capture(serviceStudioDir, args);
     public string? SelfTestAbandoned => SelfTest.Abandoned;
     public string SelfTestReport(string serviceStudioDir) => Cli.SelfTestReport(serviceStudioDir);
-    public string SpecCheckNames(string serviceStudioDir, string source, string[] specs) => Cli.SpecCheckNames(serviceStudioDir, source, specs);
-    public string SpecCheckModelOps(string serviceStudioDir, string specText) => Cli.SpecCheckModelOps(serviceStudioDir, specText);
+    public string SpecCheckNames(string serviceStudioDir, string source, string[] specs) =>
+        Cli.SpecCheckNames(serviceStudioDir, source, specs);
+    public string SpecCheckModelOps(string serviceStudioDir, string specText) =>
+        Cli.SpecCheckModelOps(serviceStudioDir, specText);
 
     // The records SpecShapes names (the root and the typed edit operations); a name it adds must be added here.
     public Type SpecRecord(string name) => name switch
@@ -41,9 +44,11 @@ sealed class CoreEntry : ICoreEntry
     };
 
     public List<string> QueryProblems(JsonElement aggregate) => QueryShapes.Problems(aggregate);
-    public IReadOnlyDictionary<int, (string Column, string Written)> GroupedSortMoves(JsonElement aggregate) => QueryShapes.GroupedSorts(aggregate).Moves;
+    public IReadOnlyDictionary<int, (string Column, string Written)> GroupedSortMoves(JsonElement aggregate) =>
+        QueryShapes.GroupedSorts(aggregate).Moves;
 
     public void WarmUp(string serviceStudioDir) => Cli.WarmUp(serviceStudioDir);
-    public string? WarmBegin(string serviceStudioDir, long callerStartupMs) => Cli.WarmBegin(serviceStudioDir, callerStartupMs);
+    public string? WarmBegin(string serviceStudioDir, long callerStartupMs) =>
+        Cli.WarmBegin(serviceStudioDir, callerStartupMs);
     public long WarmEnd(long limitMb) => Cli.WarmEnd(limitMb);
 }

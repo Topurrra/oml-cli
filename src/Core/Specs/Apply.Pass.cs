@@ -17,9 +17,36 @@ namespace OmlCli.Core.Specs;
 static partial class Apply
 {
     // raw: the spec's JSON, to tell keys the spec sets on an existing element from record defaults (Reuse).
-    static (int code, object report) Execute(Spec spec, JsonNode? raw, IESpace m, string source, string output, int commentsRemoved, IReadOnlyList<string>? specs, ApplyOptions? options, List<IESpace> opened, List<string>? pathWarnings = null, bool dryRun = false, HashSet<int>? skipEdits = null, bool inPlace = false)
+    static (int code, object report) Execute(
+        Spec spec,
+        JsonNode? raw,
+        IESpace m,
+        string source,
+        string output,
+        int commentsRemoved,
+        IReadOnlyList<string>? specs,
+        ApplyOptions? options,
+        List<IESpace> opened,
+        List<string>? pathWarnings = null,
+        bool dryRun = false,
+        HashSet<int>? skipEdits = null,
+        bool inPlace = false)
     {
-        using var pass = new Pass(spec, raw, m, source, output, commentsRemoved, specs, options, opened, pathWarnings, dryRun, skipEdits, inPlace);
+        using var pass =
+            new Pass(
+                spec,
+                raw,
+                m,
+                source,
+                output,
+                commentsRemoved,
+                specs,
+                options,
+                opened,
+                pathWarnings,
+                dryRun,
+                skipEdits,
+                inPlace);
         return pass.Run();
     }
 
@@ -55,7 +82,8 @@ static partial class Apply
         readonly List<string> warnings;
         readonly List<string> changed = [];   // what apply changed on existing elements
         readonly Dictionary<string, (string label, string css)> sheetsBefore;
-        // Warnings oml itself raises; the report lists them in newWarnings, next to the model's, so they are explained too.
+        // Warnings oml itself raises; the report lists them in newWarnings, next to the model's, so they are explained
+        // too.
         readonly List<(string id, string owner, string message, int count)> notices = [];
 
         int endsAdded;
@@ -65,16 +93,40 @@ static partial class Apply
         List<object> pending = [];
         List<string>? breaking;
 
-        public Pass(Spec spec, JsonNode? raw, IESpace m, string source, string output, int commentsRemoved, IReadOnlyList<string>? specs, ApplyOptions? options, List<IESpace> opened, List<string>? pathWarnings, bool dryRun, HashSet<int>? skipEdits, bool inPlace)
+        public Pass(
+            Spec spec,
+            JsonNode? raw,
+            IESpace m,
+            string source,
+            string output,
+            int commentsRemoved,
+            IReadOnlyList<string>? specs,
+            ApplyOptions? options,
+            List<IESpace> opened,
+            List<string>? pathWarnings,
+            bool dryRun,
+            HashSet<int>? skipEdits,
+            bool inPlace)
         {
-            this.spec = spec; this.raw = raw; this.m = m; this.source = source; this.output = output; this.commentsRemoved = commentsRemoved;
-            this.specs = specs; this.options = options; this.opened = opened; this.dryRun = dryRun; this.skipEdits = skipEdits; this.inPlace = inPlace;
+            this.spec = spec;
+            this.raw = raw;
+            this.m = m;
+            this.source = source;
+            this.output = output;
+            this.commentsRemoved = commentsRemoved;
+            this.specs = specs;
+            this.options = options;
+            this.opened = opened;
+            this.dryRun = dryRun;
+            this.skipEdits = skipEdits;
+            this.inPlace = inPlace;
             rules = Timings.Measure("rules snapshot", () => new ProductionRules(m));
-            // Generic model operations (edits add, remove, move, set with type) reach any member: the result is also checked
-            // the way `oml review` checks a change, against the module as it was.
+            // Generic model operations (edits add, remove, move, set with type) reach any member: the result is also
+            // checked the way `oml review` checks a change, against the module as it was.
             review = UsesModelOps(spec) ? Timings.Measure("review snapshot", () => ProductionRules.ForReview(m)) : null;
             flowLayoutBefore = Timings.Measure("flow snapshot", () => FlowLayout.Capture(m));
-            // The author for what this run creates or changes; the module as it was, to find those elements before the save.
+            // The author for what this run creates or changes; the module as it was, to find those elements before the
+            // save.
             author = dryRun ? null : Authorship.Name;
             historyBefore = author is null ? null : Timings.Measure("author snapshot", () => ReviewModel.Read(m));
             services = Model.Services();
@@ -107,7 +159,17 @@ static partial class Apply
             {
                 var dataErrors = Subtract(Model.Errors(m, "validate data"), baseline);
                 if (problems.Count > 0 || dataErrors.Length > 0)
-                    return (1, new { saved = false, phase = "data model", problems, newErrors = Model.Grouped(dataErrors), existing });
+                    return (
+                        1,
+                        new
+                        {
+                            saved = false,
+                            phase = "data model",
+                            problems,
+                            newErrors = Model.Grouped(
+                            dataErrors),
+                            existing
+                        });
                 BuildLogic();
             }
 
@@ -116,15 +178,38 @@ static partial class Apply
             build?.Dispose();
             if (CheckBuilt() is { } failed) return failed;
 
-            // spec check --module: the build ran, nothing is written. Its new warnings (a Long Integer into an Integer, ...) are
-            // what apply would report, with the same hints.
+            // spec check --module: the build ran, nothing is written. Its new warnings (a Long Integer into an Integer,
+            // ...) are what apply would report, with the same hints.
             if (dryRun)
             {
-                var dryWarnings = Subtract(Model.All(m, "validate built").Where(e => e.Type == ValidationMessageType.Warning).ToArray(), baselineWarnings);
-                return (0, new { saved = false, dryRun = true, newWarnings = dryWarnings.Length > 0 ? Model.Grouped(dryWarnings) : null });
+                var dryWarnings =
+                    Subtract(
+                        Model.All(m, "validate built").Where(e => e.Type == ValidationMessageType.Warning).ToArray(),
+                        baselineWarnings);
+                return (
+                    0,
+                    new
+                    {
+                        saved = false,
+                        dryRun = true,
+                        newWarnings = dryWarnings.Length > 0
+                        ? Model.Grouped(dryWarnings) : null
+                    });
             }
             if (pending.Count > 0)
-                return (1, new { saved = false, needsApproval = pending, breaking, warnings, changed, created, existing, next = inPlace ? ApprovalNextInPlace : ApprovalNext });
+                return (
+                    1,
+                    new
+                    {
+                        saved = false,
+                        needsApproval = pending,
+                        breaking,
+                        warnings,
+                        changed,
+                        created,
+                        existing,
+                        next = inPlace ? ApprovalNextInPlace : ApprovalNext
+                    });
             StampAuthor();
             return SaveAndReport();
         }
@@ -160,7 +245,8 @@ static partial class Apply
                     var ex = m.CreateUserException(name, services.NewKey());
                     if (ex.Name != name)
                     {
-                        problems.Add($"exception {name}: {ProductionRules.ConsumedClash(ex, name) ?? $"{NameClash.Taken(ex, name)}; the model renamed it {ex.Name}"}");
+                        problems.Add(
+                            $"exception {name}: {ProductionRules.ConsumedClash(ex, name) ?? $"{NameClash.Taken(ex, name)}; the model renamed it {ex.Name}"}");
                         ex.Delete();
                     }
                     else created.Add($"exception {name}");
@@ -180,7 +266,8 @@ static partial class Apply
                     e = m.CreateServerEntity(s.Name, services.NewKey());
                     if (e.Name != s.Name)
                     {
-                        problems.Add($"entity {s.Name}: {ProductionRules.ConsumedClash(e, s.Name) ?? $"{NameClash.Taken(e, s.Name)}; the model renamed it {e.Name}"}");
+                        problems.Add(
+                            $"entity {s.Name}: {ProductionRules.ConsumedClash(e, s.Name) ?? $"{NameClash.Taken(e, s.Name)}; the model renamed it {e.Name}"}");
                         e.Delete();
                         refused.Add(s);
                         return (s, e, isNew: true);
@@ -213,7 +300,8 @@ static partial class Apply
                     st = m.CreateStructure(s.Name, services.NewKey());
                     if (st.Name != s.Name)
                     {
-                        problems.Add($"structure {s.Name}: {ProductionRules.ConsumedClash(st, s.Name) ?? $"{NameClash.Taken(st, s.Name)}; the model renamed it {st.Name}"}");
+                        problems.Add(
+                            $"structure {s.Name}: {ProductionRules.ConsumedClash(st, s.Name) ?? $"{NameClash.Taken(st, s.Name)}; the model renamed it {st.Name}"}");
                         st.Delete();
                         refused.Add(s);
                         return (s, st);
@@ -225,7 +313,8 @@ static partial class Apply
             }).Where(x => !refused.Contains(x.s)).ToList();
         }
 
-        // Pass 2: attributes. An existing attribute listed again goes through Reuse.Attribute (its type never changes, rule 2).
+        // Pass 2: attributes. An existing attribute listed again goes through Reuse.Attribute (its type never changes,
+        // rule 2).
         void AddEntityAttributes(List<(EntitySpec s, IEntity e, bool isNew)> entities)
         {
             foreach (var (s, e, isNew) in entities)
@@ -239,17 +328,29 @@ static partial class Apply
                     if (old is not null && isNew && a.Name == "Id" && ReferenceEquals(old, e.IdentifierAttribute))
                     {
                         if (Model.Resolve(m, a.Type, problems, $"{s.Name}.Id") is not IBasicType idType)
-                        { problems.Add($"{s.Name}.Id: an identifier needs a basic or Identifier type, got '{a.Type}'"); continue; }
+                        {
+                            problems.Add(
+                                $"{s.Name}.Id: an identifier needs a basic or Identifier type, got '{a.Type}'");
+                            continue;
+                        }
                         old.DataType = idType;
                         SetCommon(old, a);
                         old.IsMandatory = true;
-                        if (!ReferenceEquals(idType, m.IntegerType) && !ReferenceEquals(idType, m.LongIntegerType)) old.IsAutoNumber = AutoNumber.No;
+                        if (!ReferenceEquals(idType, m.IntegerType) && !ReferenceEquals(idType, m.LongIntegerType))
+                            old.IsAutoNumber = AutoNumber.No;
                         created.Add($"attribute {s.Name}.Id");
                         continue;
                     }
                     if (old is not null)
                     {
-                        if (!isNew) Reuse.Attribute(m, old, a, Reuse.Item(Reuse.Item(raw, "entities", s.Name), "attributes", a.Name), $"{s.Name}.{a.Name}", problems);
+                        if (!isNew)
+                            Reuse.Attribute(
+                                m,
+                                old,
+                                a,
+                                Reuse.Item(Reuse.Item(raw, "entities", s.Name), "attributes", a.Name),
+                                $"{s.Name}.{a.Name}",
+                                problems);
                         existing.Add($"attribute {s.Name}.{a.Name}");
                         continue;
                     }
@@ -257,7 +358,8 @@ static partial class Apply
                     if (resolved is null) continue;
                     if (resolved is not IBasicType type)
                     {
-                        problems.Add($"{s.Name}.{a.Name}: entity attributes need a basic or Identifier type, got '{a.Type}'");
+                        problems.Add(
+                            $"{s.Name}.{a.Name}: entity attributes need a basic or Identifier type, got '{a.Type}'");
                         continue;
                     }
                     var attr = e.CreateAttribute(a.Name, services.NewKey());
@@ -281,7 +383,13 @@ static partial class Apply
                     if (st.Attributes.FirstOrDefault(x => x.Name == a.Name) is { } old)
                     {
                         if (!rules.Existed(st)) { existing.Add($"attribute {s.Name}.{a.Name}"); continue; }
-                        Reuse.Attribute(m, old, a, Reuse.Item(Reuse.Item(raw, "structures", s.Name), "attributes", a.Name), $"{s.Name}.{a.Name}", problems);
+                        Reuse.Attribute(
+                            m,
+                            old,
+                            a,
+                            Reuse.Item(Reuse.Item(raw, "structures", s.Name), "attributes", a.Name),
+                            $"{s.Name}.{a.Name}",
+                            problems);
                         existing.Add($"attribute {s.Name}.{a.Name}");
                         continue;
                     }
@@ -302,7 +410,8 @@ static partial class Apply
             || spec.Timers is { Count: > 0 } || spec.Processes is { Count: > 0 }
             || spec.ClientVariables is not null || spec.SessionVariables is not null || spec.SystemEvents is not null
             || spec.OnException is not null || spec.GlobalExceptionHandler is not null
-            || spec.Emails is { Count: > 0 } || spec.ExternalSites is { Count: > 0 } || spec.UiFlows is { Count: > 0 } || spec.Tests is { Count: > 0 } || spec.EntityDiagrams is { Count: > 0 };
+            || spec.Emails is { Count: > 0 } || spec.ExternalSites is { Count: > 0 } || spec.UiFlows is { Count: > 0 }
+                || spec.Tests is { Count: > 0 } || spec.EntityDiagrams is { Count: > 0 };
 
         void BuildLogic()
         {
@@ -321,7 +430,11 @@ static partial class Apply
             }
 
             using var logicPhase = Timings.Phase("build logic");
-            var builder = new Builder(m, services, created, existing, problems, rules) { Raw = raw, SkipEdits = skipEdits ?? [] };
+            var builder = new Builder(m, services, created, existing, problems, rules)
+            {
+                Raw = raw,
+                SkipEdits = skipEdits ?? []
+            };
             builder.Rest(spec.RestClients, spec.RestServices);
             builder.Emails(spec.Emails);
             foreach (var a in spec.ServerActions ?? new()) builder.Action("serverAction", a);
@@ -336,18 +449,22 @@ static partial class Apply
             builder.PlatformLogic(spec);
             builder.LogicExtensions(spec);
             builder.Run(spec.Edits);
-            if (builder.Unchanged.Count > 0 && skipEdits is not { Count: > 0 }) throw new UnchangedWidgets(builder.Unchanged);
+            if (builder.Unchanged.Count > 0 && skipEdits is not { Count: > 0 })
+                throw new UnchangedWidgets(builder.Unchanged);
             warnings.AddRange(builder.Warnings);
             changed.AddRange(builder.Changed);
             notices.AddRange(builder.RestNotices.Select(n => (n.id, n.owner, n.message, 1)));
         }
 
-        // The steps that need every element in place: content, flow layout, unused dependencies, and the production rules.
+        // The steps that need every element in place: content, flow layout, unused dependencies, and the production
+        // rules.
         void Finish()
         {
             Timings.Measure("content", () => Content.After(m, spec, created, existing, problems));
             var ends = 0;
-            tidied = Timings.Measure("flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems, out ends));
+            tidied =
+                Timings.Measure(
+                    "flow layout", () => FlowLayout.Apply(m, flowLayoutBefore, spec.TidyFlows, problems, out ends));
             endsAdded = ends;
 
             // Service Studio's "Remove Unused Dependencies" (module context menu); runs last so new usages count.
@@ -368,12 +485,22 @@ static partial class Apply
             });
         }
 
-        // Deletes of existing elements (rule 3) and changes that can lose production data (rules 5 and 6) save only with the user's yes.
+        // Deletes of existing elements (rule 3) and changes that can lose production data (rules 5 and 6) save only
+        // with the user's yes.
         void Decide()
         {
             var userApproved = options?.UserApproved == true;
             approved = rules.NeedsApproval.Where(a => ApprovedBy(a.Kind, userApproved) is not null)
-                .Select(a => (object)new { kind = a.Kind, element = a.Element, what = a.What, by = ApprovedBy(a.Kind, userApproved) }).ToList();
+                .Select(
+                    a =>
+                        (object)new
+                        {
+                            kind = a.Kind,
+                            element = a.Element,
+                            what = a.What,
+                            by = ApprovedBy(
+                            a.Kind, userApproved)
+                        }).ToList();
             pending = rules.NeedsApproval.Where(a => ApprovedBy(a.Kind, userApproved) is null)
                 .Select(a => (object)new { kind = a.Kind, element = a.Element, what = a.What }).ToList();
             breaking = rules.Breaking.Count > 0 ? rules.Breaking.Distinct().ToList() : null;
@@ -383,7 +510,8 @@ static partial class Apply
         (int code, object report)? CheckBuilt()
         {
             var after = Model.Errors(m, "validate built");
-            var (scriptErrors, scriptNote) = Timings.Measure("javascript check", () => JavaScriptSyntax.Check(JavaScriptSyntax.Collect(m)
+            var (scriptErrors, scriptNote) =
+                Timings.Measure("javascript check", () => JavaScriptSyntax.Check(JavaScriptSyntax.Collect(m)
                 .Where(s => !scriptsBefore.TryGetValue(s.Key, out var code) || code != s.Code).ToList()));
             if (scriptNote is not null) warnings.Add(scriptNote);
             var newErrors = Subtract(after, baseline).Concat(scriptErrors).ToArray();
@@ -396,39 +524,51 @@ static partial class Apply
                 warnings,
                 newErrors = Model.Grouped(newErrors),
                 changed,
-                // Nothing was saved: no created and no existing (an existing element without the parts this change would
-                // add to it reads as a change that did nothing).
-                next = pending.Count > 0 ? "Fix the problems and newErrors first. The needsApproval items also need the user's yes: ask, and on a yes apply again with --user-approved" + (inPlace ? "." : " and a new staged path.") : null
+                // Nothing was saved: no created and no existing (an existing element without the parts this change
+                // would add to it reads as a change that did nothing).
+                next = pending.Count > 0
+                    ? "Fix the problems and newErrors first. The needsApproval items also need the user's yes: ask, and on a yes apply again with --user-approved" + (inPlace ? "." : " and a new staged path.") : null
             });
         }
 
         void StampAuthor()
         {
             if (author is not { } writer || historyBefore is null) return;
-            var (made, touched) = Authorship.Touched(historyBefore, Timings.Measure("author snapshot", () => ReviewModel.Read(m)));
+            var (made, touched) =
+                Authorship.Touched(historyBefore, Timings.Measure("author snapshot", () => ReviewModel.Read(m)));
             var (_, blocked) = Timings.Measure("author", () => Authorship.Stamp(m, writer, made, touched));
             if (blocked) warnings.Add(Authorship.NotWritable);
         }
 
         (int code, object report) SaveAndReport()
         {
-            // An output that exists here passed StagedRecords' check when apply began (else it was refused): replaced, and said so.
-            if (!inPlace && File.Exists(output)) { File.Delete(output); changed.Add($"replaced {output} (a staged output of this module)"); }
+            // An output that exists here passed StagedRecords' check when apply began (else it was refused): replaced,
+            // and said so.
+            if (!inPlace && File.Exists(output))
+            {
+                File.Delete(output);
+                changed.Add($"replaced {output} (a staged output of this module)");
+            }
             // `oml batch`: an output only the next step reads is held open instead of saved and reopened (Model.Hold).
             var deferred = !inPlace && Model.ShouldDefer(output);
             if (!deferred) Model.Save(m, output);
             if (!inPlace && !deferred) StagedRecords.Record(output, source);
-            // In place: the scratch file's bytes are what gets checked and written over the source; the scratch file goes at once.
+            // In place: the scratch file's bytes are what gets checked and written over the source; the scratch file
+            // goes at once.
             byte[]? bytes = null;
             if (inPlace)
                 try { bytes = File.ReadAllBytes(output); }
                 finally { File.Delete(output); }
             if (deferred) { opened.Remove(m); Model.Hold(output, source, m); }
-            using var open = deferred ? new Borrowed(m) : inPlace ? new Borrowed(Model.Load(bytes!, "reopen", source)) : Model.Borrow(output, "reopen"); var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
+            using var open =
+                deferred ? new Borrowed(m) : inPlace ? new Borrowed(Model.Load(bytes!, "reopen", source))
+                : Model.Borrow(output, "reopen");
+            var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
             var reopenedAll = Model.All(reopened, "validate reopened");
             var reopenNew = Subtract(reopenedAll.Where(e => e.Type == ValidationMessageType.Error).ToArray(), baseline);
             // Warnings do not block a save, but a type mismatch warning can still mean a wrong model: report them.
-            var newWarnings = Subtract(reopenedAll.Where(e => e.Type == ValidationMessageType.Warning).ToArray(), baselineWarnings);
+            var newWarnings =
+                Subtract(reopenedAll.Where(e => e.Type == ValidationMessageType.Warning).ToArray(), baselineWarnings);
             if (inPlace && reopenNew.Length > 0)
                 return (1, new
                 {
@@ -441,9 +581,13 @@ static partial class Apply
                     existing,
                     next = "Nothing was changed: these errors show only after the module is saved and opened again. Fix the spec and apply again."
                 });
-            var backup = inPlace ? Cli.WriteWithBackup(source, bytes!, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes!))) : null;
+            var backup =
+                inPlace
+                ? Cli.WriteWithBackup(
+                    source, bytes!, Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes!))) : null;
             if (inPlace) Model.Share(source, bytes!, reopened); // the next command of a batch reads the changed module without loading it again
-            var (described, describeErrors) = Timings.Measure("describe", () => DescribeResults(reopened, options, created));
+            var (described, describeErrors) =
+                Timings.Measure("describe", () => DescribeResults(reopened, options, created));
             return (reopenNew.Length == 0 ? 0 : 1, new
             {
                 saved = true,
@@ -472,11 +616,15 @@ static partial class Apply
         }
 
         string NextStep(string? backup) =>
-            (inPlace ? $"The module is changed; it was backed up to {Arg(backup!)}. oml review {Arg(backup!)} {Arg(source)} --md <new .md> shows the change."
+            (inPlace
+                ? $"The module is changed; it was backed up to {Arg(backup!)}. oml review {Arg(backup!)} {Arg(source)} --md <new .md> shows the change."
                       + (ProfileSteps.Publish(Arg(source)) is { } publish ? " " + publish : "")
-                    : $"Run oml review {Arg(source)} {Arg(output)} --md <new .md> and show it; " + ProfileSteps.Install($"oml install {Arg(output)} {Arg(source)}"))
-            + (breaking is not null ? " Tell the user each breaking change: the modules that use these public elements must refresh references and fix their callers."
-                                      + (ProfileSteps.References("<consumer module>") is { } refresh ? " " + refresh : "") : "")
+                    : $"Run oml review {Arg(source)} {Arg(output)} --md <new .md> and show it; " + ProfileSteps.Install(
+                        $"oml install {Arg(output)} {Arg(source)}"))
+            + (breaking is not null
+                ? " Tell the user each breaking change: the modules that use these public elements must refresh references and fix their callers."
+                                      + (ProfileSteps.References("<consumer module>") is { } refresh ? " " + refresh
+                                          : "") : "")
             + (author is null && created.Count + changed.Count > 0 ? " " + Authorship.Ask : "");
     }
 }

@@ -8,9 +8,10 @@ using OmlCli.Shared;
 namespace OmlCli.Core.StudioLink;
 
 // Service Studio's window through UI Automation: `oml studio tabs`, `close`, `focus` and `oml publish <file> --close`.
-// Service Studio's MCP server has no tool for this. The automation runs in Windows PowerShell, which is part of Windows,
-// so oml needs no new dependency. A tab's label is a Text element inside the tab's bounds ("* MCP_Core (OUIAI)": "* " means
-// unsaved, the part in brackets is the application). The decisions are pure (StudioTabs), so the self-test runs them.
+// Service Studio's MCP server has no tool for this. The automation runs in Windows PowerShell, which is part of
+// Windows, so oml needs no new dependency. A tab's label is a Text element inside the tab's bounds ("* MCP_Core
+// (OUIAI)": "* " means unsaved, the part in brackets is the application). The decisions are pure (StudioTabs), so the
+// self-test runs them.
 static class StudioTabs
 {
     internal sealed record Tab(long Window, int Index, string? Label);
@@ -29,39 +30,54 @@ static class StudioTabs
     internal static (Tab? tab, string? refusal) Pick(IReadOnlyList<Tab> tabs, string module)
     {
         var hits = tabs.Where(t => t.Label is not null && ParseLabel(t.Label).module == module).ToList();
-        if (hits.Count > 1) return (null, $"{hits.Count} tabs are labelled '{module}': {string.Join("; ", hits.Select(t => $"tab {t.Index} \"{t.Label}\""))}. oml cannot tell them apart, so it closed nothing. Close the one you mean in Service Studio (right-click its tab, Close), then run this again.");
-        if (hits.Count == 0) return (null, $"No tab has the label '{module}' (labels read: {string.Join(", ", tabs.Select(t => t.Label ?? "(none)"))}). oml closed nothing.");
+        if (hits.Count > 1)
+            return (
+                null,
+                $"{hits.Count} tabs are labelled '{module}': {string.Join("; ", hits.Select(t => $"tab {t.Index} \"{t.Label}\""))}. oml cannot tell them apart, so it closed nothing. Close the one you mean in Service Studio (right-click its tab, Close), then run this again.");
+        if (hits.Count == 0)
+            return (
+                null,
+                $"No tab has the label '{module}' (labels read: {string.Join(", ", tabs.Select(t => t.Label ?? "(none)"))}). oml closed nothing.");
         return ParseLabel(hits[0].Label!).unsaved
-            ? (null, $"'{module}' has unsaved changes (tab {hits[0].Index} \"{hits[0].Label}\" is marked \"* \"). Closing it shows a save prompt that oml cannot answer, so oml closed nothing. Save or publish it in Service Studio first.")
+            ? (
+                null,
+                $"'{module}' has unsaved changes (tab {hits[0].Index} \"{hits[0].Label}\" is marked \"* \"). Closing it shows a save prompt that oml cannot answer, so oml closed nothing. Save or publish it in Service Studio first.")
             : (hits[0], null);
     }
 
     // After the close: the module must be gone and every other module still open.
-    internal static string? CheckAfter(string module, IReadOnlyCollection<string> before, IReadOnlyCollection<string> after)
+    internal static string? CheckAfter(
+        string module, IReadOnlyCollection<string> before, IReadOnlyCollection<string> after)
     {
         var lost = before.Where(n => n != module && !after.Contains(n)).ToList();
-        if (lost.Count > 0) return $"Other modules also closed: {string.Join(", ", lost)}. Open them again in Service Studio.";
-        return after.Contains(module) ? $"'{module}' is still open in Service Studio. Look at Service Studio: it may show a message." : null;
+        if (lost.Count > 0)
+            return $"Other modules also closed: {string.Join(", ", lost)}. Open them again in Service Studio.";
+        return after.Contains(module)
+            ? $"'{module}' is still open in Service Studio. Look at Service Studio: it may show a message." : null;
     }
 
-    internal const string NoTabNext = "No module is open in Service Studio. Open one: oml studio open <Module>, or Open from Environment in Service Studio.";
+    internal const string NoTabNext =
+        "No module is open in Service Studio. Open one: oml studio open <Module>, or Open from Environment in Service Studio.";
 
-    // Why there is nothing to read, or null: Service Studio does not run, or runs with no window oml found. A window with no
-    // module tab is not an error (Service Studio starts that way): oml studio tabs answers an empty list.
+    // Why there is nothing to read, or null: Service Studio does not run, or runs with no window oml found. A window
+    // with no module tab is not an error (Service Studio starts that way): oml studio tabs answers an empty list.
     internal static string? NoWindow(int processes, int windows, int tabs) =>
         processes == 0 ? "Service Studio is not running (no ServiceStudio process). Run `oml studio start`."
-        : windows == 0 && tabs == 0 ? $"Service Studio is running ({processes} ServiceStudio process{(processes == 1 ? "" : "es")}), but no Service Studio window was found: it may still be starting, or show only a dialog or the sign-in. Look at Service Studio, then run this again."
+        : windows == 0 && tabs == 0
+            ? $"Service Studio is running ({processes} ServiceStudio process{(processes == 1 ? "" : "es")}), but no Service Studio window was found: it may still be starting, or show only a dialog or the sign-in. Look at Service Studio, then run this again."
         : null;
 
-    // The number of Service Studio windows the scan found (with or without module tabs). An older scan without the count:
-    // the windows that have tabs.
+    // The number of Service Studio windows the scan found (with or without module tabs). An older scan without the
+    // count: the windows that have tabs.
     internal static int Windows(JsonNode? scan) =>
-        scan?["studioWindows"] is JsonValue v && v.TryGetValue<int>(out var n) ? Math.Max(n, (scan["windows"] as JsonArray)?.Count ?? 0)
+        scan?["studioWindows"] is JsonValue v && v.TryGetValue<int>(out var n)
+            ? Math.Max(n, (scan["windows"] as JsonArray)?.Count ?? 0)
         : (scan?["windows"] as JsonArray)?.Count ?? 0;
 
     internal static List<Tab> Read(JsonNode? scan) =>
         (scan?["windows"] as JsonArray ?? new()).SelectMany(w => (w?["tabs"] as JsonArray ?? new()).Select(t =>
-            new Tab(w!["window"]!.GetValue<long>(), t!["index"]!.GetValue<int>(), t["label"]?.GetValue<string>()))).ToList();
+            new Tab(w!["window"]!.GetValue<long>(), t!["index"]!.GetValue<int>(), t["label"]?.GetValue<string>())))
+                .ToList();
 }
 
 static class StudioUi
@@ -146,17 +162,24 @@ static class StudioUi
 
     static JsonNode Run(object request)
     {
-        var shell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-        if (!File.Exists(shell)) throw new CliError($"Windows PowerShell was not found at {shell}. Do this in Service Studio.", 2);
+        var shell =
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.System),
+                "WindowsPowerShell",
+                "v1.0",
+                "powershell.exe");
+        if (!File.Exists(shell))
+            throw new CliError($"Windows PowerShell was not found at {shell}. Do this in Service Studio.", 2);
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(Script));
-        var start = new ProcessStartInfo(shell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-        };
+        var start =
+            new ProcessStartInfo(shell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+            };
         start.Environment[InternalEnv.UiRequest] = JsonSerializer.Serialize(request);
         using var process = Process.Start(start) ?? throw new CliError("Windows PowerShell did not start.", 2);
         var error = process.StandardError.ReadToEndAsync();
@@ -164,7 +187,9 @@ static class StudioUi
         if (!process.WaitForExit(60000))
         {
             process.Kill(true);
-            throw new CliError("Reading Service Studio's window took more than 60 seconds. oml changed nothing it can report; check Service Studio.", 2);
+            throw new CliError(
+                "Reading Service Studio's window took more than 60 seconds. oml changed nothing it can report; check Service Studio.",
+                2);
         }
         var text = output.GetAwaiter().GetResult().Trim();
         if (process.ExitCode != 0 || text.Length == 0)
@@ -196,12 +221,25 @@ static class StudioUi
         var list = JsonOutput.Keep(tabs.Select(t =>
         {
             var (module, app, unsaved) = t.Label is null ? ("", null, false) : StudioTabs.ParseLabel(t.Label);
-            return (JsonNode?)new JsonObject { ["index"] = t.Index, ["label"] = t.Label, ["module"] = module, ["application"] = app, ["unsaved"] = unsaved };
+            return (JsonNode?)new JsonObject
+            {
+                ["index"] = t.Index,
+                ["label"] = t.Label,
+                ["module"] = module,
+                ["application"] = app,
+                ["unsaved"] = unsaved
+            };
         }));
-        return new JsonObject { ["tabs"] = list, ["windows"] = windows, ["next"] = tabs.Count == 0 ? StudioTabs.NoTabNext : null };
+        return new JsonObject
+        {
+            ["tabs"] = list,
+            ["windows"] = windows,
+            ["next"] = tabs.Count == 0 ? StudioTabs.NoTabNext : null
+        };
     }
 
-    // Exit 0 focused, 1 when Windows kept another window in front, 2 (as tabs) when Service Studio does not run or has no window.
+    // Exit 0 focused, 1 when Windows kept another window in front, 2 (as tabs) when Service Studio does not run or has
+    // no window.
     public static int Focus()
     {
         var processes = StudioProcesses();
@@ -213,20 +251,26 @@ static class StudioUi
         {
             focused,
             window = r["window"]?.GetValue<long>(),
-            note = focused ? null : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button."
+            note = focused ? null
+                : "Windows may refuse to bring a window to the front from a background process. Click Service Studio's taskbar button."
         });
         return focused ? 0 : 1;
     }
 
-    // Closes a module's tab. Throws CliError (exit 2) when oml will not touch a tab, or when the close did not do exactly that.
-    public static void Close(string module, IReadOnlyCollection<string> openBefore, Func<IReadOnlyCollection<string>> openNow)
+    // Closes a module's tab. Throws CliError (exit 2) when oml will not touch a tab, or when the close did not do
+    // exactly that.
+    public static void Close(
+        string module, IReadOnlyCollection<string> openBefore, Func<IReadOnlyCollection<string>> openNow)
     {
         var (tabs, _) = Scan();
-        if (tabs.Count == 0) throw new CliError($"'{module}' is not open in Service Studio: its window has no module tab open. oml closed nothing.", 2);
+        if (tabs.Count == 0)
+            throw new CliError(
+                $"'{module}' is not open in Service Studio: its window has no module tab open. oml closed nothing.", 2);
         var (tab, refusal) = StudioTabs.Pick(tabs, module);
         if (refusal is not null) throw new CliError(refusal, 2);
         var result = Run(new { action = "close", window = tab!.Window, label = tab.Label });
-        if (result["closed"]?.GetValue<bool>() != true) throw new CliError($"oml did not close '{module}': {result["error"]?.GetValue<string>()}.", 2);
+        if (result["closed"]?.GetValue<bool>() != true)
+            throw new CliError($"oml did not close '{module}': {result["error"]?.GetValue<string>()}.", 2);
         string? problem = null;
         for (var waited = 0; waited < 30; waited++)
         {

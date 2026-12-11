@@ -172,7 +172,8 @@ static class SpecHelp
 
     static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
 
-    /// Problems for keys the typed spec does not have, at every level that is typed. Keys starting with _ or $ are free for notes.
+    /// Problems for keys the typed spec does not have, at every level that is typed. Keys starting with _ or $ are free
+    /// for notes.
     public static List<string> UnknownKeys(JsonNode? node)
     {
         var problems = new List<string>();
@@ -188,7 +189,8 @@ static class SpecHelp
             var item = type.GetGenericArguments()[0];
             for (var i = 0; i < array.Count; i++) Walk(array[i], item, $"{path}[{i}]", problems);
         }
-        else if (node is JsonObject obj && type.IsClass && !type.IsGenericType && type != typeof(string) && type != typeof(object))
+        else if (node is JsonObject obj && type.IsClass && !type.IsGenericType && type != typeof(string)
+            && type != typeof(object))
         {
             var props = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .ToDictionary(p => p.Name, p => p.PropertyType, StringComparer.OrdinalIgnoreCase);
@@ -197,11 +199,14 @@ static class SpecHelp
             {
                 if (props.TryGetValue(key, out var propertyType)) Walk(value, propertyType, $"{path}.{key}", problems);
                 else if (key.StartsWith('_') || key.StartsWith('$')) continue;
-                // OutSystems gives no length to an input, output or local (the Text limit is on an entity or structure attribute, and on the widget).
+                // OutSystems gives no length to an input, output or local (the Text limit is on an entity or structure
+                // attribute, and on the widget).
                 else if (type == typeof(VarSpec) && key.ToLowerInvariant() is "length" or "maxlength")
-                    problems.Add($"{path}.{key}: unknown key. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value.");
+                    problems.Add(
+                        $"{path}.{key}: unknown key. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value.");
                 else problems.Add($"{path}.{key}: unknown key" + (Hint(key, names) is { Length: > 0 } hint ? hint
-                    : names.Count <= 12 ? ". Known keys: " + string.Join(", ", names) + "." : ". See reference/spec.md for the keys."));
+                    : names.Count <= 12 ? ". Known keys: " + string.Join(", ", names) + "."
+                        : ". See reference/spec.md for the keys."));
             }
         }
     }
@@ -215,7 +220,8 @@ static class SpecHelp
             type = Nullable.GetUnderlyingType(type) ?? type;
             if (token.Groups[1].Success)
                 type = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                    .FirstOrDefault(p => p.Name.Equals(token.Groups[1].Value, StringComparison.OrdinalIgnoreCase))?.PropertyType;
+                    .FirstOrDefault(
+                        p => p.Name.Equals(token.Groups[1].Value, StringComparison.OrdinalIgnoreCase))?.PropertyType;
             else type = type is { IsGenericType: true } ? type.GetGenericArguments()[0] : null;
             if (type is null) return null;
         }
@@ -234,8 +240,11 @@ static class SpecHelp
     public static string TypeProblem(JsonException e)
     {
         var path = e.Path ?? "$";
-        var message = $"{path}: wrong value type" + (Friendly(TypeAt(path)) is { } expected ? $", expected {expected}." : ".");
-        var key = Regex.Matches(path, @"\.(\w+)").Select(x => x.Groups[1].Value).Reverse().FirstOrDefault(Examples.ContainsKey);
+        var message =
+            $"{path}: wrong value type" + (Friendly(TypeAt(path)) is { } expected ? $", expected {expected}." : ".");
+        var key =
+            Regex.Matches(path, @"\.(\w+)").Select(x => x.Groups[1].Value).Reverse()
+                .FirstOrDefault(Examples.ContainsKey);
         return key is null ? message : WithExample(message, key);
     }
 }
@@ -262,12 +271,15 @@ static class SpecMerge
         return result;
     }
 
-    static void Into(JsonObject target, JsonObject source, string path, string file, Dictionary<string, string> origin, bool top)
+    static void Into(
+        JsonObject target, JsonObject source, string path, string file, Dictionary<string, string> origin, bool top)
     {
         foreach (var (key, value) in source)
         {
             var at = $"{path}.{key}";
-            var existing = target.Select(p => p.Key).FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+            var existing =
+                target.Select(p => p.Key)
+                    .FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
             if (existing is not null && target[existing] is { } current)
             {
                 if (current is JsonObject currentObject && value is JsonObject sourceObject)
@@ -279,7 +291,8 @@ static class SpecMerge
                         currentArray.Add(item?.DeepClone());
                     }
                 else if (!JsonNode.DeepEquals(current, value))
-                    throw new Conflict($"Specs conflict at {at}: {origin.GetValueOrDefault(at, "an earlier spec")} sets {current.ToJsonString()}, {file} sets {value?.ToJsonString() ?? "null"}. Set it in one spec only.");
+                    throw new Conflict(
+                        $"Specs conflict at {at}: {origin.GetValueOrDefault(at, "an earlier spec")} sets {current.ToJsonString()}, {file} sets {value?.ToJsonString() ?? "null"}. Set it in one spec only.");
                 continue;
             }
             target[key] = value?.DeepClone();
@@ -309,14 +322,16 @@ static class SpecMerge
     {
         var name = item switch
         {
-            JsonObject o when o.FirstOrDefault(p => p.Key.Equals("name", StringComparison.OrdinalIgnoreCase)).Value is JsonValue v && v.TryGetValue<string>(out var n) => n,
+            JsonObject o when o.FirstOrDefault(p => p.Key.Equals("name", StringComparison.OrdinalIgnoreCase))
+                .Value is JsonValue v && v.TryGetValue<string>(out var n) => n,
             JsonValue v when v.TryGetValue<string>(out var n) => n,
             _ => null,
         };
         if (name is null) return;
         var id = $"{list}#{name}";
         if (origin.TryGetValue(id, out var first) && first != file)
-            throw new Conflict($"Specs conflict: {first} and {file} both create {list} '{name}'. Put it in one spec only.");
+            throw new Conflict(
+                $"Specs conflict: {first} and {file} both create {list} '{name}'. Put it in one spec only.");
         origin.TryAdd(id, file);
     }
 }

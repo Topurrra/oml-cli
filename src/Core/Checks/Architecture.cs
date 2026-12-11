@@ -22,13 +22,17 @@ static partial class Architecture
 {
     internal sealed record Element(string kind, string name);
     internal sealed record Edge(string from, string to, bool strong, Element[] elements);
-    internal sealed record Finding(string id, string severity, string title, string[] modules, string detail, string fix);
+    internal sealed record Finding(
+        string id, string severity, string title, string[] modules, string detail, string fix);
     internal sealed record Snapshot(JsonObject data, Element[] exports, int missingDescriptions);
     // skipped: inputs that could not be read, with the reason (also listed in warnings).
-    internal sealed record Result(JsonObject document, List<string> warnings, List<(string input, string reason)> skipped);
+    internal sealed record Result(
+        JsonObject document, List<string> warnings, List<(string input, string reason)> skipped);
     static readonly string[] Layers = ["EndUser", "Core", "Foundation"];
-    // OutSystems docs: these kinds make a dependency strong (consumer must be republished). Screens, service actions, entities and structures are weak.
-    static readonly string[] StrongKinds = ["ServerAction", "ClientAction", "Block", "Theme", "Script", "Image", "Resource", "Role", "Process"];
+    // OutSystems docs: these kinds make a dependency strong (consumer must be republished). Screens, service actions,
+    // entities and structures are weak.
+    static readonly string[] StrongKinds =
+        ["ServerAction", "ClientAction", "Block", "Theme", "Script", "Image", "Resource", "Role", "Process"];
     internal static bool Strong(Element[] elements) => elements.Any(e => StrongKinds.Contains(e.kind));
     static string Text(JsonObject o, string key) => o[key]!.GetValue<string>();
     static int Count(JsonObject o, string key) => o["counts"]![key]!.GetValue<int>();
@@ -50,7 +54,9 @@ static partial class Architecture
             if (option == "--publish-order") { publishOrder = true; continue; }
             if (option is not ("--in" or "--app" or "--layers" or "--out" or "--json" or "--team-label" or "--changed")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                throw new CliError("architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.", 2);
+                throw new CliError(
+                    "architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.",
+                    2);
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);
@@ -61,10 +67,12 @@ static partial class Architecture
         if (singles.ContainsKey("--changed")) throw new CliError("--changed works only with --publish-order.", 2);
         var html = Path.GetFullPath(singles.GetValueOrDefault("--out", "architecture.html"));
         var jsonPath = singles.TryGetValue("--json", out var jp) ? Path.GetFullPath(jp) : null;
-        if (string.Equals(html, jsonPath, StringComparison.OrdinalIgnoreCase)) throw new CliError("HTML and JSON outputs must have different paths.", 2);
+        if (string.Equals(html, jsonPath, StringComparison.OrdinalIgnoreCase))
+            throw new CliError("HTML and JSON outputs must have different paths.", 2);
         foreach (var path in new[] { html, jsonPath }.OfType<string>())
         {
-            // --force replaces an output file only: never an input (a file, or a module file inside an input folder), the layers file, or a folder.
+            // --force replaces an output file only: never an input (a file, or a module file inside an input folder),
+            // the layers file, or a folder.
             if (force && IsInput(path, sources, singles.GetValueOrDefault("--layers")))
                 throw new CliError($"Output is also an input: {path}. Use another output path.", 2);
             if (!force) Fresh(path);
@@ -109,25 +117,36 @@ static partial class Architecture
     // --publish-order: print the modules producers first. It writes no file.
     static int PublishOrderRun(List<string> sources, List<string> apps, Dictionary<string, string> singles, bool force)
     {
-        if (force || singles.ContainsKey("--out") || singles.ContainsKey("--json") || singles.ContainsKey("--team-label"))
-            throw new CliError("--publish-order prints the order and writes no file; it does not take --out, --json, --force or --team-label.", 2);
+        if (force || singles.ContainsKey("--out") || singles.ContainsKey("--json")
+            || singles.ContainsKey("--team-label"))
+            throw new CliError(
+                "--publish-order prints the order and writes no file; it does not take --out, --json, --force or --team-label.",
+                2);
         try
         {
             var files = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var result = Read(sources, apps, null, ReadOverrides(singles.GetValueOrDefault("--layers")), fileOf: files);
             var warnings = result.warnings;
-            var inputs = result.document["modules"]!.AsArray().Select(m => m!.AsObject()).Where(m => !m["external"]!.GetValue<bool>()).ToList();
+            var inputs =
+                result.document["modules"]!.AsArray().Select(m => m!.AsObject())
+                    .Where(m => !m["external"]!.GetValue<bool>()).ToList();
             // An extension is published from Integration Studio, not by oml publish.
-            warnings.AddRange(inputs.Where(m => Text(m, "kind") == "Extension").Select(m => $"Extension {Text(m, "name")} is not in the order: publish it from Integration Studio."));
+            warnings.AddRange(
+                inputs.Where(m => Text(m, "kind") == "Extension")
+                    .Select(
+                        m => $"Extension {Text(m, "name")} is not in the order: publish it from Integration Studio."));
             var own = inputs.Where(m => Text(m, "kind") != "Extension").Select(m => Text(m, "name")).ToList();
             ISet<string>? changed = null;
             if (singles.TryGetValue("--changed", out var list)) changed = ReadChanged(list, own, files, warnings);
             var (order, cycles) = PublishOrder.Compute(own,
-                result.document["edges"]!.AsArray().Select(e => (Text(e!.AsObject(), "from"), Text(e.AsObject(), "to"))), changed);
+                result.document["edges"]!.AsArray()
+                    .Select(e => (Text(e!.AsObject(), "from"), Text(e.AsObject(), "to"))), changed);
             // Printed as a built tree so that an empty cycles list stays in the output (Emit drops empty values).
             TerminalOutput.PrintNode(JsonSerializer.SerializeToNode(new
             {
-                order = order.Select(o => new { module = o.module, file = files.GetValueOrDefault(o.module), level = o.level }).ToArray(),
+                order = order.Select(
+                    o => new { module = o.module, file = files.GetValueOrDefault(o.module), level = o.level })
+                        .ToArray(),
                 cycles,
                 warnings
             })!);
@@ -137,9 +156,11 @@ static partial class Architecture
         { throw new CliError(e.Message, 2); }
     }
 
-    // A folder: the modules whose file differs from, or is missing in, the same-named file there (a loose .oml file; a module from a package counts as changed).
-    // A file: one module name per line (empty lines and lines starting with # are skipped), or a JSON array of names.
-    static HashSet<string> ReadChanged(string path, List<string> modules, Dictionary<string, string> files, List<string> warnings)
+    // A folder: the modules whose file differs from, or is missing in, the same-named file there (a loose .oml file; a
+    // module from a package counts as changed). A file: one module name per line (empty lines and lines starting with #
+    // are skipped), or a JSON array of names.
+    static HashSet<string> ReadChanged(
+        string path, List<string> modules, Dictionary<string, string> files, List<string> warnings)
     {
         var full = Path.GetFullPath(path);
         var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -148,8 +169,12 @@ static partial class Architecture
             foreach (var name in modules)
             {
                 var file = files.GetValueOrDefault(name);
-                var before = file is null || !File.Exists(file) ? null : Directory.EnumerateFiles(full, Path.GetFileName(file), SearchOption.AllDirectories).FirstOrDefault();
-                if (before is null || !File.ReadAllBytes(file!).AsSpan().SequenceEqual(File.ReadAllBytes(before))) result.Add(name);
+                var before =
+                    file is null || !File.Exists(file) ? null
+                    : Directory.EnumerateFiles(full, Path.GetFileName(file), SearchOption.AllDirectories)
+                        .FirstOrDefault();
+                if (before is null || !File.ReadAllBytes(file!).AsSpan().SequenceEqual(File.ReadAllBytes(before)))
+                    result.Add(name);
             }
             return result;
         }
@@ -159,7 +184,8 @@ static partial class Architecture
             : text.Split((char)10).Select(l => l.Trim()).Where(l => l.Length > 0 && !l.StartsWith('#'));
         foreach (var name in names)
         {
-            if (!modules.Contains(name, StringComparer.OrdinalIgnoreCase)) warnings.Add($"Changed module {name} is not in the input.");
+            if (!modules.Contains(name, StringComparer.OrdinalIgnoreCase))
+                warnings.Add($"Changed module {name} is not in the input.");
             else result.Add(name);
         }
         return result;
@@ -167,17 +193,22 @@ static partial class Architecture
 
     static bool IsInput(string path, List<string> sources, string? layers)
     {
-        var same = (string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+        var same = (string a, string b) =>
+            string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
         if (layers is not null && same(layers, path)) return true;
         return sources.Any(s => same(s, path)
             || Directory.Exists(s) && Path.GetExtension(path).ToLowerInvariant() is ".oml" or ".oap" or ".xif"
-               && Path.GetFullPath(path).StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(s)) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase));
+               && Path.GetFullPath(path)
+                   .StartsWith(
+                       Path.TrimEndingDirectorySeparator(Path.GetFullPath(s)) + Path.DirectorySeparatorChar,
+                       StringComparison.OrdinalIgnoreCase));
     }
 
     static void Fresh(string path)
     {
         if (File.Exists(path) || Directory.Exists(path))
-            throw new CliError($"Output already exists: {path}. Use a new output path, delete that file first, or add --force.", 2);
+            throw new CliError(
+                $"Output already exists: {path}. Use a new output path, delete that file first, or add --force.", 2);
     }
 
     internal static Dictionary<string, string> ReadOverrides(string? path)
@@ -185,41 +216,62 @@ static partial class Architecture
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (path is null) return result;
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
-        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new CliError("Layers must be a JSON object mapping module patterns to EndUser, Core, or Foundation.", 2);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            throw new CliError(
+                "Layers must be a JSON object mapping module patterns to EndUser, Core, or Foundation.", 2);
         foreach (var p in doc.RootElement.EnumerateObject())
         {
-            if (p.Value.ValueKind != JsonValueKind.String || !(Layers.Contains(p.Value.GetString()) || p.Value.GetString() == Orchestration))
-                throw new CliError($"Invalid layer for '{p.Name}'; use EndUser, Orchestration, Core, or Foundation.", 2);
-            if (!result.TryAdd(p.Name, p.Value.GetString()!)) throw new CliError($"Duplicate layer pattern '{p.Name}'.", 2);
+            if (p.Value.ValueKind != JsonValueKind.String
+                || !(Layers.Contains(p.Value.GetString()) || p.Value.GetString() == Orchestration))
+                throw new CliError(
+                    $"Invalid layer for '{p.Name}'; use EndUser, Orchestration, Core, or Foundation.", 2);
+            if (!result.TryAdd(p.Name, p.Value.GetString()!))
+                throw new CliError($"Duplicate layer pattern '{p.Name}'.", 2);
         }
         return result;
     }
 
-    // Orchestration is a classification on top of the three bands, not a fourth band: only a layers-file value "Orchestration" or the
-    // name suffix _Orch sets it. Such a module is in the Core band (the architecture page and the existing rules see Core) and its
-    // data carries orchestration: true, which only the opt-in orchestration rules of oml check read.
+    // Orchestration is a classification on top of the three bands, not a fourth band: only a layers-file value
+    // "Orchestration" or the name suffix _Orch sets it. Such a module is in the Core band (the architecture page and
+    // the existing rules see Core) and its data carries orchestration: true, which only the opt-in orchestration rules
+    // of oml check read.
     internal const string Orchestration = "Orchestration";
 
-    // The layers-file value that applies to a name: the exact name, else the most specific wildcard, then lexical order.
+    // The layers-file value that applies to a name: the exact name, else the most specific wildcard, then lexical
+    // order.
     static string? Override(string name, IReadOnlyDictionary<string, string> overrides)
     {
         if (overrides.TryGetValue(name, out var exact)) return exact;
-        foreach (var p in overrides.Where(p => p.Key.Contains('*')).OrderByDescending(p => p.Key.Count(c => c != '*')).ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
-            if (Regex.IsMatch(name, "^" + Regex.Escape(p.Key).Replace("\\*", ".*") + "$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return p.Value;
+        foreach (var p in overrides.Where(p => p.Key.Contains('*')).OrderByDescending(p => p.Key.Count(c => c != '*'))
+            .ThenBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            if (Regex.IsMatch(
+                name,
+                "^" + Regex.Escape(p.Key).Replace("\\*", ".*") + "$",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return p.Value;
         return null;
     }
 
     internal static bool IsOrchestration(string name, IReadOnlyDictionary<string, string> overrides) =>
-        Override(name, overrides) is { } value ? value == Orchestration : name.EndsWith("_Orch", StringComparison.OrdinalIgnoreCase);
+        Override(name, overrides) is { } value ? value == Orchestration
+            : name.EndsWith("_Orch", StringComparison.OrdinalIgnoreCase);
 
     internal static (string layer, string reason) Layer(string name, string kind, int screens, int entities,
         int actions, IReadOnlyDictionary<string, string> overrides)
     {
-        if (Override(name, overrides) is { } value) return value == Orchestration ? ("Core", "override: Orchestration") : (value, "override");
+        if (Override(name, overrides) is { } value)
+            return value == Orchestration ? ("Core", "override: Orchestration") : (value, "override");
         if (name.EndsWith("_Orch", StringComparison.OrdinalIgnoreCase)) return ("Core", "suffix _Orch (Orchestration)");
-        if (kind is "Library" or "Extension" || name.Equals("OutSystemsUI", StringComparison.OrdinalIgnoreCase) || name.Trim('(', ')').Equals("System", StringComparison.OrdinalIgnoreCase))
-            return ("Foundation", "content: " + (kind is "Library" or "Extension" ? kind.ToLowerInvariant() : "platform module"));
-        var suffixes = new[] { new[] { "_UI", "_Portal", "_App" }, new[] { "_CW", "_CS", "_BL", "_Core", "_API", "_IS", "_Sync" }, new[] { "_Lib", "_Th", "_Theme", "_Pat", "_Ext", "_Drv" } };
+        if (kind is "Library" or "Extension" || name.Equals("OutSystemsUI", StringComparison.OrdinalIgnoreCase)
+            || name.Trim('(', ')').Equals("System", StringComparison.OrdinalIgnoreCase))
+            return (
+                "Foundation",
+                "content: " + (kind is "Library" or "Extension" ? kind.ToLowerInvariant() : "platform module"));
+        var suffixes = new[]
+        {
+            new[] { "_UI", "_Portal", "_App" },
+            new[] { "_CW", "_CS", "_BL", "_Core", "_API", "_IS", "_Sync" },
+            new[] { "_Lib", "_Th", "_Theme", "_Pat", "_Ext", "_Drv" }
+        };
         for (var i = 0; i < suffixes.Length; i++)
             foreach (var suffix in suffixes[i])
                 if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) return (Layers[i], "suffix " + suffix);
@@ -231,37 +283,28 @@ static partial class Architecture
     // visit: called for each loaded .oml module while it is open (oml check reads its flows there).
     // fileOf: filled with the file of each module (a package member is shown as package.oap!member.oml).
     internal static Result Read(IReadOnlyList<string> sources, IReadOnlyList<string> apps, string? team,
-        IReadOnlyDictionary<string, string> overrides, Action<IESpace, string>? visit = null, Dictionary<string, string>? fileOf = null, bool extraRules = false)
+        IReadOnlyDictionary<string, string> overrides, Action<IESpace, string>? visit =
+            null, Dictionary<string, string>? fileOf = null, bool extraRules = false)
     {
         var warnings = new List<string>();
         var skipped = new List<(string input, string reason)>();
-        void Skip(string input, string reason) { warnings.Add($"Skipped {input}: {reason}"); skipped.Add((input, reason)); }
+        void Skip(string input, string reason)
+        {
+            warnings.Add($"Skipped {input}: {reason}");
+            skipped.Add((input, reason));
+        }
         var files = CollectInputs(sources, Skip);
         var temp = Path.Combine(Path.GetTempPath(), "oml-architecture-" + Guid.NewGuid().ToString("N"));
-        var pending = files.Where(f => Path.GetExtension(f).Equals(".oml", StringComparison.OrdinalIgnoreCase)).Select(f => (path: f, app: "(no application)")).ToList();
+        var pending =
+            files.Where(f => Path.GetExtension(f).Equals(".oml", StringComparison.OrdinalIgnoreCase))
+                .Select(f => (path: f, app: "(no application)")).ToList();
         var membership = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var packageOf = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        string Shown(string path) => packageOf.TryGetValue(path, out var pkg) ? pkg + "!" + Path.GetFileName(path) : path;
+        string Shown(string path) =>
+            packageOf.TryGetValue(path, out var pkg) ? pkg + "!" + Path.GetFileName(path) : path;
         try
         {
-            var n = 0;
-            foreach (var package in files.Where(f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
-            {
-                var folder = Path.Combine(temp, (n++).ToString(CultureInfo.InvariantCulture));
-                try
-                {
-                    var members = Packages.Read(package, (applications, _) => applications.SelectMany(a => a.Modules.Select(m => (name: m.Name, app: a.Name))).ToArray());
-                    Packages.Extract(package, folder);
-                    foreach (var m in members)
-                    {
-                        if (membership.TryGetValue(m.name, out var old) && old != m.app)
-                            warnings.Add($"Module {m.name} is listed in both {old} and {m.app}; using {old}.");
-                        else membership[m.name] = m.app;
-                    }
-                    foreach (var file in Directory.EnumerateFiles(folder).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".xif")) { pending.Add((file, "")); packageOf[file] = package; }
-                }
-                catch (Exception e) { Skip(package, (e.InnerException ?? e).Message); }
-            }
+            ExtractPackages(files, temp, pending, membership, packageOf, warnings, Skip);
             var snapshots = new Dictionary<string, Snapshot>(StringComparer.OrdinalIgnoreCase);
             var allEdges = new List<Edge>();
             var producerKinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -269,57 +312,151 @@ static partial class Architecture
             var duplicates = new List<string>();
             // Loose files win duplicate names; package membership still supplies their application.
             foreach (var file in pending)
-            {
-                try
-                {
-                    if (Path.GetExtension(file.path).Equals(".xif", StringComparison.OrdinalIgnoreCase))
-                    {
-                        using var extension = (OutSystems.Model.Extensions.IExtension)Reflect.Call(Model.Services(), "LoadExtension", File.ReadAllBytes(file.path))!;
-                        var extensionName = ((IModule)extension).Name;
-                        var extensionApp = membership.GetValueOrDefault(extensionName, "(no application)");
-                        if (apps.Count > 0 && !apps.Contains(extensionApp, StringComparer.OrdinalIgnoreCase)) continue;
-                        if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides))) duplicates.Add(extensionName);
-                        else if (fileOf is not null) fileOf[extensionName] = Shown(file.path);
-                        continue;
-                    }
-                    using var module = Model.Load(file.path);
-                    var name = Name(module);
-                    if (snapshots.ContainsKey(name)) { duplicates.Add(name); continue; }
-                    var app = membership.GetValueOrDefault(name) ?? (packageOf.ContainsKey(file.path) ? null : ApplicationHint(file.path)) ?? "(no application)";
-                    if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) continue;
-                    var snapshot = ReadModule(module, app, overrides);
-                    var edges = ReadEdges(module);
-                    visit?.Invoke(module, app);
-                    foreach (var reference in module.References)
-                        producerKinds[reference.Name] = reference.Kind.ToString().Contains("Extension", StringComparison.OrdinalIgnoreCase) ? "Extension"
-                            : reference.ModuleType.ToString().Contains("Library", StringComparison.OrdinalIgnoreCase) ? "Library" : "Unknown";
-                    snapshots.Add(name, snapshot);
-                    if (fileOf is not null) fileOf[name] = Shown(file.path);
-                    allEdges.AddRange(edges);
-                }
-                // --debug adds where it failed, for a bug report.
-                catch (Exception e) { Skip(file.path, TerminalOutput.Debug ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message); }
-            }
+                ReadPendingFile(
+                    file.path,
+                    apps,
+                    overrides,
+                    visit,
+                    fileOf,
+                    Shown,
+                    membership,
+                    packageOf,
+                    snapshots,
+                    allEdges,
+                    producerKinds,
+                    duplicates,
+                    Skip);
             if (duplicates.Count > 0)
-                warnings.Add($"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");
+                warnings.Add(
+                    $"{duplicates.Count} module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: {string.Join(", ", duplicates.Distinct(StringComparer.OrdinalIgnoreCase))}.");
             var modules = snapshots.ToDictionary(p => p.Key, p => p.Value.data, StringComparer.OrdinalIgnoreCase);
             AddExternalProducers(modules, allEdges, producerKinds, overrides);
             var findings = Analyze(snapshots, modules, allEdges);
-            // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml architecture` never lists them.
+            // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml
+            // architecture` never lists them.
             if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
-            return new(BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
+            return new(
+                BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
         }
-        finally { if (Directory.Exists(temp)) Directory.Delete(temp, true); }
+        finally { BestEffort.DeleteFolder(temp); }
     }
 
-    // A module that others use but that no input holds (a library, an extension, a platform module) is listed as external.
-    static void AddExternalProducers(Dictionary<string, JsonObject> modules, List<Edge> allEdges, Dictionary<string, string> producerKinds, IReadOnlyDictionary<string, string> overrides)
+    static void ExtractPackages(
+        SortedSet<string> files,
+        string temp,
+        List<(string path, string app)> pending,
+        Dictionary<string, string> membership,
+        Dictionary<string, string> packageOf,
+        List<string> warnings,
+        Action<string, string> skip)
+    {
+        var n = 0;
+        foreach (var package in files.Where(
+            f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
+        {
+            var folder = Path.Combine(temp, (n++).ToString(CultureInfo.InvariantCulture));
+            try
+            {
+                var members = Packages.Read(
+                    package,
+                    (applications, _) =>
+                        applications.SelectMany(a => a.Modules.Select(m => (name: m.Name, app: a.Name))).ToArray());
+                Packages.Extract(package, folder);
+                foreach (var m in members)
+                {
+                    if (membership.TryGetValue(m.name, out var old) && old != m.app)
+                        warnings.Add($"Module {m.name} is listed in both {old} and {m.app}; using {old}.");
+                    else membership[m.name] = m.app;
+                }
+                foreach (var file in Directory.EnumerateFiles(folder)
+                    .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oml" or ".xif"))
+                {
+                    pending.Add((file, ""));
+                    packageOf[file] = package;
+                }
+            }
+            catch (Exception e) { skip(package, (e.InnerException ?? e).Message); }
+        }
+    }
+
+    static void ReadPendingFile(
+        string path,
+        IReadOnlyList<string> apps,
+        IReadOnlyDictionary<string, string> overrides,
+        Action<IESpace, string>? visit,
+        Dictionary<string, string>? fileOf,
+        Func<string, string> shown,
+        Dictionary<string, string> membership,
+        Dictionary<string, string> packageOf,
+        Dictionary<string, Snapshot> snapshots,
+        List<Edge> allEdges,
+        Dictionary<string, string> producerKinds,
+        List<string> duplicates,
+        Action<string, string> skip)
+    {
+        try
+        {
+            if (Path.GetExtension(path).Equals(".xif", StringComparison.OrdinalIgnoreCase))
+            {
+                using var extension = (OutSystems.Model.Extensions.IExtension)Reflect.Call(
+                    Model.Services(), "LoadExtension", File.ReadAllBytes(path))!;
+                var extensionName = ((IModule)extension).Name;
+                var extensionApp = membership.GetValueOrDefault(extensionName, "(no application)");
+                if (apps.Count > 0 && !apps.Contains(extensionApp, StringComparer.OrdinalIgnoreCase)) return;
+                if (!snapshots.TryAdd(extensionName, ReadExtension(extension, extensionApp, overrides)))
+                    duplicates.Add(extensionName);
+                else if (fileOf is not null) fileOf[extensionName] = shown(path);
+                return;
+            }
+            using var module = Model.Load(path);
+            var name = Name(module);
+            if (snapshots.ContainsKey(name)) { duplicates.Add(name); return; }
+            var app = membership.GetValueOrDefault(name)
+                ?? (packageOf.ContainsKey(path) ? null : ApplicationHint(path)) ?? "(no application)";
+            if (apps.Count > 0 && !apps.Contains(app, StringComparer.OrdinalIgnoreCase)) return;
+            var snapshot = ReadModule(module, app, overrides);
+            var edges = ReadEdges(module);
+            visit?.Invoke(module, app);
+            foreach (var reference in module.References)
+                producerKinds[reference.Name] =
+                    reference.Kind.ToString().Contains("Extension", StringComparison.OrdinalIgnoreCase)
+                    ? "Extension"
+                    : reference.ModuleType.ToString().Contains("Library", StringComparison.OrdinalIgnoreCase)
+                        ? "Library" : "Unknown";
+            snapshots.Add(name, snapshot);
+            if (fileOf is not null) fileOf[name] = shown(path);
+            allEdges.AddRange(edges);
+        }
+        // --debug adds where it failed, for a bug report.
+        catch (Exception e)
+        {
+            skip(path, TerminalOutput.Debug ? (e.InnerException ?? e).ToString() : (e.InnerException ?? e).Message);
+        }
+    }
+
+    // A module that others use but that no input holds (a library, an extension, a platform module) is listed as
+    // external.
+    static void AddExternalProducers(
+        Dictionary<string, JsonObject> modules,
+        List<Edge> allEdges,
+        Dictionary<string, string> producerKinds,
+        IReadOnlyDictionary<string, string> overrides)
     {
         foreach (var producer in allEdges.Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase))
             if (!modules.ContainsKey(producer))
             {
                 var layer = Layer(producer, producerKinds.GetValueOrDefault(producer, "Unknown"), 0, 0, 0, overrides);
-                modules[producer] = Obj(new { name = producer, application = "(external)", external = true, layer = layer.layer, layerReason = layer.reason });
+                modules[producer] =
+                    Obj(
+                        new
+                        {
+                            name = producer,
+                            application = "(external)",
+                            external = true,
+                            layer = layer
+                            .layer,
+                            layerReason = layer.reason
+                        });
             }
     }
 
@@ -334,7 +471,8 @@ static partial class Architecture
                 var full = Path.GetFullPath(source);
                 if (Directory.Exists(full))
                 {
-                    foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories).Where(IsInput)) files.Add(file);
+                    foreach (var file in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories)
+                        .Where(IsInput)) files.Add(file);
                 }
                 else if (File.Exists(full) && IsInput(full)) files.Add(full);
                 else skip(source, "expected an existing folder, .oml or .oap file.");
@@ -344,7 +482,12 @@ static partial class Architecture
         return files;
     }
 
-    static JsonObject BuildDocument(object input, Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> allEdges, List<Finding> findings)
+    static JsonObject BuildDocument(
+        object input,
+        Dictionary<string, Snapshot> snapshots,
+        Dictionary<string, JsonObject> modules,
+        List<Edge> allEdges,
+        List<Finding> findings)
     {
         var document = Obj(new
         {
@@ -353,120 +496,28 @@ static partial class Architecture
             omlVersion = typeof(Cli).Assembly.GetName().Version?.ToString(3),
             input,
             applications = snapshots.Values.GroupBy(s => Text(s.data, "application"), StringComparer.OrdinalIgnoreCase)
-                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase).Select(g => new { name = g.Key, modules = g.Select(s => Text(s.data, "name")).Order(StringComparer.OrdinalIgnoreCase).ToArray() }),
+                .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
+                    .Select(
+                        g =>
+                            new
+                            {
+                                name = g.Key,
+                                modules = g.Select(s => Text(s.data, "name"))
+                                .Order(StringComparer.OrdinalIgnoreCase).ToArray()
+                            }),
             modules = modules.Values.OrderBy(m => Text(m, "name"), StringComparer.OrdinalIgnoreCase).ToArray(),
-            edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase).ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(),
+            edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(),
             findings
         });
         document["layout"] = ArchitectureLayout.Compute(document);
         return document;
     }
 
-    // The application of a loose .oml file from the applications file oml studio pull --app or --all writes at the top of
-    // its folder (<folder>/oml-applications.json, the file's path under that folder: "OUIAI/MCP_Core.oml": "OUIAI"). It is
-    // looked for in the file's folder and the two above it; null when none names the file. A package's membership wins.
+    // The application of a loose .oml file from the applications file oml studio pull --app or --all writes at the top
+    // of its folder (<folder>/oml-applications.json, the file's path under that folder: "OUIAI/MCP_Core.oml": "OUIAI").
+    // It is looked for in the file's folder and the two above it; null when none names the file. A package's membership
+    // wins.
     internal const string ApplicationsFile = "oml-applications.json";
 
-    internal static string? ApplicationHint(string omlFile) => ApplicationEntry(omlFile).application;
-
-    // The file's application and whether oml studio pull marked it protected (an OutSystems application's module:
-    // "protected": {"<path>": true} in the same file; PlatformGuard refuses to change it).
-    internal static (string? application, bool isProtected) ApplicationEntry(string omlFile)
-    {
-        try
-        {
-            var full = Path.GetFullPath(omlFile);
-            var dir = Path.GetDirectoryName(full);
-            for (var level = 0; level < 3 && dir is not null; level++, dir = Path.GetDirectoryName(dir))
-            {
-                var candidate = Path.Combine(dir, ApplicationsFile);
-                if (!File.Exists(candidate)) continue;
-                JsonNode? doc;   // a shared reader: never blocks oml studio pull replacing the file
-                using (var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream)) doc = JsonNode.Parse(reader.ReadToEnd());
-                if (doc?["files"] is not JsonObject files) return (null, false);
-                var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
-                bool Same(string path) => string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase);
-                var marked = doc["protected"] is JsonObject marks && marks.Any(p => Same(p.Key) && p.Value?.GetValueKind() == JsonValueKind.True);
-                foreach (var (path, app) in files)
-                    if (Same(path) && app?.GetValueKind() == JsonValueKind.String && app.GetValue<string>() is { Length: > 0 } name)
-                        return (name, marked);
-                return (null, marked);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
-        { /* the applications file is only a hint: one that cannot be read means no application is known */ }
-        return (null, false);
-    }
-
-    static bool IsInput(string path) => Path.GetExtension(path).ToLowerInvariant() is ".oml" or ".oap";
-
-    internal static List<Finding> Analyze(Dictionary<string, Snapshot> snapshots, Dictionary<string, JsonObject> modules, List<Edge> edges)
-    {
-        var result = new List<Finding>();
-        void Add(string id, string severity, string title, string[] names, string detail, string fix) => result.Add(new(id, severity, title, names, detail, fix));
-        int Rank(string name) => Array.IndexOf(Layers, Text(modules[name], "layer"));
-        foreach (var e in edges)
-        {
-            if (Rank(e.from) > Rank(e.to)) Add("upward-reference", "high", "A module references a higher layer", [e.from, e.to],
-                $"{e.from} ({Text(modules[e.from], "layer")}) references {e.to} ({Text(modules[e.to], "layer")}). Higher layers should depend on lower layers so lower layers stay reusable.", "Move the shared contract and implementation to a lower layer, or remove this dependency.");
-            // Screen destinations are weak links between user modules (OutSystems docs); any other element is a side reference.
-            if (Rank(e.from) == 0 && Rank(e.to) == 0 && e.elements.Any(x => x.kind != "Screen")) Add("side-reference-enduser", "high", "EndUser modules reference each other", [e.from, e.to],
-                $"{e.from} uses elements from {e.to}. End-user modules should not provide reusable elements; this couples the user applications.", "Move the shared elements into a Core or Foundation module.");
-        }
-        foreach (var s in snapshots.Values)
-        {
-            var m = s.data;
-            var name = Text(m, "name");
-            if (Text(m, "layer") == "Core" && Count(m, "screens") > 0) Add("core-ui", "medium", "A Core module contains screens", [name], "Core screens couple reusable business logic to a user interface.", "Move user screens into an EndUser module.");
-            if (Text(m, "layer") == "Foundation" && Count(m, "entities") > 0) Add("foundation-business", "medium", "A Foundation module owns business entities", [name], "Non-static entities in Foundation can tie technical utilities to business data.", "Move business entities into a Core module.");
-            var size = SizeCounts.Sum(k => Count(m, k));
-            if (size > 150) Add("large-module", "low", "A module has more than 150 actions, screens and entities", [name], $"{name} has {size} actions, screens and entities, which can make maintenance harder.", "Split independent responsibilities into smaller modules.");
-            if (s.missingDescriptions > 0) Add("missing-description", "low", "Public elements have no description", [name], $"{s.missingDescriptions} public elements in {name} have no description. Consumers lack guidance about their contract.", "Describe the purpose and expected use of public elements.");
-            if (snapshots.Count >= 2)
-            {
-                var used = edges.Where(e => e.to.Equals(name, StringComparison.OrdinalIgnoreCase) && snapshots.ContainsKey(e.from) && !e.from.Equals(name, StringComparison.OrdinalIgnoreCase)).SelectMany(e => e.elements).ToHashSet();
-                var unused = s.exports.Where(e => e.kind is "Entity" or "StaticEntity" or "ServerAction" or "ServiceAction" or "ClientAction" or "Block").Where(e => !used.Contains(e)).ToArray();
-                if (unused.Length > 0) Add("unused-public", "low", "Public elements have no input consumer", [name],
-                    $"No other input module imports these elements: {string.Join(", ", unused.Select(e => e.name).Order(StringComparer.OrdinalIgnoreCase).ThenBy(n => n, StringComparer.Ordinal))}. Consumers outside the input may still use them.", "Check other applications before making unused contracts private.");
-            }
-        }
-        // Tarjan SCC: one finding per cyclic component, with an actual closed path in the detail.
-        var adjacency = modules.Keys.ToDictionary(k => k, k => edges.Where(e => e.from.Equals(k, StringComparison.OrdinalIgnoreCase)).Select(e => e.to).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray(), StringComparer.OrdinalIgnoreCase);
-        var index = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var low = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-        var stack = new Stack<string>();
-        var active = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        void Visit(string v)
-        {
-            index[v] = low[v] = index.Count; stack.Push(v); active.Add(v);
-            foreach (var w in adjacency[v])
-                if (!index.TryGetValue(w, out var value)) { Visit(w); low[v] = Math.Min(low[v], low[w]); }
-                else if (active.Contains(w)) low[v] = Math.Min(low[v], value);
-            if (low[v] != index[v]) return;
-            var component = new List<string>();
-            string w2;
-            do { w2 = stack.Pop(); active.Remove(w2); component.Add(w2); } while (!w2.Equals(v, StringComparison.OrdinalIgnoreCase));
-            if (component.Count == 1 && !adjacency[v].Contains(v, StringComparer.OrdinalIgnoreCase)) return;
-            component.Sort(StringComparer.OrdinalIgnoreCase);
-            var allowed = component.ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var path = new List<string>();
-            var onPath = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            bool Cycle(string current)
-            {
-                path.Add(current); onPath.Add(current);
-                foreach (var next in adjacency[current].Where(allowed.Contains))
-                {
-                    if (onPath.Contains(next)) { path.RemoveRange(0, path.FindIndex(p => p.Equals(next, StringComparison.OrdinalIgnoreCase))); path.Add(next); return true; }
-                    if (Cycle(next)) return true;
-                }
-                onPath.Remove(current); path.RemoveAt(path.Count - 1); return false;
-            }
-            Cycle(component[0]);
-            Add("cycle", "high", "Modules form a dependency cycle", component.ToArray(), "Dependency cycle: " + string.Join(" → ", path) + ". These modules cannot evolve independently.", "Move shared contracts to a lower module and remove one direction of the cycle.");
-        }
-        foreach (var name in modules.Keys.Order(StringComparer.OrdinalIgnoreCase)) if (!index.ContainsKey(name)) Visit(name);
-        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2).ThenBy(f => f.id, StringComparer.Ordinal).ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase)
-            .ThenBy(f => string.Join("\n", f.modules), StringComparer.Ordinal).ThenBy(f => f.detail, StringComparer.Ordinal).ToList();
-    }
 }

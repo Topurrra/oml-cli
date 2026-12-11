@@ -19,37 +19,54 @@ static partial class Studio
     static readonly string Url = Locations.StudioUrl;
     // The token is an authorization secret: keep it in the temp folder, never in a project.
     static readonly string TokenFile = Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{Port}");
-    // No client-wide timeout: every call waits as long as Service Studio's own timeout for its tool, plus a grace (StudioSettings.WaitFor).
+    // No client-wide timeout: every call waits as long as Service Studio's own timeout for its tool, plus a grace
+    // (StudioSettings.WaitFor).
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     static int nextId;
     static TimeSpan? callTimeout; // set around one best-effort call; null means the tool's own wait
     // createSessionToken waits for a person to answer Service Studio's approval dialog, which has no Studio timeout.
     static readonly TimeSpan ApprovalWait = TimeSpan.FromMinutes(5);
 
-    const string ManualPublish = "Publish it manually instead: open the module in Service Studio and use 1-Click Publish.";
-    const string ManualRefresh = "Refresh them manually instead: in Service Studio open Manage Dependencies and use Refresh All.";
+    const string ManualPublish =
+        "Publish it manually instead: open the module in Service Studio and use 1-Click Publish.";
+    const string ManualRefresh =
+        "Refresh them manually instead: in Service Studio open Manage Dependencies and use Refresh All.";
 
-    public static object Status() => Guard("Reading Service Studio's open modules", "Check Edit > MCP Server in Service Studio.", () =>
+    public static object Status() =>
+        Guard("Reading Service Studio's open modules", "Check Edit > MCP Server in Service Studio.", () =>
     {
         Connect();
         return new { url = Url, server = serverLine, canOpen = Has("openModule"), apps = ListApps()["apps"] };
     });
 
     // The names of the modules open now; the batch publish checks them before it publishes anything.
-    public static List<string> OpenModuleNames() => Guard("Reading Service Studio's open modules", "Check Edit > MCP Server in Service Studio.", () =>
+    public static List<string> OpenModuleNames() =>
+        Guard("Reading Service Studio's open modules", "Check Edit > MCP Server in Service Studio.", () =>
     {
         Connect();
         return (ListApps()["apps"] as JsonArray ?? new())
             .Where(a => a?["isOpen"]?.GetValue<bool>() == true).Select(a => a!["name"]!.GetValue<string>()).ToList();
     });
 
-    // `oml query <Module> "<ModelQL>" --live`: the read-only runQuery tool on the open module. A refused query comes back
-    // as {"error": {"message"}}, so oml query prints the tool's message with its hint; the answer as {"result": ...}.
-    public static JsonNode Query(string module, string query) => Guard("Querying the open module in Service Studio", "Run the query without --live on the module's .oml file.", () =>
+    // `oml query <Module> "<ModelQL>" --live`: the read-only runQuery tool on the open module. A refused query comes
+    // back as {"error": {"message"}}, so oml query prints the tool's message with its hint; the answer as {"result":
+    // ...}.
+    public static JsonNode Query(string module, string query) =>
+        Guard(
+            "Querying the open module in Service Studio",
+            "Run the query without --live on the module's .oml file.",
+            () =>
     {
         Connect();
         if (!IsOpen(module)) throw new CliError($"Module '{module}' is not open in Service Studio.", 2);   // Guard adds: run the query without --live
-        try { return (JsonNode)new JsonObject { ["result"] = LiveRead("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone() }; }
+        try
+        {
+            return (JsonNode)new JsonObject
+            {
+                ["result"] =
+                    LiveRead("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone()
+            };
+        }
         catch (CliError e) when (e.Message.StartsWith("runQuery: ", StringComparison.Ordinal))
         {
             return new JsonObject { ["error"] = new JsonObject { ["message"] = e.Message["runQuery: ".Length..] } };
@@ -59,34 +76,60 @@ static partial class Studio
     public static int Publish(string target, bool close = false)
     {
         var r = PublishOne(target, close);
-        Cli.Emit(new { module = r.module, published = r.published, warning = r.warning, fileUpdated = r.fileUpdated, backup = r.backup, consumers = r.consumers, result = r.result, manualStep = r.published ? null : ManualPublish });
+        Cli.Emit(
+            new
+            {
+                module = r.module,
+                published = r.published,
+                warning = r.warning,
+                fileUpdated = r
+                .fileUpdated,
+                backup = r.backup,
+                consumers = r.consumers,
+                result = r.result,
+                manualStep = r.published
+                ? null : ManualPublish
+            });
         return r.published ? 0 : 1;
     }
 
-    // `oml studio close <Module>`: closes that module's tab, only when its label is certain and it has no unsaved changes.
+    // `oml studio close <Module>`: closes that module's tab, only when its label is certain and it has no unsaved
+    // changes.
     public static int CloseModule(string module) => Guard("Closing the module in Service Studio", "", () =>   // every refusal below says what to do; no fixed step fits them all
     {
         Connect();
         if (StudioGuards.SameNameRefusal(ListApps(), module) is { } refusal) throw new CliError(refusal, 2);
         var open = OpenModuleNames();
         if (!open.Contains(module))
-            throw new CliError($"Module '{module}' is not open in Service Studio. " + (open.Count == 0 ? "No module is open." : $"Open modules: {string.Join(", ", open)}."), 2);
+            throw new CliError(
+                $"Module '{module}' is not open in Service Studio. "
+                    + (open.Count == 0 ? "No module is open." : $"Open modules: {string.Join(", ", open)}."),
+                2);
         StudioUi.Close(module, open, OpenModuleNames);
-        Cli.Emit(new JsonObject { ["module"] = module, ["closed"] = true, ["stillOpen"] = JsonOutput.Keep(OpenModuleNames().Select(n => (JsonNode?)JsonValue.Create(n))) });
+        Cli.Emit(
+            new JsonObject
+            {
+                ["module"] = module,
+                ["closed"] = true,
+                ["stillOpen"] = JsonOutput.Keep(OpenModuleNames().Select(n => (JsonNode?)JsonValue.Create(n)))
+            });
         return 0;
     });
 
-    // `oml studio open <Module> [--environment <host>]`: searchApps finds the module on the environment Service Studio is
-    // logged in to, openModule opens it in a new tab (Service Studio 11.55.99.65452 and later). Never closes anything.
-    public static int OpenFromServer(string module, string? environment) => Guard("Opening the module in Service Studio",
+    // `oml studio open <Module> [--environment <host>]`: searchApps finds the module on the environment Service Studio
+    // is logged in to, openModule opens it in a new tab (Service Studio 11.55.99.65452 and later). Never closes
+    // anything.
+    public static int OpenFromServer(string module, string? environment) =>
+        Guard("Opening the module in Service Studio",
         "Open it in Service Studio with Open from Environment.", () =>
     {
         Connect();
         if (!Has("openModule"))
         {
             string? build = null;
-            try { build = Model.InstalledBuild(); } catch (Exception) { /* the model API throws odd exception types; the message works without the build */ }
-            throw new CliError($"oml studio open needs Service Studio 11.55.99.65452 or later{(build is null ? "" : $"; this one is {build}")}: older builds have no openModule tool in their MCP server. " +
+            try { build = Model.InstalledBuild(); } catch (Exception) { } // the model API throws odd exception types; message works without build
+            throw new CliError(
+                $"oml studio open needs Service Studio 11.55.99.65452 or later{(build is null ? "" : $"; this one is {build}")}: older builds have no openModule tool in their MCP server. " +
                                $"Ask the user to open {module} in Service Studio with Open from Environment (or to update Service Studio), then continue with oml pull {module}.", 2);
         }
         var search = new JsonObject { ["search"] = module };
@@ -94,18 +137,31 @@ static partial class Studio
         var found = Call("searchApps", search);
         var matches = (found["apps"] as JsonArray ?? new()).SelectMany(a => (a?["modules"] as JsonArray ?? new())
                 .Select(m => (app: a!["name"]?.GetValue<string>() ?? "", m: m!)))
-            .Where(x => string.Equals(x.m["name"]?.GetValue<string>(), module, StringComparison.OrdinalIgnoreCase)).ToList();
+            .Where(x => string.Equals(x.m["name"]?.GetValue<string>(), module, StringComparison.OrdinalIgnoreCase))
+                .ToList();
         var env = found["environment"]?.GetValue<string>();
         if (matches.Count == 0)
-            throw new CliError($"No module named '{module}' on {env ?? "the environment Service Studio is logged in to"}." +
+            throw new CliError(
+                $"No module named '{module}' on {env ?? "the environment Service Studio is logged in to"}." +
                                (found["message"]?.GetValue<string>() is { Length: > 0 } hint ? " " + hint : ""), 2);
         if (matches.Count > 1)
-            throw new CliError($"Several modules named '{module}': {string.Join(", ", matches.Select(x => $"{x.m["name"]} ({x.app})"))}. Open the one you mean in Service Studio.", 2);
+            throw new CliError(
+                $"Several modules named '{module}': {string.Join(", ", matches.Select(x => $"{x.m["name"]} ({x.app})"))}. Open the one you mean in Service Studio.",
+                2);
         var (appName, row) = matches[0];
         var name = row["name"]!.GetValue<string>();
         if (row["isOpen"]?.GetValue<bool>() == true)
         {
-            Cli.Emit(new { module = name, application = appName, environment = env, status = "alreadyOpen", tabIds = row["tabIds"] });
+            Cli.Emit(
+                new
+                {
+                    module = name,
+                    application = appName,
+                    environment = env,
+                    status = "alreadyOpen",
+                    tabIds = row[
+                    "tabIds"]
+                });
             return 0;
         }
         var open = new JsonObject { ["moduleKey"] = row["key"]!.GetValue<string>() };
@@ -115,7 +171,8 @@ static partial class Studio
         {
             result = Call("openModule", (JsonObject)open.DeepClone());
             if (result["status"]?.GetValue<string>() != "opening") break;
-            TerminalProgress.Message(result["message"]?.GetValue<string>() ?? "Service Studio is still opening the module...");
+            TerminalProgress.Message(
+                result["message"]?.GetValue<string>() ?? "Service Studio is still opening the module...");
         }
         var status = result["status"]?.GetValue<string>() ?? "unknown";
         Cli.Emit(new
@@ -127,7 +184,8 @@ static partial class Studio
             message = result["message"]?.GetValue<string>(),
             tabId = result["module"]?["tabId"]?.GetValue<string>(),
             inNewWindow = result["inNewWindow"]?.GetValue<bool>(),
-            next = status == "opening" ? $"Service Studio is still opening it; if it shows a dialog, answer it there, then run oml studio open {name} again." : null,
+            next = status == "opening"
+                ? $"Service Studio is still opening it; if it shows a dialog, answer it there, then run oml studio open {name} again." : null,
         });
         return status is "opened" or "alreadyOpen" ? 0 : 1;
     });
@@ -139,7 +197,8 @@ static partial class Studio
         return PublishOneGuarded(target, close);
     }
 
-    static PublishBatch.PublishResult PublishOneGuarded(string target, bool close) => Guard("Publishing through Service Studio", ManualPublish, () =>
+    static PublishBatch.PublishResult PublishOneGuarded(string target, bool close) =>
+        Guard("Publishing through Service Studio", ManualPublish, () =>
     {
         string name, how; List<string> pushed;
         (name, how, pushed) = OpenModule(target, close: close);
@@ -149,16 +208,20 @@ static partial class Studio
         // Read before the publish, said after it only when the publish did not succeed (StudioGuards.VersionZeroAfter).
         var zero = StudioGuards.PublishWarning(name, StudioGuards.FindApp(apps, name));
         var result = Call("omlPublish", new JsonObject { ["eSpaceName"] = name });
-        // A file Service Studio has just opened can still be loading: its first publish answers "busy". Wait and try again.
-        for (var waited = 0; how == "opened" && waited < 120 && !Flag(result, "published", "omlPublish") && Busy(result); waited += 5)
+        // A file Service Studio has just opened can still be loading: its first publish answers "busy". Wait and try
+        // again.
+        for (var waited =
+            0; how == "opened" && waited < 120 && !Flag(result, "published", "omlPublish") && Busy(result); waited += 5)
         {
             Thread.Sleep(5000);
             result = Call("omlPublish", new JsonObject { ["eSpaceName"] = name });
         }
-        // Without the user's permission for automatic merge and publish, omlPublish answers at once with status "blocked".
+        // Without the user's permission for automatic merge and publish, omlPublish answers at once with status
+        // "blocked".
         var blocked = StudioGuards.Blocked(result);
         if (blocked)
-            warnings.Add($"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again until that is changed. " +
+            warnings.Add(
+                $"Service Studio blocked the publish of '{name}': oml-cli has no permission to merge and publish. Do not run the publish again until that is changed. " +
                          "In Service Studio open the AI agent configuration dialog (MCP Configuration) and tick the option \"allow automatic merge and publish\" (only the user can; it is the publish approval). " +
                          $"Then run: oml publish {target}. Or publish '{name}' in Service Studio yourself.");
         if (how == "pushed")
@@ -166,36 +229,49 @@ static partial class Studio
                 ? $"'{name}' was open in Service Studio and already matched this file; the open copy was published."
                 : $"'{name}' was open in Service Studio, so these texts were set in the open copy from the file, then it was published: {string.Join(", ", pushed)}.");
         if (StudioPush.UploadSkipped(result))
-            warnings.Add("Service Studio skipped the upload: the server already has this version, so nothing new was deployed." +
-                         (how == "module" ? " If you installed a newer file, publish the file instead: oml publish <file.oml>." : ""));
+            warnings.Add(
+                "Service Studio skipped the upload: the server already has this version, so nothing new was deployed." +
+                         (how == "module"
+                             ? " If you installed a newer file, publish the file instead: oml publish <file.oml>."
+                             : ""));
         var published = Flag(result, "published", "omlPublish");
         var concurrent = StudioGuards.ConcurrentPublication(result);
         if (concurrent)
-            warnings.Add($"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from a package is version 0 to Service Studio). " +
+            warnings.Add(
+                $"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from a package is version 0 to Service Studio). " +
                          $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it.");
         // First only when it may be the cause: after 'concurrent publication' or a blocked publish, that warning leads.
         if (StudioGuards.VersionZeroAfter(name, zero, published, concurrent) is { } zeroAfter)
             if (concurrent || blocked) warnings.Add(zeroAfter); else warnings.Insert(0, zeroAfter);
         // The server has a new version: what oml studio keeps of the environment is stale (StudioPublishRecord).
         if (published) StudioPublishRecord.Note(name, DateTime.UtcNow);
-        // The server now has the open copy: the file becomes that copy, so the next cycle starts from the server's version.
+        // The server now has the open copy: the file becomes that copy, so the next cycle starts from the server's
+        // version.
         string? fileUpdated = null, backup = null;
         if (published && how == "pushed")
             try { (fileUpdated, backup) = WriteBack(Path.GetFullPath(target), name); }
-            catch (CliError e) { warnings.Add($"The published version was not written back to the file ({e.Message}). Before the next change, get it with: oml pull {name} --out <new.oml>."); }
+            catch (CliError e)
+            {
+                warnings.Add(
+                    $"The published version was not written back to the file ({e.Message}). Before the next change, get it with: oml pull {name} --out <new.oml>.");
+            }
         var consumers = published ? Consumers(name, target, result, pushed, how) : [];
         if (consumers.Count > 0)
-            warnings.Add($"Theme and script changes reach a consumer only when it is republished. Republish: {string.Join(", ", consumers.Select(c => c.module))}.");
+            warnings.Add(
+                $"Theme and script changes reach a consumer only when it is republished. Republish: {string.Join(", ", consumers.Select(c => c.module))}.");
         var warning = warnings.Count == 0 ? null : string.Join(" ", warnings);
-        return new PublishBatch.PublishResult(name, published, warning, result, fileUpdated, backup, consumers.Count == 0 ? null : consumers);
+        return new PublishBatch.PublishResult(
+            name, published, warning, result, fileUpdated, backup, consumers.Count == 0 ? null : consumers);
     });
 
-    // A copy of the module as it is open now (just published), over the file, with a backup. Service Studio can be busy right after a publish.
+    // A copy of the module as it is open now (just published), over the file, with a backup. Service Studio can be busy
+    // right after a publish.
     static (string file, string backup) WriteBack(string path, string name)
     {
         for (var attempt = 1; ; attempt++)
         {
-            var temp = Path.Combine(Path.GetTempPath(), "oml-cli", "writeback-" + Guid.NewGuid().ToString("N") + ".oml");
+            var temp =
+                Path.Combine(Path.GetTempPath(), "oml-cli", "writeback-" + Guid.NewGuid().ToString("N") + ".oml");
             Directory.CreateDirectory(Path.GetDirectoryName(temp)!);
             try
             {
@@ -204,17 +280,28 @@ static partial class Studio
                 finally { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); }
                 return (path, StudioPush.ReplaceWithBackup(path, temp));
             }
-            catch (CliError e) when (attempt < 4 && e.Message.Contains("busy", StringComparison.OrdinalIgnoreCase)) { Thread.Sleep(5000); }
+            catch (CliError e) when (attempt < 4 && e.Message.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            {
+                Thread.Sleep(5000);
+            }
             finally { File.Delete(temp); }
         }
     }
 
-    // The consumers to republish: those the publish result names, and, after a theme or script push, the modules next to the file that reference this one.
-    static List<PublishBatch.Consumer> Consumers(string name, string target, JsonNode result, List<string> pushed, string how)
+    // The consumers to republish: those the publish result names, and, after a theme or script push, the modules next
+    // to the file that reference this one.
+    static List<PublishBatch.Consumer> Consumers(
+        string name, string target, JsonNode result, List<string> pushed, string how)
     {
         var named = StudioGuards.OutdatedConsumers(result, name);
-        var textChange = how == "pushed" && pushed.Any(p => p.StartsWith("theme ", StringComparison.Ordinal) || p.StartsWith("script ", StringComparison.Ordinal));
-        if (textChange && target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) named = named.Union(StudioPush.ConsumersInFolder(Path.GetFullPath(target), name)).ToList();
+        var textChange =
+            how == "pushed"
+            && pushed.Any(
+                p =>
+                    p.StartsWith("theme ", StringComparison.Ordinal)
+                    || p.StartsWith("script ", StringComparison.Ordinal));
+        if (textChange && target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+            named = named.Union(StudioPush.ConsumersInFolder(Path.GetFullPath(target), name)).ToList();
         if (named.Count == 0) return [];
         List<string> open = [];
         try { open = OpenModuleNames(); } catch (CliError) { } // only for the "next" text
@@ -230,7 +317,8 @@ static partial class Studio
         return ReferencesGuarded(target);
     }
 
-    static int ReferencesGuarded(string target) => Guard("Refreshing references through Service Studio", ManualRefresh, () =>
+    static int ReferencesGuarded(string target) =>
+        Guard("Refreshing references through Service Studio", ManualRefresh, () =>
     {
         var name = OpenModule(target, push: false).name;
         var result = Call("omlRefreshReferences", new JsonObject { ["eSpaceName"] = name });
@@ -247,7 +335,9 @@ static partial class Studio
             refreshed = true,
             result,
             manualStep = hasErrors ? ManualRefresh : null,
-            next = ProfileSteps.Publish(name) is { } publish ? "The refreshed module is open in Service Studio. " + publish : "The refreshed module is open in Service Studio; save or publish it there.",
+            next = ProfileSteps.Publish(name) is { } publish
+                ? "The refreshed module is open in Service Studio. " + publish
+                : "The refreshed module is open in Service Studio; save or publish it there.",
         });
         return hasErrors ? 1 : 0;
     });
@@ -260,7 +350,9 @@ static partial class Studio
     {
         // A wrong output path is the user's to fix, not a Service Studio failure: check it before connecting.
         if (output is not null && File.Exists(Path.GetFullPath(output)))
-            throw new CliError($"Output already exists: {Path.GetFullPath(output)}. Use a new output path, or delete that file first.", 2);
+            throw new CliError(
+                $"Output already exists: {Path.GetFullPath(output)}. Use a new output path, or delete that file first.",
+                2);
         return Guard("Pulling the open module from Service Studio", ManualPull, () => PullOpen(module, output));
     }
 
@@ -271,10 +363,13 @@ static partial class Studio
             .Where(a => a?["isOpen"]?.GetValue<bool>() == true).Select(a => a!["name"]!.GetValue<string>()).ToList();
         var name = module ?? (open.Count == 1 ? open[0]
             : throw new CliError(open.Count == 0 ? "No module is open in Service Studio. Open the module first."
-                : $"Several modules are open ({string.Join(", ", open)}). Name the one to pull: oml pull <Module>.", 2));
-        if (!open.Contains(name)) throw new CliError($"Module '{name}' is not open in Service Studio. Open it first.", 2);
+                : $"Several modules are open ({string.Join(", ", open)}). Name the one to pull: oml pull <Module>.",
+                    2));
+        if (!open.Contains(name))
+            throw new CliError($"Module '{name}' is not open in Service Studio. Open it first.", 2);
         var path = Path.GetFullPath(output ?? name + ".oml");
-        if (File.Exists(path)) throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2);
+        if (File.Exists(path))
+            throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!); // before the session, so a bad path costs nothing
 
         StartSession(name, "oml pull");
@@ -297,25 +392,35 @@ static partial class Studio
                 {
                     // Best effort: this one call gets 30 s, so a hung Service Studio cannot hold the pull.
                     callTimeout = TimeSpan.FromSeconds(30);
-                    var studio = StudioCompare.ParseErrors(LiveRead("getValidationMessages", new JsonObject { ["eSpaceName"] = name, ["filter"] = new JsonArray("error") }));
+                    var studio =
+                        StudioCompare.ParseErrors(
+                            LiveRead(
+                                "getValidationMessages",
+                                new JsonObject { ["eSpaceName"] = name, ["filter"] = new JsonArray("error") }));
                     studioCount = studio.Count;
-                    flags = StudioCompare.InStudio(errors.Select(e => new StudioCompare.Message(e.Id, e.Message)).ToList(), studio);
+                    flags =
+                        StudioCompare.InStudio(
+                            errors.Select(e => new StudioCompare.Message(e.Id, e.Message)).ToList(), studio);
                     found = flags.Count(f => f);
                 }
                 catch (Exception e) { failure = Shorten(e.Message); }   // best effort, and Studio calls throw odd types: the failure is reported in the result
                 finally { callTimeout = null; }
-                var byMessage = flags is null ? null : errors.Zip(flags).ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
+                var byMessage =
+                    flags is null ? null
+                    : errors.Zip(flags)
+                        .ToDictionary(p => (object)p.First, p => p.Second, ReferenceEqualityComparer.Instance);
                 grouped = Model.Grouped(errors, byMessage is null ? null : e => byMessage[e], pulled);
             }
         }
-        const string note = "Taken from the module as it is open in Service Studio now. The open module was not changed.";
+        const string note =
+            "Taken from the module as it is open in Service Studio now. The open module was not changed.";
         if (errors.Length == 0)
         {
             Cli.Emit(new { module = pulled, file = path, bytes = new FileInfo(path).Length, note });
             return 0;
         }
-        // Service Studio's MCP has no plain save (Ctrl+S): pull saves an edit-session copy with an empty change, and that
-        // copy can show errors the open module does not have. The comparison above tells which ones.
+        // Service Studio's MCP has no plain save (Ctrl+S): pull saves an edit-session copy with an empty change, and
+        // that copy can show errors the open module does not have. The comparison above tells which ones.
         Cli.Emit(new
         {
             module = pulled,
@@ -331,18 +436,28 @@ static partial class Studio
     // breaks (tool renamed, result reshaped, non-JSON reply), fail with one clear message and the manual step.
     static T Guard<T>(string what, string manualStep, Func<T> run)
     {
-        const string beta = "This uses Service Studio's built-in MCP server, whose write tools are a Beta feature and may change between Service Studio releases.";
+        const string beta =
+            "This uses Service Studio's built-in MCP server, whose write tools are a Beta feature and may change between Service Studio releases.";
         TerminalProgress.Message(what + "...");
         try { return run(); }
         catch (CliError e) when (e.ExitCode == 2)
         {
-            // A message that already says what the person does (it names Open from Environment, or ends with how the person allows a launch) needs no second hint.
-            throw new CliError($"{what} failed: {e.Message}" + (manualStep.Length == 0 || e.Message.Contains(manualStep, StringComparison.Ordinal) || e.Message.Contains("Open from Environment", StringComparison.Ordinal) || e.Message.EndsWith(StudioLaunch.PermitHint, StringComparison.Ordinal) ? "" : " " + manualStep), 2);
+            // A message that already says what the person does (it names Open from Environment, or ends with how the
+            // person allows a launch) needs no second hint.
+            throw new CliError(
+                $"{what} failed: {e.Message}"
+                    + (manualStep.Length == 0 || e.Message.Contains(manualStep, StringComparison.Ordinal)
+                    || e.Message.Contains("Open from Environment", StringComparison.Ordinal)
+                    || e.Message.EndsWith(StudioLaunch.PermitHint, StringComparison.Ordinal) ? "" : " " + manualStep),
+                2);
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or KeyNotFoundException
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException
+            or KeyNotFoundException
                                        or HttpRequestException or TaskCanceledException)
         {
-            throw new CliError($"{what} failed: unexpected reply from Service Studio ({e.GetType().Name}: {e.Message}). {beta} {manualStep}", 2);
+            throw new CliError(
+                $"{what} failed: unexpected reply from Service Studio ({e.GetType().Name}: {e.Message}). {beta} {manualStep}",
+                2);
         }
     }
 
@@ -354,133 +469,7 @@ static partial class Studio
     static string Shorten(string text) => text; // whole: Service Studio's message is the answer
 
     // A module name must already be open ("module"). A file is opened in Service Studio first ("opened"). When a module
-    // with the file's name is already open, publishing would act on that copy: if the file differs from it only in theme
-    // style sheets and scripts, those texts are set in the open copy ("pushed", StudioPush); otherwise this refuses.
-    static (string name, string how, List<string> pushed) OpenModule(string target, bool push = true, bool close = false)
-    {
-        if (!target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
-        {
-            Connect();
-            return StudioGuards.SameNameRefusal(ListApps(), target) is { } refusal ? throw new CliError(refusal, 2)
-                : IsOpen(target) ? (target, "module", []) : throw new CliError($"Module '{target}' is not open in Service Studio. Open it, or pass its .oml file.", 2);
-        }
-
-        // A missing or unreadable file is refused before oml connects: every connection brings Service Studio to the front.
-        var path = Path.GetFullPath(target);
-        if (!File.Exists(path)) throw new CliError($"File not found: {path}", 2);
-        string name;
-        using (var m = Model.Load(path)) name = ((OutSystems.Model.Applications.IModule)m).Name;
-        Connect();
-        // The launch slot: a person is present and no other launch is starting. Taken before the open copy is closed, so a
-        // refusal leaves the person's tab as it is, and held until the module has opened.
-        IDisposable? slot = null;
-        try
-        {
-            if (IsOpen(name))
-            {
-                if (StudioGuards.SameNameRefusal(ListApps(), name) is { } refusal) throw new CliError(refusal, 2);
-                if (!push) throw new CliError($"A module named '{name}' is already open in Service Studio, so this file would not be the one used. " +
-                                              $"Close it there and run again, or run with '{name}' to use the open copy.", 2);
-                if (PushTexts(path, name, closeIfNeeded: close) is { } pushedTexts) return (name, "pushed", pushedTexts);
-                slot = LaunchSlot(path);
-                var open = OpenModuleNames();
-                StudioUi.Close(name, open, OpenModuleNames);
-            }
-            else slot = LaunchSlot(path);
-            StudioLaunch.OpenFile(path); // .oml opens in Service Studio
-            var limit = StudioLaunch.OpenWaitSeconds;
-            for (var waited = 0; waited < limit; waited += 2)
-            {
-                Thread.Sleep(2000);
-                if (IsOpen(name)) return (name, "opened", []);
-            }
-            throw new CliError($"Service Studio did not open '{name}' within {(limit == 180 ? "3 minutes" : limit + " seconds")}.", 2);
-        }
-        finally { slot?.Dispose(); }
-    }
-
-    // oml opens a .oml file in Service Studio only when a person is present, one launch at a time on this machine, and
-    // counts it toward the limit only when it starts a new Service Studio (StudioLaunch). Each refusal is exit 2 and names
-    // the manual step. A batch publish takes this slot for each module it opens, like a single publish.
-    static IDisposable LaunchSlot(string file)
-    {
-        if (StudioLaunch.FileRefusal(file) is { } refusal) throw new CliError(refusal, 2);
-        return StudioLaunch.Begin(out var busy, fileOpen: true) ?? throw new CliError(busy!, 2);
-    }
-
-    // Sets the file's changed theme style sheets and script texts in the open module (see StudioPush). Refuses, with
-    // nothing changed, when the file differs from the open copy in anything else.
-    // closeIfNeeded (--close): returns null when the module must be closed so the file can be opened.
-    static List<string>? PushTexts(string path, string name, bool closeIfNeeded = false)
-    {
-        StartSession(name, "oml publish");
-        var temp = Path.Combine(Path.GetTempPath(), "oml-cli", "push-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(temp);
-        try
-        {
-            var openCopy = Path.Combine(temp, "open.oml");
-            File.Copy(SessionSave(name, "eSpace => { }"), openCopy);
-            List<StudioPush.TextEdit> edits; List<string> other; string? stale;
-            using (var open = Model.Load(openCopy))
-            using (var file = Model.Load(path))
-            {
-                (edits, other) = StudioPush.Differences(open, file);
-                stale = other.Count == 0 ? null : StudioPush.StaleBase(name, ModuleHeader.Read(openCopy)?.GeneralHash, StudioPush.History(open), ModuleHeader.Read(path)?.GeneralHash, StudioPush.History(file));
-            }
-            // More than texts differ, so this file would be opened in Service Studio: a stale base would fail there.
-            if (stale is not null) throw new CliError(stale, 2);
-            if (other.Count > 0)
-            {
-                if (closeIfNeeded) return null;
-                throw new CliError(StudioPush.Refusal(name, other), 2);
-            }
-            if (edits.Count == 0) return [];
-            var edited = SessionSave(name, StudioPush.Code(edits), "OutSystems.Model");
-            List<string> wrong;
-            using (var check = Model.Load(edited)) wrong = StudioPush.Mismatches(check, edits);
-            if (wrong.Count > 0)
-                throw new CliError($"Setting the texts in the open '{name}' did not take for: {string.Join(", ", wrong)}. Nothing was merged; close '{name}' in Service Studio and run again.", 2);
-            var merged = Call("omlMerge", new JsonObject { ["eSpaceName"] = name, ["mutatedOmlPath"] = edited });
-            if (merged["merged"] is JsonValue ok && ok.TryGetValue<bool>(out var done) && !done)
-                throw new CliError($"Service Studio did not merge the texts into '{name}' ({Shorten(merged.ToJsonString())}).", 2);
-            return edits.Select(e => $"{e.Kind} {e.Name}").ToList();
-        }
-        finally
-        {
-            try { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); } catch (CliError) { }   // cleanup: the edit session may already be gone
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // cleanup of a scratch folder
-        }
-    }
-
-    static void StartSession(string name, string command)
-    {
-        try { Call("startOmlEditSession", new JsonObject { ["eSpaceName"] = name }); }
-        catch (CliError e) when (e.Message.Contains("already", StringComparison.OrdinalIgnoreCase))
-        {
-            // Never end a session another agent started: it would discard that agent's unmerged work.
-            throw new CliError($"Another agent already has an edit session on '{name}', and Service Studio allows only one. " +
-                               $"Wait until it ends, then run {command} again.", 2);
-        }
-    }
-
-    // Runs Model API code in the open edit session; returns the file Service Studio saved.
-    static string SessionSave(string name, string code, params string[] imports)
-    {
-        var applied = Call("applyModelApiCode", new JsonObject
-        {
-            ["eSpaceName"] = name,
-            ["code"] = code,
-            ["imports"] = new JsonArray(imports.Select(i => (JsonNode?)i).ToArray()),
-        });
-        if (applied["exceptionMessage"] is JsonValue ex && ex.TryGetValue<string>(out var message) && message.Length > 0)
-            throw new CliError($"applyModelApiCode failed: {Shorten(message)}", 2);
-        var saved = applied["mutatedOmlPath"]?.GetValue<string>();
-        if (string.IsNullOrEmpty(saved) || !File.Exists(saved))
-            throw new CliError($"applyModelApiCode returned no saved file (got: {Shorten(applied.ToJsonString())}).", 2);
-        return saved;
-    }
-
-    static bool IsOpen(string name) =>
-        (ListApps()["apps"] as JsonArray ?? new()).Any(a =>
-            a?["name"]?.GetValue<string>() == name && a["isOpen"]?.GetValue<bool>() == true);
+    // with the file's name is already open, publishing would act on that copy: if the file differs from it only in
+    // theme style sheets and scripts, those texts are set in the open copy ("pushed", StudioPush); otherwise this
+    // refuses.
 }

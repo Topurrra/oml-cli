@@ -21,19 +21,26 @@ static partial class Studio
     static bool Has(string tool)
     {
         if (toolNames is null)
-            try { toolNames = ((Rpc("tools/list", new JsonObject())["tools"] as JsonArray) ?? new()).Select(t => t?["name"]?.GetValue<string>()).OfType<string>().ToHashSet(); }
+            try
+            {
+                toolNames =
+                    ((Rpc("tools/list", new JsonObject())["tools"] as JsonArray) ?? new())
+                        .Select(t => t?["name"]?.GetValue<string>()).OfType<string>().ToHashSet();
+            }
             catch (CliError) { toolNames = []; }   // no tool list: behave as the early builds (listApps)
         return toolNames.Contains(tool);
     }
 
-    // The open modules as {"apps": [...]}. Service Studio 11.55.98.65437 and later replaced listApps with listOpenModules
-    // (rows under "modules", one per open tab); the rows have the same fields, so the rest of oml reads them the same way.
-    // Contract 1 builds can also list loaded references (isReference: true, isOpen: false): every reader here takes open
-    // rows only, and StudioGuards.FindApp skips reference rows. Modules are still addressed by name: SameNameRefusal
-    // refuses a name open in two tabs.
+    // The open modules as {"apps": [...]}. Service Studio 11.55.98.65437 and later replaced listApps with
+    // listOpenModules (rows under "modules", one per open tab); the rows have the same fields, so the rest of oml reads
+    // them the same way. Contract 1 builds can also list loaded references (isReference: true, isOpen: false): every
+    // reader here takes open rows only, and StudioGuards.FindApp skips reference rows. Modules are still addressed by
+    // name: SameNameRefusal refuses a name open in two tabs.
     static JsonObject ListApps()
     {
-        var rows = Has("listOpenModules") ? Call("listOpenModules", input: null)["modules"] : Call("listApps", input: null)["apps"];
+        var rows =
+            Has("listOpenModules") ? Call("listOpenModules", input: null)["modules"]
+            : Call("listApps", input: null)["apps"];
         return new JsonObject { ["apps"] = rows?.DeepClone() ?? new JsonArray() };
     }
 
@@ -48,11 +55,14 @@ static partial class Studio
                 ["capabilities"] = new JsonObject(),
                 ["clientInfo"] = new JsonObject { ["name"] = "oml-cli", ["version"] = "1" },
             });
-            serverLine = init["instructions"]?.GetValue<string>()?.Split('\n')[0].Trim() is { Length: > 0 } line && line.Contains("MCP contract") ? line : null;
+            serverLine =
+                init["instructions"]?.GetValue<string>()?.Split('\n')[0].Trim() is { Length: > 0 } line
+                && line.Contains("MCP contract") ? line : null;
         }
         catch (HttpRequestException e)
         {
-            throw new CliError($"Service Studio's MCP server is not reachable at {Url} ({e.Message}). Open a module in Service Studio, " +
+            throw new CliError(
+                $"Service Studio's MCP server is not reachable at {Url} ({e.Message}). Open a module in Service Studio, " +
                                "then Edit > MCP Server > Start MCP server. For another port run: oml config set outsystems.mcpServer http://127.0.0.1:<port>/mcp", 2);
         }
         Notify("notifications/initialized");
@@ -91,10 +101,13 @@ static partial class Studio
         if (result["isError"]?.GetValue<bool>() == true)
         {
             var message = Text(result);
-            if (StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained) throw new CliError(explained, 2);
+            if (StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
+                throw new CliError(explained, 2);
             throw new CliError($"{tool}: {Shorten(message)}" + (
-                message.Contains("MODULE_AMBIGUOUS") ? " Close the other tabs of that module in Service Studio, then run again." :
-                message.Contains("ENVIRONMENT_REQUIRED") ? " Pass --environment <host>, one of the environments the message names." : ""), 2);
+                message.Contains("MODULE_AMBIGUOUS")
+                    ? " Close the other tabs of that module in Service Studio, then run again." :
+                message.Contains("ENVIRONMENT_REQUIRED")
+                    ? " Pass --environment <host>, one of the environments the message names." : ""), 2);
         }
         if (result["structuredContent"] is { } structured) return structured;
         var text = Text(result);
@@ -103,9 +116,9 @@ static partial class Studio
     }
 
     // A read outside an edit session (runQuery, getValidationMessages). The first read after openModule or
-    // endOmlEditSession writes a new snapshot of the module (<runId>-in.oml) and deletes the previous one, so reads fired
-    // at that moment (parallel oml query --live) can fail with "OML not found: ...-in.oml" or "Could not find file
-    // '...-in.oml'". Such a read passes when run again: try it once more after a short, random wait.
+    // endOmlEditSession writes a new snapshot of the module (<runId>-in.oml) and deletes the previous one, so reads
+    // fired at that moment (parallel oml query --live) can fail with "OML not found: ...-in.oml" or "Could not find
+    // file '...-in.oml'". Such a read passes when run again: try it once more after a short, random wait.
     static JsonNode LiveRead(string tool, JsonObject input)
     {
         try { return Call(tool, (JsonObject)input.DeepClone()); }
@@ -122,11 +135,16 @@ static partial class Studio
     static JsonNode Rpc(string method, JsonObject parameters)
     {
         var tool = method == "tools/call" ? parameters["name"]?.GetValue<string>() : null;
-        var response = Post(new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++nextId, ["method"] = method, ["params"] = parameters }, tool ?? method, WaitFor(tool));
+        var response =
+            Post(
+                new JsonObject { ["jsonrpc"] = "2.0", ["id"] = ++nextId, ["method"] = method, ["params"] = parameters },
+                tool ?? method,
+                WaitFor(tool));
         if (response?["error"] is { } error)
         {
             var message = error["message"]?.ToString() ?? error.ToJsonString();
-            if (tool is not null && StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained) throw new CliError(explained, 2);
+            if (tool is not null && StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
+                throw new CliError(explained, 2);
             // -32601/-32602: unknown method or tool; it may have been renamed or removed in this release.
             var unknown = error["code"]?.ToString() is "-32601" or "-32602"
                           && !message.Contains("session token", StringComparison.OrdinalIgnoreCase);
@@ -137,7 +155,8 @@ static partial class Studio
         return response?["result"] ?? throw new CliError($"{method}: empty response", 2);
     }
 
-    static void Notify(string method) => Post(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method }, method, WaitFor(null));
+    static void Notify(string method) =>
+        Post(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = method }, method, WaitFor(null));
 
     // How long oml waits for one call: Service Studio's own timeout for the tool (Settings.xml, else 120 s read / 300 s
     // write) plus a grace, so Service Studio's OML_TOOL_TIMEOUT answer arrives before oml gives up.
@@ -172,9 +191,13 @@ static partial class Studio
         }
         using var _ = response;
         var json = text.TrimStart().StartsWith('{') ? text
-            : string.Join("", text.Split('\n').Where(l => l.StartsWith("data:", StringComparison.Ordinal)).Select(l => l[5..].Trim()));
+            : string.Join(
+                "",
+                text.Split('\n').Where(l => l.StartsWith("data:", StringComparison.Ordinal))
+                    .Select(l => l[5..].Trim()));
         if (!response.IsSuccessStatusCode && !json.TrimStart().StartsWith('{'))
-            throw new CliError($"HTTP {(int)response.StatusCode} {response.ReasonPhrase} from {Url}: {Shorten(text)}", 2);
+            throw new CliError(
+                $"HTTP {(int)response.StatusCode} {response.ReasonPhrase} from {Url}: {Shorten(text)}", 2);
         return json.Length == 0 ? null : JsonNode.Parse(json);
     }
 }

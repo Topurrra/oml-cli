@@ -13,22 +13,24 @@ namespace OmlCli.Core.Reviews;
 // as a risk, never as a defect. Only filters that are new or changed since the before module are looked at, in
 // aggregates of actions and screens, and (below) the text of SQL nodes.
 //
-// Chains: a source joined (by any join type) from an optional source is optional too. A with-or-without B, B only with C:
-// the A rows without a B have no C either, so a filter on C drops them. The joins are followed to the end of the chain.
+// Chains: a source joined (by any join type) from an optional source is optional too. A with-or-without B, B only with
+// C: the A rows without a B have no C either, so a filter on C drops them. The joins are followed to the end of the
+// chain.
 //
-// SQL nodes: the statement of a node that is new or whose text changed since the before module (compared by the same node
-// only) is read when it has one SELECT, one WHERE and no UNION. For each `LEFT [OUTER] JOIN {X}` (no alias), the WHERE is split
-// at its top-level AND and a part warns when it is exactly `{X}.[Attr]` or one comparison (=, <, >, <=, >=, like) with
-// `{X}.[Attr]` as a whole side, and holds no OR, NOT, IS (IS NULL), CASE, COALESCE, ISNULL, IFNULL, NVL, EXISTS, BETWEEN,
-// <>, != or comparison with an empty text. A pair (X, part) that the before statement of the node already had never warns.
+// SQL nodes: the statement of a node that is new or whose text changed since the before module (compared by the same
+// node only) is read when it has one SELECT, one WHERE and no UNION. For each `LEFT [OUTER] JOIN {X}` (no alias), the
+// WHERE is split at its top-level AND and a part warns when it is exactly `{X}.[Attr]` or one comparison (=, <, >, <=,
+// >=, like) with `{X}.[Attr]` as a whole side, and holds no OR, NOT, IS (IS NULL), CASE, COALESCE, ISNULL, IFNULL, NVL,
+// EXISTS, BETWEEN, <>, != or comparison with an empty text. A pair (X, part) that the before statement of the node
+// already had never warns.
 //
 // The rule for "null-rejecting" is deliberately narrow, so a warning is almost always right. A filter condition is
-// split at the top-level `and`; each part is judged alone. A part rejects empty values of the optional source S only when
-// it is exactly `S.Attr`, or one comparison (`=`, `<`, `>`, `<=`, `>=`, `like`) with `S.Attr` as a whole side, and nothing
-// in the part can keep empty values: no `or`, `not`, `<>` or `<`+`>`-style negation, no `If(`, `IsNull`, `Coalesce`,
-// `Null...()` function (NullIdentifier, NullDate, ...), no `IsEmpty`, and no comparison with the empty text "". Any
-// such part is skipped, even if it would reject empty values after all. A filter on a source that is not the optional
-// side (the required side of the join, or no join at all) never warns.
+// split at the top-level `and`; each part is judged alone. A part rejects empty values of the optional source S only
+// when it is exactly `S.Attr`, or one comparison (`=`, `<`, `>`, `<=`, `>=`, `like`) with `S.Attr` as a whole side, and
+// nothing in the part can keep empty values: no `or`, `not`, `<>` or `<`+`>`-style negation, no `If(`, `IsNull`,
+// `Coalesce`, `Null...()` function (NullIdentifier, NullDate, ...), no `IsEmpty`, and no comparison with the empty text
+// "". Any such part is skipped, even if it would reject empty values after all. A filter on a source that is not the
+// optional side (the required side of the join, or no join at all) never warns.
 static class ReviewRowExclusion
 {
     public const int Rule = 0;
@@ -69,7 +71,8 @@ static class ReviewRowExclusion
     {
         var map = new Dictionary<string, (string, string)>(StringComparer.Ordinal);
         foreach (var o in ProductionRules.Walk(module).Where(o => !o.WasDeleted && o is ISQLNode))
-            map[o.GlobalKey.ToString()!] = (Model.OwnerName(o) ?? Describe.Name(o), Squash(((ISQLNode)o).Statement ?? ""));
+            map[o.GlobalKey.ToString()!] =
+                (Model.OwnerName(o) ?? Describe.Name(o), Squash(((ISQLNode)o).Statement ?? ""));
         return map;
     }
 
@@ -83,38 +86,62 @@ static class ReviewRowExclusion
             var known = old.TryGetValue(key, out was) ? SqlExclusions(was.text).ToHashSet() : [];
             foreach (var (entity, predicate) in SqlExclusions(text))
                 if (!known.Contains((entity, predicate)))
-                    risks.Add(new(Rule, name, $"possible row exclusion: SQL node '{name}' joins {{{entity}}} with LEFT JOIN, and its WHERE filters {{{entity}}} with '{predicate}'. "
+                    risks.Add(
+                        new(
+                            Rule,
+                            name,
+                            $"possible row exclusion: SQL node '{name}' joins {{{entity}}} with LEFT JOIN, and its WHERE filters {{{entity}}} with '{predicate}'. "
                         + $"Rows with no matching {{{entity}}} have no value for it, so they may no longer pass the WHERE and the LEFT JOIN acts as an inner join. "
                         + "Static analysis, not a confirmed defect: check that dropping those rows is wanted."));
         }
         return risks;
     }
 
-    static readonly Regex LeftJoin = new(@"\bLEFT\s+(?:OUTER\s+)?JOIN\s+\{(?<e>[^{}]+)\}\s+ON\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    static readonly Regex SqlKeepsEmpty = new(@"\b(or|not|is|case|coalesce|isnull|ifnull|nvl|exists|between)\b|<>|!=|=\s*(''|"""")|(''|"""")\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex LeftJoin =
+        new(
+            @"\bLEFT\s+(?:OUTER\s+)?JOIN\s+\{(?<e>[^{}]+)\}\s+ON\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex SqlKeepsEmpty =
+        new(
+            @"\b(or|not|is|case|coalesce|isnull|ifnull|nvl|exists|between)\b|<>|!=|=\s*(''|"""")|(''|"""")\s*=",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // The (LEFT JOINed entity, WHERE part) pairs of a statement where a part rejects empty values of the entity: exactly
-    // `{X}.[Attr]` or one comparison (=, <, >, <=, >=, like) with `{X}.[Attr]` as a whole side, in a statement with one SELECT,
-    // one WHERE and no UNION. Parts with OR, NOT, IS, CASE, COALESCE, ISNULL, <>, an empty text or the like are skipped.
+    // The (LEFT JOINed entity, WHERE part) pairs of a statement where a part rejects empty values of the entity:
+    // exactly `{X}.[Attr]` or one comparison (=, <, >, <=, >=, like) with `{X}.[Attr]` as a whole side, in a statement
+    // with one SELECT, one WHERE and no UNION. Parts with OR, NOT, IS, CASE, COALESCE, ISNULL, <>, an empty text or the
+    // like are skipped.
     internal static List<(string entity, string predicate)> SqlExclusions(string statement)
     {
         var result = new List<(string, string)>();
         var text = Squash(statement);
-        if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) != 1 || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return result;
-        var entities = LeftJoin.Matches(text).Select(m => m.Groups["e"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) != 1
+            || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+            return result;
+        var entities =
+            LeftJoin.Matches(text).Select(m => m.Groups["e"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         if (entities.Count == 0) return result;
         var where = Regex.Matches(text, @"\bWHERE\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         if (where.Count != 1) return result;
         var clause = text[(where[0].Index + 5)..];
-        if (Regex.Match(clause, @"\b(GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH|FOR)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } end) clause = clause[..end.Index];
+        if (Regex.Match(
+            clause,
+            @"\b(GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH|FOR)\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } end)
+            clause = clause[..end.Index];
         foreach (var entity in entities)
         {
-            var attribute = new Regex(@"^\{" + Regex.Escape(entity) + @"\}\.\[\w+\]$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            var attribute =
+                new Regex(
+                    @"^\{" + Regex.Escape(entity) + @"\}\.\[\w+\]$",
+                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
             foreach (var part in Conjuncts(clause))
             {
                 if (SqlKeepsEmpty.IsMatch(part)) continue;
                 if (attribute.IsMatch(part)
-                    || Comparison.Match(part) is { Success: true } m && (attribute.IsMatch(m.Groups["l"].Value.Trim()) || attribute.IsMatch(m.Groups["r"].Value.Trim())))
+                    || Comparison.Match(part) is { Success: true } m
+                        && (attribute.IsMatch(m.Groups["l"].Value.Trim())
+                        || attribute.IsMatch(m.Groups["r"].Value.Trim())))
                     result.Add((entity, part));
             }
         }
@@ -140,21 +167,28 @@ static class ReviewRowExclusion
     {
         var map = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var q in Queries(module))
-            map[q.Key] = Describe.List(q.Body, "Filters").Select(f => Squash(Describe.Expr(f, "Condition"))).ToHashSet(StringComparer.Ordinal);
+            map[q.Key] =
+                Describe.List(q.Body, "Filters").Select(f => Squash(Describe.Expr(f, "Condition")))
+                    .ToHashSet(StringComparer.Ordinal);
         return map;
     }
 
-    // Sources that can be empty after the joins: the right side of a "with or without" join, both sides of a "with" (full) join.
-    // Each comes with the name of the source it is joined from.
-    // A source joined from an optional source (by any join type) is optional too: where the left side is empty, the right
-    // side is empty as well (A with-or-without B, B only with C: C is empty for the A rows without a B). Followed to the end
-    // of the chain; `root` is null for a direct optional side and names where the optional chain starts otherwise.
+    // Sources that can be empty after the joins: the right side of a "with or without" join, both sides of a "with"
+    // (full) join. Each comes with the name of the source it is joined from.
+    // A source joined from an optional source (by any join type) is optional too: where the left side is empty, the
+    // right side is empty as well (A with-or-without B, B only with C: C is empty for the A rows without a B). Followed
+    // to the end of the chain; `root` is null for a direct optional side and names where the optional chain starts
+    // otherwise.
     static List<(string source, string from, string? root)> OptionalSources(object body)
     {
         var result = new List<(string source, string from, string? root)>();
         var joins = new List<(string left, string right, string? type)>();
         foreach (var j in Describe.List(body, "Joins"))
-            joins.Add((Describe.Name(Reflect.Get(j, "LeftSource")), Describe.Name(Reflect.Get(j, "RightSource")), Reflect.Get(j, "JoinType")?.ToString()));
+            joins.Add(
+                (
+                    Describe.Name(Reflect.Get(j, "LeftSource")),
+                    Describe.Name(Reflect.Get(j, "RightSource")),
+                    Reflect.Get(j, "JoinType")?.ToString()));
         foreach (var (left, right, type) in joins)
             switch (type)
             {
@@ -165,7 +199,8 @@ static class ReviewRowExclusion
         {
             grown = false;
             foreach (var (left, right, type) in joins)
-                if (type is "Inner" or "Left" or "Full" && result.FirstOrDefault(r => r.source == left) is { source: not null } via
+                if (type is "Inner" or "Left" or "Full"
+                    && result.FirstOrDefault(r => r.source == left) is { source: not null } via
                     && result.All(r => r.source != right) && right != left)
                 {
                     result.Add((right, left, via.root is null ? via.from : via.root));
@@ -177,19 +212,28 @@ static class ReviewRowExclusion
 
     static string Squash(string text) => Regex.Replace(text, @"\s+", " ").Trim();
 
-    static readonly Regex KeepsEmpty = new(@"\b(or|not|IsNull|IsEmpty|Coalesce|If)\b|\bNull\w*\s*\(|<>|!=|=\s*""""|""""\s*=", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    static readonly Regex Comparison = new(@"^(?<l>.+?)\s*(?:>=|<=|=|>|<)\s*(?<r>.+)$|^(?<l>.+?)\s+like\s+(?<r>.+)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex KeepsEmpty =
+        new(
+            @"\b(or|not|IsNull|IsEmpty|Coalesce|If)\b|\bNull\w*\s*\(|<>|!=|=\s*""""|""""\s*=",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    static readonly Regex Comparison =
+        new(
+            @"^(?<l>.+?)\s*(?:>=|<=|=|>|<)\s*(?<r>.+)$|^(?<l>.+?)\s+like\s+(?<r>.+)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
-    // The part of `condition` that rejects empty values of `source`, or null. Public to the self-test of this file's rule.
+    // The part of `condition` that rejects empty values of `source`, or null. Public to the self-test of this file's
+    // rule.
     internal static string? Rejects(string condition, string source)
     {
-        var attribute = new Regex(@"^" + Regex.Escape(source) + @"\.\w+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        var attribute =
+            new Regex(@"^" + Regex.Escape(source) + @"\.\w+$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         foreach (var part in Conjuncts(condition))
         {
             if (KeepsEmpty.IsMatch(part)) continue;
             if (attribute.IsMatch(part)) return part;
             if (Comparison.Match(part) is { Success: true } m
-                && (attribute.IsMatch(m.Groups["l"].Value.Trim()) || attribute.IsMatch(m.Groups["r"].Value.Trim()))) return part;
+                && (attribute.IsMatch(m.Groups["l"].Value.Trim()) || attribute.IsMatch(m.Groups["r"].Value.Trim())))
+                return part;
         }
         return null;
     }
@@ -209,7 +253,8 @@ static class ReviewRowExclusion
             else if (c is '"' or '\'') quote = c;
             else if (c == '(') depth++;
             else if (c == ')') depth--;
-            else if (depth == 0 && i + 5 <= text.Length && char.IsWhiteSpace(text[i]) && string.Compare(text, i + 1, "and", 0, 3, StringComparison.OrdinalIgnoreCase) == 0
+            else if (depth == 0 && i + 5 <= text.Length && char.IsWhiteSpace(text[i])
+                && string.Compare(text, i + 1, "and", 0, 3, StringComparison.OrdinalIgnoreCase) == 0
                      && i + 4 < text.Length && char.IsWhiteSpace(text[i + 4]))
             {
                 parts.Add(text[start..i]);

@@ -1,3 +1,5 @@
+using OmlCli.Shared;
+
 namespace OmlCli.Core.Commands;
 
 // The Core side of oml's warm workers (the launcher's WarmWorker): Service Studio starts once per worker, and each
@@ -20,7 +22,9 @@ public static partial class Cli
             Directory.CreateDirectory(dir);
             var blank = Path.Combine(dir, "WarmUp.oml");
             var services = Model.Services();
-            using (var module = services.CreateESpace(OutSystems.Model.Enumerations.SegmentationKind.CrossDevice, "WarmUp", "", false, services.NewKey()))
+            using (var module =
+                services.CreateESpace(
+                    OutSystems.Model.Enumerations.SegmentationKind.CrossDevice, "WarmUp", "", false, services.NewKey()))
                 Model.Save(module, blank);
             Console.SetOut(TextWriter.Null);
             Console.SetError(TextWriter.Null);
@@ -33,7 +37,7 @@ public static partial class Cli
             Console.SetOut(output);
             Console.SetError(error);
             Model.EndSharing();
-            try { Directory.Delete(dir, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            BestEffort.DeleteFolder(dir);
         }
     }
 
@@ -51,7 +55,8 @@ public static partial class Cli
         return null;
     }
 
-    // After each command: above the memory limit, the open modules are closed. Returns the working set in MB after that.
+    // After each command: above the memory limit, the open modules are closed. Returns the working set in MB after
+    // that.
     public static long WarmEnd(long limitMb)
     {
         if (Environment.WorkingSet / (1024 * 1024) > limitMb)

@@ -9,7 +9,8 @@ static class StudioGuards
     internal readonly record struct ErrorKey(string Id, string Owner);
 
     // Multiset split: a staged error is "existing" when the target has an unused error with the same id and owner path.
-    internal static (List<ErrorKey> added, List<ErrorKey> existing) SplitErrors(IEnumerable<ErrorKey> staged, IEnumerable<ErrorKey> target)
+    internal static (List<ErrorKey> added, List<ErrorKey> existing) SplitErrors(
+        IEnumerable<ErrorKey> staged, IEnumerable<ErrorKey> target)
     {
         var left = target.GroupBy(k => k).ToDictionary(g => g.Key, g => g.Count());
         List<ErrorKey> added = [], existing = [];
@@ -21,7 +22,8 @@ static class StudioGuards
     // The refusal text of install for a staged file with errors; null means install may go on.
     internal static string? InstallRefusal(int stagedErrors, int newErrors, bool allowExisting) =>
         stagedErrors == 0 ? null
-        : newErrors > 0 && allowExisting ? $"Staged module has {newErrors} validation error(s) that the target does not have; refusing to install, also with --allow-existing-errors."
+        : newErrors > 0 && allowExisting
+            ? $"Staged module has {newErrors} validation error(s) that the target does not have; refusing to install, also with --allow-existing-errors."
         : newErrors > 0 ? $"Staged module has {stagedErrors} validation errors; refusing to install."
         : allowExisting ? null
         : $"Staged module has {stagedErrors} validation errors; refusing to install. All of them also exist in the target: use --allow-existing-errors to install anyway.";
@@ -32,7 +34,8 @@ static class StudioGuards
     internal static string? PublishWarning(string module, JsonNode? app)
     {
         var zero = app is JsonObject o && o["version"] is JsonValue v
-            && (v.TryGetValue<string>(out var text) ? text.Trim() == "0" : v.TryGetValue<double>(out var number) && number == 0);
+            && (v.TryGetValue<string>(out var text) ? text.Trim() == "0" : v.TryGetValue<double>(out var number)
+                && number == 0);
         return zero
             ? $"Module '{module}' has version 0 in Service Studio. This is normal for a new module. If the module is already on the server (a copy from a package), Service Studio rejects the publish with 'A concurrent publication was detected': " +
               $"open it from the server (oml studio open {module} --environment <server host> on Service Studio 11.55.99.65452 and later, after the user's yes; else the user uses Open from Environment), then oml pull {module} --out <file.oml>, apply the spec again to that file, then publish."
@@ -40,8 +43,8 @@ static class StudioGuards
     }
 
     // The version-0 note (PublishWarning, read before the publish) as the result decides it: a publish that succeeded
-    // carries none (its case did not happen); when Service Studio answered 'concurrent publication', that warning already
-    // explains it and only the version 0 Service Studio showed is new; any other failure keeps the whole note.
+    // carries none (its case did not happen); when Service Studio answered 'concurrent publication', that warning
+    // already explains it and only the version 0 Service Studio showed is new; any other failure keeps the whole note.
     internal static string? VersionZeroAfter(string module, string? zeroNote, bool published, bool concurrent) =>
         zeroNote is null || published ? null
         : concurrent ? $"Service Studio showed version 0 for '{module}' before the publish, which fits that cause."
@@ -51,18 +54,24 @@ static class StudioGuards
     // loaded reference of the same name (isReference: true): that row is never the module.
     internal static JsonNode? FindApp(JsonNode? reply, string module) =>
         reply is JsonObject o && o["apps"] is JsonArray apps
-            ? apps.FirstOrDefault(a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module
-                                       && !(x["isReference"] is JsonValue r && r.TryGetValue<bool>(out var isReference) && isReference))
+            ? apps.FirstOrDefault(
+                a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module
+                                       && !(x["isReference"] is JsonValue r && r.TryGetValue<bool>(out var isReference)
+                                           && isReference))
             : null;
 
-    // omlPublish without the user's permission for automatic merge and publish: {"published": false, "status": "blocked"}.
+    // omlPublish without the user's permission for automatic merge and publish: {"published": false, "status":
+    // "blocked"}.
     internal static bool Blocked(JsonNode? result) =>
-        result is JsonObject o && o["status"] is JsonValue v && v.TryGetValue<string>(out var s) && s.Equals("blocked", StringComparison.OrdinalIgnoreCase);
+        result is JsonObject o && o["status"] is JsonValue v && v.TryGetValue<string>(out var s)
+            && s.Equals("blocked", StringComparison.OrdinalIgnoreCase);
 
-    // A live read that lost the race for the module's snapshot: "OML not found: ...-in.oml" or "Could not find file '...-in.oml'".
+    // A live read that lost the race for the module's snapshot: "OML not found: ...-in.oml" or "Could not find file
+    // '...-in.oml'".
     internal static bool SnapshotRace(string message) =>
         message.Contains("-in.oml", StringComparison.OrdinalIgnoreCase)
-        && (message.Contains("OML not found", StringComparison.OrdinalIgnoreCase) || message.Contains("Could not find file", StringComparison.OrdinalIgnoreCase));
+        && (message.Contains("OML not found", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Could not find file", StringComparison.OrdinalIgnoreCase));
 
     // listApps has no server or environment field, and publish and refresh name a module only. With two open modules of
     // one name (from two environments), Service Studio picks one and publishes it to the server it came from; refuse
@@ -70,7 +79,8 @@ static class StudioGuards
     internal static string? SameNameRefusal(JsonNode? reply, string module)
     {
         var open = reply is JsonObject o && o["apps"] is JsonArray apps
-            ? apps.Count(a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module
+            ? apps.Count(
+                a => a is JsonObject x && x["name"] is JsonValue n && n.TryGetValue<string>(out var s) && s == module
                               && x["isOpen"] is JsonValue v && v.TryGetValue<bool>(out var isOpen) && isOpen)
             : 0;
         return open > 1
@@ -90,7 +100,8 @@ static class StudioGuards
         static bool Outdated(string s) => s.Contains("outdated consumer", StringComparison.OrdinalIgnoreCase);
         void Quoted(string s)
         {
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(s, "['\"]([A-Za-z_][A-Za-z0-9_ ]*)['\"]")) found.Add(m.Groups[1].Value);
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(
+                s, "['\"]([A-Za-z_][A-Za-z0-9_ ]*)['\"]")) found.Add(m.Groups[1].Value);
         }
         void Walk(JsonNode? node)
         {
@@ -99,12 +110,21 @@ static class StudioGuards
                 case JsonValue v when v.TryGetValue<string>(out var text) && Outdated(text): Quoted(text); break;
                 case JsonArray a: foreach (var x in a) Walk(x); break;
                 case JsonObject o:
-                    var texts = o.Where(p => p.Value is JsonValue).Select(p => (p.Key, value: p.Value is JsonValue j && j.TryGetValue<string>(out var t) ? t : null)).Where(p => p.value is not null).ToList();
+                    var texts =
+                        o.Where(p => p.Value is JsonValue)
+                            .Select(
+                                p =>
+                                    (
+                                        p.Key,
+                                        value: p.Value is JsonValue j && j.TryGetValue<string>(out var t) ? t : null))
+                                            .Where(p => p.value is not null).ToList();
                     if (texts.Any(p => Outdated(p.value!)))
                         foreach (var (key, value) in texts)
                         {
-                            if (key.Equals("extraInfo", StringComparison.OrdinalIgnoreCase)) found.Add(value!.Split(';')[0]);
-                            else if (key.Equals("module", StringComparison.OrdinalIgnoreCase) || key.Equals("eSpaceName", StringComparison.OrdinalIgnoreCase)) found.Add(value!);
+                            if (key.Equals("extraInfo", StringComparison.OrdinalIgnoreCase))
+                                found.Add(value!.Split(';')[0]);
+                            else if (key.Equals("module", StringComparison.OrdinalIgnoreCase)
+                                || key.Equals("eSpaceName", StringComparison.OrdinalIgnoreCase)) found.Add(value!);
                             else if (Outdated(value!)) Quoted(value!);
                         }
                     else foreach (var p in o) Walk(p.Value);
@@ -116,13 +136,15 @@ static class StudioGuards
         return found.ToList();
     }
 
-    // Service Studio answers "Service Studio is busy..." in a normal reply when it refreshed nothing. Only a text field at
-    // the top of the reply counts: a deeper text (an element or message name) must not turn a real refresh into a failure.
+    // Service Studio answers "Service Studio is busy..." in a normal reply when it refreshed nothing. Only a text field
+    // at the top of the reply counts: a deeper text (an element or message name) must not turn a real refresh into a
+    // failure.
     internal static (bool refreshed, string? message) RefreshOutcome(JsonNode? result)
     {
         var busy = result switch
         {
-            JsonObject o => o.Select(p => p.Value).OfType<JsonValue>().Select(v => v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(IsBusy),
+            JsonObject o => o.Select(p => p.Value).OfType<JsonValue>()
+                .Select(v => v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(IsBusy),
             JsonValue v when v.TryGetValue<string>(out var s) && IsBusy(s) => s,
             _ => null,
         };

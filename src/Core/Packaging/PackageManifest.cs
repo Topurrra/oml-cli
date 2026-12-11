@@ -12,22 +12,55 @@ static class PackageManifest
 {
     public const string ManifestEntry = "Manifest.xml";
 
-    public sealed record PublicElement(string Name, string Kind, string Key, string CompatibilitySignatureHash, string FullSignatureHash);
+    public sealed record PublicElement(
+        string Name, string Kind, string Key, string CompatibilitySignatureHash, string FullSignatureHash);
 
     public sealed record ReferencedModule(string UID, string Kind, string ESpaceType, List<PublicElement> Api);
 
-    public sealed record Dependency(string Name, string Key, decimal ForgeBaseVersion, bool HasLocalChanges, string APIHash, string ContentHash, string ApplicationKind, List<ReferencedModule> Modules);
+    public sealed record Dependency(
+        string Name,
+        string Key,
+        decimal ForgeBaseVersion,
+        bool HasLocalChanges,
+        string APIHash,
+        string ContentHash,
+        string ApplicationKind,
+        List<ReferencedModule> Modules);
 
     public sealed record Module(string UID, string Kind, string ESpaceType, string Name, byte[]? Signature);
 
-    public sealed record Application(string Key, string Name, string Description, decimal ForgeBaseVersion, string APIHash, string ContentHash, string ApplicationKind, List<Module> Modules, List<Dependency> Dependencies);
+    public sealed record Application(
+        string Key,
+        string Name,
+        string Description,
+        decimal ForgeBaseVersion,
+        string APIHash,
+        string ContentHash,
+        string ApplicationKind,
+        List<Module> Modules,
+        List<Dependency> Dependencies);
 
-    public sealed record Solution(string Name, string Description, string ActivationCode, bool IsTransient, string Key, List<Application> Applications, List<Module> References);
+    public sealed record Solution(
+        string Name,
+        string Description,
+        string ActivationCode,
+        bool IsTransient,
+        string Key,
+        List<Application> Applications,
+        List<Module> References);
 
-    public sealed record Pack(int Schema, string HubServerVersion, string LastUpgradeVersion, bool IsApplicationPack, string UID, DateTime? Creation, List<Solution> Solutions)
+    public sealed record Pack(
+        int Schema,
+        string HubServerVersion,
+        string LastUpgradeVersion,
+        bool IsApplicationPack,
+        string UID,
+        DateTime? Creation,
+        List<Solution> Solutions)
     {
         public IEnumerable<Application> Apps => Solutions.SelectMany(s => s.Applications);
-        public IEnumerable<Module> AllModules => Apps.SelectMany(a => a.Modules).Concat(Solutions.SelectMany(s => s.References));
+        public IEnumerable<Module> AllModules =>
+            Apps.SelectMany(a => a.Modules).Concat(Solutions.SelectMany(s => s.References));
     }
 
     // The zip entry that holds the manifest, or null when the package has none.
@@ -70,7 +103,8 @@ static class PackageManifest
         foreach (var solEl in solutionsEl?.Elements("Solution") ?? Enumerable.Empty<XElement>())
         {
             var apps = new List<Application>();
-            foreach (var appEl in solEl.Element("Applications")?.Elements("Application") ?? Enumerable.Empty<XElement>())
+            foreach (var appEl in solEl.Element("Applications")?.Elements("Application")
+                ?? Enumerable.Empty<XElement>())
                 apps.Add(ReadApplication(appEl));
             var references = new List<Module>();
             foreach (var refEl in solEl.Element("References")?.Elements("Reference") ?? Enumerable.Empty<XElement>())
@@ -81,7 +115,8 @@ static class PackageManifest
                 Bool(Attr(solEl, "IsTransient")), Attr(solEl, "UID"), apps, references));
         }
         return new Pack(schema, Attr(root, "HubServerVersion"), Attr(root, "LastUpgradeVersion"),
-            Bool(Attr(root, "IsApplicationPack")), Attr(root, "UID"), DateTimeLiteral(Attr(root, "Creation")), solutions);
+            Bool(Attr(root, "IsApplicationPack")), Attr(root, "UID"), DateTimeLiteral(
+                Attr(root, "Creation")), solutions);
     }
 
     static Application ReadApplication(XElement appEl)
@@ -94,24 +129,28 @@ static class PackageManifest
             if (!string.IsNullOrWhiteSpace(sig))
             {
                 try { signature = Convert.FromBase64String(sig); }
-                catch (FormatException) { /* a damaged signature counts as none */ }
+                catch (FormatException) { } // a damaged signature counts as none
             }
             modules.Add(new Module(Attr(modEl, "UID"), Attr(modEl, "Kind"), Attr(modEl, "ESpaceType"),
                 Attr(modEl, "Name"), signature));
         }
         var deps = new List<Dependency>();
-        foreach (var depEl in appEl.Element("References")?.Elements("ReferencedApplication") ?? Enumerable.Empty<XElement>())
+        foreach (var depEl in appEl.Element("References")?.Elements("ReferencedApplication")
+            ?? Enumerable.Empty<XElement>())
         {
             var refs = new List<ReferencedModule>();
-            foreach (var modEl in depEl.Element("ReferencedModules")?.Elements("Module") ?? Enumerable.Empty<XElement>())
+            foreach (var modEl in depEl.Element("ReferencedModules")?.Elements("Module")
+                ?? Enumerable.Empty<XElement>())
             {
                 var api = new List<PublicElement>();
-                foreach (var peEl in modEl.Element("ReferencedAPI")?.Elements("PublicElement") ?? Enumerable.Empty<XElement>())
+                foreach (var peEl in modEl.Element("ReferencedAPI")?.Elements("PublicElement")
+                    ?? Enumerable.Empty<XElement>())
                     api.Add(new PublicElement(Attr(peEl, "Name"), Attr(peEl, "Kind"), Attr(peEl, "UID"),
                         Attr(peEl, "CompatibilitySignatureHash"), Attr(peEl, "FullSignatureHash")));
                 refs.Add(new ReferencedModule(Attr(modEl, "UID"), Attr(modEl, "Kind"), Attr(modEl, "ESpaceType"), api));
             }
-            deps.Add(new Dependency(Attr(depEl, "Name"), Attr(depEl, "UID"), Decimal(Attr(depEl, "ForgeBaseVersion"), -1m),
+            deps.Add(
+                new Dependency(Attr(depEl, "Name"), Attr(depEl, "UID"), Decimal(Attr(depEl, "ForgeBaseVersion"), -1m),
                 Bool(Attr(depEl, "HasLocalChanges")), Attr(depEl, "APIHash"), Attr(depEl, "ContentHash"),
                 Attr(depEl, "ApplicationKind"), refs));
         }
@@ -127,7 +166,8 @@ static class PackageManifest
         var entry = zip.Entries.FirstOrDefault(e =>
         {
             var baseName = Path.GetFileName(e.FullName);
-            return !e.FullName.EndsWith(ManifestEntry, StringComparison.OrdinalIgnoreCase) && (baseName.Equals(name + ".oml", StringComparison.OrdinalIgnoreCase)
+            return !e.FullName.EndsWith(ManifestEntry, StringComparison.OrdinalIgnoreCase)
+                && (baseName.Equals(name + ".oml", StringComparison.OrdinalIgnoreCase)
                 || baseName.Equals(name + ".xif", StringComparison.OrdinalIgnoreCase));
         });
         if (entry is null) return null;
@@ -138,10 +178,17 @@ static class PackageManifest
     }
 
     static string Attr(XElement el, string name) => el.Attribute(name)?.Value ?? "";
-    static int Int(string? s, int fallback) => int.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : fallback;
-    static decimal Decimal(string? s, decimal fallback) => decimal.TryParse(s ?? "", NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+    static int Int(string? s, int fallback) =>
+        int.TryParse(s ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : fallback;
+    static decimal Decimal(string? s, decimal fallback) =>
+        decimal.TryParse(s ?? "", NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : fallback;
     static DateTime? DateTimeLiteral(string? s) =>
-        DateTime.TryParseExact(s ?? "", "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dt) ? dt : null;
+        DateTime.TryParseExact(
+            s ?? "",
+            "yyyy-MM-dd HH:mm:ss",
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var dt) ? dt : null;
 
     static bool Bool(string? s) => s switch
     {

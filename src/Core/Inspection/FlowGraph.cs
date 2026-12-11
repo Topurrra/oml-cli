@@ -21,27 +21,37 @@ static class FlowGraph
         foreach (var child in ElementPaths.Children(owner))
         {
             if (FlowLayout.Nodes(child).Any(n => !FlowLayout.IsComment(n))) found.Add(child);
-            else found.AddRange(ElementPaths.Children(child).Where(c => FlowLayout.Nodes(c).Any(n => !FlowLayout.IsComment(n))));
+            else
+                found.AddRange(
+                    ElementPaths.Children(child).Where(c => FlowLayout.Nodes(c).Any(n => !FlowLayout.IsComment(n))));
         }
         return OrderForAgent(owner, found);
     }
 
-    // Which of a screen's flows an agent should see first, when the message may be cut after the first few names: what the
-    // screen does when it opens (the handlers of its lifecycle events, in the order they run, whatever their names;
-    // Preparation in Traditional Web), then what it fetches (data actions), then the rest. Names order each group, so the
-    // message is the same every run.
-    static readonly string[] Lifecycle = ["OnInitialize", "OnReady", "OnRender", "OnParametersChanged", "OnAfterFetch", "OnDestroy", "Preparation"];
+    // Which of a screen's flows an agent should see first, when the message may be cut after the first few names: what
+    // the screen does when it opens (the handlers of its lifecycle events, in the order they run, whatever their names;
+    // Preparation in Traditional Web), then what it fetches (data actions), then the rest. Names order each group, so
+    // the message is the same every run.
+    static readonly string[] Lifecycle =
+        ["OnInitialize", "OnReady", "OnRender", "OnParametersChanged", "OnAfterFetch", "OnDestroy", "Preparation"];
 
-    static List<(IObjectSignature Flow, string? Event)> OrderForAgent(IObjectSignature owner, List<IObjectSignature> flows)
+    static List<(IObjectSignature Flow, string? Event)> OrderForAgent(
+        IObjectSignature owner, List<IObjectSignature> flows)
     {
-        var bound = Lifecycle.Select((key, i) => (key, i, handler: Describe.Handler(owner, key))).Where(b => b.handler is not null).ToList();
+        var bound =
+            Lifecycle.Select((key, i) => (key, i, handler: Describe.Handler(owner, key)))
+                .Where(b => b.handler is not null).ToList();
         (int Rank, string? Event) Of(IObjectSignature f)
         {
             foreach (var b in bound) if (ReferenceEquals(b.handler, f)) return (b.i, b.key);
             if (Array.IndexOf(Lifecycle, Model.NameOf(f)) is var i and >= 0) return (i, null);
-            return (ElementPaths.Kind(f).Contains("DataAction", StringComparison.Ordinal) ? Lifecycle.Length : Lifecycle.Length + 1, null);
+            return (
+                ElementPaths.Kind(f).Contains("DataAction", StringComparison.Ordinal) ? Lifecycle.Length
+                    : Lifecycle.Length + 1,
+                null);
         }
-        return flows.Select(f => (f, of: Of(f))).OrderBy(x => x.of.Rank).ThenBy(x => Model.NameOf(x.f) ?? "", StringComparer.Ordinal)
+        return flows.Select(f => (f, of: Of(f))).OrderBy(x => x.of.Rank)
+            .ThenBy(x => Model.NameOf(x.f) ?? "", StringComparer.Ordinal)
             .Select(x => (x.f, x.of.Event)).ToList();
     }
 
@@ -52,13 +62,14 @@ static class FlowGraph
         var module = file is null ? Model.NameOf(m) ?? "<module>" : Quote(file);
         if (nodes.Count == 0)
         {
-            // A screen or block holds flows (its actions, data actions, events) but has none of its own: the answer lists
-            // them, the lifecycle handler first (an agent may keep only the start), and names the next command.
+            // A screen or block holds flows (its actions, data actions, events) but has none of its own: the answer
+            // lists them, the lifecycle handler first (an agent may keep only the start), and names the next command.
             var held = FlowsUnder(owner);
             if (held.Count == 0)
             {
                 var kind = Describe.Shown(owner);
-                throw new ModelError($"'{path}' is {("AEIOU".Contains(kind[0]) ? "an" : "a")} {kind}, not a flow; oml describe {module} {Quote(path)} shows it.");
+                throw new ModelError(
+                    $"'{path}' is {("AEIOU".Contains(kind[0]) ? "an" : "a")} {kind}, not a flow; oml describe {module} {Quote(path)} shows it.");
             }
             return new
             {
@@ -100,14 +111,17 @@ static class FlowGraph
     {
         try
         {
-            static string Expr(object? o, string key) => Reflect.Get(o!, key) is IExpression e ? (e.Text ?? "").Trim() : "";
+            static string Expr(object? o, string key) =>
+                Reflect.Get(o!, key) is IExpression e ? (e.Text ?? "").Trim() : "";
             var kind = node.GetType().Name;
             if (node is IIfNode) return "if " + Expr(node, "Condition");
             if (kind.Contains("ForEach")) return "for each " + Expr(node, "RecordList");
-            if (kind.Contains("Switch")) return "switch, " + (Reflect.Get(node, "Conditions") as IEnumerable)?.Cast<object>().Count() + " cases";
+            if (kind.Contains("Switch"))
+                return "switch, " + (Reflect.Get(node, "Conditions") as IEnumerable)?.Cast<object>().Count() + " cases";
             if (Reflect.Get(node, "Assignments") is IEnumerable assignments)
             {
-                var list = assignments.Cast<object>().Select(a => Expr(a, "Variable") + " = " + Expr(a, "Value")).ToList();
+                var list =
+                    assignments.Cast<object>().Select(a => Expr(a, "Variable") + " = " + Expr(a, "Value")).ToList();
                 return list.Count == 0 ? "assign" : string.Join("; ", list);
             }
             if (Reflect.Get(node, "Action") is { } action) return "call " + Model.NameOf(action);
@@ -116,13 +130,17 @@ static class FlowGraph
             if (Reflect.Get(node, "Destination") is { } to) return "go to " + Model.NameOf(to);
             if (Reflect.Get(node, "DataSource") is { } source) return "refresh " + Model.NameOf(source);
             if (Reflect.Property(node, "AsDatabaseAggregate") is not null) return "aggregate";
-            // A JavaScript node: the client actions it names through $actions (JavaScriptSyntax.Actions: what the platform checks
-            // and what runs), every one (an agent cannot see them otherwise).
-            if (kind.Contains("Javascript", StringComparison.OrdinalIgnoreCase) && Reflect.Property(node, "JavaScript") is not null
-                && JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? "") is { Count: > 0 } actions)
+            // A JavaScript node: the client actions it names through $actions (JavaScriptSyntax.Actions: what the
+            // platform checks and what runs), every one (an agent cannot see them otherwise).
+            if (kind.Contains("Javascript", StringComparison.OrdinalIgnoreCase)
+                && Reflect.Property(node, "JavaScript") is not null
+                && JavaScriptSyntax.Actions(
+                    Describe.Text(Reflect.Get(node, "JavaScript")) ?? "") is { Count: > 0 } actions)
                 return "javascript: uses " + string.Join(", ", actions.Select(a => "$actions." + a));
             return null;
         }
-        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException) { return null; }
+        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
+            or InvalidCastException or InvalidOperationException)
+        { return null; }
     }
 }

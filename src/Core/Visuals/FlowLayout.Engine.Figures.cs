@@ -13,16 +13,18 @@ static partial class FlowLayout
 {
     sealed partial class Engine
     {
-        // A loop body that starts with a decision (If, or Switch) with exactly two branches that hold nodes, each returning
-        // to the For Each (any other branch goes straight back): the lobes. The decision sits on the For Each's row, as far
-        // right as the longer branch is long; its first branch (True, the first case) runs from straight above it back
-        // left along the row above, its second from straight below it along the row below, each last node returning to the
-        // For Each. The first node of a branch may be an If whose other way is a short path to an End or Raise: that path
-        // runs right on its row. When the row above is taken, the For Each moves down (up to two rows).
+        // A loop body that starts with a decision (If, or Switch) with exactly two branches that hold nodes, each
+        // returning to the For Each (any other branch goes straight back): the lobes. The decision sits on the For
+        // Each's row, as far right as the longer branch is long; its first branch (True, the first case) runs from
+        // straight above it back left along the row above, its second from straight below it along the row below, each
+        // last node returning to the For Each. The first node of a branch may be an If whose other way is a short path
+        // to an End or Raise: that path runs right on its row. When the row above is taken, the For Each moves down (up
+        // to two rows).
         bool Lobes(int f, int d, ref int c, ref int r)
         {
             if (!(isIf[d] && fwd[d].Count == 2) && nodes[d] is not L.ISwitchNode) return false;
-            if (preds[d].Distinct().Count() != 1 || outs[d].Any(e => back.Contains((d, e.to)) && e.to != f)) return false;
+            if (preds[d].Distinct().Count() != 1 || outs[d].Any(e => back.Contains((d, e.to)) && e.to != f))
+                return false;
             var heads = fwd[d].Select(e => e.to).Distinct().ToList();
             if (isIf[d])
             {
@@ -53,7 +55,8 @@ static partial class FlowLayout
             }
             var right = c0 + len + 1 + Math.Max(paths[0].exit.Count, paths[1].exit.Count);
             bool Free(int row) => row >= 1 && Want(row).All(w => !occ.ContainsKey((w.c, w.r)))
-                && Enumerable.Range(c0 + 1, len - 1).All(cc => !occ.ContainsKey((cc, row))) && !Waiting(f, row - 1, c0, right);
+                && Enumerable.Range(c0 + 1, len - 1).All(cc => !occ.ContainsKey((cc, row)))
+                    && !Waiting(f, row - 1, c0, right);
             if (!Lower(f, ref r, c, 2, Free)) return false;
             foreach (var (k, wc, wr) in Want(r)) Set(k, wc, wr);
             shaped.Add(f);
@@ -68,7 +71,8 @@ static partial class FlowLayout
             var exit = new List<int>();
             for (var x = h; path.Count < 3;)
             {
-                if (cell[x] is not null || isLoop[x] || nodes[x] is L.ISwitchNode || preds[x].Distinct().Count() != 1) return null;
+                if (cell[x] is not null || isLoop[x] || nodes[x] is L.ISwitchNode || preds[x].Distinct().Count() != 1)
+                    return null;
                 path.Add(x);
                 var on = fwd[x].Select(e => e.to).Distinct().ToList();
                 if (isIf[x])
@@ -88,17 +92,22 @@ static partial class FlowLayout
             return null;
         }
 
-        // A two-node body of a For Each that several paths join: a half-height ring, the first node half a row above the
-        // For Each's row, the second half a row below, both one column right (the cells above, beside and below kept free).
+        // A two-node body of a For Each that several paths join: a half-height ring, the first node half a row above
+        // the For Each's row, the second half a row below, both one column right (the cells above, beside and below
+        // kept free).
         bool HalfRing(int f, int a, ref int c, ref int r)
         {
             if (preds[f].Distinct().Count() < 2) return false;
-            if (isIf[a] || isLoop[a] || nodes[a] is L.ISwitchNode || outs[a].Count != 1 || fwd[a].Count != 1 || preds[a].Distinct().Count() != 1) return false;
+            if (isIf[a] || isLoop[a] || nodes[a] is L.ISwitchNode || outs[a].Count != 1 || fwd[a].Count != 1
+                || preds[a].Distinct().Count() != 1) return false;
             var b = fwd[a][0].to;
-            if (cell[b] is not null || isIf[b] || isLoop[b] || nodes[b] is L.ISwitchNode || outs[b].Count != 1 || fwd[b].Count != 0
+            if (cell[b] is not null || isIf[b] || isLoop[b] || nodes[b] is L.ISwitchNode || outs[b].Count != 1
+                || fwd[b].Count != 0
                 || !back.Contains((b, f)) || preds[b].Distinct().Count() != 1) return false;
             var cc = c;
-            bool Free(int row) => row >= 1 && !occ.ContainsKey((cc + 1, row - 1)) && !occ.ContainsKey((cc + 1, row)) && !occ.ContainsKey((cc + 1, row + 1))
+            bool Free(int row) =>
+                row >= 1 && !occ.ContainsKey((cc + 1, row - 1)) && !occ.ContainsKey((cc + 1, row))
+                && !occ.ContainsKey((cc + 1, row + 1))
                 && !Waiting(f, row - 1, cc, cc + 1);
             if (!Lower(f, ref r, c, 3, Free)) return false;
             Set(a, c + 1, r - 1); halfRow[a] = 0.5;
@@ -108,30 +117,32 @@ static partial class FlowLayout
             return true;
         }
 
-        // A big Switch's branch as a straight line: from b on, each node has one way on and only its predecessor leads to
-        // it; null when the branch is not that.
+        // A big Switch's branch as a straight line: from b on, each node has one way on and only its predecessor leads
+        // to it; null when the branch is not that.
         List<int>? Line(int b)
         {
             var line = new List<int>();
             for (var x = b; line.Count < 16; x = fwd[x][0].to)
             {
-                if (cell[x] is not null || isIf[x] || isLoop[x] || outs[x].Count > 1 || preds[x].Distinct().Count() != 1) return null;
+                if (cell[x] is not null || isIf[x] || isLoop[x] || outs[x].Count > 1
+                    || preds[x].Distinct().Count() != 1) return null;
                 line.Add(x);
                 if (fwd[x].Count == 0) return line;
             }
             return null;
         }
 
-        bool Big(int s) => figures && !strict && nodes[s] is L.ISwitchNode && outs[s].Count(e => e.kind != "Otherwise") >= FigureCases;
+        bool Big(int s) =>
+            figures && !strict && nodes[s] is L.ISwitchNode && outs[s].Count(e => e.kind != "Otherwise") >= FigureCases;
 
-        // The fan: a Switch in a loop whose branches are straight lines that each return to the For Each. The Switch sits
-        // on the For Each's row, X grid steps right of it; its branches run outward from it on an arc that opens toward
-        // the For Each, the first node of each at radius r1, each next one a row step further out, and each branch's
-        // last node returns to the For Each from the right. So a return never crosses a Switch-to-case line (with the
-        // arc opening away from the For Each, as first drawn, every return from an inner branch crosses them). With an
-        // odd count the slot on the axis stays empty, so the For Each-Switch line runs through no node. The arc's span,
-        // the room between first nodes and X are chosen by the drawing they give (overlaps, lines through nodes,
-        // crossings, then the narrowest); the flow goes on below the For Each.
+        // The fan: a Switch in a loop whose branches are straight lines that each return to the For Each. The Switch
+        // sits on the For Each's row, X grid steps right of it; its branches run outward from it on an arc that opens
+        // toward the For Each, the first node of each at radius r1, each next one a row step further out, and each
+        // branch's last node returns to the For Each from the right. So a return never crosses a Switch-to-case line
+        // (with the arc opening away from the For Each, as first drawn, every return from an inner branch crosses
+        // them). With an odd count the slot on the axis stays empty, so the For Each-Switch line runs through no node.
+        // The arc's span, the room between first nodes and X are chosen by the drawing they give (overlaps, lines
+        // through nodes, crossings, then the narrowest); the flow goes on below the For Each.
         bool Spread(int f, int s, int c, int r)
         {
             if (!Big(s)) return false;
@@ -159,13 +170,15 @@ static partial class FlowLayout
             var fixedLinks = new List<((double, double) a, (double, double) b)>();
             foreach (var (a, ia) in otherAt)
                 foreach (var (t, _) in outs[a])
-                    if (otherAt.TryGetValue(t, out var it)) fixedLinks.Add(((others[ia].x, others[ia].y), (others[it].x, others[it].y)));
+                    if (otherAt.TryGetValue(t, out var it))
+                        fixedLinks.Add(((others[ia].x, others[ia].y), (others[it].x, others[it].y)));
             if (nextOn >= 0 && cell[nextOn] is null) fixedLinks.Add(((0, 0), (0, steps.Row)));
             var aboveF = preds[f].Where(p => otherAt.ContainsKey(p)).Select(p => others[otherAt[p]]).ToList();
             foreach (var p in aboveF) fixedLinks.Add(((p.x, p.y), (0, 0)));
             var otherwise = outs[s].Any(e => e.to == f);
 
-            ((int sc, int thr, int crs, double size) score, double x, List<(int k, double x, double y)> at)? best = null;
+            ((int sc, int thr, int crs, double size) score, double x, List<(int k, double x, double y)> at)? best =
+                null;
             foreach (var span in new[] { 150.0, 120, 180 })
                 foreach (var chord in new[] { 5.0, 6 })
                 {
@@ -173,7 +186,8 @@ static partial class FlowLayout
                     var step = span / (m - 1);
                     var angles = Enumerable.Range(0, m).Select(k => (-span / 2 + k * step) * Math.PI / 180).ToList();
                     if (lines.Count % 2 == 1) angles.RemoveAt(m / 2);
-                    // Neighbouring first nodes at least `chord` grid steps apart, and no nearer the Switch than a column step.
+                    // Neighbouring first nodes at least `chord` grid steps apart, and no nearer the Switch than a
+                    // column step.
                     var r1 = Math.Max(steps.Col, chord / (2 * Math.Sin(step / 2 * Math.PI / 180)));
                     var rT = r1 + (lines.Max(l => l.Count) - 1) * steps.Row;
                     for (var X = Math.Ceiling(rT + 4); X <= Math.Ceiling(rT) + 24; X++)
@@ -183,7 +197,11 @@ static partial class FlowLayout
                             for (var j = 0; j < lines[b].Count; j++)
                             {
                                 var radius = r1 + j * steps.Row;
-                                at.Add((lines[b][j], Math.Round(X - radius * Math.Cos(angles[b])), Math.Round(radius * Math.Sin(angles[b]))));
+                                at.Add(
+                                    (
+                                        lines[b][j],
+                                        Math.Round(X - radius * Math.Cos(angles[b])),
+                                        Math.Round(radius * Math.Sin(angles[b]))));
                             }
                         var score = Score(f, s, X, lines, at, others, fixedLinks, otherwise);
                         var key = (score.sc, score.thr, score.crs, X + span / 1000);
@@ -194,7 +212,8 @@ static partial class FlowLayout
             // The cells the fan covers, its labels too, must be free; they are kept free for what is placed later.
             var half = pick.at.Max(p => label[p.k]) * Px / Grid / 2;
             int c1 = c + (int)Math.Ceiling((pick.x + half) / steps.Col);
-            int r0 = r + (int)Math.Floor(pick.at.Min(p => p.y) / steps.Row), r9 = r + (int)Math.Ceiling(pick.at.Max(p => p.y) / steps.Row);
+            int r0 = r + (int)Math.Floor(pick.at.Min(p => p.y) / steps.Row), r9 =
+                r + (int)Math.Ceiling(pick.at.Max(p => p.y) / steps.Row);
             var box = new List<(int c, int r)>();
             for (var cc = c + 1; cc <= c1; cc++) for (var rr = r0; rr <= r9; rr++) box.Add((cc, rr));
             if (box.Any(occ.ContainsKey)) return false;
@@ -208,10 +227,17 @@ static partial class FlowLayout
             return true;
         }
 
-        // A fan drawing's faults, in grid steps from the For Each: Switch-to-case lines crossed by a return, and node or
-        // label overlaps (sc); lines through a node (thr); crossings (crs).
-        (int sc, int thr, int crs) Score(int f, int s, double X, List<List<int>> lines, List<(int k, double x, double y)> at,
-            List<(double x, double y, double w)> others, List<((double, double) a, (double, double) b)> fixedLinks, bool otherwise)
+        // A fan drawing's faults, in grid steps from the For Each: Switch-to-case lines crossed by a return, and node
+        // or label overlaps (sc); lines through a node (thr); crossings (crs).
+        (int sc, int thr, int crs) Score(
+            int f,
+            int s,
+            double X,
+            List<List<int>> lines,
+            List<(int k, double x, double y)> at,
+            List<(double x, double y, double w)> others,
+                List<((double, double) a, (double, double) b)> fixedLinks,
+                bool otherwise)
         {
             var pos = at.ToDictionary(p => p.k, p => (p.x, p.y));
             pos[f] = (0, 0); pos[s] = (X, 0);
@@ -224,17 +250,26 @@ static partial class FlowLayout
                 for (var j = 1; j < line.Count; j++) links.Add((pos[line[j - 1]], pos[line[j]], 0));
                 links.Add((pos[line[^1]], pos[f], 2));
             }
-            var boxes = new List<((double, double, double, double) icon, (double, double, double, double) label, bool fan)>();
+            var boxes =
+                new List<((double, double, double, double) icon, (double, double, double, double) label, bool fan)>();
             const double ih = 255 / Grid, l0 = 300 / Grid, l1 = 690 / Grid;
             foreach (var (k, (x, y)) in pos)
             {
                 var w = label[k] * Px / Grid / 2;
                 boxes.Add(((x - ih, y - ih, x + ih, y + ih), (x - w, y + l0, x + w, y + l1), k != f));
             }
-            foreach (var o in others) boxes.Add(((o.x - ih, o.y - ih, o.x + ih, o.y + ih), (o.x - o.w / 2, o.y + l0, o.x + o.w / 2, o.y + l1), false));
+            foreach (var o in others)
+                boxes.Add(
+                    (
+                        (o.x - ih, o.y - ih, o.x + ih, o.y + ih),
+                        (o.x - o.w / 2, o.y + l0, o.x + o.w / 2, o.y + l1),
+                        false));
             int sc = 0, thr = 0, crs = 0;
-            static bool Same((double, double) p, (double, double) q) => Math.Abs(p.Item1 - q.Item1) < 1e-9 && Math.Abs(p.Item2 - q.Item2) < 1e-9;
-            var all = links.Select(l => (l.a, l.b, l.kind, fan: true)).Concat(fixedLinks.Select(l => (l.a, l.b, kind: 0, fan: false))).ToList();
+            static bool Same((double, double) p, (double, double) q) =>
+                Math.Abs(p.Item1 - q.Item1) < 1e-9 && Math.Abs(p.Item2 - q.Item2) < 1e-9;
+            var all =
+                links.Select(l => (l.a, l.b, l.kind, fan: true))
+                    .Concat(fixedLinks.Select(l => (l.a, l.b, kind: 0, fan: false))).ToList();
             for (var i = 0; i < all.Count; i++)
             {
                 for (var j = i + 1; j < all.Count; j++)
@@ -259,25 +294,36 @@ static partial class FlowLayout
                 {
                     if (!boxes[i].fan && !boxes[j].fan) continue;
                     var (a, b) = (boxes[i], boxes[j]);
-                    double ax = (a.icon.Item1 + a.icon.Item3) / 2, ay = (a.icon.Item2 + a.icon.Item4) / 2, bx = (b.icon.Item1 + b.icon.Item3) / 2, by = (b.icon.Item2 + b.icon.Item4) / 2;
+                    double ax = (a.icon.Item1 + a.icon.Item3) / 2, ay = (a.icon.Item2 + a.icon.Item4) / 2, bx =
+                        (b.icon.Item1 + b.icon.Item3) / 2, by = (b.icon.Item2 + b.icon.Item4) / 2;
                     if ((Math.Abs(ax - bx) < NodeWidth / Grid && Math.Abs(ay - by) < NodeHeight / Grid)
                         || Hit(a.label, b.label) || Hit(a.label, b.icon) || Hit(a.icon, b.label)) sc++;
                 }
             return (sc, thr, crs);
         }
 
-        static bool Crosses((double x, double y) a, (double x, double y) b, (double x, double y) c, (double x, double y) d)
+        static bool Crosses(
+            (double x, double y) a, (double x, double y) b, (double x, double y) c, (double x, double y) d)
         {
-            static double Ccw((double x, double y) p, (double x, double y) q, (double x, double y) r) => (r.y - p.y) * (q.x - p.x) - (q.y - p.y) * (r.x - p.x);
+            static double Ccw((double x, double y) p, (double x, double y) q, (double x, double y) r) =>
+                (r.y - p.y) * (q.x - p.x) - (q.y - p.y) * (r.x - p.x);
             double d1 = Ccw(c, d, a), d2 = Ccw(c, d, b), d3 = Ccw(a, b, c), d4 = Ccw(a, b, d);
-            return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0) && Math.Abs(d1) > 1e-6 && Math.Abs(d2) > 1e-6 && Math.Abs(d3) > 1e-6 && Math.Abs(d4) > 1e-6;
+            return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0) && Math.Abs(d1) > 1e-6 && Math.Abs(d2) > 1e-6
+                && Math.Abs(d3) > 1e-6 && Math.Abs(d4) > 1e-6;
         }
 
         // A straight line through a box (Liang-Barsky).
-        static bool Passes((double x, double y) a, (double x, double y) b, (double x0, double y0, double x1, double y1) box)
+        static bool Passes(
+            (double x, double y) a, (double x, double y) b, (double x0, double y0, double x1, double y1) box)
         {
             double dx = b.x - a.x, dy = b.y - a.y, t0 = 0, t1 = 1;
-            foreach (var (p, q) in new[] { (-dx, a.x - box.x0), (dx, box.x1 - a.x), (-dy, a.y - box.y0), (dy, box.y1 - a.y) })
+            foreach (var (p, q) in new[]
+            {
+                (-dx, a.x - box.x0),
+                (dx, box.x1 - a.x),
+                (-dy, a.y - box.y0),
+                (dy, box.y1 - a.y)
+            })
             {
                 if (p == 0) { if (q < 0) return false; continue; }
                 var t = q / p;
@@ -291,25 +337,30 @@ static partial class FlowLayout
         (double x, double y) At(int i)
         {
             var on = fig.TryGetValue(i, out var f);
-            return cell[on ? f.anchor : i] is { } p ? (p.c * steps.C + (on ? f.dx : 0), (p.r + halfRow.GetValueOrDefault(i)) * steps.R + (on ? f.dy : 0)) : (0, 0);
+            return cell[on ? f.anchor : i] is { } p
+                ? (p.c * steps.C + (on ? f.dx : 0), (p.r + halfRow.GetValueOrDefault(i)) * steps.R + (on ? f.dy : 0))
+                : (0, 0);
         }
 
-        // The comb: a Switch whose branches are straight lines that each end (End or Raise). One row per branch, in case
-        // order, each running right with its steps in columns; the Switch at the left on the middle row, right of the node
-        // before it when that node leads only to it (a flow that begins with the Switch: Start, Switch, the rows).
+        // The comb: a Switch whose branches are straight lines that each end (End or Raise). One row per branch, in
+        // case order, each running right with its steps in columns; the Switch at the left on the middle row, right of
+        // the node before it when that node leads only to it (a flow that begins with the Switch: Start, Switch, the
+        // rows).
         bool Comb(int s, int c, int r)
         {
             if (!Big(s)) return false;
             var lines = new List<List<int>>();
             foreach (var b in fwd[s].Select(e => e.to).Distinct())
             {
-                if (Line(b) is not { } line || backOut[line[^1]] || nodes[line[^1]] is not (L.IEndNode or L.IRaiseExceptionNode)) return false;
+                if (Line(b) is not { } line || backOut[line[^1]]
+                    || nodes[line[^1]] is not (L.IEndNode or L.IRaiseExceptionNode)) return false;
                 lines.Add(line);
             }
             if (lines.Count < 2) return false;
             var (sc, sr) = (c, r);
             var before = preds[s].Distinct().ToList();
-            if (before.Count == 1 && cell[before[0]] == (c, r - 1) && outs[before[0]].Count == 1 && !occ.ContainsKey((c + 1, r - 1)))
+            if (before.Count == 1 && cell[before[0]] == (c, r - 1) && outs[before[0]].Count == 1
+                && !occ.ContainsKey((c + 1, r - 1)))
                 (sc, sr) = (c + 1, r - 1);
             var mid = (lines.Count - 1) / 2;
             var want = new List<(int k, int c, int r)>();
@@ -326,15 +377,17 @@ static partial class FlowLayout
         readonly Dictionary<int, double> minGap = new();
 
         // The comb's case conditions are shown on the Switch-to-case connectors, at their middle, on one line, in the
-        // label font. The first case column moves right (in grid steps) until no condition text touches a node, a node's
-        // label or another condition: a long condition on a steep diagonal would sit over the row next to it.
+        // label font. The first case column moves right (in grid steps) until no condition text touches a node, a
+        // node's label or another condition: a long condition on a steep diagonal would sit over the row next to it.
         void CaseRoom(int s, int sc, int sr, List<int> firsts, int mid)
         {
             var text = CaseTexts(nodes[s]);
             const double ih = IconPx / 2 * Px, l0 = IconPx / 2 * Px + 3 * Px, l1 = IconPx / 2 * Px + (3 + 13 * 2) * Px;
             (double, double, double, double) Icon(double x, double y) => (x - ih, y - ih, x + ih, y + ih);
-            (double, double, double, double) Label(int k, double x, double y) => (x - label[k] * Px / 2, y + l0, x + label[k] * Px / 2, y + l1);
-            // What sits left of the case column on the comb's rows (the Switch, the node before it), at the plain steps.
+            (double, double, double, double) Label(int k, double x, double y) =>
+                (x - label[k] * Px / 2, y + l0, x + label[k] * Px / 2, y + l1);
+            // What sits left of the case column on the comb's rows (the Switch, the node before it), at the plain
+            // steps.
             var fixedBoxes = new List<(double, double, double, double)>();
             int top = sr - mid - 1, bottom = sr + firsts.Count - mid;
             foreach (var ((cc, rr), k) in occ)
@@ -360,14 +413,17 @@ static partial class FlowLayout
                     var (x, y) = (g / 2, (b - mid) * steps.R / 2);
                     labels.Add((x - w, y - 8 * Px, x + w, y + 8 * Px));
                 }
-                var count = labels.Sum(a => boxes.Count(o => Hit(a, o))) + labels.SelectMany((a, i) => labels.Skip(i + 1).Where(o => Hit(a, o))).Count();
+                var count =
+                    labels.Sum(a => boxes.Count(o => Hit(a, o))) + labels.SelectMany(
+                        (a, i) => labels.Skip(i + 1).Where(o => Hit(a, o))).Count();
                 if (count < fewest) { (fewest, best) = (count, g); }
                 if (count == 0) break;
             }
             if (best > steps.C) minGap[sc + 1] = Math.Max(minGap.GetValueOrDefault(sc + 1), best);
         }
 
-        // The text Studio shows on each of a Switch's connectors, by the node it leads to: the case condition, Otherwise.
+        // The text Studio shows on each of a Switch's connectors, by the node it leads to: the case condition,
+        // Otherwise.
         static Dictionary<IFlowNode, string> CaseTexts(IFlowNode sw)
         {
             var result = new Dictionary<IFlowNode, string>();
@@ -389,7 +445,8 @@ static partial class FlowLayout
                 var clear = true;
                 foreach (var p in preds[j])
                     if (cell[p] is { } pc && pc.r == row && pc.c != c)
-                        for (var x = Math.Min(pc.c, c) + 1; x < Math.Max(pc.c, c); x++) if (occ.ContainsKey((x, row))) clear = false;
+                        for (var x = Math.Min(pc.c, c) + 1; x < Math.Max(pc.c, c); x++) if (occ.ContainsKey((x, row)))
+                            clear = false;
                 if (clear) break;
             }
             return row;

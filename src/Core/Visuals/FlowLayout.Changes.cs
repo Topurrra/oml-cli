@@ -41,36 +41,62 @@ static partial class FlowLayout
         readonly HashSet<IFlowNode> kept, fresh;
         public readonly Dictionary<IFlowNode, List<IFlowNode>> Preds;
 
-        public MoveDetection(FlowState old, List<IFlowNode> nodes, Dictionary<IFlowNode, string> key, HashSet<IFlowNode> kept, HashSet<IFlowNode> fresh)
+        public MoveDetection(
+            FlowState old,
+            List<IFlowNode> nodes,
+            Dictionary<IFlowNode, string> key,
+            HashSet<IFlowNode> kept,
+            HashSet<IFlowNode> fresh)
         {
             (this.key, this.kept, this.fresh) = (key, kept, fresh);
             Preds = nodes.ToDictionary(n => n, _ => new List<IFlowNode>());
-            foreach (var n in nodes) foreach (var (t, _) in Edges(n)) if (Preds.TryGetValue(t, out var list)) list.Add(n);
-            foreach (var (f, t, _) in old.Links) { if (!oldPreds.TryGetValue(t, out var l)) oldPreds[t] = l = new(); l.Add(f); }
+            foreach (var n in nodes) foreach (var (t, _) in Edges(n)) if (Preds.TryGetValue(t, out var list))
+                list.Add(n);
+            foreach (var (f, t, _) in old.Links)
+            {
+                if (!oldPreds.TryGetValue(t, out var l)) oldPreds[t] = l = new();
+                l.Add(f);
+            }
             present = key.Values.ToHashSet();
         }
 
         HashSet<string> OldAnc(string k, HashSet<string> through)
         {
-            var seen = new HashSet<string>(); var result = new HashSet<string>(); var todo = new Stack<string>(); todo.Push(k);
+            var seen = new HashSet<string>();
+            var result = new HashSet<string>();
+            var todo = new Stack<string>();
+            todo.Push(k);
             while (todo.TryPop(out var x))
                 foreach (var p in oldPreds.GetValueOrDefault(x) ?? new())
-                    if (seen.Add(p)) { if (!present.Contains(p) || through.Contains(p)) todo.Push(p); else result.Add(p); }
+                    if (seen.Add(p))
+                    {
+                        if (!present.Contains(p) || through.Contains(p)) todo.Push(p); else result.Add(p);
+                    }
             return result;
         }
 
         HashSet<string> NewAnc(IFlowNode n, HashSet<IFlowNode> through)
         {
-            var seen = new HashSet<IFlowNode>(); var result = new HashSet<string>(); var todo = new Stack<IFlowNode>(); todo.Push(n);
+            var seen = new HashSet<IFlowNode>();
+            var result = new HashSet<string>();
+            var todo = new Stack<IFlowNode>();
+            todo.Push(n);
             while (todo.TryPop(out var x))
                 foreach (var p in Preds[x])
-                    if (seen.Add(p)) { if (fresh.Contains(p) || through.Contains(p)) todo.Push(p); else result.Add(key[p]); }
+                    if (seen.Add(p))
+                    {
+                        if (fresh.Contains(p) || through.Contains(p)) todo.Push(p); else result.Add(key[p]);
+                    }
             return result;
         }
 
         public HashSet<IFlowNode> Moved()
         {
-            var moved = kept.Where(n => !IsStart(n) && n is not IExceptionHandlerNode && oldPreds.ContainsKey(key[n]) && Preds[n].Count > 0
+            var moved =
+                kept.Where(
+                    n =>
+                        !IsStart(n) && n is not IExceptionHandlerNode && oldPreds.ContainsKey(key[n])
+                        && Preds[n].Count > 0
                 && !OldAnc(key[n], new()).Overlaps(NewAnc(n, new()))).ToHashSet();
             for (var changed = true; changed;)
             {
@@ -78,7 +104,11 @@ static partial class FlowLayout
                 foreach (var n in moved.ToList())
                 {
                     var others = moved.Where(o => o != n).ToHashSet();
-                    if (OldAnc(key[n], others.Select(o => key[o]).ToHashSet()).Overlaps(NewAnc(n, others))) { moved.Remove(n); changed = true; }
+                    if (OldAnc(key[n], others.Select(o => key[o]).ToHashSet()).Overlaps(NewAnc(n, others)))
+                    {
+                        moved.Remove(n);
+                        changed = true;
+                    }
                 }
             }
             return moved;
@@ -101,22 +131,30 @@ static partial class FlowLayout
         readonly Dictionary<IFlowNode, (int x, int y)> origin;
         readonly int row, col;
 
-        public ChangePlacement(FlowState old, List<IFlowNode> all, List<IFlowNode> nodes, Dictionary<IFlowNode, string> key, HashSet<IFlowNode> kept,
+        public ChangePlacement(
+            FlowState old,
+            List<IFlowNode> all,
+            List<IFlowNode> nodes,
+            Dictionary<IFlowNode, string> key,
+            HashSet<IFlowNode> kept,
             HashSet<IFlowNode> place, HashSet<IFlowNode> moved, Dictionary<IFlowNode, List<IFlowNode>> preds)
         {
             (this.old, this.all, this.nodes, this.place, this.preds) = (old, all, nodes, place, preds);
-            // The developer's own row and column steps, exactly (their most common vertical and horizontal link), so new rows
-            // line up with the old ones; else the inferred or default steps.
+            // The developer's own row and column steps, exactly (their most common vertical and horizontal link), so
+            // new rows line up with the old ones; else the inferred or default steps.
             var starts = nodes.Where(IsStart).Select(n => key[n]).ToHashSet();
             steps = EditSteps(old, InferOld(old, starts), starts);
             engine = new Engine(nodes, snap: false, figures: false);
             foreach (var n in kept.Where(n => n is L.IIfNode))
                 foreach (var (t, _) in Edges(n))
-                    if (kept.Contains(t) && t.HorizontalPosition - n.HorizontalPosition > Grid * 2 && Math.Abs(t.VerticalPosition - n.VerticalPosition) < Grid * 2)
+                    if (kept.Contains(t) && t.HorizontalPosition - n.HorizontalPosition > Grid * 2
+                        && Math.Abs(t.VerticalPosition - n.VerticalPosition) < Grid * 2)
                         engine.Prefer(n, t);
             engine.Run(steps);
             ideal = nodes.ToDictionary(n => n, n => engine.Position(n));
-            at = nodes.Where(n => !place.Contains(n)).ToDictionary(n => n, n => (x: n.HorizontalPosition, y: n.VerticalPosition));
+            at =
+                nodes.Where(n => !place.Contains(n))
+                    .ToDictionary(n => n, n => (x: n.HorizontalPosition, y: n.VerticalPosition));
             origin = at.ToDictionary(p => p.Key, p => p.Value);
             foreach (var n in moved) origin[n] = old.Pos[key[n]];
             (row, col) = ((int)Math.Round(steps.R), (int)Math.Round(steps.C));
@@ -124,7 +162,8 @@ static partial class FlowLayout
 
         public void Run()
         {
-            foreach (var g in Groups().OrderBy(g => g.Min(n => ideal[n].y)).ThenBy(g => g.Min(n => ideal[n].x))) PlaceGroup(g);
+            foreach (var g in Groups().OrderBy(g => g.Min(n => ideal[n].y)).ThenBy(g => g.Min(n => ideal[n].x)))
+                PlaceGroup(g);
             foreach (var (n, p) in at)
             {
                 n.HorizontalPosition = p.x;
@@ -169,18 +208,23 @@ static partial class FlowLayout
         static void Align(List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos, int fromY, bool fromStart)
         {
             if (fromStart && HalfOff(fromY)) foreach (var n in g) pos[n] = (pos[n].x, OnGrid(pos[n].y));
-            else if (Math.Abs(fromY - Snap(fromY, Grid)) <= 1) foreach (var n in g) pos[n] = (pos[n].x, Snap(pos[n].y, Grid));
+            else if (Math.Abs(fromY - Snap(fromY, Grid)) <= 1) foreach (var n in g)
+                pos[n] = (pos[n].x, Snap(pos[n].y, Grid));
         }
 
-        Dictionary<IFlowNode, (int x, int y)> PositionBelowEntry(List<IFlowNode> g, List<(IFlowNode p, IFlowNode n)> entries)
+        Dictionary<IFlowNode, (int x, int y)> PositionBelowEntry(
+            List<IFlowNode> g, List<(IFlowNode p, IFlowNode n)> entries)
         {
             var pos = new Dictionary<IFlowNode, (int x, int y)>();
             var anchor = entries.OrderBy(e => engine.Order(e.p)).First().p;
-            foreach (var n in g) pos[n] = (at[anchor].x + ideal[n].x - ideal[anchor].x, at[anchor].y + ideal[n].y - ideal[anchor].y);
+            foreach (var n in g)
+                pos[n] = (at[anchor].x + ideal[n].x - ideal[anchor].x, at[anchor].y + ideal[n].y - ideal[anchor].y);
             Align(g, pos, at[anchor].y, IsStart(anchor));
-            // A group the flow runs straight down through goes in the column the flow goes on in (the node it leads to).
+            // A group the flow runs straight down through goes in the column the flow goes on in (the node it leads
+            // to).
             var through = g.SelectMany(n => Edges(n).Where(e => at.ContainsKey(e.target) && !engine.IsBack(n, e.target)
-                && ideal[e.target].x == ideal[n].x && ideal[e.target].y > ideal[n].y && at[e.target].y > at[anchor].y).Select(e => (n, s: e.target))).FirstOrDefault();
+                && ideal[e.target].x == ideal[n].x && ideal[e.target].y > ideal[n].y && at[e.target].y > at[anchor].y)
+                    .Select(e => (n, s: e.target))).FirstOrDefault();
             if (through.s is not null && ideal[anchor].x == ideal[through.n].x)
             {
                 var dx = at[through.s].x - pos[through.n].x;
@@ -204,12 +248,19 @@ static partial class FlowLayout
 
         // Make room: what the group leads to (and what follows it) moves down, or right for a group on a side row.
         // Found through nodes not placed yet as well (a later group), so nothing below is left behind.
-        (HashSet<IFlowNode> follow, int top) MakeRoom(List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos, List<(IFlowNode p, IFlowNode n)> entries)
+        (HashSet<IFlowNode> follow, int top) MakeRoom(
+            List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos, List<(IFlowNode p, IFlowNode n)> entries)
         {
-            var exits = g.SelectMany(n => Edges(n).Where(e => at.ContainsKey(e.target) && !engine.IsBack(n, e.target)).Select(e => (n, s: e.target))).ToList();
+            var exits =
+                g.SelectMany(
+                    n =>
+                        Edges(n).Where(e => at.ContainsKey(e.target) && !engine.IsBack(n, e.target))
+                            .Select(e => (n, s: e.target))).ToList();
             var follow = new HashSet<IFlowNode>();
             var seen = new HashSet<IFlowNode>(g);
-            var todo = new Stack<IFlowNode>(g.SelectMany(n => Edges(n).Where(e => !engine.IsBack(n, e.target)).Select(e => e.target)));
+            var todo =
+                new Stack<IFlowNode>(
+                    g.SelectMany(n => Edges(n).Where(e => !engine.IsBack(n, e.target)).Select(e => e.target)));
             while (todo.TryPop(out var x))
                 if (seen.Add(x))
                 {
@@ -219,7 +270,8 @@ static partial class FlowLayout
             foreach (var e in entries) follow.Remove(e.p);
             var top = g.Min(n => pos[n].y) - row / 2;
             if (exits.Count == 0) return (follow, top);
-            var horizontal = exits.All(e => Math.Abs(ideal[e.s].y - ideal[e.n].y) < row / 2 && ideal[e.s].x > ideal[e.n].x);
+            var horizontal =
+                exits.All(e => Math.Abs(ideal[e.s].y - ideal[e.n].y) < row / 2 && ideal[e.s].x > ideal[e.n].x);
             if (horizontal)
             {
                 var dx = exits.Max(e => pos[e.n].x + ideal[e.s].x - ideal[e.n].x - at[e.s].x);
@@ -227,7 +279,8 @@ static partial class FlowLayout
                 {
                     var rowY = exits.Select(e => at[e.s].y).ToList();
                     var minX = exits.Min(e => at[e.s].x);
-                    foreach (var x in follow.Where(f => rowY.Any(y => Math.Abs(at[f].y - y) < row / 2) && at[f].x >= minX).ToList())
+                    foreach (var x in follow.Where(
+                        f => rowY.Any(y => Math.Abs(at[f].y - y) < row / 2) && at[f].x >= minX).ToList())
                         at[x] = (at[x].x + dx, at[x].y);
                 }
             }
@@ -243,14 +296,16 @@ static partial class FlowLayout
 
         // Clear of everything already there: what follows the group moves down a row; anything else, the group steps
         // right a column.
-        void ClearOfNeighbours(List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos, HashSet<IFlowNode> follow, int top)
+        void ClearOfNeighbours(
+            List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos, HashSet<IFlowNode> follow, int top)
         {
             IFlowNode? Clash()
             {
                 foreach (var n in g)
                     foreach (var (o, p) in at)
                         if (Math.Abs(pos[n].y - p.y) < NodeHeight
-                            && Math.Abs(pos[n].x - p.x) < Math.Max(NodeWidth, (LabelWidth(LabelOf(n)) + LabelWidth(LabelOf(o))) / 2 * Px + 6 * Px))
+                            && Math.Abs(pos[n].x - p.x) < Math.Max(
+                                NodeWidth, (LabelWidth(LabelOf(n)) + LabelWidth(LabelOf(o))) / 2 * Px + 6 * Px))
                             return o;
                 return null;
             }
@@ -271,18 +326,27 @@ static partial class FlowLayout
             {
                 var (w, h) = CommentSize(CommentText(c));
                 if (!old.Pos.TryGetValue(Key(c), out var cp)) continue;
-                var near = nodes.Where(n => origin.ContainsKey(n)).OrderBy(n => Math.Pow(origin[n].x - cp.x, 2) + Math.Pow(origin[n].y - cp.y, 2)).FirstOrDefault();
+                var near =
+                    nodes.Where(n => origin.ContainsKey(n))
+                        .OrderBy(n => Math.Pow(origin[n].x - cp.x, 2) + Math.Pow(origin[n].y - cp.y, 2))
+                        .FirstOrDefault();
                 if (near is not null)
                 {
                     c.HorizontalPosition = cp.x + near.HorizontalPosition - origin[near].x;
                     c.VerticalPosition = cp.y + near.VerticalPosition - origin[near].y;
                 }
-                placedComments.Add((c.HorizontalPosition - w / 2, c.VerticalPosition - h / 2, c.HorizontalPosition + w / 2, c.VerticalPosition + h / 2));
+                placedComments.Add(
+                    (
+                        c.HorizontalPosition - w / 2,
+                        c.VerticalPosition - h / 2,
+                        c.HorizontalPosition + w / 2,
+                        c.VerticalPosition + h / 2));
             }
             foreach (var c in all.Where(c => IsComment(c) && !old.Pos.ContainsKey(Key(c))))
             {
                 var (w, h) = CommentSize(CommentText(c));
-                if (Annotates(c, nodes) is not { } node || LeftOf(node, w, h, nodes, placedComments) is not { } spot) continue;
+                if (Annotates(c, nodes) is not { } node || LeftOf(node, w, h, nodes, placedComments) is not { } spot)
+                    continue;
                 (c.HorizontalPosition, c.VerticalPosition) = spot;
                 placedComments.Add((spot.x - w / 2, spot.y - h / 2, spot.x + w / 2, spot.y + h / 2));
             }

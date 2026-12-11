@@ -19,7 +19,8 @@ partial class Builder
                 var made = Reflect.Call(node, "CreateOutput", record, name)!;
                 Fresh(made, name, where + ".outputs");
             }
-            foreach (var p in spec.TryGetProperty("params", out var ps) ? ps.EnumerateArray() : Enumerable.Empty<JsonElement>())
+            foreach (var p in spec.TryGetProperty("params", out var ps) ? ps.EnumerateArray()
+                : Enumerable.Empty<JsonElement>())
             {
                 var name = p.GetProperty("name").GetString()!;
                 var typeName = p.TryGetProperty("type", out var t) ? t.GetString()! : "Text";

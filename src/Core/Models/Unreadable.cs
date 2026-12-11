@@ -3,9 +3,9 @@ using OutSystems.Model;
 
 namespace OmlCli.Core.Models;
 
-// Readers (describe, inspect, tree, find, census) print what they can read. While a collector is open, a part that throws
-// (a widget, node, property, reference) is recorded as {"part", "reason"} and skipped, instead of ending the command.
-// Code that changes a module never opens one, so writers still see every error.
+// Readers (describe, inspect, tree, find, census) print what they can read. While a collector is open, a part that
+// throws (a widget, node, property, reference) is recorded as {"part", "reason"} and skipped, instead of ending the
+// command. Code that changes a module never opens one, so writers still see every error.
 sealed class Unreadable : IDisposable
 {
     // Section: the output section the part belongs to (inspect), so a filtered section drops its entries too.
@@ -25,7 +25,8 @@ sealed class Unreadable : IDisposable
 
     // Null when everything was read, so the field is left out. Every distinct part is listed (a part that failed
     // several times once). keep: which sections are still in the output (inspect --only, --changed-since).
-    public Item[]? Items(Func<string, bool>? keep = null) => Cap(all.Where(i => i.Section is null || keep?.Invoke(i.Section) != false).ToList());
+    public Item[]? Items(Func<string, bool>? keep = null) =>
+        Cap(all.Where(i => i.Section is null || keep?.Invoke(i.Section) != false).ToList());
 
     // The same list for one kept elsewhere (the review report).
     public static Item[]? Cap(List<Item> kept)
@@ -35,7 +36,8 @@ sealed class Unreadable : IDisposable
     }
 
     // The failures a reader skips: what the model's getters throw. Anything else (a bug in oml) still ends the command.
-    static bool ModelFailure(Exception e) => e is TargetInvocationException or InvalidOperationException or NotSupportedException
+    static bool ModelFailure(Exception e) =>
+        e is TargetInvocationException or InvalidOperationException or NotSupportedException
         or NotImplementedException or NullReferenceException or InvalidCastException;
 
     public static void Add(Func<string> part, Exception e)

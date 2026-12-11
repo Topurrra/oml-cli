@@ -4,8 +4,13 @@ using OutSystems.Model;
 namespace OmlCli.Core.Authoring;
 
 // A screen or block data action: the action shape plus how it fetches.
-record DataActionSpec(string Name, List<VarSpec>? Inputs = null, List<VarSpec>? Outputs = null, List<VarSpec>? Locals = null,
-    List<JsonElement>? Flow = null, string? Description = null, string? Fetch = null, int? Timeout = null, string? OnAfterFetch = null)
+record DataActionSpec(
+    string Name,
+    List<VarSpec>? Inputs = null,
+    List<VarSpec>? Outputs = null,
+    List<VarSpec>? Locals = null,
+    List<JsonElement>? Flow = null, string? Description = null, string? Fetch = null, int? Timeout =
+        null, string? OnAfterFetch = null)
     : ActionSpec(Name, Inputs, Outputs, Locals, Flow, Description: Description);
 
 // Keys of the objects inside an aggregate's lists: required, then optional. The launcher's spec check reads this table.
@@ -34,10 +39,16 @@ static class QueryShapes
             {
                 var at = $"{key}[{i++}]";
                 if (item.ValueKind == JsonValueKind.String && key == "groupBy") continue;
-                if (item.ValueKind != JsonValueKind.Object) { problems.Add($"{at}: expected an object with {string.Join(", ", required)}"); continue; }
-                foreach (var p in item.EnumerateObject().Where(p => !required.Contains(p.Name) && !optional.Contains(p.Name)))
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    problems.Add($"{at}: expected an object with {string.Join(", ", required)}");
+                    continue;
+                }
+                foreach (var p in item.EnumerateObject()
+                    .Where(p => !required.Contains(p.Name) && !optional.Contains(p.Name)))
                     problems.Add($"{at}: unknown key '{p.Name}'; use {string.Join(", ", required.Concat(optional))}");
-                foreach (var missing in required.Where(r => !item.TryGetProperty(r, out _))) problems.Add($"{at}: '{missing}' is required");
+                foreach (var missing in required.Where(r => !item.TryGetProperty(r, out _)))
+                    problems.Add($"{at}: '{missing}' is required");
             }
         }
         problems.AddRange(GroupedSorts(aggregate).Problems);
@@ -48,39 +59,50 @@ static class QueryShapes
     /// aggregate column; a plain sort on a raw attribute (Order.Id) is not a column of the grouped rows. Moves: sort
     /// index -> (column, the sort as written) for a sort on an attribute that a group or aggregate holds (stored as a
     /// group sort). Problems: a sort that is not a column at all, with the valid columns.
-    internal static (Dictionary<int, (string Column, string Written)> Moves, List<string> Problems) GroupedSorts(JsonElement aggregate)
+    internal static (Dictionary<int, (string Column, string Written)> Moves, List<string> Problems) GroupedSorts(
+        JsonElement aggregate)
     {
         var moves = new Dictionary<int, (string, string)>();
         var problems = new List<string>();
-        if (!aggregate.TryGetProperty("groupBy", out var groups) || groups.ValueKind != JsonValueKind.Array || groups.GetArrayLength() == 0
-            || !aggregate.TryGetProperty("sorts", out var sorts) || sorts.ValueKind != JsonValueKind.Array) return (moves, problems);
-        static string Squash(string s) => System.Text.RegularExpressions.Regex.Replace(s, @"\s+", "").ToLowerInvariant();
+        if (!aggregate.TryGetProperty("groupBy", out var groups) || groups.ValueKind != JsonValueKind.Array
+            || groups.GetArrayLength() == 0
+            || !aggregate.TryGetProperty("sorts", out var sorts) || sorts.ValueKind != JsonValueKind.Array)
+            return (moves, problems);
+        static string Squash(string s) =>
+            System.Text.RegularExpressions.Regex.Replace(s, @"\s+", "").ToLowerInvariant();
         var columns = new List<string>();
         var byExpression = new Dictionary<string, string>();
         foreach (var group in groups.EnumerateArray())
         {
-            var attribute = group.ValueKind == JsonValueKind.Object ? (group.TryGetProperty("attribute", out var at) ? at.GetString() : null)
+            var attribute =
+                group.ValueKind == JsonValueKind.Object
+                ? (group.TryGetProperty("attribute", out var at) ? at.GetString() : null)
                 : group.ValueKind == JsonValueKind.String ? group.GetString() : null;
             if (attribute is null) continue;
-            var alias = group.ValueKind == JsonValueKind.Object && group.TryGetProperty("as", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString()! : Builder.GroupAlias(attribute);
+            var alias =
+                group.ValueKind == JsonValueKind.Object && group.TryGetProperty("as", out var a)
+                && a.ValueKind == JsonValueKind.String ? a.GetString()! : Builder.GroupAlias(attribute);
             columns.Add(alias);
             byExpression.TryAdd(Squash(attribute), alias);
         }
         foreach (var key in new[] { "aggregates", "groupCalculated" })
             if (aggregate.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array)
                 foreach (var item in list.EnumerateArray())
-                    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String) columns.Add(n.GetString()!);
+                    if (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("name", out var n)
+                        && n.ValueKind == JsonValueKind.String) columns.Add(n.GetString()!);
         var i = 0;
         foreach (var sort in sorts.EnumerateArray())
         {
             var at = $"sorts[{i++}]";
-            if (sort.ValueKind != JsonValueKind.Object || !sort.TryGetProperty("attribute", out var attr) || attr.ValueKind != JsonValueKind.String) continue;
+            if (sort.ValueKind != JsonValueKind.Object || !sort.TryGetProperty("attribute", out var attr)
+                || attr.ValueKind != JsonValueKind.String) continue;
             if (sort.TryGetProperty("dynamic", out var dynamic) && dynamic.ValueKind == JsonValueKind.True) continue;
             var written = attr.GetString()!;
             var column = columns.FirstOrDefault(c => c.Equals(written.Trim(), StringComparison.OrdinalIgnoreCase));
             if (column is null && byExpression.TryGetValue(Squash(written), out var viaGroup)) column = viaGroup;
             if (column is null)
-                problems.Add($"{at}: '{written}' is not a column of this grouped aggregate. Sort by a group or aggregate column ({string.Join(", ", columns)}) in groupSorts, for example \"groupSorts\": [{{ \"attribute\": \"{(columns.Count > 0 ? columns[0] : "Column")}\" }}]");
+                problems.Add(
+                    $"{at}: '{written}' is not a column of this grouped aggregate. Sort by a group or aggregate column ({string.Join(", ", columns)}) in groupSorts, for example \"groupSorts\": [{{ \"attribute\": \"{(columns.Count > 0 ? columns[0] : "Column")}\" }}]");
             else moves[i - 1] = (column, written);
         }
         return (moves, problems);
@@ -94,7 +116,8 @@ partial class Builder
 
     static void Set(object owner, string property, object? value) =>
         (Reflect.Property(owner, property, writable: true)
-            ?? throw new ModelError($"{owner.GetType().Name} has no writable {property} on this build")).SetValue(owner, value);
+            ?? throw new ModelError($"{owner.GetType().Name} has no writable {property} on this build"))
+                .SetValue(owner, value);
 
     static void SetEnum(object owner, string property, string value)
     {
@@ -122,7 +145,8 @@ partial class Builder
                     "only with" => "Inner",
                     "with or without" => "Left",
                     "with" => "Full",
-                    var other => throw new ModelError($"unknown join type '{other}' (use only with, with or without, with)"),
+                    var other => throw new ModelError(
+                        $"unknown join type '{other}' (use only with, with or without, with)"),
                 };
                 var left = Source("left");
                 var right = Source("right");
@@ -142,16 +166,22 @@ partial class Builder
             expressions.Add(($"{where}.groupBy", () =>
             {
                 var (attribute, alias) = group.ValueKind == JsonValueKind.Object
-                    ? (group.TryGetProperty("attribute", out var at) ? at.GetString()! : throw new ModelError("a groupBy object needs 'attribute'"),
+                    ? (group.TryGetProperty("attribute", out var at) ? at.GetString()!
+                        : throw new ModelError("a groupBy object needs 'attribute'"),
                        group.TryGetProperty("as", out var a) ? a.GetString() : null)
                     : (group.GetString()!, null);
                 alias ??= GroupAlias(attribute);
                 // Checked before creation, so the model never renames the group.
-                if (!IsName(alias)) throw new ModelError($"group name '{alias}' is invalid; use ASCII letters, digits and _, not starting with a digit");
+                if (!IsName(alias))
+                    throw new ModelError(
+                        $"group name '{alias}' is invalid; use ASCII letters, digits and _, not starting with a digit");
                 if (OutputNames(db).Contains(alias, StringComparer.OrdinalIgnoreCase))
-                    throw new ModelError($"group name '{alias}' is taken in this aggregate; give the group another name with \"as\"");
+                    throw new ModelError(
+                        $"group name '{alias}' is taken in this aggregate; give the group another name with \"as\"");
                 var g = Reflect.Call(db, "CreateGroupByAttribute", alias, services.NewKey())!;
-                if (Model.NameOf(g) != alias) throw new ModelError($"group {alias}: {NameClash.Taken(g, alias)}; the model named it '{Model.NameOf(g)}'");
+                if (Model.NameOf(g) != alias)
+                    throw new ModelError(
+                        $"group {alias}: {NameClash.Taken(g, alias)}; the model named it '{Model.NameOf(g)}'");
                 Reflect.Call(g, "SetAttribute", attribute);
             }
             ));
@@ -168,7 +198,11 @@ partial class Builder
                 Reflect.Call(a, "SetAttribute", attribute.GetProperty("attribute").GetString());
             }
             ));
-        foreach (var (key, factory) in new[] { ("calculated", "CreateCalculatedAttribute"), ("groupCalculated", "CreateCalculatedAttributeInGroupBy") })
+        foreach (var (key, factory) in new[]
+        {
+            ("calculated", "CreateCalculatedAttribute"),
+            ("groupCalculated", "CreateCalculatedAttributeInGroupBy")
+        })
             foreach (var attribute in Items(spec, key))
                 expressions.Add(($"{where}.{key}", () =>
                 {
@@ -180,7 +214,8 @@ partial class Builder
                 ));
         // Group-level filters and sorts run on the grouped rows (SQL HAVING and ORDER BY of the groups).
         foreach (var filter in Items(spec, "groupFilters"))
-            expressions.Add(($"{where}.groupFilters", () => Reflect.Call(db, "CreateFilterInGroupBy", filter.GetString())));
+            expressions.Add(
+                ($"{where}.groupFilters", () => Reflect.Call(db, "CreateFilterInGroupBy", filter.GetString())));
         Sorts(db, spec, "groupSorts", "CreateSortInGroupBy", where);
     }
 
@@ -194,7 +229,8 @@ partial class Builder
             index++;
             var moved = moves.TryGetValue(index, out var move);
             if (moved)
-                Warnings.Add($"{where}.sorts: '{move.Written}' is sorted as the group sort on column {move.Column}, because a grouped aggregate sorts its group and aggregate columns. Write it as \"groupSorts\": [{{ \"attribute\": \"{move.Column}\" }}] to say it directly");
+                Warnings.Add(
+                    $"{where}.sorts: '{move.Written}' is sorted as the group sort on column {move.Column}, because a grouped aggregate sorts its group and aggregate columns. Write it as \"groupSorts\": [{{ \"attribute\": \"{move.Column}\" }}] to say it directly");
             Defer(db, ($"{where}.{key}", () =>
             {
                 var s = Reflect.Call(db, moved ? "CreateSortInGroupBy" : factory)!;
@@ -202,7 +238,8 @@ partial class Builder
                 if (sort.TryGetProperty("dynamic", out var dynamic) && dynamic.GetBoolean()) Set(s, "IsDynamic", true);
                 Reflect.Call(s, "SetAttribute", moved ? move.Column : sort.GetProperty("attribute").GetString());
                 if (sort.TryGetProperty("descending", out var desc) && desc.GetBoolean())
-                    Reflect.Property(s, "SortDirection", writable: true)!.SetValue(s, OutSystems.Model.Enumerations.Sort.Descending);
+                    Reflect.Property(s, "SortDirection", writable: true)!
+                        .SetValue(s, OutSystems.Model.Enumerations.Sort.Descending);
             }
             ));
         }
@@ -225,14 +262,19 @@ partial class Builder
     // Whole numbers, checked here: through reflection "ten" would be looked up as an element name.
     void Numbers(object aggregate, JsonElement spec, string where)
     {
-        foreach (var (key, property, unit) in new[] { ("timeout", "Timeout", "seconds"), ("cacheInMinutes", "CacheInMinutes", "minutes") })
+        foreach (var (key, property, unit) in new[]
+        {
+            ("timeout", "Timeout", "seconds"),
+            ("cacheInMinutes", "CacheInMinutes", "minutes")
+        })
             if (spec.TryGetProperty(key, out var value))
                 references.Add(($"{where}.{key}", () =>
                 {
                     if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var n) || n < 0)
                         throw new ModelError($"{key} must be a whole number of {unit}, got {value.GetRawText()}");
                     if (key == "cacheInMinutes" && Reflect.Property(aggregate, "Fetch") is not null)
-                        throw new ModelError("cacheInMinutes applies only to aggregates in server actions; screen and block aggregates are client aggregates");
+                        throw new ModelError(
+                            "cacheInMinutes applies only to aggregates in server actions; screen and block aggregates are client aggregates");
                     Set(aggregate, property, n);
                 }
                 ));
@@ -254,13 +296,32 @@ partial class Builder
 
     // Spec keys of an aggregate that the builder reads itself; any other key is a property of the aggregate.
     static readonly HashSet<string> QueryKeys = new(StringComparer.OrdinalIgnoreCase)
-        { "name", "sources", "filters", "sorts", "maxRecords", "joins", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated", "fetch", "onAfterFetch", "timeout", "cacheInMinutes" };
+        {
+            "name",
+            "sources",
+            "filters",
+            "sorts",
+            "maxRecords",
+            "joins",
+            "groupBy",
+            "aggregates",
+            "calculated",
+            "groupFilters",
+            "groupSorts",
+            "groupCalculated",
+            "fetch",
+            "onAfterFetch",
+            "timeout",
+            "cacheInMinutes"
+        };
 
     // The model stores group and index names in ASCII (it turns "Função" into "Funcao"), so oml asks for ASCII names.
-    internal static bool IsName(string name) => System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$");
+    internal static bool IsName(string name) =>
+        System.Text.RegularExpressions.Regex.IsMatch(name, "^[A-Za-z_][A-Za-z0-9_]*$");
 
     static readonly string[] DataSourceLists = ["ScreenAggregates", "DataActions"];
-    static readonly string[] OutputLists = ["GroupByAttributes", "AggregateAttributes", "CalculatedAttributes", "CalculatedAttributesInGroupBy"];
+    static readonly string[] OutputLists =
+        ["GroupByAttributes", "AggregateAttributes", "CalculatedAttributes", "CalculatedAttributesInGroupBy"];
 
     static IEnumerable<string> OutputNames(object db) =>
         OutputLists
@@ -273,7 +334,9 @@ partial class Builder
     {
         const string word = @"[\p{L}_][\p{L}\p{N}_]*";
         var code = System.Text.RegularExpressions.Regex.Replace(expression, "\"(?:[^\"]|\"\")*\"", " ").Trim();
-        var words = System.Text.RegularExpressions.Regex.Matches(code, word).Select(x => Ascii(x.Value)).Where(w => w.Length > 0).ToList();
+        var words =
+            System.Text.RegularExpressions.Regex.Matches(code, word).Select(x => Ascii(x.Value))
+                .Where(w => w.Length > 0).ToList();
         if (words.Count == 0) return "Group";
         var alias = System.Text.RegularExpressions.Regex.IsMatch(code, $@"^{word}(\.{word})*$") || words.Count == 1
             ? words[^1] : words[0] + words[^1];
@@ -285,7 +348,8 @@ partial class Builder
 
     void QueryNode(object action, object node, JsonElement spec, string kind, string where)
     {
-        if (kind.Equals("destination", StringComparison.OrdinalIgnoreCase) && spec.TryGetProperty("screen", out var destination))
+        if (kind.Equals("destination", StringComparison.OrdinalIgnoreCase)
+            && spec.TryGetProperty("screen", out var destination))
             references.Add(($"{where}.screen", () => Set(node, "Destination",
                 Refs.Destination(m, destination.GetString()!))));
         if (kind.Equals("refreshData", StringComparison.OrdinalIgnoreCase))
@@ -293,14 +357,21 @@ partial class Builder
             {
                 var name = spec.GetProperty("dataSource").GetString();
                 var screen = ((IObjectSignature)action).Parent;
-                // A Traditional screen or block has no screen aggregates: its data sources are the queries of its Preparation.
-                while (screen is not null && !Reflect.Has(screen, "CreateScreenAggregate") && Reflect.Get(screen, "Preparation") is not IObjectSignature) screen = screen.Parent;
+                // A Traditional screen or block has no screen aggregates: its data sources are the queries of its
+                // Preparation.
+                while (screen is not null && !Reflect.Has(screen, "CreateScreenAggregate")
+                    && Reflect.Get(screen, "Preparation") is not IObjectSignature) screen = screen.Parent;
                 if (screen is null) throw new ModelError("refreshData requires an owning screen or block");
                 var preparation = Reflect.Get(screen, "Preparation") is IObjectSignature prep
-                    ? Elements(Reflect.Get(prep, "Nodes")).OfType<IObjectSignature>().Where(n => Reflect.Property(n, "AsDatabaseAggregate") is not null || n is OutSystems.Model.Logic.Nodes.ISQLNode)
+                    ? Elements(Reflect.Get(prep, "Nodes")).OfType<IObjectSignature>()
+                        .Where(
+                            n =>
+                                Reflect.Property(n, "AsDatabaseAggregate") is not null
+                                || n is OutSystems.Model.Logic.Nodes.ISQLNode)
                     : [];
                 var sources = DataSourceLists.SelectMany(key =>
-                    Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>() : Enumerable.Empty<object>()).Concat(preparation);
+                    Reflect.Get(screen, key) is System.Collections.IEnumerable list ? list.Cast<object>()
+                        : Enumerable.Empty<object>()).Concat(preparation);
                 Set(node, "DataSource", sources.SingleOrDefault(s => Model.NameOf(s) == name)
                     ?? throw new ModelError($"no data source '{name}' in owning screen '{Model.NameOf(screen)}'"));
             }
@@ -315,7 +386,10 @@ partial class Builder
         {
             var condition = Reflect.Call(node, "CreateCondition")!;
             Connect(condition, "Target", resolve(c.GetProperty("next").GetString()));
-            expressions.Add(("switch.condition", () => Reflect.Call(condition, "SetValue", c.GetProperty("condition").GetString())));
+            expressions.Add(
+                (
+                    "switch.condition",
+                    () => Reflect.Call(condition, "SetValue", c.GetProperty("condition").GetString())));
         }
         Connect(node, "OtherwiseTarget", resolve(spec.TryGetProperty("otherwise", out var otherwise)
             ? otherwise.GetString() : throw new ModelError("switch requires 'otherwise' target")));

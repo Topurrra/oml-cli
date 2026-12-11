@@ -23,9 +23,11 @@ static class Packages
         kind = app.Kind.ToString(),
         description = app.Description,
         modules = app.Modules.Select(Module).ToArray(),
-        dependencies = app.Dependencies.Select(d => new { name = d.Name, key = d.Key.ToString(), kind = d.Kind.ToString() }).ToArray()
+        dependencies = app.Dependencies.Select(
+            d => new { name = d.Name, key = d.Key.ToString(), kind = d.Kind.ToString() }).ToArray()
     };
-    static object Module(IModuleBytes m) => new { name = m.Name, key = m.Key.ToString(), kind = m.Kind.ToString(), size = m.Content.Length };
+    static object Module(IModuleBytes m) =>
+        new { name = m.Name, key = m.Key.ToString(), kind = m.Kind.ToString(), size = m.Content.Length };
     internal static T Read<T>(string path, Func<IApplication[], IModuleBytes[], T> use)
     {
         var s = Model.Services();
@@ -34,9 +36,13 @@ static class Packages
             using var app = (IApplication)Reflect.Call(s, "LoadApplication", File.ReadAllBytes(path), null, null)!;
             return use(new[] { app }, app.Modules.ToArray());
         }
-        if (!Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase)) throw new ModelError("Expected .oap or .osp package");
+        if (!Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase))
+            throw new ModelError("Expected .oap or .osp package");
         using var solution = (ISolution)Reflect.Call(s, "LoadSolution", File.ReadAllBytes(path), null, null)!;
-        return use(solution.Applications.ToArray(), solution.Modules.Concat(solution.Applications.SelectMany(a => a.Modules)).GroupBy(m => m.Key.ToString()).Select(g => g.First()).ToArray());
+        return use(
+            solution.Applications.ToArray(),
+            solution.Modules.Concat(solution.Applications.SelectMany(a => a.Modules)).GroupBy(m => m.Key.ToString())
+                .Select(g => g.First()).ToArray());
     }
 
     static bool IsPackage(string path) => Path.GetExtension(path).Equals(".oap", StringComparison.OrdinalIgnoreCase)
@@ -65,8 +71,10 @@ static class Packages
         {
             name = a.Name,
             key = ModuleHeader.NormalizeKey(a.Key),
-            modules = a.Modules.Select(mm => new { name = mm.Name, key = ModuleHeader.NormalizeKey(mm.UID), kind = mm.Kind }).ToArray(),
-            dependencies = a.Dependencies.Select(d => new { name = d.Name, key = ModuleHeader.NormalizeKey(d.Key), kind = "application" }).ToArray(),
+            modules = a.Modules.Select(
+                mm => new { name = mm.Name, key = ModuleHeader.NormalizeKey(mm.UID), kind = mm.Kind }).ToArray(),
+            dependencies = a.Dependencies.Select(
+                d => new { name = d.Name, key = ModuleHeader.NormalizeKey(d.Key), kind = "application" }).ToArray(),
         }).ToArray();
         return new { applications, modules };
     }
@@ -90,11 +98,13 @@ static class Packages
         if (wanted.Count == 0)
             foreach (var e in zip.Entries)
                 if (!e.FullName.EndsWith(PackageManifest.ManifestEntry, StringComparison.OrdinalIgnoreCase))
-                    wanted.Add((Path.GetFileNameWithoutExtension(e.FullName), Path.GetExtension(e.FullName), e.FullName));
+                    wanted.Add(
+                        (Path.GetFileNameWithoutExtension(e.FullName), Path.GetExtension(e.FullName), e.FullName));
         if (wanted.Select(w => w.name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != wanted.Count)
             throw new ModelError("Duplicate module filenames in package");
         foreach (var w in wanted)
-            if (string.IsNullOrWhiteSpace(w.name) || w.name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || w.name is "." or "..")
+            if (string.IsNullOrWhiteSpace(w.name) || w.name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || w.name is "." or "..")
                 throw new ModelError($"Unsafe module filename: {w.name}");
         foreach (var w in wanted) Fresh(Path.Combine(output, w.name + w.ext));
         Directory.CreateDirectory(output);
@@ -134,30 +144,50 @@ static class Packages
                         if (producer is null)
                         {
                             kind = "missing producer"; missing++;
-                            detail = $"module '{rm.UID}' is referenced by '{dep.Name}' but no producer module with that key was found";
+                            detail =
+                                $"module '{rm.UID}' is referenced by '{dep.Name}' but no producer module with that key was found";
                         }
                         else if (!TypesCompatible(rm.ESpaceType, producer.ESpaceType))
                         {
                             kind = "module type changed"; typeChanged++;
-                            detail = $"the producer '{producer.Name}' is a {producer.ESpaceType} module, the reference expects {rm.ESpaceType}";
+                            detail =
+                                $"the producer '{producer.Name}' is a {producer.ESpaceType} module, the reference expects {rm.ESpaceType}";
                         }
                         else if (producers.Deep && producer.Path is not null)
                         {
                             var missingElements = DeepMissing(rm, producer, loadedProducers);
-                            if (missingElements is null) { kind = "not checked"; detail = $"cannot load the producer {producer.Path}"; }
+                            if (missingElements is null)
+                            {
+                                kind = "not checked";
+                                detail = $"cannot load the producer {producer.Path}";
+                            }
                             else if (missingElements.Count > 0)
                             {
                                 kind = "incompatible element"; incompatible++;
-                                detail = "consumed elements not found in the producer: " + string.Join(", ", missingElements);
+                                detail =
+                                    "consumed elements not found in the producer: " + string.Join(
+                                        ", ", missingElements);
                             }
                             else { kind = "ok"; ok++; }
                         }
                         else
                         {
                             kind = "ok"; ok++;
-                            if (producers.Deep) detail = "key and module type only: the producer is inside a package, so its elements were not compared";
+                            if (producers.Deep)
+                                detail =
+                                    "key and module type only: the producer is inside a package, so its elements were not compared";
                         }
-                        checks.Add(new { application = app.Name, dependency = dep.Name, module = rm.UID, producer = producer?.Name, status = kind, detail });
+                        checks.Add(
+                            new
+                            {
+                                application = app.Name,
+                                dependency = dep.Name,
+                                module = rm.UID,
+                                producer = producer
+                                ?.Name,
+                                status = kind,
+                                detail
+                            });
                     }
         }
         finally
@@ -166,14 +196,29 @@ static class Packages
         }
         return new
         {
-            package = new { schema = pack.Schema, isApplicationPack = pack.IsApplicationPack, applications = pack.Apps.Count(), modules = pack.AllModules.Select(mm => mm.Name + "\u0000" + mm.Kind).Distinct().Count() },
+            package = new
+            {
+                schema = pack.Schema,
+                isApplicationPack = pack.IsApplicationPack,
+                applications = pack.Apps
+                .Count(),
+                modules = pack.AllModules.Select(mm => mm.Name + "\u0000" + mm.Kind).Distinct().Count()
+            },
             checks,
-            summary = new { missingProducers = missing, typeMismatches = typeChanged, incompatibleElements = incompatible, ok },
-            note = checks.Count == 0 ? "The package references no other application, so there is nothing to check." : null,
+            summary = new
+            {
+                missingProducers = missing,
+                typeMismatches = typeChanged,
+                incompatibleElements = incompatible,
+                ok
+            },
+            note = checks.Count == 0 ? "The package references no other application, so there is nothing to check."
+                : null,
         };
     }
 
-    // The segmentation kind strings in manifests are "WebResponsive", "Mobile", "Service"...; headers store the same enum names.
+    // The segmentation kind strings in manifests are "WebResponsive", "Mobile", "Service"...; headers store the same
+    // enum names.
     static bool TypesCompatible(string reference, string producer)
     {
         if (string.IsNullOrWhiteSpace(reference) || string.IsNullOrWhiteSpace(producer)) return true;
@@ -195,7 +240,8 @@ static class Packages
         foreach (var pe in rm.Api)
         {
             var key = ModuleHeader.NormalizeKey(pe.Key);
-            if (key.Length > 0 && !present.Contains(key)) result.Add(pe.Name.Length > 0 ? $"{pe.Name} ({pe.Kind})" : key);
+            if (key.Length > 0 && !present.Contains(key))
+                result.Add(pe.Name.Length > 0 ? $"{pe.Name} ({pe.Kind})" : key);
         }
         return result;
     }
@@ -207,7 +253,8 @@ static class Packages
         var keys = new HashSet<string>(StringComparer.Ordinal);
         void Add(object? o)
         {
-            if (o is IObjectSignature s && Reflect.Get(s, "Public") is true) keys.Add(ModuleHeader.NormalizeKey(s.GlobalKey.ToString()));
+            if (o is IObjectSignature s && Reflect.Get(s, "Public") is true)
+                keys.Add(ModuleHeader.NormalizeKey(s.GlobalKey.ToString()));
         }
         foreach (var a in m.ServerActions) Add(a);
         foreach (var a in m.ClientActions) Add(a);
@@ -237,10 +284,14 @@ static class Packages
         {
             var folder = Option(options, "--producers");
             Deep = options.Contains("--deep");
-            if (folder is null) throw new CliError("app check needs --producers <folder|package>: the producer modules to check against.", 2);
+            if (folder is null)
+                throw new CliError(
+                    "app check needs --producers <folder|package>: the producer modules to check against.", 2);
             if (Directory.Exists(folder)) AddFolder(folder);
             else if (File.Exists(folder) && IsPackage(folder)) AddPackage(folder);
-            else if (folder is not null) throw new ModelError($"--producers must be a folder of .oml files or another .oap/.osp package: {folder}");
+            else if (folder is not null)
+                throw new ModelError(
+                    $"--producers must be a folder of .oml files or another .oap/.osp package: {folder}");
         }
 
         static string? Option(List<string> options, string name)
@@ -255,13 +306,22 @@ static class Packages
             {
                 var info = ModuleHeader.Read(file);
                 if (info is not null && info.Key.Length > 0)
-                    byKey.TryAdd(ModuleHeader.NormalizeKey(info.Key), new Producer { Name = info.Name, ESpaceType = info.ESpaceType, Path = file });
+                    byKey.TryAdd(
+                        ModuleHeader.NormalizeKey(info.Key),
+                        new Producer { Name = info.Name, ESpaceType = info.ESpaceType, Path = file });
             }
             foreach (var file in Directory.EnumerateFiles(dir, "*.xif", SearchOption.AllDirectories))
             {
                 var key = XifKey(file);
                 if (key is not null)
-                    byKey.TryAdd(ModuleHeader.NormalizeKey(key), new Producer { Name = Path.GetFileNameWithoutExtension(file), ESpaceType = "Extension", Path = file });
+                    byKey.TryAdd(
+                        ModuleHeader.NormalizeKey(key),
+                        new Producer
+                        {
+                            Name = Path.GetFileNameWithoutExtension(file),
+                            ESpaceType = "Extension",
+                            Path = file
+                        });
             }
         }
 
@@ -271,7 +331,12 @@ static class Packages
             if (pack is null) return;
             foreach (var mm in pack.AllModules)
                 byKey.TryAdd(ModuleHeader.NormalizeKey(mm.UID),
-                    new Producer { Name = mm.Name, ESpaceType = mm.ESpaceType.Length > 0 ? mm.ESpaceType : mm.Kind, Entry = mm.Name });
+                    new Producer
+                    {
+                        Name = mm.Name,
+                        ESpaceType = mm.ESpaceType.Length > 0 ? mm.ESpaceType : mm.Kind,
+                        Entry = mm.Name
+                    });
         }
 
         public Producer? Find(string key) => key.Length > 0 && byKey.TryGetValue(key, out var p) ? p : null;
@@ -294,26 +359,32 @@ static class Packages
             using var zip = ZipFile.OpenRead(path);
             if (PackageManifest.Read(zip) is { } pack) return FastList(zip, pack);
         }
-        return Read(path, (apps, modules) => (object)new { applications = apps.Select(App).ToArray(), modules = modules.Select(Module).ToArray() });
+        return Read(
+            path,
+            (apps, modules) =>
+                (object)new { applications = apps.Select(App).ToArray(), modules = modules.Select(Module).ToArray() });
     }
     internal static object[] Extract(string path, string output)
     {
         if (IsPackage(path))
         {
             using var zip = ZipFile.OpenRead(path);
-            if (PackageManifest.Read(zip) is { } pack && FastExtract(zip, pack, output) is { } extracted) return extracted;
+            if (PackageManifest.Read(zip) is { } pack && FastExtract(zip, pack, output) is { } extracted)
+                return extracted;
         }
         return Read(path, (_, modules) =>
         {
             output = Path.GetFullPath(output);
             var files = modules.Select(m =>
             {
-                if (string.IsNullOrWhiteSpace(m.Name) || m.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || m.Name is "." or "..")
+                if (string.IsNullOrWhiteSpace(m.Name) || m.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                    || m.Name is "." or "..")
                     throw new ModelError($"Unsafe module filename: {m.Name}");
                 var file = Path.Combine(output, m.Name + (m.Kind.ToString() == "Extension" ? ".xif" : ".oml"));
                 return (m, file);
             }).ToArray();
-            if (files.Select(f => f.file).Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length) throw new ModelError("Duplicate module filenames in package");
+            if (files.Select(f => f.file).Distinct(StringComparer.OrdinalIgnoreCase).Count() != files.Length)
+                throw new ModelError("Duplicate module filenames in package");
             foreach (var f in files) Fresh(f.file);
             Directory.CreateDirectory(output);
             using var progress = new TerminalProgress.Step($"Extracting {files.Length} module(s)", files.Length);
@@ -329,18 +400,22 @@ static class Packages
     internal static void Pack(string output, string name, IEnumerable<string> paths)
     {
         Fresh(output);
-        if (!Path.GetExtension(output).Equals(".oap", StringComparison.OrdinalIgnoreCase)) throw new ModelError("Pack output must be .oap");
+        if (!Path.GetExtension(output).Equals(".oap", StringComparison.OrdinalIgnoreCase))
+            throw new ModelError("Pack output must be .oap");
         var services = Model.Services();
         var modules = new List<IModule>();
         try
         {
-            foreach (var path in paths) modules.Add(Path.GetExtension(path).Equals(".xif", StringComparison.OrdinalIgnoreCase)
+            foreach (var path in paths)
+                modules.Add(Path.GetExtension(path).Equals(".xif", StringComparison.OrdinalIgnoreCase)
                 ? (IModule)Reflect.Call(services, "LoadExtension", File.ReadAllBytes(path))! : Model.Load(path));
             if (modules.Count == 0) throw new ModelError("Pack requires at least one module");
-            if (modules.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != modules.Count || modules.Select(m => m.Key.ToString()).Distinct().Count() != modules.Count)
+            if (modules.Select(m => m.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != modules.Count
+                || modules.Select(m => m.Key.ToString()).Distinct().Count() != modules.Count)
                 throw new ModelError("Duplicate module name or key");
             var kind = modules.OfType<IESpace>().FirstOrDefault()?.Kind ?? SegmentationKind.Service;
-            using var app = (IApplication)Reflect.Call(services, "CreateApplication", kind, name, "", "", services.NewKey())!;
+            using var app =
+                (IApplication)Reflect.Call(services, "CreateApplication", kind, name, "", "", services.NewKey())!;
             if (app.Name != name) throw new ModelError($"Application renamed to {app.Name}");
             foreach (var module in modules) Reflect.Call(app, "Add", module);
             var bytes = (byte[])Reflect.Call(app, "Save")!;
@@ -356,24 +431,33 @@ static class Packages
         if (args.Count >= 4 && args[1] == "check") return Cli.Emit(Check(args[2], args.Skip(3).ToList()));
         if (args.Count >= 6 && args[1] == "pack" && args[3] == "--name")
         {
-            Pack(args[2], args[4], args.Skip(5)); return Cli.Emit(new { saved = true, path = Path.GetFullPath(args[2]) });
+            Pack(args[2], args[4], args.Skip(5));
+            return Cli.Emit(new { saved = true, path = Path.GetFullPath(args[2]) });
         }
-        throw new CliError("Usage: oml app list <package> | extract <package> <outdir> | check <package> --producers <folder|package> [--deep] | pack <out.oap> --name <Name> <module>...", 2);
+        throw new CliError(
+            "Usage: oml app list <package> | extract <package> <outdir> | check <package> --producers <folder|package> [--deep] | pack <out.oap> --name <Name> <module>...",
+            2);
     });
-    // The item failed (exit 1, {saved: false, problems}): oml's own refusal (ModelError, which also carries what Service
-    // Studio's model threw through Reflect.Call), an exception from the model itself (ItemProblem), a file that is in the
-    // way or cannot be read, or bad JSON, XML or text in it. Anything else is a bug in oml and goes on to Program.Guard:
-    // exit 4 (2 for a path problem), never a failed item. CliError keeps its own code.
+    // The item failed (exit 1, {saved: false, problems}): oml's own refusal (ModelError, which also carries what
+    // Service Studio's model threw through Reflect.Call), an exception from the model itself (ItemProblem), a file that
+    // is in the way or cannot be read, or bad JSON, XML or text in it. Anything else is a bug in oml and goes on to
+    // Program.Guard: exit 4 (2 for a path problem), never a failed item. CliError keeps its own code.
     internal static int Guard(Func<int> action)
     {
         try { return action(); }
-        catch (Exception e) when (ItemProblem(e)) { Cli.Emit(new { saved = false, problems = new[] { (e.InnerException ?? e).Message } }); return 1; }
+        catch (Exception e) when (ItemProblem(e))
+        {
+            Cli.Emit(new { saved = false, problems = new[] { (e.InnerException ?? e).Message } });
+            return 1;
+        }
     }
 
-    // From the model: thrown through reflection into it (a setter, a factory), of one of its own types, or by its own code.
-    // InvalidDataException is a package that is no zip (empty, cut off); it is no IOException.
-    internal static bool ItemProblem(Exception e) => e is ModelError or System.Reflection.TargetInvocationException or IOException
-        or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException or System.Xml.XmlException or FormatException
+    // From the model: thrown through reflection into it (a setter, a factory), of one of its own types, or by its own
+    // code. InvalidDataException is a package that is no zip (empty, cut off); it is no IOException.
+    internal static bool ItemProblem(Exception e) =>
+        e is ModelError or System.Reflection.TargetInvocationException or IOException
+        or InvalidDataException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or System.Xml.XmlException or FormatException
         || e.GetType() == typeof(ArgumentException) || FromModel(e.GetType()) || FromModel(e.TargetSite?.DeclaringType);
     static bool FromModel(Type? type) => type?.Namespace?.StartsWith("OutSystems", StringComparison.Ordinal) == true;
 }

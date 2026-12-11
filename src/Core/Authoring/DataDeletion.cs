@@ -21,11 +21,15 @@ partial class Builder
             throw new ModelError("cannot delete data owned by a referenced module");
         var usages = DataUsages(target);
         if (usages.Count > 0)
-            throw new ModelError($"cannot delete '{DataPath(target)}'; usages: {string.Join(", ", usages)}. Edit or remove these usages first");
+            throw new ModelError(
+                $"cannot delete '{DataPath(target)}'; usages: {string.Join(", ", usages)}. Edit or remove these usages first");
         if (entity is not null && Reflect.Get(entity, "Public") is true)
-            Warnings.Add($"{DataPath(target)}: public entity; consumers in other modules cannot be checked and may lose access");
-        if (entity is not null && (Reflect.Get(entity, "EntityKind")?.ToString() == "Static" || Reflect.Get(entity, "IsStatic") is true))
-            Warnings.Add($"{DataPath(target)}: static entity; deleting it or an attribute may break static-record consumers");
+            Warnings.Add(
+                $"{DataPath(target)}: public entity; consumers in other modules cannot be checked and may lose access");
+        if (entity is not null
+            && (Reflect.Get(entity, "EntityKind")?.ToString() == "Static" || Reflect.Get(entity, "IsStatic") is true))
+            Warnings.Add(
+                $"{DataPath(target)}: static entity; deleting it or an attribute may break static-record consumers");
         Reflect.Call(target, "Delete");
     }
 
@@ -85,7 +89,8 @@ partial class Builder
             foreach (var referer in Elements(Reflect.Get(item, "Referers")))
             {
                 if (referer is IObjectSignature { WasDeleted: true }) continue;
-                if (referer is IObjectSignature sample && sample.GetType().Name.StartsWith("SampleRecord", StringComparison.Ordinal)
+                if (referer is IObjectSignature sample
+                    && sample.GetType().Name.StartsWith("SampleRecord", StringComparison.Ordinal)
                     && (ReferenceEquals(sample.Parent, target) || ReferenceEquals(sample.Parent?.Parent, target)
                         || ReferenceEquals(sample.Parent?.Parent, target.Parent))) continue;
                 if (referer is IObjectSignature attribute && attribute.Parent is { } typeParent

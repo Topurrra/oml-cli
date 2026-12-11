@@ -7,8 +7,9 @@ namespace OmlCli.Core.Models;
 
 // The module header, read without loading the model. A current-format module starts with the 3-byte "OML" magic,
 // then an Int32 length, then a UTF-8 pipe-separated header string. Reading it is O(header size) and never touches
-// the compressed fragments, so `oml inspect --header`, folder scans and package checks can inspect hundreds of modules without
-// paying for a full model load. Old XML modules are read through the root attributes; old ZIP modules are not decoded here.
+// the compressed fragments, so `oml inspect --header`, folder scans and package checks can inspect hundreds of modules
+// without paying for a full model load. Old XML modules are read through the root attributes; old ZIP modules are not
+// decoded here.
 static class ModuleHeader
 {
     public const string NewFormatMagic = "OML";
@@ -39,7 +40,8 @@ static class ModuleHeader
         bool HasLuvUpgrade,
         string Note)
     {
-        public string Summary => $"{(Format == Kind.NewFormat ? "OML11" : Format.ToString())} {Name}@{Version} key={Key}";
+        public string Summary =>
+            $"{(Format == Kind.NewFormat ? "OML11" : Format.ToString())} {Name}@{Version} key={Key}";
     }
 
     // A header that could not be read at all, carrying the reason.
@@ -63,7 +65,8 @@ static class ModuleHeader
             if (first[0] == (byte)'P' && first[1] == (byte)'K') return ReadOldZipNotDecoded(); // any other bytes are not a module, not an old ZIP one
             return null;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+            or System.Xml.XmlException)
         {
             return null;
         }
@@ -125,7 +128,8 @@ static class ModuleHeader
 
     static Info ReadOldXml(Stream stream)
     {
-        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+        using var reader =
+            new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         var doc = XDocument.Load(reader);
         var root = doc.Root;
         if (root is null || root.Name.LocalName != "eSpace") throw new InvalidDataException("not an eSpace XML");

@@ -54,7 +54,8 @@ static partial class FlowLayout
     }
 
     // A flow as it was when the apply started: node positions (comments too) and links.
-    internal sealed record FlowState(Dictionary<string, (int x, int y)> Pos, HashSet<(string from, string to, string kind)> Links);
+    internal sealed record FlowState(
+        Dictionary<string, (int x, int y)> Pos, HashSet<(string from, string to, string kind)> Links);
 
     internal static Dictionary<string, FlowState> Capture(IESpace m) => Flows(m).ToDictionary(Key, f =>
     {
@@ -68,11 +69,17 @@ static partial class FlowLayout
     });
 
     // Returns how many flows tidyFlows laid out whole (the named ones; new flows and edit placement are not counted).
-    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems) =>
+    internal static int Apply(
+        IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems) =>
         Apply(m, before, requests, problems, out _);
 
     // endsAdded: End nodes the whole-flow layout added (tidyFlows and new flows), see SplitEnds.
-    internal static int Apply(IESpace m, Dictionary<string, FlowState> before, List<string>? requests, List<string> problems, out int endsAdded)
+    internal static int Apply(
+        IESpace m,
+        Dictionary<string, FlowState> before,
+        List<string>? requests,
+        List<string> problems,
+        out int endsAdded)
     {
         endsAdded = 0;
         var flows = Flows(m).ToList();
@@ -85,13 +92,15 @@ static partial class FlowLayout
                 try
                 {
                     var owner = ElementPaths.Resolve(m, pattern, write: true);
-                    if (!flows.Contains(owner)) throw new ModelError($"'{pattern}' is not an editable logic or process flow");
+                    if (!flows.Contains(owner))
+                        throw new ModelError($"'{pattern}' is not an editable logic or process flow");
                     selected.Add(owner);
                 }
                 catch (ModelError e) { problems.Add("tidyFlows: " + e.Message); }
                 continue;
             }
-            var regex = new Regex("^" + Regex.Escape(pattern).Replace(@"\*", ".*") + "$", RegexOptions.CultureInvariant);
+            var regex =
+                new Regex("^" + Regex.Escape(pattern).Replace(@"\*", ".*") + "$", RegexOptions.CultureInvariant);
             string PathOf(IObjectSignature o) => o.Parent is { } p && !ReferenceEquals(p, m)
                 ? PathOf(p) + "/" + ElementPaths.Segment(o, p) : ElementPaths.Segment(o, m);
             var matches = flows.Where(f => regex.IsMatch(Model.NameOf(f) ?? "") || regex.IsMatch(PathOf(f))).ToList();
@@ -122,7 +131,8 @@ static partial class FlowLayout
         return !links.SetEquals(old.Links);
     }
 
-    internal static int Snap(double coordinate, double gridInterval) => (int)Math.Round(Math.Round(coordinate / gridInterval) * gridInterval);
+    internal static int Snap(double coordinate, double gridInterval) =>
+        (int)Math.Round(Math.Round(coordinate / gridInterval) * gridInterval);
 
     internal static IEnumerable<(IFlowNode target, string kind)> Edges(IFlowNode n)
     {
@@ -151,9 +161,9 @@ static partial class FlowLayout
 
     static readonly Steps Default = new(RowSteps, ColSteps, 2);
 
-    // The flow's own row and column steps: the median vertical step of its vertical links and the median horizontal step
-    // of its horizontal links, in whole grid steps. A flow oml laid out before (every step a multiple of 2660) has none.
-    // A link from Start counts without the RowPhase Layout adds below Start.
+    // The flow's own row and column steps: the median vertical step of its vertical links and the median horizontal
+    // step of its horizontal links, in whole grid steps. A flow oml laid out before (every step a multiple of 2660) has
+    // none. A link from Start counts without the RowPhase Layout adds below Start.
     static Steps Infer(IEnumerable<((int x, int y) a, (int x, int y) b, bool fromStart)> links)
     {
         var rows = new List<double>();
@@ -168,7 +178,11 @@ static partial class FlowLayout
             else if (Math.Abs(dy) <= Grid / 2 && dx > Grid * 3 && dx < Grid * 13) cols.Add(dx / Grid);
         }
         if (all == 0 || old * 10 >= all * 6) return Default;
-        static double Median(List<double> v) { v.Sort(); return v.Count % 2 == 1 ? v[v.Count / 2] : (v[v.Count / 2 - 1] + v[v.Count / 2]) / 2; }
+        static double Median(List<double> v)
+        {
+            v.Sort();
+            return v.Count % 2 == 1 ? v[v.Count / 2] : (v[v.Count / 2 - 1] + v[v.Count / 2]) / 2;
+        }
         // Half steps: an author who alternates 7 and 8 steps draws at 7.5.
         var row = rows.Count >= 1 ? Math.Clamp(Math.Round(Median(rows) * 2) / 2, 6, 10) : RowSteps;
         var col = cols.Count >= 1 ? Math.Clamp(Math.Round(Median(cols) * 2) / 2, 6, 11) : ColSteps;
@@ -187,17 +201,27 @@ static partial class FlowLayout
             if (b.x - a.x >= NodeWidth && Math.Abs(b.y - a.y) < NodeHeight / 2) dxs.Add(b.x - a.x);
         }
         if (dys.Count == 0) dys.AddRange(fromStart.Select(d => (int)Math.Round(d - RowPhase * Grid)));
-        static int? Mode(List<int> v) => v.Count == 0 ? null : v.GroupBy(d => d).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
+        static int? Mode(List<int> v) =>
+            v.Count == 0 ? null : v.GroupBy(d => d).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).First().Key;
         var row = Mode(dys) is int r && r <= 6 * 2660 ? r / Grid : inferred.Row;
         var col = Mode(dxs) is int c && c <= 6 * 2660 ? c / Grid : inferred.Col;
         return new Steps(row, col, inferred.HandlerGap);
     }
 
     static Steps InferCurrent(List<IFlowNode> nodes) => Infer(nodes.Where(n => !IsComment(n))
-        .SelectMany(n => Edges(n).Select(e => ((n.HorizontalPosition, n.VerticalPosition), (e.target.HorizontalPosition, e.target.VerticalPosition), IsStart(n)))));
+        .SelectMany(
+            n =>
+                Edges(n)
+                    .Select(
+                        e =>
+                            (
+                                (n.HorizontalPosition, n.VerticalPosition),
+                                (e.target.HorizontalPosition, e.target.VerticalPosition),
+                                IsStart(n)))));
 
     static Steps InferOld(FlowState old, HashSet<string> starts) => Infer(old.Links
-        .Where(l => old.Pos.ContainsKey(l.from) && old.Pos.ContainsKey(l.to)).Select(l => (old.Pos[l.from], old.Pos[l.to], starts.Contains(l.from))));
+        .Where(l => old.Pos.ContainsKey(l.from) && old.Pos.ContainsKey(l.to))
+            .Select(l => (old.Pos[l.from], old.Pos[l.to], starts.Contains(l.from))));
 
     // A row's y below a Start at startY (Start's row plus whole row steps): RowPhase steps further, on the grid.
     internal static int OnGrid(double y) => Snap(y + RowPhase * Grid, Grid);
@@ -205,7 +229,8 @@ static partial class FlowLayout
     // Whether y is half a step off the grid, as Studio's Start at 800 is.
     static bool HalfOff(int y) => Math.Abs(Math.Abs(y / Grid - Math.Floor(y / Grid)) - 0.5) * Grid <= 2;
 
-    internal static string LabelOf(IFlowNode n) => Model.NameOf(n) is { Length: > 0 } name ? name : ElementPaths.Kind(n);
+    internal static string LabelOf(IFlowNode n) =>
+        Model.NameOf(n) is { Length: > 0 } name ? name : ElementPaths.Kind(n);
 
     static double TextWidth(string s, double size = 11)
     {
@@ -240,7 +265,15 @@ static partial class FlowLayout
             foreach (var word0 in para.Split(' '))
             {
                 var word = word0;
-                while (word.Length > 34) { if (line.Length > 0) { lines.Add(line); line = ""; } lines.Add(word[..34]); word = word[34..]; }
+                while (word.Length > 34)
+                {
+                    if (line.Length > 0)
+                    {
+                        lines.Add(line);
+                        line = "";
+                    }
+                    lines.Add(word[..34]); word = word[34..];
+                }
                 if (line.Length + word.Length + (line.Length > 0 ? 1 : 0) > 34) { lines.Add(line); line = word; }
                 else line = line.Length > 0 ? line + " " + word : word;
             }
@@ -252,7 +285,8 @@ static partial class FlowLayout
         return (Math.Max(80, lines.Max(l => TextWidth(l, 10)) + 14) * Px, (10 + 13 * lines.Count) * Px);
     }
 
-    static string CommentText(IFlowNode c) => Reflect.Get(c, "Text") as string ?? Reflect.Get(c, "Comment") as string ?? Model.NameOf(c) ?? "";
+    static string CommentText(IFlowNode c) =>
+        Reflect.Get(c, "Text") as string ?? Reflect.Get(c, "Comment") as string ?? Model.NameOf(c) ?? "";
 
     // The boxes a node takes: icon, and the label under it.
     static IEnumerable<(double x0, double y0, double x1, double y1)> Boxes(IFlowNode n, int x, int y)
@@ -266,9 +300,9 @@ static partial class FlowLayout
     static bool Hit((double x0, double y0, double x1, double y1) a, (double x0, double y0, double x1, double y1) b)
         => !(a.x1 <= b.x0 || b.x1 <= a.x0 || a.y1 <= b.y0 || b.y1 <= a.y0);
 
-    // A flow's nodes in flow order: a walk from each Start, then each exception handler (by node key), following Edges in
-    // their fixed order; then the nodes no walk reaches (comments too), by node key. The model lists a flow's nodes in
-    // another order on each load, and the layout breaks ties by that order: in this order the same flow is drawn the
+    // A flow's nodes in flow order: a walk from each Start, then each exception handler (by node key), following Edges
+    // in their fixed order; then the nodes no walk reaches (comments too), by node key. The model lists a flow's nodes
+    // in another order on each load, and the layout breaks ties by that order: in this order the same flow is drawn the
     // same way every time.
     static List<IFlowNode> FlowOrder(List<IFlowNode> nodes)
     {
@@ -304,15 +338,22 @@ static partial class FlowLayout
         var engine = new Engine(nodes);
         if (!fresh) steps = steps with { HandlerGap = engine.HandlerGap(steps) };
         engine.Run(steps);
-        if (split && SplitEnds(owner, engine.FarEnds()) is var added && added > 0) return added + Layout(owner, fresh, split: false);
-        // Each comment keeps its offset to its nearest node (it moves with it); in a new flow it goes beside the Start row
-        // (RowPhase steps lower, on the grid), right of the flow.
+        if (split && SplitEnds(owner, engine.FarEnds()) is var added && added > 0)
+            return added + Layout(owner, fresh, split: false);
+        // Each comment keeps its offset to its nearest node (it moves with it); in a new flow it goes beside the Start
+        // row (RowPhase steps lower, on the grid), right of the flow.
         var comments = all.Where(IsComment).ToList();
         var anchors = fresh ? new() : comments.ToDictionary(c => c, c => nodes.OrderBy(n => Dist(n, c)).First())
-            .ToDictionary(p => p.Key, p => (node: p.Value, dx: p.Key.HorizontalPosition - p.Value.HorizontalPosition, dy: p.Key.VerticalPosition - p.Value.VerticalPosition));
-        // A figure can reach above the Start row or left of the Start column: then the flow moves down and right to begin
-        // there, still on the grid. Start stays half a step off the grid where Studio puts it; the rest go RowPhase
-        // steps further, onto whole steps.
+            .ToDictionary(
+                p => p.Key,
+                p =>
+                    (
+                        node: p.Value,
+                        dx: p.Key.HorizontalPosition - p.Value.HorizontalPosition,
+                        dy: p.Key.VerticalPosition - p.Value.VerticalPosition));
+        // A figure can reach above the Start row or left of the Start column: then the flow moves down and right to
+        // begin there, still on the grid. Start stays half a step off the grid where Studio puts it; the rest go
+        // RowPhase steps further, onto whole steps.
         var at = nodes.ToDictionary(n => n, engine.Position);
         int minX = Math.Min(0, at.Values.Min(p => p.x)), minY = Math.Min(0, at.Values.Min(p => p.y));
         foreach (var n in nodes)
@@ -328,9 +369,18 @@ static partial class FlowLayout
         {
             var (w, h) = CommentSize(CommentText(c));
             int x, y;
-            if (anchors.TryGetValue(c, out var a)) { x = a.node.HorizontalPosition + a.dx; y = a.node.VerticalPosition + a.dy; }
-            else if (Annotates(c, nodes) is { } node && LeftOf(node, w, h, nodes, placedComments) is { } left) (x, y) = left;
-            else { x = start.HorizontalPosition + Math.Max(Snap(1773, Grid), Snap(w / 2 + 30 * Px, Grid)); y = IsStart(start) ? OnGrid(start.VerticalPosition) : start.VerticalPosition; }
+            if (anchors.TryGetValue(c, out var a))
+            {
+                x = a.node.HorizontalPosition + a.dx;
+                y = a.node.VerticalPosition + a.dy;
+            }
+            else if (Annotates(c, nodes) is { } node && LeftOf(node, w, h, nodes, placedComments) is { } left)
+                (x, y) = left;
+            else
+            {
+                x = start.HorizontalPosition + Math.Max(Snap(1773, Grid), Snap(w / 2 + 30 * Px, Grid));
+                y = IsStart(start) ? OnGrid(start.VerticalPosition) : start.VerticalPosition;
+            }
             for (var i = 0; i < 80 && Blocked(x, y, w, h, nodes, placedComments); i++) x += Snap(Grid, 1);
             c.HorizontalPosition = x;
             c.VerticalPosition = y;
@@ -350,7 +400,8 @@ static partial class FlowLayout
         var added = 0;
         foreach (var (end, paths) in far)
         {
-            if (end is not L.IEndNode || ElementPaths.Kind(end) != "End" || Reflect.Get(end, "Description") is string { Length: > 0 }) continue;
+            if (end is not L.IEndNode || ElementPaths.Kind(end) != "End"
+                || Reflect.Get(end, "Description") is string { Length: > 0 }) continue;
             foreach (var p in paths)
             {
                 // The node's own typed target property for each link to the End (as the builder links nodes); a link
@@ -366,7 +417,9 @@ static partial class FlowLayout
                 if (props.Count == 0 || props.Any(x => x is null)) continue;
                 var setters = props.Select(x => Reflect.Property(p, x!, writable: true)).ToList();
                 if (setters.Any(x => x is null || !x.PropertyType.IsInstanceOfType(end))) continue;
-                var made = (IFlowNode)Reflect.CallGeneric(owner, "CreateNode", typeof(L.IEndNode), "End", Model.Services().NewKey())!;
+                var made =
+                    (IFlowNode)Reflect.CallGeneric(
+                        owner, "CreateNode", typeof(L.IEndNode), "End", Model.Services().NewKey())!;
                 foreach (var x in setters) x!.SetValue(p, made);
                 added++;
             }
@@ -375,10 +428,17 @@ static partial class FlowLayout
     }
 
     // Whether a comment box (centred at x, y) would touch a node, its label or a comment placed already.
-    static bool Blocked(int x, int y, double w, double h, List<IFlowNode> nodes, List<(double x0, double y0, double x1, double y1)> placed)
+    static bool Blocked(
+        int x,
+        int y,
+        double w,
+        double h,
+        List<IFlowNode> nodes,
+        List<(double x0, double y0, double x1, double y1)> placed)
     {
         var box = (x - w / 2, y - h / 2, x + w / 2, y + h / 2);
-        return nodes.Any(n => (Math.Abs(n.HorizontalPosition - x) < NodeWidth && Math.Abs(n.VerticalPosition - y) < NodeHeight)
+        return nodes.Any(
+            n => (Math.Abs(n.HorizontalPosition - x) < NodeWidth && Math.Abs(n.VerticalPosition - y) < NodeHeight)
                 || Boxes(n, n.HorizontalPosition, n.VerticalPosition).Any(b => Hit(b, box)))
             || placed.Any(b => Hit(b, box));
     }
@@ -397,9 +457,14 @@ static partial class FlowLayout
     static IFlowNode? Annotates(IFlowNode comment, List<IFlowNode> nodes) =>
         annotated.TryRemove(Key(comment), out var key) ? nodes.FirstOrDefault(n => Key(n) == key) : null;
 
-    // A new comment's place left of its node, on the node's row (as developers put notes, in the margin beside the step):
-    // right next to the node when that is free, else left of the row's leftmost node; null when neither fits.
-    static (int x, int y)? LeftOf(IFlowNode node, double w, double h, List<IFlowNode> nodes, List<(double x0, double y0, double x1, double y1)> placed)
+    // A new comment's place left of its node, on the node's row (as developers put notes, in the margin beside the
+    // step): right next to the node when that is free, else left of the row's leftmost node; null when neither fits.
+    static (int x, int y)? LeftOf(
+        IFlowNode node,
+        double w,
+        double h,
+        List<IFlowNode> nodes,
+        List<(double x0, double y0, double x1, double y1)> placed)
     {
         var y = node.VerticalPosition;
         int? Try(IFlowNode beside)
@@ -417,9 +482,13 @@ static partial class FlowLayout
             return null;
         }
         if (Try(node) is int near) return (near, y);
-        var leftmost = nodes.Where(o => Math.Abs(o.VerticalPosition - y) < NodeHeight).OrderBy(o => o.HorizontalPosition).First();
+        var leftmost =
+            nodes.Where(o => Math.Abs(o.VerticalPosition - y) < NodeHeight).OrderBy(o => o.HorizontalPosition).First();
         return leftmost != node && Try(leftmost) is int margin ? (margin, y) : null;
     }
 
-    static double Dist(IFlowNode a, IFlowNode b) => Math.Sqrt(Math.Pow(a.HorizontalPosition - b.HorizontalPosition, 2) + Math.Pow(a.VerticalPosition - b.VerticalPosition, 2));
+    static double Dist(IFlowNode a, IFlowNode b) =>
+        Math.Sqrt(
+            Math.Pow(a.HorizontalPosition - b.HorizontalPosition, 2) + Math.Pow(
+                a.VerticalPosition - b.VerticalPosition, 2));
 }

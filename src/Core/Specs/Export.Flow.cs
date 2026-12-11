@@ -16,12 +16,17 @@ static partial class Export
         // listed: a connector to one is "End". A node without a name gets one (Kind1, Kind2, ...) for the connectors.
         JsonObject Flow(IObjectSignature owner, string ownerPath)
         {
-            // Sorted by key (the model's order changes between runs), so comments and stray nodes are listed the same way each time.
+            // Sorted by key (the model's order changes between runs), so comments and stray nodes are listed the same
+            // way each time.
             var nodes = Describe.Nodes(owner);
             var unsupported = new JsonArray();
             // Default equality, as describe's walker compares nodes.
             var names = new Dictionary<object, string>();
-            var taken = new HashSet<string>(nodes.Select(Model.NameOf).OfType<string>(), StringComparer.Ordinal) { "Start", "End" };
+            var taken = new HashSet<string>(nodes.Select(Model.NameOf).OfType<string>(), StringComparer.Ordinal)
+            {
+                "Start",
+                "End"
+            };
             string NodeName(object node)
             {
                 if (names.TryGetValue(node, out var known)) return known;
@@ -29,7 +34,8 @@ static partial class Export
                 string name;
                 if (kind == "EndNode") name = "End";
                 else if (kind == "StartNode") name = "Start";
-                else if (!kind.Contains("Comment", StringComparison.Ordinal) && Model.NameOf(node) is { } given) name = given;
+                else if (!kind.Contains("Comment", StringComparison.Ordinal) && Model.NameOf(node) is { } given)
+                    name = given;
                 else
                 {
                     var stem = kind.EndsWith("Node", StringComparison.Ordinal) && kind.Length > 4 ? kind[..^4] : kind;
@@ -59,36 +65,61 @@ static partial class Export
             foreach (var comment in nodes.Where(n => Describe.Kind(n).Contains("Comment", StringComparison.Ordinal)))
                 if (seen.Add(comment)) order.Add(comment);
             var mainCount = order.Count;
-            foreach (var handler in ElementPaths.Ordered(nodes.OfType<IObjectSignature>().Where(n => Describe.Kind(n).Contains("ExceptionHandler", StringComparison.Ordinal))))
+            foreach (var handler in ElementPaths.Ordered(
+                nodes.OfType<IObjectSignature>()
+                    .Where(n => Describe.Kind(n).Contains("ExceptionHandler", StringComparison.Ordinal))))
                 Walk(handler);
-            // Nodes no path reaches (the model warns about them): listed with the main path, so their End is the main End.
-            var stray = nodes.Where(n => !seen.Contains(n) && Describe.Kind(n) is not ("StartNode" or "EndNode")).ToList();
+            // Nodes no path reaches (the model warns about them): listed with the main path, so their End is the main
+            // End.
+            var stray =
+                nodes.Where(n => !seen.Contains(n) && Describe.Kind(n) is not ("StartNode" or "EndNode")).ToList();
             order.InsertRange(mainCount, stray);
             // Unnamed nodes are numbered in the order they are listed (If1 is the first If from Start, its true branch
             // before its false one), not in the model's order.
             foreach (var node in order.Concat(nodes)) NodeName(node);
-            var repeated = names.Values.Where(n => n is not ("Start" or "End")).GroupBy(n => n, StringComparer.Ordinal).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
+            var repeated =
+                names.Values.Where(n => n is not ("Start" or "End")).GroupBy(n => n, StringComparer.Ordinal)
+                    .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.Ordinal);
 
             string? TargetName(object? target) => target is null ? null : NodeName(target);
             var list = new JsonArray();
             foreach (var node in order)
             {
                 var path = ownerPath + "/" + Seg(node, owner);
-                void Unsupported(string why) => unsupported.Add(new JsonObject { ["path"] = path, ["kind"] = Describe.Kind(node), ["why"] = why });
+                void Unsupported(string why) =>
+                    unsupported.Add(new JsonObject { ["path"] = path, ["kind"] = Describe.Kind(node), ["why"] = why });
                 if (stray.Contains(node)) Unsupported("no path from Start or an exception handler reaches it");
                 var name = NodeName(node);
-                if (repeated.Contains(name)) Unsupported($"another node of this flow is also named {name}; a spec names each node once");
-                list.Add(Unreadable.Try(() => "node " + path, () => Node(node, name, path, TargetName, Unsupported), new JsonObject { ["kind"] = Describe.Kind(node), ["name"] = name, ["_path"] = path }));
+                if (repeated.Contains(name))
+                    Unsupported($"another node of this flow is also named {name}; a spec names each node once");
+                list.Add(
+                    Unreadable.Try(
+                        () => "node " + path,
+                        () => Node(node, name, path, TargetName, Unsupported),
+                        new JsonObject { ["kind"] = Describe.Kind(node), ["name"] = name, ["_path"] = path }));
             }
-            return new JsonObject { ["nodes"] = list, ["complete"] = unsupported.Count == 0, ["unsupported"] = unsupported };
+            return new JsonObject
+            {
+                ["nodes"] = list,
+                ["complete"] = unsupported.Count == 0,
+                ["unsupported"] = unsupported
+            };
         }
 
         static List<object> Successors(object node, string kind)
         {
             var next = new List<object?>();
             if (kind == "IfNode") { next.Add(Describe.Target(node, "True")); next.Add(Describe.Target(node, "False")); }
-            else if (kind == "SwitchNode") { next.AddRange(Describe.List(node, "Conditions").Select(Describe.CaseTarget)); next.Add(Describe.Target(node, "Otherwise")); }
-            else if (kind == "ForEachNode") { next.Add(Describe.Target(node, "Cycle")); next.Add(Describe.Target(node, "Sequence")); }
+            else if (kind == "SwitchNode")
+            {
+                next.AddRange(Describe.List(node, "Conditions").Select(Describe.CaseTarget));
+                next.Add(Describe.Target(node, "Otherwise"));
+            }
+            else if (kind == "ForEachNode")
+            {
+                next.Add(Describe.Target(node, "Cycle"));
+                next.Add(Describe.Target(node, "Sequence"));
+            }
             else next.Add(Describe.Target(node, "Sequence"));
             return next.OfType<object>().ToList();
         }
@@ -103,7 +134,10 @@ static partial class Export
             return c.O;
         }
 
-        static void Args(NodeCtx c, object owner) { if (ArgsOf(owner, c.Unsupported) is { Count: > 0 } args) c.O["args"] = args; }
+        static void Args(NodeCtx c, object owner)
+        {
+            if (ArgsOf(owner, c.Unsupported) is { Count: > 0 } args) c.O["args"] = args;
+        }
 
         // Branches and assignments.
         static bool Control(NodeCtx c)
@@ -113,7 +147,14 @@ static partial class Export
             var kind = c.Kind;
             var unsupported = c.Unsupported;
 
-            if (kind == "IfNode") { c.Spec("if"); o["condition"] = Describe.Expr(n, "Condition"); c.Connect("true", "True"); c.Connect("false", "False"); return true; }
+            if (kind == "IfNode")
+            {
+                c.Spec("if");
+                o["condition"] = Describe.Expr(n, "Condition");
+                c.Connect("true", "True");
+                c.Connect("false", "False");
+                return true;
+            }
             if (kind == "SwitchNode")
             {
                 c.Spec("switch");
@@ -128,7 +169,14 @@ static partial class Export
                 c.Connect("otherwise", "Otherwise");
                 return true;
             }
-            if (kind == "ForEachNode") { c.Spec("forEach"); o["recordList"] = Describe.Expr(n, "RecordList"); c.Connect("cycle", "Cycle"); c.Connect("next", "Sequence"); return true; }
+            if (kind == "ForEachNode")
+            {
+                c.Spec("forEach");
+                o["recordList"] = Describe.Expr(n, "RecordList");
+                c.Connect("cycle", "Cycle");
+                c.Connect("next", "Sequence");
+                return true;
+            }
             if (kind == "AssignNode")
             {
                 c.Spec("assign");
@@ -136,8 +184,11 @@ static partial class Export
                 foreach (var a in Describe.List(n, "Assignments"))
                 {
                     var variable = Describe.Expr(a, "Variable");
-                    if (FieldMappings.Suffix(a) is { Length: > 0 } fields) unsupported($"it sets {variable} field by field ({fields.Trim()}); a spec assign takes one expression per variable");
-                    if (assign.ContainsKey(variable)) unsupported($"it sets {variable} twice; a spec assign sets each variable once");
+                    if (FieldMappings.Suffix(a) is { Length: > 0 } fields)
+                        unsupported(
+                            $"it sets {variable} field by field ({fields.Trim()}); a spec assign takes one expression per variable");
+                    if (assign.ContainsKey(variable))
+                        unsupported($"it sets {variable} twice; a spec assign sets each variable once");
                     else assign[variable] = Describe.Expr(a, "Value");
                 }
                 o["assign"] = assign;
@@ -164,8 +215,20 @@ static partial class Export
                 c.Connect("next", "Sequence");
                 return true;
             }
-            if (Reflect.Property(n, "AsDatabaseAggregate") is not null) { c.Spec("aggregate"); Query(n, o, unsupported); c.Connect("next", "Sequence"); return true; }
-            if (kind == "SQLNode") { c.Spec("sql"); Sql(n, o, unsupported); c.Connect("next", "Sequence"); return true; }
+            if (Reflect.Property(n, "AsDatabaseAggregate") is not null)
+            {
+                c.Spec("aggregate");
+                Query(n, o, unsupported);
+                c.Connect("next", "Sequence");
+                return true;
+            }
+            if (kind == "SQLNode")
+            {
+                c.Spec("sql");
+                Sql(n, o, unsupported);
+                c.Connect("next", "Sequence");
+                return true;
+            }
             if (kind == "RaiseExceptionNode")
             {
                 c.Spec("raiseException");
@@ -180,7 +243,9 @@ static partial class Export
                 var destination = Reflect.Get(n, "Destination");
                 if (destination is not null) c.Reference = RefName(destination);
                 if (destination is IScreenSignature) o["screen"] = c.Reference;
-                else unsupported($"it goes to {Describe.Name(destination)}, not to a screen; a spec destination names a screen");
+                else
+                    unsupported(
+                        $"it goes to {Describe.Name(destination)}, not to a screen; a spec destination names a screen");
                 Args(c, n);
                 return true;
             }
@@ -188,12 +253,20 @@ static partial class Export
             {
                 c.Spec("ajaxRefresh");
                 o["widget"] = Describe.Name(Reflect.Get(n, "WidgetOrWebBlock"));
-                if (Reflect.Get(n, "AnimationEffect")?.ToString() is { } effect && effect != "None") o["animationEffect"] = effect;
+                if (Reflect.Get(n, "AnimationEffect")?.ToString() is { } effect && effect != "None")
+                    o["animationEffect"] = effect;
                 if (Describe.Expr(n, "RowNumber") is { Length: > 0 } row) o["rowNumber"] = row;
                 c.Connect("next", "Sequence");
                 return true;
             }
-            if (kind == "TriggerNode") { c.Spec("triggerEvent"); o["event"] = Describe.Name(Reflect.Get(n, "Event")); Args(c, n); c.Connect("next", "Sequence"); return true; }
+            if (kind == "TriggerNode")
+            {
+                c.Spec("triggerEvent");
+                o["event"] = Describe.Name(Reflect.Get(n, "Event"));
+                Args(c, n);
+                c.Connect("next", "Sequence");
+                return true;
+            }
             if (kind == "SendEmailNode" || Reflect.Property(n, "EmailScreen") is not null)
             {
                 c.Spec("sendEmail");
@@ -211,10 +284,14 @@ static partial class Export
                 c.Spec("refreshData");
                 var source = Reflect.Get(n, "DataSource");
                 o["dataSource"] = Describe.Name(source);
-                // A screen's or block's aggregate or data action, or an aggregate of a Traditional screen's or block's Preparation.
-                if (source is IObjectSignature { Parent: { } holder } && !(holder is IScreenSignature || Inspect.IsBlock(holder))
-                    && !(holder is IObjectSignature { Parent: { } owner } && ReferenceEquals(Reflect.Get(owner, "Preparation"), holder)))
-                    unsupported($"it refreshes {Describe.Name(source)}, which is not an aggregate or data action of a screen or block (a Preparation aggregate); a spec refreshData names one of those");
+                // A screen's or block's aggregate or data action, or an aggregate of a Traditional screen's or block's
+                // Preparation.
+                if (source is IObjectSignature { Parent: { } holder }
+                    && !(holder is IScreenSignature || Inspect.IsBlock(holder))
+                    && !(holder is IObjectSignature { Parent: { } owner }
+                        && ReferenceEquals(Reflect.Get(owner, "Preparation"), holder)))
+                    unsupported(
+                        $"it refreshes {Describe.Name(source)}, which is not an aggregate or data action of a screen or block (a Preparation aggregate); a spec refreshData names one of those");
                 Args(c, n);
                 c.Connect("next", "Sequence");
                 return true;
@@ -235,7 +312,8 @@ static partial class Export
                 c.Spec("javaScript");
                 o["javaScript"] = Describe.Expr(n, "JavaScript");
                 if (Variables(n, "InputParameters", withDefault: false) is { Count: > 0 } inputs) o["inputs"] = inputs;
-                if (Variables(n, "OutputParameters", withDefault: false) is { Count: > 0 } outputs) o["outputs"] = outputs;
+                if (Variables(n, "OutputParameters", withDefault: false) is { Count: > 0 } outputs)
+                    o["outputs"] = outputs;
                 Args(c, n);
                 if (Reflect.Get(n, "IsAsynchronous") is true) o["_async"] = true;
                 c.Connect("next", "Sequence");
@@ -249,7 +327,13 @@ static partial class Export
                 c.Connect("next", "Sequence");
                 return true;
             }
-            if (kind.Contains("Comment", StringComparison.Ordinal)) { c.Spec("comment"); o["text"] = Describe.CommentText(n); SpecKeys(n, o, unsupported, false, ("isReminder", true)); return true; }
+            if (kind.Contains("Comment", StringComparison.Ordinal))
+            {
+                c.Spec("comment");
+                o["text"] = Describe.CommentText(n);
+                SpecKeys(n, o, unsupported, false, ("isReminder", true));
+                return true;
+            }
             if (kind.Contains("ExceptionHandler", StringComparison.Ordinal))
             {
                 c.Spec("exceptionHandler");
@@ -259,8 +343,21 @@ static partial class Export
                 c.Connect("next", "Sequence");
                 return true;
             }
-            if (kind == "JSONSerializeNode") { c.Spec("jsonSerialize"); o["data"] = Describe.Expr(n, "Data"); c.Connect("next", "Sequence"); return true; }
-            if (kind == "JSONDeserializeNode") { c.Spec("jsonDeserialize"); o["jsonString"] = Describe.Expr(n, "JSONString"); o["dataType"] = Describe.TypeOf(m, n); c.Connect("next", "Sequence"); return true; }
+            if (kind == "JSONSerializeNode")
+            {
+                c.Spec("jsonSerialize");
+                o["data"] = Describe.Expr(n, "Data");
+                c.Connect("next", "Sequence");
+                return true;
+            }
+            if (kind == "JSONDeserializeNode")
+            {
+                c.Spec("jsonDeserialize");
+                o["jsonString"] = Describe.Expr(n, "JSONString");
+                o["dataType"] = Describe.TypeOf(m, n);
+                c.Connect("next", "Sequence");
+                return true;
+            }
             if (GenericKinds.TryGetValue(kind, out var shape))
             {
                 c.Spec(shape.spec);
@@ -285,7 +382,8 @@ static partial class Export
             var props = new JsonObject();
             foreach (var (key, value) in GenericProps(n)) props[key] = value;
             o["_props"] = props;
-            // The elements it points at (an Ajax Refresh node's widgets), which _props cannot hold because they are lists.
+            // The elements it points at (an Ajax Refresh node's widgets), which _props cannot hold because they are
+            // lists.
             if (GenericTargets(n) is { Count: > 0 } targets) o["_targets"] = targets;
             if (Describe.Target(n, "Sequence") is not null) c.Connect("next", "Sequence");
             unsupported(kind.Contains("Ajax", StringComparison.Ordinal)
@@ -300,7 +398,8 @@ static partial class Export
             foreach (var a in Describe.ArgItems(owner)) args[Describe.ArgName(a)] = Describe.Expr(a, "Value");
             foreach (var a in Describe.List(owner, "Arguments"))
                 if (FieldMappings.Suffix(a) is { Length: > 0 } fields)
-                    unsupported($"its argument {Describe.ArgName(a)} is set field by field ({fields.Trim()}); a spec argument takes one expression");
+                    unsupported(
+                        $"its argument {Describe.ArgName(a)} is set field by field ({fields.Trim()}); a spec argument takes one expression");
             return args;
         }
 
@@ -310,12 +409,20 @@ static partial class Export
             o["sql"] = Describe.Expr(n, "Statement");
             var arguments = Describe.List(n, "Arguments").ToList();
             var parameters = Describe.List(n, "InputParameters").ToList();
-            if (parameters.Count == 0) parameters = arguments.Select(a => Reflect.Get(a, "Parameter")).OfType<object>().OrderBy(Describe.Name, StringComparer.Ordinal).ToList();
+            if (parameters.Count == 0)
+                parameters =
+                    arguments.Select(a => Reflect.Get(a, "Parameter")).OfType<object>()
+                        .OrderBy(Describe.Name, StringComparer.Ordinal).ToList();
             var list = new JsonArray();
             foreach (var p in parameters)
             {
                 var argument = arguments.FirstOrDefault(a => ReferenceEquals(Reflect.Get(a, "Parameter"), p));
-                var entry = new JsonObject { ["name"] = Describe.Name(p), ["type"] = Describe.TypeOf(m, p), ["value"] = argument is null ? "" : Describe.Expr(argument, "Value") };
+                var entry = new JsonObject
+                {
+                    ["name"] = Describe.Name(p),
+                    ["type"] = Describe.TypeOf(m, p),
+                    ["value"] = argument is null ? "" : Describe.Expr(argument, "Value")
+                };
                 SpecKeys(p, entry, unsupported, false, ("expandInline", true));
                 list.Add(entry);
             }
@@ -324,22 +431,31 @@ static partial class Export
             if (Describe.Expr(n, "MaxRecords") is { Length: > 0 } max) o["maxRecords"] = max;
         }
 
-        // An aggregate's spec keys (flow aggregate or screen aggregate), from the same parts describe's query line reads.
+        // An aggregate's spec keys (flow aggregate or screen aggregate), from the same parts describe's query line
+        // reads.
         void Query(object node, JsonObject o, Action<string> unsupported)
         {
             var db = Describe.QueryBody(node);
             var sources = new List<string>();
             foreach (var s in Describe.List(db, "Sources").OrderBy(Describe.Name, StringComparer.Ordinal))
             {
-                if (Reflect.Get(s, "Source") is not { } entity) { unsupported($"its source {Describe.Name(s)} could not be read"); continue; }
-                if (Describe.Name(s) != Describe.Name(entity)) unsupported($"its source {Describe.Name(s)} is {Describe.Name(entity)} under another name; spec sources are entity names");
+                if (Reflect.Get(s, "Source") is not { } entity)
+                {
+                    unsupported($"its source {Describe.Name(s)} could not be read");
+                    continue;
+                }
+                if (Describe.Name(s) != Describe.Name(entity))
+                    unsupported(
+                        $"its source {Describe.Name(s)} is {Describe.Name(entity)} under another name; spec sources are entity names");
                 sources.Add(RefName(entity));
             }
             o["sources"] = Strings(sources);
             var joins = new JsonArray();
             foreach (var j in Describe.List(db, "Joins"))
             {
-                if (Reflect.Get(j, "JoinType")?.ToString() is not ("Inner" or "Left" or "Full")) unsupported($"its join with {Describe.Name(Reflect.Get(j, "RightSource"))} has the type {Reflect.Get(j, "JoinType")}, which a spec does not take");
+                if (Reflect.Get(j, "JoinType")?.ToString() is not ("Inner" or "Left" or "Full"))
+                    unsupported(
+                        $"its join with {Describe.Name(Reflect.Get(j, "RightSource"))} has the type {Reflect.Get(j, "JoinType")}, which a spec does not take");
                 joins.Add(new JsonObject
                 {
                     ["type"] = Describe.JoinWords(j),
@@ -373,21 +489,38 @@ static partial class Export
             }
             Texts("filters", "Filters", "Condition");
             Sorts("sorts", "Sorts");
-            Named("groupBy", "GroupByAttributes", a => new JsonObject { ["attribute"] = Describe.Expr(a, "Attribute"), ["as"] = Describe.Name(a) });
+            Named(
+                "groupBy",
+                "GroupByAttributes",
+                a => new JsonObject { ["attribute"] = Describe.Expr(a, "Attribute"), ["as"] = Describe.Name(a) });
             Named("aggregates", "AggregateAttributes", a =>
             {
                 var function = Reflect.Get(a, "AggregationType")?.ToString() ?? "";
                 if (!new[] { "count", "sum", "avg", "min", "max" }.Contains(function.ToLowerInvariant()))
-                    unsupported($"its output {Describe.Name(a)} uses the function '{function}', which a spec does not take (Count, Sum, Avg, Min, Max)");
-                return new JsonObject { ["name"] = Describe.Name(a), ["function"] = function, ["attribute"] = Describe.Expr(a, "Attribute") };
+                    unsupported(
+                        $"its output {Describe.Name(a)} uses the function '{function}', which a spec does not take (Count, Sum, Avg, Min, Max)");
+                return new JsonObject
+                {
+                    ["name"] = Describe.Name(a),
+                    ["function"] = function,
+                    ["attribute"] = Describe.Expr(a, "Attribute")
+                };
             });
-            Named("calculated", "CalculatedAttributes", a => new JsonObject { ["name"] = Describe.Name(a), ["expression"] = Describe.Expr(a, "Value") });
+            Named(
+                "calculated",
+                "CalculatedAttributes",
+                a => new JsonObject { ["name"] = Describe.Name(a), ["expression"] = Describe.Expr(a, "Value") });
             Texts("groupFilters", "FiltersInGroupBy", "Condition");
             Sorts("groupSorts", "SortsInGroupBy");
-            Named("groupCalculated", "CalculatedAttributesInGroupBy", a => new JsonObject { ["name"] = Describe.Name(a), ["expression"] = Describe.Expr(a, "Value") });
+            Named(
+                "groupCalculated",
+                "CalculatedAttributesInGroupBy",
+                a => new JsonObject { ["name"] = Describe.Name(a), ["expression"] = Describe.Expr(a, "Value") });
             if (Describe.Expr(node, "MaxRecords") is { Length: > 0 } max) o["maxRecords"] = max;
-            if (GenericProps(node).FirstOrDefault(p => p.Key == "StartIndex").Value is { Length: > 0 } start && start != "0") o["startIndex"] = start;
-            if (Reflect.Get(node, "Fetch")?.ToString() is { } fetch) o["fetch"] = fetch == "OnDemand" ? "onDemand" : "atStart";
+            if (GenericProps(node).FirstOrDefault(p => p.Key == "StartIndex").Value is { Length: > 0 } start
+                && start != "0") o["startIndex"] = start;
+            if (Reflect.Get(node, "Fetch")?.ToString() is { } fetch)
+                o["fetch"] = fetch == "OnDemand" ? "onDemand" : "atStart";
             if (Describe.Handler(node, "OnAfterFetch") is { } after) o["onAfterFetch"] = Describe.Name(after);
             if (Reflect.Get(node, "CacheInMinutes") is int cache && cache > 0) o["cacheInMinutes"] = cache;
             if (Reflect.Get(node, "Timeout") is int timeout && timeout > 0) o["timeout"] = timeout;
