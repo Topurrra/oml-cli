@@ -189,7 +189,8 @@ internal static partial class PdfLayout
 
     /// A borderless table found from rivers. Falls back (returns false) when the block has no consistent rivers
     /// or the cells do not look like data.
-    private static bool TryRiverTable(List<VisualLine> lines, ref int idx, double bodySize, out Block tableBlock, out bool reject)
+    private static bool TryRiverTable(
+        List<VisualLine> lines, ref int idx, double bodySize, out Block tableBlock, out bool reject)
     {
         tableBlock = default!;
         reject = false;
@@ -248,7 +249,8 @@ internal static partial class PdfLayout
                 headProse = k * 2 < rest.Count;
             }
         }
-        if (headProse || (!Conforms(head) && headWords >= 8 && headWords >= head.Segments.Count * 3.5) || IsCaptionStart(head.PlainText))
+        if (headProse || (!Conforms(head) && headWords >= 8 && headWords >= head.Segments.Count * 3.5)
+            || IsCaptionStart(head.PlainText))
         {
             reject = true;
             return false;
@@ -313,7 +315,9 @@ internal static partial class PdfLayout
         {
             if (e.Count == 0) continue;
             cellCount += e.Count;
-            aligned += Math.Max(ModeCount(e.Select(v => v.X0)), Math.Max(ModeCount(e.Select(v => v.X1)), ModeCount(e.Select(v => (v.X0 + v.X1) * 0.5))));
+            aligned += Math.Max(
+                ModeCount(e.Select(v => v.X0)),
+                Math.Max(ModeCount(e.Select(v => v.X1)), ModeCount(e.Select(v => (v.X0 + v.X1) * 0.5))));
         }
         if (aligned < cellCount * 0.7) return false;
 
@@ -340,7 +344,8 @@ internal static partial class PdfLayout
     /// column whose cells go on in lower case. With `lines` (the river tables, and only when ConvertOptions.TableModel
     /// is on) the decision per line comes from the row model instead, which also reads the line pitch and type size;
     /// `from` is the index of the first line of the table in `lines`.
-    private static List<string[]> JoinWrappedRows(int nRows, int nCols, string[,] grid, List<VisualLine>? lines = null, int from = 0)
+    private static List<string[]> JoinWrappedRows(
+        int nRows, int nCols, string[,] grid, List<VisualLine>? lines = null, int from = 0)
     {
         string[][]? raw = null;
         double[]? ys = null, fss = null;

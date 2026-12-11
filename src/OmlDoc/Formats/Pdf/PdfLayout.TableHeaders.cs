@@ -49,10 +49,12 @@ internal static partial class PdfLayout
         if (!TableAnalysis || idx + 1 >= lines.Count) return false;
         var h = lines[idx];
         var next = lines[idx + 1];
-        if (h.Table is not null || h.Furniture || next.Table is not null || next.Segments.Count < 2 || next.Column != h.Column) return false;
+        if (h.Table is not null || h.Furniture || next.Table is not null || next.Segments.Count < 2
+            || next.Column != h.Column) return false;
         double fs = Math.Max(Math.Max(h.BaseFontSize, next.BaseFontSize), 1.0);
         double gap = h.BaseY - next.BaseY;
-        if (gap <= 0 || gap > fs * 2.2 || h.BaseFontSize > next.BaseFontSize * 1.35 || h.BaseFontSize < next.BaseFontSize * 0.7) return false;
+        if (gap <= 0 || gap > fs * 2.2 || h.BaseFontSize > next.BaseFontSize * 1.35
+            || h.BaseFontSize < next.BaseFontSize * 0.7) return false;
         int words = CountWords(h.PlainText);
         if (words < 3 || words > 30 || IsCaptionStart(h.PlainText)) return false;
 
@@ -68,7 +70,8 @@ internal static partial class PdfLayout
         if (header is null) return false;
 
         var row = new List<CellSlot>(header.Count);
-        foreach (string t in header) row.Add(new CellSlot.Origin(t.Length > 0 ? Cell.FromInlines([Inline.Plain(t)]) : new Cell([])));
+        foreach (string t in header)
+            row.Add(new CellSlot.Origin(t.Length > 0 ? Cell.FromInlines([Inline.Plain(t)]) : new Cell([])));
         if (tb.Table.Grid.Count == 0 || tb.Table.Grid[0].Count != row.Count) return false;
         tb.Table.Grid.Insert(0, row);
         tableBlock = tb;
@@ -83,7 +86,8 @@ internal static partial class PdfLayout
         foreach (char ch in s)
         {
             if (char.IsAsciiDigit(ch)) digit = true;
-            else if (ch is not ('.' or ',' or '%' or '$' or '-' or '(' or ')' or '+' or '/' or ' ' or '−' or '–')) return false;
+            else if (ch is not ('.' or ',' or '%' or '$' or '-' or '(' or ')' or '+' or '/' or ' ' or '−' or '–'))
+                return false;
         }
         return digit;
     }
@@ -113,7 +117,8 @@ internal static partial class PdfLayout
     }
 
     /// Joins the rows flagged `tight` to the row above when their cells all continue a filled, non-numeric cell
-    /// there: the second line of a wrapped name, not a row of its own. The joined row is left empty (and dropped later).
+    /// there: the second line of a wrapped name, not a row of its own. The joined row is left empty (and dropped
+    /// later).
     private static void JoinTightRows(string[,] texts, List<bool> tight)
     {
         int n = texts.GetLength(0), nCols = texts.GetLength(1);
@@ -182,7 +187,8 @@ internal static partial class PdfLayout
             var r = runs[i];
             if (consumed[i] || insideSet.Contains(i) || r.Dir != 0 || IsBlank(r.Text)) continue;
             double cx = (r.X + r.EndX) * 0.5, cy = r.Y + r.FontSize * 0.3;
-            if (cx < reg.X0 - 1 || cx > reg.X1 + 1 || cy <= reg.Y1 || r.Y - reg.Y1 > bodyFs * 2.0 || inOtherRegion(r)) continue;
+            if (cx < reg.X0 - 1 || cx > reg.X1 + 1 || cy <= reg.Y1 || r.Y - reg.Y1 > bodyFs * 2.0
+                || inOtherRegion(r)) continue;
             if (r.Y < nearest) nearest = r.Y;
         }
         if (nearest == double.MaxValue) return null;
@@ -192,7 +198,8 @@ internal static partial class PdfLayout
             var r = runs[i];
             if (consumed[i] || insideSet.Contains(i) || r.Dir != 0) continue;
             double cx = (r.X + r.EndX) * 0.5;
-            if (cx < reg.X0 - 1 || cx > reg.X1 + 1 || Math.Abs(r.Y - nearest) > Math.Max(r.FontSize, bodyFs) * 0.45) continue;
+            if (cx < reg.X0 - 1 || cx > reg.X1 + 1
+                || Math.Abs(r.Y - nearest) > Math.Max(r.FontSize, bodyFs) * 0.45) continue;
             if (r.FontSize > bodyFs * 1.35 || r.FontSize < bodyFs * 0.7) return null;
             cand.Add(i);
         }
@@ -204,7 +211,8 @@ internal static partial class PdfLayout
         var all = inside.Select(i => runs[i]).ToList();
         all.AddRange(cand.Select(i => runs[i]));
         var lifted2 = BuildRuledTable(all, reg.X0, reg.Y0, reg.X1, Math.Max(top, reg.Y1 + 1), hRules, vRules);
-        if (lifted2 is null || lifted2.Grid.Count != plain.Grid.Count + 1 || lifted2.Grid[0].Count != plain.Grid[0].Count) return null;
+        if (lifted2 is null || lifted2.Grid.Count != plain.Grid.Count + 1
+            || lifted2.Grid[0].Count != plain.Grid[0].Count) return null;
         int filled = 0;
         foreach (var s in lifted2.Grid[0])
         {

@@ -120,7 +120,9 @@ public static class JsonRenderer
         for (int i = 0; i < doc.Blocks.Count && i < dto.Blocks.Count; i++)
         {
             var src = SourceDto(doc.Blocks[i].Source);
-            JsonSpanDto? span = byBlock.TryGetValue(doc.Blocks[i], out var piece) ? SpanDto(piece.Start, piece.End, offsets) : null;
+            JsonSpanDto? span = byBlock.TryGetValue(doc.Blocks[i], out var piece)
+                ? SpanDto(piece.Start, piece.End, offsets)
+                : null;
             if (src is not null || span is not null) dto.Blocks[i] = dto.Blocks[i] with { Source = src, Span = span };
         }
         return JsonSerializer.Serialize(dto, OmlDocJsonContext.Default.JsonDocumentDto) + "\n";
@@ -130,7 +132,9 @@ public static class JsonRenderer
         new(start, end, offsets.Byte(start), offsets.Byte(end));
 
     internal static JsonSourceDto? SourceDto(Provenance? p) =>
-        p is null ? null : new JsonSourceDto(p.Part, p.Page > 0 ? p.Page : null, p.Bbox, p.Range, p.Index >= 0 ? p.Index : null);
+        p is null
+            ? null
+            : new JsonSourceDto(p.Part, p.Page > 0 ? p.Page : null, p.Bbox, p.Range, p.Index >= 0 ? p.Index : null);
 
     private static JsonDocumentDto ToDto(Document doc)
     {
@@ -142,7 +146,9 @@ public static class JsonRenderer
         List<JsonBlockDto>? hf = doc.HeadersAndFooters.Count > 0 ? MapBlocks(doc.HeadersAndFooters) : null;
         List<string>? notices = doc.Notices.Count > 0 ? [.. doc.Notices] : null;
         List<JsonNoteDto>? notes = doc.Notes.Count > 0
-            ? doc.Notes.Select(n => new JsonNoteDto(n.Id, n.Kind.ToString().ToLowerInvariant(), MapBlocks(n.Blocks))).ToList()
+            ? doc.Notes
+                .Select(n => new JsonNoteDto(n.Id, n.Kind.ToString().ToLowerInvariant(), MapBlocks(n.Blocks)))
+                .ToList()
             : null;
         List<JsonAssetDto>? assets = doc.Assets.Count > 0
             ? doc.Assets.Select(a => new JsonAssetDto(a.Id.Value, a.MediaType, a.OriginPart, a.Bytes.Length)).ToList()
@@ -167,7 +173,8 @@ public static class JsonRenderer
             switch (b)
             {
                 case Block.Heading h:
-                    output.Add(new JsonBlockDto("heading", Level: h.Level, Anchor: h.Anchor, Inlines: MapInlines(h.Content)));
+                    output.Add(new JsonBlockDto(
+                        "heading", Level: h.Level, Anchor: h.Anchor, Inlines: MapInlines(h.Content)));
                     break;
                 case Block.Paragraph p:
                     output.Add(new JsonBlockDto("paragraph", Inlines: MapInlines(p.Inlines)));
@@ -176,7 +183,9 @@ public static class JsonRenderer
                     output.Add(new JsonBlockDto("list", List: new JsonListDto(
                         lb.List.Marker.ToString(),
                         lb.List.Start,
-                        lb.List.Items.Select(it => new JsonListItemDto(it.MarkerLabel, MapBlocks(it.Blocks))).ToList())));
+                        lb.List.Items
+                            .Select(it => new JsonListItemDto(it.MarkerLabel, MapBlocks(it.Blocks)))
+                            .ToList())));
                     break;
                 case Block.TableBlock tb:
                 {
@@ -240,7 +249,8 @@ public static class JsonRenderer
                         LinkTarget.Anchor => "anchor",
                         _ => "unknown",
                     };
-                    output.Add(new JsonInlineDto("link", TargetKind: tKind, Target: l.Target.Value, Content: MapInlines(l.Content)));
+                    output.Add(new JsonInlineDto(
+                        "link", TargetKind: tKind, Target: l.Target.Value, Content: MapInlines(l.Content)));
                     break;
                 }
                 case Inline.Image img:

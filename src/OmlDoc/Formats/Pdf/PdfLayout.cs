@@ -229,16 +229,19 @@ internal static partial class PdfLayout
                 // 2. Check heading: larger than body text, or a standalone bold or numbered title line
                 byte? headingLevel = null;
                 // A title wrapped onto a further line in the same font continues the heading just emitted.
-                bool continues = lastHeading >= 0 && lastHeading == blocks.Count - 1 && paraInlines.Count == 0 && listRun.Count == 0 &&
+                bool continues = lastHeading >= 0 && lastHeading == blocks.Count - 1 && paraInlines.Count == 0 &&
+                    listRun.Count == 0 &&
                     blocks[lastHeading] is Block.Heading &&
                     lastHeadingY - line.BaseY > 0 && lastHeadingY - line.BaseY <= line.BaseFontSize * 1.7 &&
                     Math.Abs(lastHeadingFont - line.BaseFontSize) <= 0.6 && line.AllBold == lastHeadingBold &&
-                    (line.AllBold || line.BaseFontSize >= bodySize * 1.07) && line.Segments.Count <= 2 && CountWords(trimmed) <= 14 && !IsCaption(trimmed);
+                    (line.AllBold || line.BaseFontSize >= bodySize * 1.07) && line.Segments.Count <= 2 &&
+                    CountWords(trimmed) <= 14 && !IsCaption(trimmed);
                 if (continues)
                     headingLevel = ((Block.Heading)blocks[lastHeading]).Level;
                 else if (!IsTocEntry(line) && !IsCaption(trimmed))
                 {
-                    if (ClassifyHeading(line.BaseFontSize, bodySize, line.AllBold, trimmed) is not null && IsTitleLike(trimmed, 20) &&
+                    if (ClassifyHeading(line.BaseFontSize, bodySize, line.AllBold, trimmed) is not null &&
+                        IsTitleLike(trimmed, 20) &&
                         BlockWords(lines, idx - 1) <= 22 && !char.IsLower(trimmed[0]))
                         headingLevel = levels.ForSize(line.BaseFontSize);
                     else if (line.BaseFontSize >= bodySize * 0.95 && IsTitleLike(trimmed, 14) &&
@@ -286,7 +289,9 @@ internal static partial class PdfLayout
                 }
 
                 // 3. Check bullet or ordered list item
-                if (TryMatchListMarker(trimmed, listStack, out var markerKind, out ulong itemNumber, out var bulletGlyph, out var markerLabel, out int markerLen))
+                if (TryMatchListMarker(
+                        trimmed, listStack, out var markerKind, out ulong itemNumber, out var bulletGlyph,
+                        out var markerLabel, out int markerLen))
                 {
                     FlushParagraph();
                     var itemInlines = StripLeadingChars(MergeAdjacentSameStyle(line.Inlines), markerLen);

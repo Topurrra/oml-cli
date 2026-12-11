@@ -253,7 +253,11 @@ internal sealed class Lexer(byte[] bytes)
                     if (capFontDepth == depth) { fonttbl.Add(bytes[capFontStart..before]); capFontDepth = -1; }
                     if (capStyleDepth == depth) { stylesheet.Add(bytes[capStyleStart..before]); capStyleDepth = -1; }
                     if (capListDepth == depth) { listtable.Add(bytes[capListStart..before]); capListDepth = -1; }
-                    if (capOverDepth == depth) { listoverridetable.Add(bytes[capOverStart..before]); capOverDepth = -1; }
+                    if (capOverDepth == depth)
+                    {
+                        listoverridetable.Add(bytes[capOverStart..before]);
+                        capOverDepth = -1;
+                    }
                     depth = Math.Max(depth - 1, 0);
                     expFont = -1;
                     expStyle = -1;
@@ -366,7 +370,8 @@ internal sealed class Lexer(byte[] bytes)
         return output;
     }
 
-    private static bool IsAsciiAlphabetic(byte b) => b is (>= (byte)'a' and <= (byte)'z') or (>= (byte)'A' and <= (byte)'Z');
+    private static bool IsAsciiAlphabetic(byte b) =>
+        b is (>= (byte)'a' and <= (byte)'z') or (>= (byte)'A' and <= (byte)'Z');
 
     private static bool IsAsciiDigit(byte b) => b is >= (byte)'0' and <= (byte)'9';
 

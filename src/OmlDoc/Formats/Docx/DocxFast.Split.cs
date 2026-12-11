@@ -48,8 +48,10 @@ internal static partial class DocxFast
             headerSlice.IndexOf("xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'"u8) >= 0;
         bool hasRNsorNoR =
             headerSlice.IndexOf("xmlns:r="u8) < 0 ||
-            headerSlice.IndexOf("xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""u8) >= 0 ||
-            headerSlice.IndexOf("xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'"u8) >= 0;
+            headerSlice.IndexOf(
+                "xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\""u8) >= 0 ||
+            headerSlice.IndexOf(
+                "xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'"u8) >= 0;
         allowDirectUtf8 = hasWNs && hasRNsorNoR;
 
         var splitPoints = new List<int>(256);

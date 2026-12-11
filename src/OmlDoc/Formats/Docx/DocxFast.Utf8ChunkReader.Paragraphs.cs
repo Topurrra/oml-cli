@@ -69,7 +69,8 @@ internal static partial class DocxFast
                 {
                     seenOutline = true;
                     if (!ReadAttrAndEnd(attrsStart, "w"u8, "val"u8, false, out var val, out bool sc)) return false;
-                    if (TryDecodeAttrString(val, out var raw) && byte.TryParse(raw, CultureInfo.InvariantCulture, out var outline))
+                    if (TryDecodeAttrString(val, out var raw)
+                        && byte.TryParse(raw, CultureInfo.InvariantCulture, out var outline))
                     {
                         hasDirectOutline = true;
                         directOutlineVal = outline < 9 ? (byte)(outline + 1) : null;
@@ -215,7 +216,8 @@ internal static partial class DocxFast
                 if (tag.SequenceEqual("w:sdtContent"u8))
                 {
                     if (!ReadEndOfTagAttrs(attrsStart, out bool sc)) return false;
-                    if (!sc && !TryReadInlineContainer("w:sdtContent"u8, baseStyle, output, ref elemCount)) return false;
+                    if (!sc && !TryReadInlineContainer("w:sdtContent"u8, baseStyle, output, ref elemCount))
+                        return false;
                 }
                 else
                 {

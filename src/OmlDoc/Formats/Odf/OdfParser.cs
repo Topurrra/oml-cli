@@ -37,7 +37,8 @@ internal static class OdfParser
         if (pkg.OptionalPart("content.xml") is not { } contentBytes) return false;
         ReadOnlySpan<byte> span = contentBytes;
         if (opts.IncludeComments && span.IndexOf("office:annotation"u8) >= 0) return false;
-        if (opts.EmitSpanMarkers && (span.IndexOf("number-columns-spanned"u8) >= 0 || span.IndexOf("number-rows-spanned"u8) >= 0))
+        if (opts.EmitSpanMarkers
+            && (span.IndexOf("number-columns-spanned"u8) >= 0 || span.IndexOf("number-rows-spanned"u8) >= 0))
             return false;
         if (opts.EmitHiddenNotice && (span.IndexOf("visibility"u8) >= 0 || span.IndexOf("table:display"u8) >= 0))
             return false;
@@ -133,7 +134,8 @@ internal static class OdfParser
             int slideFirst = blocks.Count;
             if (isHidden)
             {
-                blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
+                blocks.Add(new Block.Paragraph(
+                    [new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
             }
             var title = new List<Block>();
             var body = new List<Block>();

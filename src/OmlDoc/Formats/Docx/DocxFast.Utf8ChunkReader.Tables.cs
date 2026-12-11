@@ -373,7 +373,10 @@ internal static partial class DocxFast
                     break;
                 }
                 int nStart = p;
-                while (p < _span.Length && _span[p] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'=' or (byte)'>' or (byte)'/')) p++;
+                while (p < _span.Length
+                    && _span[p] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'='
+                        or (byte)'>' or (byte)'/'))
+                    p++;
                 var attrName = _span[nStart..p];
                 while (p < _span.Length && _span[p] <= (byte)' ') p++;
                 ReadOnlySpan<byte> attrVal = default;
@@ -393,7 +396,10 @@ internal static partial class DocxFast
                     else
                     {
                         int vStart = p;
-                        while (p < _span.Length && _span[p] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'>' or (byte)'/')) p++;
+                        while (p < _span.Length
+                            && _span[p] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'
+                                or (byte)'>' or (byte)'/'))
+                            p++;
                         attrVal = _span[vStart..p];
                     }
                 }

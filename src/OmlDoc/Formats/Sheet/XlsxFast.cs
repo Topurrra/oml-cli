@@ -15,7 +15,8 @@ internal static partial class XlsxFast
     private const int RenderChunkRows = 2048;
 
     private static readonly SearchValues<byte> EscOrAngle = SearchValues.Create((byte)'<', (byte)'&');
-    private static readonly SearchValues<byte> wsBytesSet = SearchValues.Create((byte)' ', (byte)'\t', (byte)'\r', (byte)'\n');
+    private static readonly SearchValues<byte> wsBytesSet =
+        SearchValues.Create((byte)' ', (byte)'\t', (byte)'\r', (byte)'\n');
 
     internal readonly record struct CellEntry(uint Col, string Text);
 
@@ -152,7 +153,11 @@ internal static partial class XlsxFast
                 {
                     if (!inRPh && depth == siDepth + 1 && AsciiEquals(local, "t")) { inT = true; tDepth = depth; }
                     else if (!inRPh && depth == siDepth + 1 && AsciiEquals(local, "r")) { inR = true; rDepth = depth; }
-                    else if (inR && !inRPh && depth == rDepth + 1 && AsciiEquals(local, "t")) { inT = true; tDepth = depth; }
+                    else if (inR && !inRPh && depth == rDepth + 1 && AsciiEquals(local, "t"))
+                    {
+                        inT = true;
+                        tDepth = depth;
+                    }
                     else if (AsciiEquals(local, "rPh")) { inRPh = true; rPhDepth = depth; }
                 }
             }
@@ -274,7 +279,8 @@ internal static partial class XlsxFast
                     int abs = searchPos + relClose;
                     ReadOnlySpan<byte> afterSlash = span[(abs + 2)..];
                     int closeNameEnd = 0;
-                    while (closeNameEnd < afterSlash.Length && !IsXmlWs(afterSlash[closeNameEnd]) && afterSlash[closeNameEnd] != (byte)'>')
+                    while (closeNameEnd < afterSlash.Length && !IsXmlWs(afterSlash[closeNameEnd])
+                        && afterSlash[closeNameEnd] != (byte)'>')
                         closeNameEnd++;
                     ReadOnlySpan<byte> candLocal = LocalByteName(afterSlash[..closeNameEnd]);
                     if (AsciiEquals(candLocal, "sheetData"))
@@ -342,7 +348,8 @@ internal static partial class XlsxFast
 
         if (!useParallel)
         {
-            var r = ParseSheetDataChunk(bytes, sheetDataStart, sheetDataEnd, shared, styles, date1904, startNextRow: 0, startNodes: outerNodes);
+            var r = ParseSheetDataChunk(
+                bytes, sheetDataStart, sheetDataEnd, shared, styles, date1904, startNextRow: 0, startNodes: outerNodes);
             if (!r.Ok) return false;
             FinalizeSheetRows(result, [r]);
             return true;
@@ -365,13 +372,15 @@ internal static partial class XlsxFast
             if (!chunkResults[idx].Ok) return false;
             totalNodes += chunkResults[idx].Nodes;
             if (totalNodes > Limits.MaxStreamNodes)
-                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
+                throw ConvertException.ResourceLimit(
+                    "max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
             if (idx > 0 && chunkResults[idx].SawOmittedRowAttr) needSeqFallback = true;
         }
 
         if (needSeqFallback)
         {
-            var seq = ParseSheetDataChunk(bytes, sheetDataStart, sheetDataEnd, shared, styles, date1904, startNextRow: 0, startNodes: outerNodes);
+            var seq = ParseSheetDataChunk(
+                bytes, sheetDataStart, sheetDataEnd, shared, styles, date1904, startNextRow: 0, startNodes: outerNodes);
             if (!seq.Ok) return false;
             FinalizeSheetRows(result, [seq]);
             return true;

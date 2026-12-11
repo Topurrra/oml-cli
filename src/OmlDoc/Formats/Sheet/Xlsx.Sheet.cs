@@ -84,7 +84,8 @@ internal static partial class Xlsx
             from = hit + 10;
             int lt = hit - 1;
             while (lt >= 0 && span[lt] != '<' && span[lt] != '>' && span[lt] != ' ') lt--;
-            if (lt < 0 || span[lt] != '<' || from >= span.Length || span[from] is not ((byte)'>' or (byte)' ' or (byte)'/')) continue;
+            if (lt < 0 || span[lt] != '<' || from >= span.Length
+                || span[from] is not ((byte)'>' or (byte)' ' or (byte)'/')) continue;
             open = lt;
             nameAt = hit;
         }
@@ -103,7 +104,8 @@ internal static partial class Xlsx
         rootEnd += root;
         if (span[rootEnd - 1] == '/') return [];
         int nameEnd = root + 1;
-        while (nameEnd < rootEnd && span[nameEnd] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')) nameEnd++;
+        while (nameEnd < rootEnd && span[nameEnd] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+            nameEnd++;
         var rootName = span[(root + 1)..nameEnd];
         string prefix = Encoding.UTF8.GetString(span[(open + 1)..nameAt]);
         var closeTag = Encoding.UTF8.GetBytes($"</{prefix}hyperlinks>");
@@ -132,12 +134,14 @@ internal static partial class Xlsx
                 if (h.AttrQualified(Ns.R, "id") is { } rid && rels?.Get(rid) is { } rel)
                 {
                     target = Fields.ClassifyRelTarget(rel.Mode == TargetMode.External, rel.Target);
-                    if (h.AttrUnqualified("location") is { Length: > 0 } frag && target is LinkTarget.External ext && !ext.Url.Contains('#'))
+                    if (h.AttrUnqualified("location") is { Length: > 0 } frag && target is LinkTarget.External ext
+                        && !ext.Url.Contains('#'))
                         target = new LinkTarget.External($"{ext.Url}#{frag}");
                 }
                 else if (h.AttrUnqualified("location") is { Length: > 0 } location)
                 {
-                    // "Sheet2!A1" or "'My Sheet'!A1": the target is the sheet (its heading); a defined name has no target here.
+                    // "Sheet2!A1" or "'My Sheet'!A1": the target is the sheet (its heading); a defined name has no
+                    // target here.
                     int bang = location.LastIndexOf('!');
                     if (bang > 0)
                     {
@@ -195,7 +199,8 @@ internal static partial class Xlsx
             {
                 string cellRef = cm.AttrUnqualified("ref") ?? "";
                 if (ParseRef(cellRef) is not { } rc) continue;
-                int authorIdx = int.TryParse(cm.AttrUnqualified("authorId"), NumberStyles.None, CultureInfo.InvariantCulture, out int ai)
+                int authorIdx = int.TryParse(
+                    cm.AttrUnqualified("authorId"), NumberStyles.None, CultureInfo.InvariantCulture, out int ai)
                     ? ai : -1;
                 string author = authorIdx >= 0 && authorIdx < authors.Count ? authors[authorIdx] : "";
                 string text = cm.Find(Ns.Sml, "text") is { } textEl ? Text.CleanText(RichText(textEl)).Trim() : "";

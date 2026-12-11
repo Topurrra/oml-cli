@@ -200,11 +200,17 @@ internal static class RtfTables
                             break;
                         case "b":
                             if (currentId is not null)
-                                currentDef = currentDef with { Delta = currentDef.Delta with { Bold = !tok.HasParam || tok.Param != 0 } };
+                                currentDef = currentDef with
+                                {
+                                    Delta = currentDef.Delta with { Bold = !tok.HasParam || tok.Param != 0 }
+                                };
                             break;
                         case "i":
                             if (currentId is not null)
-                                currentDef = currentDef with { Delta = currentDef.Delta with { Italic = !tok.HasParam || tok.Param != 0 } };
+                                currentDef = currentDef with
+                                {
+                                    Delta = currentDef.Delta with { Italic = !tok.HasParam || tok.Param != 0 }
+                                };
                             break;
                     }
                     break;
@@ -326,7 +332,8 @@ internal static class RtfTables
         }
     }
 
-    private static void ParseOverrides(byte[] group, Dictionary<int, ListDef> byListId, Dictionary<int, ListDef> lists, Encoding enc)
+    private static void ParseOverrides(
+        byte[] group, Dictionary<int, ListDef> byListId, Dictionary<int, ListDef> lists, Encoding enc)
     {
         var lexer = new Lexer(group);
         int depth = 0;
@@ -357,7 +364,10 @@ internal static class RtfTables
                     if (markers[level].Present) def.Levels[level].Marker = markers[level].Marker;
                     if (starts[level] is { } s) def.Levels[level].Start = s;
                     if (texts[level] is { } t && def.Levels[level].Marker is { } m && m.Ordered())
-                        def.Levels[level].Pattern = new NumberPattern { Text = BuildPattern(t.Text, t.Numbers, enc), Legal = t.Legal };
+                        def.Levels[level].Pattern = new NumberPattern
+                        {
+                            Text = BuildPattern(t.Text, t.Numbers, enc), Legal = t.Legal
+                        };
                 }
                 lists[lsValue] = def;
             }

@@ -60,7 +60,8 @@ internal sealed class PdfFont
 
         // FontDescriptor (direct or via CID DescendantFonts[0])
         PdfObj? descendant = null;
-        if (isCid && doc.Resolve(dict.DictGet("DescendantFonts")) is { Kind: PdfKind.Array } descArr && descArr.ArrayVal.Count > 0)
+        if (isCid && doc.Resolve(dict.DictGet("DescendantFonts")) is { Kind: PdfKind.Array } descArr
+            && descArr.ArrayVal.Count > 0)
             descendant = doc.Resolve(descArr.ArrayVal[0]);
 
         var fd = doc.Resolve(dict.DictGet("FontDescriptor")) ?? doc.Resolve(descendant?.DictGet("FontDescriptor"));
@@ -138,7 +139,9 @@ internal sealed class PdfFont
             else if (encObj.Kind == PdfKind.Dict)
             {
                 string? baseName = doc.Resolve(encObj.DictGet("BaseEncoding"))?.AsName();
-                table = baseName is not null ? (string[])BaseTableFor(baseName).Clone() : (string[])PdfEncodings.WinAnsi.Clone();
+                table = baseName is not null
+                    ? (string[])BaseTableFor(baseName).Clone()
+                    : (string[])PdfEncodings.WinAnsi.Clone();
                 hasExplicitEnc = true;
                 if (doc.Resolve(encObj.DictGet("Differences")) is { Kind: PdfKind.Array } diffs)
                 {
@@ -178,7 +181,8 @@ internal sealed class PdfFont
                 }
             }
         }
-        else if (widthsEm is not null && 32 >= firstChar && 32 < firstChar + widthsEm.Length && widthsEm[32 - firstChar] > 0.05)
+        else if (widthsEm is not null && 32 >= firstChar && 32 < firstChar + widthsEm.Length
+            && widthsEm[32 - firstChar] > 0.05)
         {
             spaceEm = widthsEm[32 - firstChar];
         }

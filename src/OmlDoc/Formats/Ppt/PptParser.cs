@@ -37,7 +37,8 @@ internal static partial class PptParser
             }
             catch (Exception e)
             {
-                throw ConvertException.Malformed($"not an OLE2 compound file: {Binary.CfbFatError(bytes) ?? e.Message}");
+                throw ConvertException.Malformed(
+                    $"not an OLE2 compound file: {Binary.CfbFatError(bytes) ?? e.Message}");
             }
 
             byte[] data = Binary.ReadOleStream(ole, "PowerPoint Document");

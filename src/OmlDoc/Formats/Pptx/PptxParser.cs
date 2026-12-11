@@ -228,7 +228,8 @@ internal static partial class PptxParser
                 if (targeted.Contains(slidePath) && slideAnchors.TryGetValue(slidePath, out var anchor))
                     blocks.Add(new Block.Paragraph([new Inline.Anchor(anchor)]));
                 if (isHidden)
-                    blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
+                    blocks.Add(new Block.Paragraph(
+                        [new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
                 int slideBlocksStart = blocks.Count;
                 List<int>? shapeStarts = opts.Provenance ? new List<int>() : null;
                 ParseShapes(spTree, ctx, blocks, shapeStarts);
@@ -370,7 +371,9 @@ internal static partial class PptxParser
             if (cleaned.Length == 0) continue;
             string? authorId = cm.AttrUnqualified("authorId");
             string author = authorId is not null && authors.TryGetValue(authorId, out var a) ? a : "";
-            string label = author.Length > 0 ? $"Slide {slideNumber} ({author}): {cleaned}" : $"Slide {slideNumber}: {cleaned}";
+            string label = author.Length > 0
+                ? $"Slide {slideNumber} ({author}): {cleaned}"
+                : $"Slide {slideNumber}: {cleaned}";
             string noteId = $"comment:pptx:{slideNumber}:{idx++}";
             docNotes.Add(new Note
             {

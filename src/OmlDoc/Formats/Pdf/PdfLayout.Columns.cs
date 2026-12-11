@@ -184,7 +184,8 @@ internal static partial class PdfLayout
         return ordered;
     }
 
-    private static bool IsColumnGutter(List<VisualLine> lines, List<Piece> pieces, Gutter g, double leftBound, double rightBound)
+    private static bool IsColumnGutter(
+        List<VisualLine> lines, List<Piece> pieces, Gutter g, double leftBound, double rightBound)
     {
         // Per line, the text on each side of the gutter (chars, spaces, extent).
         var left = new Dictionary<int, (int Chars, int Spaces, bool LowerStart)>();

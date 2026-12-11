@@ -69,7 +69,9 @@ internal static partial class PdfLayout
     /// "Figure 3", "Fig. 2", "Table 4:", "Source:", "Note:" and similar lines that label something else.
     private static bool IsCaption(string t)
     {
-        ReadOnlySpan<string> numbered = ["Figure", "Fig.", "Fig", "Table", "Chart", "Graph", "Exhibit", "Box", "Plate", "Map", "Photo", "Diagram", "Scheme", "Algorithm", "Listing"];
+        ReadOnlySpan<string> numbered = [
+            "Figure", "Fig.", "Fig", "Table", "Chart", "Graph", "Exhibit", "Box", "Plate", "Map", "Photo", "Diagram",
+            "Scheme", "Algorithm", "Listing"];
         foreach (var w in numbered)
         {
             if (!t.StartsWith(w, StringComparison.OrdinalIgnoreCase) || t.Length <= w.Length) continue;
@@ -100,7 +102,8 @@ internal static partial class PdfLayout
     /// "6.2", "6.2.", "B.3", "IV.", "Chapter 4", "Section 2", "Appendix A", "Part II" at the start of the line.
     private static bool HasSectionNumber(string t)
     {
-        ReadOnlySpan<string> words = ["Chapter ", "Section ", "Appendix ", "Part ", "CHAPTER ", "SECTION ", "APPENDIX ", "PART "];
+        ReadOnlySpan<string> words = [
+            "Chapter ", "Section ", "Appendix ", "Part ", "CHAPTER ", "SECTION ", "APPENDIX ", "PART "];
         foreach (var w in words)
         {
             if (t.StartsWith(w, StringComparison.Ordinal) && t.Length > w.Length && char.IsLetterOrDigit(t[w.Length]))
@@ -175,7 +178,8 @@ internal static partial class PdfLayout
                 if (j < 0 || j >= lines.Count) break;
                 var a = lines[k];
                 var b = lines[j];
-                if (b.Table is not null || b.Column != a.Column || Math.Abs(b.BaseFontSize - a.BaseFontSize) > 0.6) break;
+                if (b.Table is not null || b.Column != a.Column
+                    || Math.Abs(b.BaseFontSize - a.BaseFontSize) > 0.6) break;
                 double gap = dir < 0 ? b.BaseY - a.BaseY : a.BaseY - b.BaseY;
                 if (gap <= 0 || gap > a.BaseFontSize * 1.7) break;
                 words += CountWords(b.PlainText);

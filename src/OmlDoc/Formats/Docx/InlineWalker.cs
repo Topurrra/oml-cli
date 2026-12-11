@@ -251,7 +251,8 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
         var descr = elem.FirstDescendant(Ns.Wp, "docPr")?.Attr(Ns.Wp, "descr") is { } d ? Text.CleanText(d) : "";
 
         // Charts and SmartArt render their textual content.
-        if (elem.FirstDescendant(Ns.Chart, "chart") is { } chartRef && chartRef.AttrQualified(Ns.R, "id") is { } chartId)
+        if (elem.FirstDescendant(Ns.Chart, "chart") is { } chartRef
+            && chartRef.AttrQualified(Ns.R, "id") is { } chartId)
         {
             PushBlocks(ChartBlocks(chartId));
             return;
@@ -271,7 +272,8 @@ internal sealed class InlineWalker(Ctx ctx, Style baseStyle)
             var alt = descr.Trim().Length == 0 ? $"Embedded object: {progId}" : descr;
             ImageSource? source = null;
             if (ole.AttrQualified(Ns.R, "id") is { } oleId && ctx.RelPart(oleId) is { } target)
-                source = new ImageSource.Asset(ctx.AddAsset("application/vnd.ms-ole-object", target.Path, target.Bytes));
+                source = new ImageSource.Asset(
+                    ctx.AddAsset("application/vnd.ms-ole-object", target.Path, target.Bytes));
             Push(new Inline.Image(alt, source ?? new ImageSource.Unavailable()));
             return;
         }

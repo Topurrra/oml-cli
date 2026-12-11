@@ -84,7 +84,9 @@ internal static partial class PdfLayout
                 if (stack.Count < 3) continue;
                 double by0 = stack[^1].Y0, by1 = top.Y0;
                 if (regions.Any(g => g.Y0 < by1 && g.Y1 > by0 && g.X0 < top.X1 && g.X1 > top.X0)) continue;
-                regions.Add((Math.Min(top.X0, stack.Min(r => r.X0)), by0, Math.Max(top.X1, stack.Max(r => r.X1)), by1, stack, []));
+                regions.Add((
+                    Math.Min(top.X0, stack.Min(r => r.X0)), by0, Math.Max(top.X1, stack.Max(r => r.X1)), by1,
+                    stack, []));
                 free.RemoveAll(stack.Contains);
                 i--;
             }
@@ -150,7 +152,8 @@ internal static partial class PdfLayout
             if (table is null) continue;
             if (TableAnalysis && !(forced is not null && forced.ContainsKey(ri)) &&
                 LiftHeaderAboveRules(runs, consumed, inside, (reg.X0, reg.Y0, reg.X1, reg.Y1), reg.H, reg.V, table,
-                    r => regions.Any(g => (r.X + r.EndX) * 0.5 >= g.X0 && (r.X + r.EndX) * 0.5 <= g.X1 && r.Y >= g.Y0 && r.Y <= g.Y1),
+                    r => regions.Any(g => (r.X + r.EndX) * 0.5 >= g.X0 && (r.X + r.EndX) * 0.5 <= g.X1
+                        && r.Y >= g.Y0 && r.Y <= g.Y1),
                     out var liftedRuns) is { } withHeader)
             {
                 table = withHeader;
@@ -170,7 +173,8 @@ internal static partial class PdfLayout
         return result;
     }
 
-    /// A table of contents drawn with underlines: long titles in one column, page numbers (arabic or roman) in the other.
+    /// A table of contents drawn with underlines: long titles in one column, page numbers (arabic or roman) in the
+    /// other.
     private static bool IsContentsList(List<List<Cell>> rows)
     {
         if (rows.Count < 4 || rows[0].Count != 2) return false;
@@ -234,10 +238,11 @@ internal static partial class PdfLayout
         return true;
     }
 
-    /// Two rules around a header line of two or more pieces (a gap wider than a word space) and at least three body lines
-    /// that are one piece each, left-aligned under the first header piece: a table whose other columns are empty
+    /// Two rules around a header line of two or more pieces (a gap wider than a word space) and at least three body
+    /// lines that are one piece each, left-aligned under the first header piece: a table whose other columns are empty
     /// (a form to fill in). The column bounds are the gaps of the header.
-    private static bool HeaderOnlyFrameBounds(List<PdfTextRun> runs, PdfRule top, PdfRule bottom, out List<double> bounds)
+    private static bool HeaderOnlyFrameBounds(
+        List<PdfTextRun> runs, PdfRule top, PdfRule bottom, out List<double> bounds)
     {
         bounds = [];
         double x0 = Math.Min(top.X0, bottom.X0), x1 = Math.Max(top.X1, bottom.X1);
@@ -246,7 +251,8 @@ internal static partial class PdfLayout
         {
             if (r.Dir != 0) continue;
             double cy = r.Y + r.FontSize * 0.3, cx = (r.X + r.EndX) * 0.5;
-            if (cy < top.Y0 && cy > bottom.Y0 && cx >= x0 - 1 && cx <= x1 + 1 && r.Text.Trim().Length > 0) inside.Add(r);
+            if (cy < top.Y0 && cy > bottom.Y0 && cx >= x0 - 1 && cx <= x1 + 1 && r.Text.Trim().Length > 0)
+                inside.Add(r);
         }
         if (inside.Count < 4) return false;
         inside.Sort(static (a, b) => b.Y.CompareTo(a.Y));
@@ -284,7 +290,8 @@ internal static partial class PdfLayout
         foreach (var r in line)
         {
             double limit = Math.Max(3.0, r.FontSize * 0.5);
-            if (pieces.Count > 0 && r.X - pieces[^1].X1 <= limit) pieces[^1] = (pieces[^1].X0, Math.Max(pieces[^1].X1, r.EndX));
+            if (pieces.Count > 0 && r.X - pieces[^1].X1 <= limit)
+                pieces[^1] = (pieces[^1].X0, Math.Max(pieces[^1].X1, r.EndX));
             else pieces.Add((r.X, r.EndX));
         }
         return pieces;
@@ -325,11 +332,15 @@ internal static partial class PdfLayout
     private static bool IsCaptionStart(string text)
     {
         var t = text.AsSpan().TrimStart();
-        foreach (var key in (ReadOnlySpan<string>)["Table", "TABLE", "Figure", "FIGURE", "Fig.", "Fig ", "Source:", "Sources:", "Note:", "Notes:"])
+        foreach (var key in (ReadOnlySpan<string>)[
+            "Table", "TABLE", "Figure", "FIGURE", "Fig.", "Fig ", "Source:", "Sources:", "Note:", "Notes:"])
         {
             if (!t.StartsWith(key, StringComparison.Ordinal)) continue;
             var rest = t[key.Length..].TrimStart();
-            if (key.EndsWith(':') || (rest.Length > 0 && (char.IsAsciiDigit(rest[0]) || rest[0] is 'S' or 'A' or 'B' or 'C' or 'I' or 'V' or 'X'))) return true;
+            if (key.EndsWith(':')
+                || (rest.Length > 0
+                    && (char.IsAsciiDigit(rest[0]) || rest[0] is 'S' or 'A' or 'B' or 'C' or 'I' or 'V' or 'X')))
+                return true;
         }
         return false;
     }

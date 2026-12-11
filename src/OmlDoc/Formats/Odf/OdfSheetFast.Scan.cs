@@ -19,7 +19,8 @@ internal static partial class OdfSheetFast
         repeat = 1;
         text = null;
         bool cellSc = false;
-        int vtS = 0, vtL = 0, valS = 0, valL = 0, curS = 0, curL = 0, dateS = 0, dateL = 0, timeS = 0, timeL = 0, boolS = 0, boolL = 0, strS = 0, strL = 0;
+        int vtS = 0, vtL = 0, valS = 0, valL = 0, curS = 0, curL = 0, dateS = 0, dateL = 0,
+            timeS = 0, timeL = 0, boolS = 0, boolL = 0, strS = 0, strL = 0;
 
         while (pos < end)
         {
@@ -33,10 +34,12 @@ internal static partial class OdfSheetFast
                 if (pos >= end) return false;
                 pos++; break;
             }
-            if (!ReadAttrRanges(span, end, ref pos, out int anS, out int anL, out int avS, out int avL, out bool hv)) return false;
+            if (!ReadAttrRanges(span, end, ref pos, out int anS, out int anL, out int avS, out int avL, out bool hv))
+                return false;
             if (!hv) continue;
             ReadOnlySpan<byte> an = span.Slice(anS, anL);
-            if (an.SequenceEqual("table:number-columns-repeated"u8) && TryParseU64(span.Slice(avS, avL), out ulong r)) repeat = Math.Max(r, 1ul);
+            if (an.SequenceEqual("table:number-columns-repeated"u8) && TryParseU64(span.Slice(avS, avL), out ulong r))
+                repeat = Math.Max(r, 1ul);
             else if (an.SequenceEqual("office:value-type"u8)) { vtS = avS; vtL = avL; }
             else if (an.SequenceEqual("office:value"u8)) { valS = avS; valL = avL; }
             else if (an.SequenceEqual("office:currency"u8)) { curS = avS; curL = avL; }
@@ -263,7 +266,8 @@ internal static partial class OdfSheetFast
         return false;
     }
 
-    private static bool ParseRepeatAttr(ReadOnlySpan<byte> span, int end, ref int pos, ref bool sc, ReadOnlySpan<byte> target, out ulong rep)
+    private static bool ParseRepeatAttr(
+        ReadOnlySpan<byte> span, int end, ref int pos, ref bool sc, ReadOnlySpan<byte> target, out ulong rep)
     {
         rep = 1;
         while (pos < end)
@@ -284,7 +288,8 @@ internal static partial class OdfSheetFast
         return false;
     }
 
-    private static bool SkipTagBody(ReadOnlySpan<byte> span, int end, ReadOnlySpan<byte> tag, ref int pos, ref int nodes)
+    private static bool SkipTagBody(
+        ReadOnlySpan<byte> span, int end, ReadOnlySpan<byte> tag, ref int pos, ref int nodes)
     {
         int depth = 1;
         while (pos < end && depth > 0)
@@ -326,7 +331,8 @@ internal static partial class OdfSheetFast
         out int anS, out int anL, out int avS, out int avL, out bool hv)
     {
         anS = pos;
-        while (pos < end && !IsWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;
+        while (pos < end && !IsWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>'
+            && span[pos] != (byte)'/') pos++;
         anL = pos - anS;
         avS = 0;
         avL = 0;
@@ -355,10 +361,13 @@ internal static partial class OdfSheetFast
         return anL > 0;
     }
 
-    private static bool ReadAttr(ReadOnlySpan<byte> span, int end, ref int pos, out ReadOnlySpan<byte> an, out ReadOnlySpan<byte> av, out bool hv)
+    private static bool ReadAttr(
+        ReadOnlySpan<byte> span, int end, ref int pos, out ReadOnlySpan<byte> an, out ReadOnlySpan<byte> av,
+        out bool hv)
     {
         int ns = pos;
-        while (pos < end && !IsWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;
+        while (pos < end && !IsWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>'
+            && span[pos] != (byte)'/') pos++;
         an = span.Slice(ns, pos - ns);
         av = default;
         hv = false;

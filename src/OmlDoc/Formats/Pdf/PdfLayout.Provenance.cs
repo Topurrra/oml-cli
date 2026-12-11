@@ -11,7 +11,8 @@ namespace OmlDoc.Formats.Pdf;
 /// shifted so that the origin is the bottom-left of the CropBox (MediaBox when there is none). A page /Rotate
 /// does not change them: the content stream's own coordinates are reported, not the displayed ones.
 /// Runs of pages with mixed text directions are rewritten into a virtual frame by NormalizeDirections; each run
-/// carries its original user-space box (PdfTextRun.Box, an index into PdfPageExtract.Boxes) through that rewrite, so boxes stay true.
+/// carries its original user-space box (PdfTextRun.Box, an index into PdfPageExtract.Boxes) through that rewrite,
+/// so boxes stay true.
 /// Paragraphs and lists are flushed at every page break, so a block never spans pages here.
 internal static partial class PdfLayout
 {
@@ -45,18 +46,26 @@ internal static partial class PdfLayout
         var b = new BBox { Page = pageNo };
         if (line.Table is not null)
         {
-            b.Add(line.MinX - ox, Math.Min(line.TableY0, line.Y) - oy, line.MaxX - ox, Math.Max(line.TableY0, line.Y) - oy);
+            b.Add(
+                line.MinX - ox, Math.Min(line.TableY0, line.Y) - oy, line.MaxX - ox,
+                Math.Max(line.TableY0, line.Y) - oy);
             return b;
         }
         foreach (var r in line.Runs)
         {
             if (string.IsNullOrWhiteSpace(r.Text)) continue;
             // Orig is the run's box before NormalizeDirections rewrote it into a virtual frame.
-            if (r.Box > 0 && page.Boxes is { } bx && bx[r.Box - 1] is var o) { b.Add(o[0] - ox, o[1] - oy, o[2] - ox, o[3] - oy); continue; }
+            if (r.Box > 0 && page.Boxes is { } bx && bx[r.Box - 1] is var o)
+            {
+                b.Add(o[0] - ox, o[1] - oy, o[2] - ox, o[3] - oy);
+                continue;
+            }
             b.Add(r.X - ox, r.Y - r.FontSize * 0.25 - oy, Math.Max(r.EndX, r.X) - ox, r.Y + r.FontSize * 0.75 - oy);
         }
         if (!b.Has)
-            b.Add(line.MinX - ox, line.BaseY - line.BaseFontSize * 0.25 - oy, line.MaxX - ox, line.BaseY + line.BaseFontSize * 0.75 - oy);
+            b.Add(
+                line.MinX - ox, line.BaseY - line.BaseFontSize * 0.25 - oy, line.MaxX - ox,
+                line.BaseY + line.BaseFontSize * 0.75 - oy);
         return b;
     }
 

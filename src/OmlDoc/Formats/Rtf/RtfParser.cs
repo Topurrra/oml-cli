@@ -190,7 +190,8 @@ internal sealed partial class RtfParser
             case (byte)'_': PushChar('-'); break;
             case (byte)'*':
                 _state.Suppress = true;
-                if (_state.Capture is Capture.HeaderFooter or Capture.InfoTitle or Capture.InfoAuthor or Capture.InfoSubject)
+                if (_state.Capture is Capture.HeaderFooter or Capture.InfoTitle or Capture.InfoAuthor
+                    or Capture.InfoSubject)
                     _state.Capture = Capture.None;
                 break;
             case (byte)'\\':

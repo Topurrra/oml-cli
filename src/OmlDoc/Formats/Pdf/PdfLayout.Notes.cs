@@ -14,7 +14,9 @@ internal static partial class PdfLayout
                 double sz = l.BaseFontSize > 0 ? l.BaseFontSize : l.FontSize;
                 double rounded = Math.Round(sz * 2.0) * 0.5;
                 if (rounded <= 0) continue;
-                int weight = l.PlainText.Length > 0 ? l.PlainText.Trim().Length : l.Runs.Sum(r => Text.CleanText(r.Text).Trim().Length);
+                int weight = l.PlainText.Length > 0
+                    ? l.PlainText.Trim().Length
+                    : l.Runs.Sum(r => Text.CleanText(r.Text).Trim().Length);
                 counts[rounded] = counts.GetValueOrDefault(rounded) + weight;
             }
         }
@@ -89,7 +91,8 @@ internal static partial class PdfLayout
         return false;
     }
 
-    private static bool TryMatchNoteDefinition(string trimmed, HashSet<string> validNoteIds, out string noteId, out int stripLen)
+    private static bool TryMatchNoteDefinition(
+        string trimmed, HashSet<string> validNoteIds, out string noteId, out int stripLen)
     {
         noteId = "";
         stripLen = 0;

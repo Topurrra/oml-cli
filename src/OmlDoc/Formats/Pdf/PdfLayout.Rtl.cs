@@ -21,7 +21,8 @@ internal static partial class PdfLayout
         if (!hasRtl)
             return text;
 
-        // Split into base rune + combining diacritic clusters (keeping ZWNJ U+200C / ZWJ U+200D standalone so they reverse cleanly!)
+        // Split into base rune + combining diacritic clusters (keeping ZWNJ U+200C / ZWJ U+200D standalone so they
+        // reverse cleanly!)
         var clusters = new List<string>();
         foreach (var rune in text.EnumerateRunes())
         {
@@ -53,7 +54,8 @@ internal static partial class PdfLayout
                 continue;
             }
 
-            // Expand contiguous visual RTL span: strong RTL plus internal ZWNJ/ZWJ/spaces bridging to another strong RTL cluster.
+            // Expand contiguous visual RTL span: strong RTL plus internal ZWNJ/ZWJ/spaces bridging to another
+            // strong RTL cluster.
             int end = i;
             int scan = i + 1;
             while (scan < clusters.Count)

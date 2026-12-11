@@ -181,7 +181,8 @@ internal static partial class DocxFast
                 {
                     if (!ReadCloseTag(out var cn) || !cn.SequenceEqual("w:p"u8)) return false;
                     if (!kindResolved)
-                        kind = ResolveParaKind(pstyleId, hasDirectOutline, directOutlineVal, directNumId, directIlvl, out paraLevel);
+                        kind = ResolveParaKind(
+                            pstyleId, hasDirectOutline, directOutlineVal, directNumId, directIlvl, out paraLevel);
                     pieces = inlines is { Count: > 0 } ? [new Piece.InlinePiece(inlines)] : [];
                     return true;
                 }
@@ -213,7 +214,8 @@ internal static partial class DocxFast
 
                 if (!kindResolved)
                 {
-                    kind = ResolveParaKind(pstyleId, hasDirectOutline, directOutlineVal, directNumId, directIlvl, out paraLevel);
+                    kind = ResolveParaKind(
+                        pstyleId, hasDirectOutline, directOutlineVal, directNumId, directIlvl, out paraLevel);
                     kindResolved = true;
                 }
                 inlines ??= [];

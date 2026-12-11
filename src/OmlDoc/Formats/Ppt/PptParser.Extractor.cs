@@ -26,9 +26,12 @@ internal static partial class PptParser
         {
             if (LocateDocument(data, currentUser) is not { } layout) return false;
             _masters = CollectMasters(layout, data);
-            WalkSlideList(data, layout.SlideListOff, layout.SlideListLen, layout.Persist, isNotes: false, containerType: 0x03EE);
+            WalkSlideList(
+                data, layout.SlideListOff, layout.SlideListLen, layout.Persist, isNotes: false, containerType: 0x03EE);
             if (layout.HasNotesList)
-                WalkSlideList(data, layout.NotesListOff, layout.NotesListLen, layout.Persist, isNotes: true, containerType: 0x03F0);
+                WalkSlideList(
+                    data, layout.NotesListOff, layout.NotesListLen, layout.Persist, isNotes: true,
+                    containerType: 0x03F0);
             return true;
         }
 
@@ -121,7 +124,8 @@ internal static partial class PptParser
                 }
             }
             if (!hasSlide) return null;
-            return new DocLayout(persist, slideOff, slideLen, notesOff, notesLen, hasNotes, masterOff, masterLen, hasMaster);
+            return new DocLayout(
+                persist, slideOff, slideLen, notesOff, notesLen, hasNotes, masterOff, masterLen, hasMaster);
         }
 
         private static Dictionary<ushort, List<MasterLevel>> ParseMasterStyles(byte[] data, int off, int len)

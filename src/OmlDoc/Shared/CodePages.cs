@@ -30,7 +30,8 @@ internal static class CodePages
         Cache.GetOrAdd(codepage, static cp =>
         {
             EnsureRegistered();
-            return Encoding.GetEncoding(cp, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("\uFFFD"));
+            return Encoding.GetEncoding(
+                cp, EncoderFallback.ReplacementFallback, new DecoderReplacementFallback("\uFFFD"));
         });
 
     /// The code pages a legacy document may name; anything else is 1252.

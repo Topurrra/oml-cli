@@ -106,7 +106,8 @@ internal static partial class OdfSheetFast
             if (renderedTables[i] is not { Length: > 0 } sb) continue;
             if (multiSheet)
             {
-                string heading = InlineRenderer.RenderInlines([Inline.Plain(tables[i].Name)], InlineContext.Heading, rc).Trim();
+                string heading = InlineRenderer.RenderInlines(
+                    [Inline.Plain(tables[i].Name)], InlineContext.Heading, rc).Trim();
                 if (heading.Length != 0)
                 {
                     if (any) outSb.Append("\n\n");

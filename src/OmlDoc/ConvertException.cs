@@ -66,7 +66,8 @@ public sealed class ConvertException : Exception
             uint end = start;
             i++;
             while (i < pages.Count && pages[i] == end + 1) { end++; i++; }
-            ranges.Add(end > start ? $"{start}-{end}" : start.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            ranges.Add(
+                end > start ? $"{start}-{end}" : start.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
         return string.Join(", ", ranges);
     }

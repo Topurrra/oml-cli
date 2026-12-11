@@ -101,7 +101,8 @@ public sealed class Package : IDisposable
         if (read > cap)
         {
             throw remainingTotal < Limits.MaxEntryBytes
-                ? ConvertException.ResourceLimit("max_total_bytes", $"{name} exceeds the archive's remaining decompression budget")
+                ? ConvertException.ResourceLimit(
+                    "max_total_bytes", $"{name} exceeds the archive's remaining decompression budget")
                 : ConvertException.ResourceLimit("max_entry_bytes", $"{name} exceeds the decompression cap");
         }
 

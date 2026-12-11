@@ -128,7 +128,10 @@ public static partial class Html
                 case "h1" or "h2" or "h3" or "h4" or "h5" or "h6":
                 {
                     FlushParagraph();
-                    byte level = byte.TryParse(elem.Local[1..], System.Globalization.CultureInfo.InvariantCulture, out var parsed) ? parsed : (byte)1;
+                    byte level = byte.TryParse(
+                        elem.Local[1..], System.Globalization.CultureInfo.InvariantCulture, out var parsed)
+                        ? parsed
+                        : (byte)1;
                     var content = InlineChildren(elem, delta);
                     Delta.RebaseEmphasis(content, delta.Resolve());
                     string? anchor = elem.AttrAny("id") is { } id ? _ctx.AnchorId(id) : null;
@@ -344,7 +347,8 @@ public static partial class Html
             };
             bool reversed = elem.AttrAny("reversed") is not null;
             long start = elem.AttrAny("start") is { } startAttr
-                && long.TryParse(startAttr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsedStart)
+                && long.TryParse(
+                    startAttr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var parsedStart)
                     ? parsedStart
                     : reversed ? items.Count : 1;
             var numbers = new List<long>();
@@ -352,7 +356,8 @@ public static partial class Html
             foreach (var li in items)
             {
                 if (li.AttrAny("value") is { } valueAttr
-                    && long.TryParse(valueAttr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
+                    && long.TryParse(
+                        valueAttr, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
                 {
                     next = value;
                 }
@@ -472,7 +477,8 @@ public static partial class Html
         }
 
         private static uint ParseSpan(string? raw, uint fallback) =>
-            raw is not null && uint.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
+            raw is not null
+            && uint.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var n)
                 ? n
                 : fallback;
     }

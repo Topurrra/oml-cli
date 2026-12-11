@@ -185,7 +185,9 @@ internal static class Escaper
             bool startOfLine = !lineHasContent;
             if (!char.IsWhiteSpace(c)) lineHasContent = true;
             char? next = i + 1 < chars.Length ? chars[i + 1] : null;
-            bool nextNonspace = next.HasValue ? !char.IsWhiteSpace(next.Value) : opts.TrailingActive || opts.TrailingNonspace;
+            bool nextNonspace = next.HasValue
+                ? !char.IsWhiteSpace(next.Value)
+                : opts.TrailingActive || opts.TrailingNonspace;
 
             if (c == '&' && EntityAhead(chars, i))
             {

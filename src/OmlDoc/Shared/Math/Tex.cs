@@ -230,7 +230,8 @@ internal sealed partial class Tex
             int digit = cp - 0x1D7CE;
             if (digit < 5 * 10)
             {
-                Variant[] d = [Variant.Bold, Variant.DoubleStruck, Variant.SansSerif, Variant.SansSerif, Variant.Monospace];
+                Variant[] d = [
+                    Variant.Bold, Variant.DoubleStruck, Variant.SansSerif, Variant.SansSerif, Variant.Monospace];
                 return ((char)('0' + digit % 10), d[digit / 10]);
             }
         }

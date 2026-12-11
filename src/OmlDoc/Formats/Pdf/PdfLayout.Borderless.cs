@@ -6,8 +6,8 @@ internal static partial class PdfLayout
     /// A run that holds a blank wider than any word space (a tab stop drawn as one string: "14664576   45182539.6")
     /// is cut into one run per piece, so that cells, segments and rivers see the gap the page shows. A blank counts
     /// when it is at least the cell gap of FinalizeLine (0.8 em, at least 4 pt) and it is not a stretched word space of
-    /// justified text, whose blanks are all alike: it must be twice as wide as the run's ordinary blanks, or, when every
-    /// blank of the run is wide, lie between two figures, or the run has two or more blanks of at least 2.5 em.
+    /// justified text, whose blanks are all alike: it must be twice as wide as the run's ordinary blanks, or, when
+    /// every blank of the run is wide, lie between two figures, or the run has two or more blanks of at least 2.5 em.
     /// Runs without character positions are left alone.
     internal static void SplitWideBlanks(List<PdfTextRun> runs)
     {
@@ -69,7 +69,8 @@ internal static partial class PdfLayout
             foreach (var (s, e) in cuts)
             {
                 var sub = x[s..(e + 1)];
-                runs.Insert(at++, r with { X = sub[0], EndX = Math.Max(sub[0], sub[^1]), Text = t[s..e], CharXs = sub });
+                runs.Insert(
+                    at++, r with { X = sub[0], EndX = Math.Max(sub[0], sub[^1]), Text = t[s..e], CharXs = sub });
             }
             i = at - 1;
         }

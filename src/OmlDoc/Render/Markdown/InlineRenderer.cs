@@ -121,7 +121,8 @@ internal static class InlineRenderer
         return sb.ToString();
     }
 
-    private static void AppendInlinesMode(IReadOnlyList<Inline> inlines, InlineContext ctx, bool inLabel, Ctx rc, StringBuilder sb)
+    private static void AppendInlinesMode(
+        IReadOnlyList<Inline> inlines, InlineContext ctx, bool inLabel, Ctx rc, StringBuilder sb)
     {
         if (inlines.Count == 0) return;
         if (inlines.Count == 1 && inlines[0] is Inline.Text single)
@@ -130,7 +131,8 @@ internal static class InlineRenderer
             if (single.Style == Style.Plain || single.Value.AsSpan().Trim().IsEmpty)
             {
                 bool atLineStart = sb.Length == 0 || sb[^1] == '\n';
-                Escaper.AppendEscapedText(single.Value.AsSpan(), ctx, new EscapeOpts { AtLineStart = atLineStart, InLabel = inLabel }, sb);
+                Escaper.AppendEscapedText(
+                    single.Value.AsSpan(), ctx, new EscapeOpts { AtLineStart = atLineStart, InLabel = inLabel }, sb);
                 return;
             }
         }
@@ -168,7 +170,8 @@ internal static class InlineRenderer
                     RenderImage(i.Alt, i.Source, ctx, inLabel, sb);
                     break;
                 case Norm.Anchor a:
-                    if (rc.Anchors.HtmlId(a.Id) is string htmlId) sb.Append(CultureInfo.InvariantCulture, $"<a id=\"{htmlId}\"></a>");
+                    if (rc.Anchors.HtmlId(a.Id) is string htmlId)
+                        sb.Append(CultureInfo.InvariantCulture, $"<a id=\"{htmlId}\"></a>");
                     break;
                 case Norm.LineBreak:
                     sb.Append(ctx switch
@@ -190,7 +193,8 @@ internal static class InlineRenderer
         }
     }
 
-    private static void RenderLink(IReadOnlyList<Inline> content, LinkTarget target, InlineContext ctx, Ctx rc, StringBuilder sb)
+    private static void RenderLink(
+        IReadOnlyList<Inline> content, LinkTarget target, InlineContext ctx, Ctx rc, StringBuilder sb)
     {
         string label = RenderInlinesMode(content, ctx, true, rc);
         string url;

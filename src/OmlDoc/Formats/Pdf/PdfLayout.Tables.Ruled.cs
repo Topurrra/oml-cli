@@ -148,14 +148,17 @@ internal static partial class PdfLayout
             for (int b = 0; b < bands.Count; b++)
             {
                 var (top, bottom) = bands[b];
-                var bandRuns = runs.Where(r => r.Y + r.FontSize * 0.3 <= top && r.Y + r.FontSize * 0.3 > bottom).ToList();
+                var bandRuns = runs
+                    .Where(r => r.Y + r.FontSize * 0.3 <= top && r.Y + r.FontSize * 0.3 > bottom)
+                    .ToList();
                 var bl = TextLines(bandRuns);
                 // The header band's lines are rows only when every one fills every column in use (a header cell
                 // that wraps over three lines is one cell); a body band of two lines is two rows when both are filled
                 // across and carry numbers (two data rows without a rule between them).
                 bool header = TableAnalysis && b == 0 && bands.Count >= 3;
                 bool pair = TableAnalysis && b > 0 && bl.Count == 2;
-                if ((bl.Count >= 3 || pair) && LinesAreRows(bandRuns, bl, bounds, strict: pair, numbers: pair, wrappedHeader: header))
+                if ((bl.Count >= 3 || pair)
+                    && LinesAreRows(bandRuns, bl, bounds, strict: pair, numbers: pair, wrappedHeader: header))
                 {
                     var wrapped = TableAnalysis && !header ? TightLines(bl) : null;
                     for (int k = 0; k < bl.Count; k++)
@@ -195,7 +198,8 @@ internal static partial class PdfLayout
                 var (top, bottom) = bands[band];
                 // A cell spanning columns: its text crosses a grid line that is missing in this band, so it joins
                 // the leftmost column of the span.
-                while (col > 0 && gridLine[col] && r.X < bounds[col] - 1 && !RuleCovers(vRules, bounds[col], top, bottom)) col--;
+                while (col > 0 && gridLine[col] && r.X < bounds[col] - 1
+                    && !RuleCovers(vRules, bounds[col], top, bottom)) col--;
                 // A cell spanning rows: the rule above this band is missing over this column, so the text belongs
                 // to the cell above.
                 while (row > 0 && rowDefs[row].Band == band && double.IsNaN(rowDefs[row].LineY) && band > 0 &&
@@ -215,7 +219,10 @@ internal static partial class PdfLayout
         var texts = new string[rowCount, nCols];
         for (int i = 0; i < rowCount; i++)
         {
-            for (int c = 0; c < nCols; c++) texts[i, c] = cells[i, c] is { } cr ? (TableAnalysis ? StripLeaderDots(CellText(cr)) : CellText(cr)) : "";
+            for (int c = 0; c < nCols; c++)
+                texts[i, c] = cells[i, c] is { } cr
+                    ? (TableAnalysis ? StripLeaderDots(CellText(cr)) : CellText(cr))
+                    : "";
         }
         if (TableAnalysis && tight.Contains(true)) JoinTightRows(texts, tight);
         int filled = 0, total = 0, words = 0;
@@ -310,7 +317,8 @@ internal static partial class PdfLayout
         }
         for (int i = 1; i < nRows; i++)
         {
-            if (!double.IsNaN(rowDefs[i].LineY) || !double.IsNaN(rowDefs[i - 1].LineY) || rowDefs[i].Band != rowDefs[i - 1].Band + 1) continue;
+            if (!double.IsNaN(rowDefs[i].LineY) || !double.IsNaN(rowDefs[i - 1].LineY)
+                || rowDefs[i].Band != rowDefs[i - 1].Band + 1) continue;
             double top = bands[rowDefs[i].Band].Top;
             for (int c = 0; c < nCols; c++)
             {

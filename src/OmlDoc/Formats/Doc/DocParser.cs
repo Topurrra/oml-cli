@@ -148,7 +148,8 @@ internal static partial class DocParser
             }
             catch (Exception e)
             {
-                throw ConvertException.Malformed($"not an OLE2 compound file: {Binary.CfbFatError(bytes) ?? e.Message}");
+                throw ConvertException.Malformed(
+                    $"not an OLE2 compound file: {Binary.CfbFatError(bytes) ?? e.Message}");
             }
 
             byte[] wordDoc = ReadStream(ole, streams, "WordDocument");
@@ -277,7 +278,10 @@ internal static partial class DocParser
                     Log.Debug($"Prm0 sprm outside the converted model: 0x{prm:X4}");
                 }
             }
-            pieces.Add(new Piece { CpStart = cpStart, CpEnd = cpEnd, Fc = fc, Compressed = compressed, PrmPrc = prmPrc });
+            pieces.Add(new Piece
+            {
+                CpStart = cpStart, CpEnd = cpEnd, Fc = fc, Compressed = compressed, PrmPrc = prmPrc
+            });
         }
         return pieces;
     }
