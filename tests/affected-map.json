@@ -31,7 +31,7 @@
     { "id": "routing", "paths": ["src/CommandTable.cs", "src/Shared/CliUsage*.cs"], "sets": ["routing"], "why": "command routing and usage text: help, aliases, errors, terminal, mcp" },
     { "id": "entry", "paths": ["src/Program.cs", "src/Core/Commands/Cli.cs", "src/Shared/ICoreEntry.cs", "src/Core/Commands/CoreEntry.cs", "src/Shared/JsonOutput.cs", "src/Shared/Locations.cs", "src/Shared/InternalEnv.cs"], "sets": ["model", "routing", "studio"], "units": ["warm-check", "dashboard-check", "spec-check", "model-ops-check", "doctor-check", "structure-check"], "why": "every command starts here; ICoreEntry is every way from the launcher into Core" },
 
-    { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
+    { "id": "src-agent-files", "paths": ["src/AgentFiles.cs", "src/AgentHooks*.cs"], "units": ["agents-check", "hooks-check", "gate-check", "create-check", "prompts-check", "memory-check"] },
     { "id": "src-assets", "paths": ["src/Shared/AssetFiles.cs", "src/FontAssets.cs", "src/Core/Commands/Commands.Assets.cs", "src/Core/Visuals/Image*.cs", "src/Core/Visuals/Svg*.cs"], "sets": ["image"], "units": ["crash-check", "setup-check"] },
     { "id": "src-codemode", "paths": ["src/CodeMode.cs"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "mcp-check"] },
     { "id": "src-codehost", "paths": ["src/CodeHost/**", "src/OmlCodeMode/**"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "mcp-check", "dashboard-check"], "why": "oml code's C# host and the vendored OmlCodeMode it runs on" },
@@ -43,7 +43,7 @@
     { "id": "src-omldoc", "paths": ["src/OmlDoc/**"], "units": ["doc-read-check", "parsers-check", "search-check", "library-check", "selftest"] },
     { "id": "src-doctor", "paths": ["src/Doctor.cs"], "units": ["doctor-check", "selftest"] },
     { "id": "src-doctor-install", "paths": ["src/DoctorInstall.cs"], "units": ["doctor-install-check", "doctor-check"] },
-    { "id": "src-skills-sync", "paths": ["src/CompanySkillsSync.cs", "src/CompanySkillsTools.cs"], "units": ["skills-sync-check", "skills-check", "gate-check"] },
+    { "id": "src-skills-sync", "paths": ["src/CompanySkillsSync*.cs", "src/CompanySkillsTools.cs"], "units": ["skills-sync-check", "skills-check", "gate-check"] },
     { "id": "src-doc-notes", "paths": ["src/DocNotes.cs"], "units": ["doc-read-check", "memory-check", "map-check", "gate-check"] },
     { "id": "speckit", "paths": ["speckit/**", "tests/speckit-check.ps1"], "units": ["speckit-check", "doc-check"], "why": "the Spec Kit extension; its Markdown names oml commands, and the zip scripts copy the folder" },
     { "id": "src-plugin", "paths": ["src/Plugin/**", "tools/pack-test.ps1", "tools/install.ps1", "tools/README-install.md"], "units": ["plugin-check", "speckit-check"], "why": "oml plugin export; the test package scripts (pack-test.ps1, install.ps1) run only with plugin-check.ps1 -Pack, by hand: the suite does not publish" },
