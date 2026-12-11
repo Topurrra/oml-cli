@@ -39,6 +39,18 @@ sealed class Cdp : IDisposable
 
     public Task<JsonElement> Send(string method, object? parameters = null, int timeoutMs = 15_000) => SendTo(null, method, parameters, timeoutMs);
 
+    // For cleanup after a step: false when the browser is already gone or does not answer, so the caller carries on.
+    public async Task<bool> TrySend(string method, object? parameters = null, int timeoutMs = 15_000, string? session = null,
+        bool quiet = false)
+    {
+        try
+        {
+            await SendTo(session, method, parameters, timeoutMs, quiet);
+            return true;
+        }
+        catch (CdpException) { return false; }
+    }
+
     // A command to the page (session null) or to an attached child target by its session id (flat sessions on this one socket).
     // quiet: work of oml's own in the background (setting up a frame that attached): neither Limit nor TimedOut apply, so it
     // never cuts or stops the step that runs meanwhile.

@@ -55,7 +55,7 @@ static class QaStyle
         finally
         {
             cdp.Event -= On;
-            try { await cdp.Send("CSS.disable"); await cdp.Send("DOM.disable"); } catch (CdpException) { /* cleanup: the browser is already gone */ }
+            _ = await cdp.TrySend("CSS.disable") && await cdp.TrySend("DOM.disable");
         }
     }
 

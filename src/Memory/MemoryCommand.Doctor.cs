@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Evolve;
+using OmlCli.Shared;
 
 
 namespace OmlCli.Memory;
@@ -124,8 +125,7 @@ static partial class MemoryCommand
     static (HashSet<string> Names, string? Module, string? Error) ModuleNames(string file)
     {
         var (code, output) = Program.RunCoreCaptured(["inspect", file, "--own"]);
-        JsonNode? json = null;
-        try { json = JsonNode.Parse(output); } catch (JsonException) { /* reported below */ }
+        var json = JsonText.TryParse(output);
         if (code != 0 || json is null)
             return ([], null, $"Could not read {Path.GetFileName(file)} to check the element names: " + (json?["error"]?.GetValue<string>() ?? output.Trim()));
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

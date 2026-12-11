@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Project;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.TestData;
@@ -94,9 +95,8 @@ static class TestDataCommand
         if (body is not null) request.Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json");
         using var response = await Http.SendAsync(request);
         var text = await response.Content.ReadAsStringAsync();
-        JsonNode? json = null;
-        try { json = text.Trim().Length == 0 ? null : JsonNode.Parse(text); } catch (JsonException) { /* a body that is not JSON is returned as text */ }
-        return ((int)response.StatusCode, json, text);
+        // A body that is not JSON is returned as text only.
+        return ((int)response.StatusCode, JsonText.TryParse(text), text);
     }
 
     // An OutSystems REST error: {"Errors": ["..."], "StatusCode": 500}.

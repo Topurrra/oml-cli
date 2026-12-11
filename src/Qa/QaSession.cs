@@ -127,14 +127,37 @@ static class QaSession
         JsonObject answer;
         // The session runs in its own folder: the test accounts are the caller's project's.
         try { answer = Send(s, new JsonObject { ["args"] = new JsonArray([.. sent.Select(a => (JsonNode)a)]), ["accounts"] = TestAccounts.PathFor() }, 30 * 60_000); }
-        catch (TimeoutException) { throw new QaUsage("The browser session is busy with another request. Wait, or run with --no-session."); }
+        catch (ConnectTimeout)
+        {
+            throw new QaUsage(Running(s)
+                ? $"The browser session did not take the request in {ConnectTries * ConnectTryMs / 1000} seconds: it is busy with another request, or the computer is overloaded. Wait and run it again, or run with --no-session."
+                : "The browser session has stopped. Run oml browser start again, or run with --no-session.");
+        }
+        catch (TimeoutException) { throw new QaUsage("The browser session did not answer in 30 minutes. Run oml browser stop, or run with --no-session."); }
         return (answer["code"]!.GetValue<int>(), answer["output"]!.AsObject());
+    }
+
+    // The session takes one request at a time, so a busy session and a starved machine look the same at first: no
+    // connection. Three tries of a few seconds each, checking that the session is still alive between them, keep a
+    // loaded machine from being reported as busy; only a session that stays silent after all of them is.
+    const int ConnectTries = 3, ConnectTryMs = 5_000;
+
+    sealed class ConnectTimeout : TimeoutException;
+
+    static void Connect(NamedPipeClientStream pipe, State s)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { pipe.Connect(ConnectTryMs); return; }
+            catch (TimeoutException) when (attempt < ConnectTries && Running(s)) { }   // try again: the session is alive
+            catch (TimeoutException) { throw new ConnectTimeout(); }
+        }
     }
 
     static JsonObject Send(State s, JsonObject request, int answerMs)
     {
         using var pipe = new NamedPipeClientStream(".", s.Pipe, PipeDirection.InOut, PipeOptions.CurrentUserOnly);
-        pipe.Connect(3_000);
+        Connect(pipe, s);
         using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         request["terminal"] = !Console.IsInputRedirected;

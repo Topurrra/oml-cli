@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using OmlCli.Evolve;
+using OmlCli.Shared;
 
 namespace OmlCli.Memory;
 
@@ -180,7 +181,7 @@ static class MemoryUsage
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            try { File.Delete(temp); } catch (Exception) { /* left behind: harmless */ }
+            BestEffort.DeleteFile(temp);
         }
     }
 }

@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 using OmlMemory.Models;
 using OmlMemory.Storage;
@@ -188,7 +189,7 @@ static class MemoryBench
             });
             return 0;
         }
-        finally { MemStore.CloseAll(); try { Directory.Delete(temp, recursive: true); } catch (IOException) { /* scratch folder: the OS temp cleanup takes it */ } catch (UnauthorizedAccessException) { /* same */ } }
+        finally { MemStore.CloseAll(); BestEffort.DeleteFolder(temp); }
     }
 
     static string FixtureText(JsonNode? n, string key) => n?[key]?.GetValue<string>() ?? "";

@@ -222,7 +222,8 @@ sealed partial class QaRunner
             throw new QaUsage("handoff: there is no terminal to press Enter in. Give \"until\" ({\"url\": \"...\"} or {\"visible\": \"...\"}) so oml sees when the person is done, and a \"timeout\" in ms.");
         if (!browser.Visible)
             throw new QaUsage("handoff: nobody can see this browser. Run with --headed, or attach to your own Chrome (oml browser start --attach).");
-        if (browser is CdpEngine cdp) try { await cdp.Cdp.Send("Page.bringToFront"); } catch (CdpException) { /* the window shows anyway; the check below says if nobody can see it */ }
+        // The window shows anyway; the check below says if nobody can see it.
+        if (browser is CdpEngine cdp) await cdp.Cdp.TrySend("Page.bringToFront");
         string url;
         try { url = await browser.Url(); } catch (Exception e) when (e is not QaUsage) { url = ""; }
         who.Attention(new JsonObject

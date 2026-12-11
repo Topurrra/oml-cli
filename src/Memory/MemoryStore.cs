@@ -1,3 +1,4 @@
+using OmlCli.Shared;
 using OmlMemory.Adapters.OutSystems;
 using OmlMemory.Engine;
 using OmlMemory.Models;
@@ -103,7 +104,7 @@ sealed class MemStore : IDisposable
                 Imported = result.ImportedCount;
                 Skipped = result.TotalLegacyRecords - result.ImportedCount;
             }
-            finally { try { Directory.Delete(temp, recursive: true); } catch (IOException) { /* scratch folder: the OS temp cleanup takes it */ } catch (UnauthorizedAccessException) { /* same */ } }
+            finally { BestEffort.DeleteFolder(temp); }
             return MemoryWalStore.Open(Folder)!;
         });
     }

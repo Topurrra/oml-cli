@@ -80,7 +80,7 @@ static class BrowserTools
         finally
         {
             cdp.Event -= On;
-            try { await cdp.Send("CSS.disable"); await cdp.Send("DOM.disable"); } catch (CdpException) { /* cleanup: the browser is already gone */ }
+            _ = await cdp.TrySend("CSS.disable") && await cdp.TrySend("DOM.disable");
         }
     }
 
@@ -363,7 +363,7 @@ static class BrowserTools
             return new JsonArray([.. found.Select(f => (JsonNode)f)]);
         }
         catch (CdpException) { return null; }
-        finally { try { await cdp.Send("Accessibility.disable"); } catch (CdpException) { /* cleanup: the browser is already gone */ } }
+        finally { await cdp.TrySend("Accessibility.disable"); }
     }
 
     static async Task<string> Where(Cdp cdp, int backendNodeId)

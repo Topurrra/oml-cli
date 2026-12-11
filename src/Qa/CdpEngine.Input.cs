@@ -17,7 +17,7 @@ sealed partial class CdpEngine : IQaEngine
         catch (CdpException)
         {
             // A press is always released, even after a timeout fired: a button held down would stay down for the next step.
-            try { await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, 1_000); } catch (CdpException) { /* the original failure is rethrown below */ }
+            await Cdp.TrySend("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 }, 1_000);
             throw;
         }
         await Cdp.Send("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = "left", clickCount = 1 });
@@ -41,7 +41,7 @@ sealed partial class CdpEngine : IQaEngine
         var node = await Cdp.SendTo(last.Session, "Runtime.evaluate", Evaluate(last, "window.__omlqaLast", byValue: false));
         var objectId = node.GetProperty("result").GetProperty("objectId").GetString();
         try { await Cdp.SendTo(last.Session, "DOM.setFileInputFiles", new { files, objectId }); }
-        finally { try { await Cdp.SendTo(last.Session, "Runtime.releaseObject", new { objectId }, 2_000); } catch (CdpException) { /* cleanup: the page went away */ } }
+        finally { await Cdp.TrySend("Runtime.releaseObject", new { objectId }, 2_000, last.Session); }
     }
 
     // A control that opens a file chooser: the click is intercepted (Page.fileChooserOpened names the input the chooser would
@@ -69,7 +69,7 @@ sealed partial class CdpEngine : IQaEngine
         {
             chooser = null;
             chooserSession = null;
-            try { await Cdp.SendTo(session, "Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000); } catch (CdpException) { /* cleanup: the page went away */ }
+            await Cdp.TrySend("Page.setInterceptFileChooserDialog", new { enabled = false }, 3_000, session);
         }
     }
 

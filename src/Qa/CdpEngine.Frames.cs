@@ -122,7 +122,7 @@ sealed partial class CdpEngine
         catch (CdpException) { }   // the frame went away meanwhile
         finally
         {
-            if (waiting) try { await Cdp.SendTo(session, "Runtime.runIfWaitingForDebugger", null, 5_000, quiet: true); } catch (CdpException) { /* the frame went away meanwhile */ }
+            if (waiting) await Cdp.TrySend("Runtime.runIfWaitingForDebugger", null, 5_000, session, quiet: true);
         }
     }
 
@@ -179,7 +179,7 @@ sealed partial class CdpEngine
             var node = await Cdp.SendTo(parent.Session, "DOM.describeNode", new { objectId });
             frame = node.GetProperty("node").TryGetProperty("frameId", out var f) ? f.GetString() : null;
         }
-        finally { try { await Cdp.SendTo(parent.Session, "Runtime.releaseObject", new { objectId }, 2_000, quiet: true); } catch (CdpException) { /* cleanup: the page went away */ } }
+        finally { await Cdp.TrySend("Runtime.releaseObject", new { objectId }, 2_000, parent.Session, quiet: true); }
         if (frame is null) return null;
         if (frameSessions.TryGetValue(frame, out var session)) return (new Where(session, null), (session, frame));
         return contexts.TryGetValue((parent.Session ?? "", frame), out var c) ? (new Where(parent.Session, c.Id), (parent.Session ?? "", frame)) : null;

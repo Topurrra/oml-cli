@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Memory;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Evolve;
@@ -416,8 +417,7 @@ static class EvolveCommand
         int code;
         try { code = run(); }
         finally { Console.SetOut(previous); TerminalOutput.InRun = previousRun; }
-        JsonNode? json = null;
-        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { /* the command printed text, not JSON: json stays null */ }
-        return (code, json);
+        // A command that printed text, not JSON, gives a null json.
+        return (code, JsonText.TryParse(sw.ToString()));
     }
 }

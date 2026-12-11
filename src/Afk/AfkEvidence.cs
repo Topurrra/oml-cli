@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlCli.Evolve;
+using OmlCli.Shared;
 using OmlCli.Shared.Checks;
 
 namespace OmlCli.Afk;
@@ -62,10 +63,10 @@ static partial class AfkEvidence
     {
         text = text.Trim();
         if (text.Length == 0) return null;
-        try { return JsonNode.Parse(text); } catch (System.Text.Json.JsonException) { /* not whole JSON: look for an object inside the text */ }
+        if (JsonText.TryParse(text) is { } whole) return whole;
+        // Not whole JSON: look for an object inside the text. No JSON at all is null, which the caller treats as no data.
         var (a, b) = (text.IndexOf('{'), text.LastIndexOf('}'));
-        if (a >= 0 && b > a) try { return JsonNode.Parse(text[a..(b + 1)]); } catch (System.Text.Json.JsonException) { /* no JSON: the caller treats null as no data */ }
-        return null;
+        return a >= 0 && b > a ? JsonText.TryParse(text[a..(b + 1)]) : null;
     }
 
     static string? Find(JsonNode? node, string name)
