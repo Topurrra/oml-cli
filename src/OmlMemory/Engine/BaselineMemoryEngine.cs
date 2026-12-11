@@ -635,18 +635,18 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
     internal static List<SearchDocument> ToSearchDocs(IEnumerable<MemoryRecord> records) =>
         records.Select(static r => new SearchDocument
-    {
-        Id = "m" + r.Seq,
-        Kind = r.Kind,
-        Title = r.Text,
-        Open = $"memory show {r.Seq}",
-        TitleIsName = false,
-        Keys = string.Join(
+        {
+            Id = "m" + r.Seq,
+            Kind = r.Kind,
+            Title = r.Text,
+            Open = $"memory show {r.Seq}",
+            TitleIsName = false,
+            Keys = string.Join(
             ' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Where(static s => s.Length > 0)),
-        Body = r.Why,
-        Names = new[] { r.Scope }.Concat(r.Entities).Append("m" + r.Seq).Where(static s => s.Length > 0).ToArray(),
-        Tags = r.Tags,
-    }).ToList();
+            Body = r.Why,
+            Names = new[] { r.Scope }.Concat(r.Entities).Append("m" + r.Seq).Where(static s => s.Length > 0).ToArray(),
+            Tags = r.Tags,
+        }).ToList();
 
     internal static List<MemoryRecord> Filtered(IEnumerable<MemoryRecord> live, string? scope, string? kind) =>
         live.Where(r =>

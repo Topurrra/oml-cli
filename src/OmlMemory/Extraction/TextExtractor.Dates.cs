@@ -325,7 +325,10 @@ public static partial class TextExtractor
     {
         kind = w switch
         {
-            "day" or "days" => 'd', "week" or "weeks" => 'w', "month" or "months" => 'm', "year" or "years" => 'y',
+            "day" or "days" => 'd',
+            "week" or "weeks" => 'w',
+            "month" or "months" => 'm',
+            "year" or "years" => 'y',
             _ => '\0'
         };
         return kind != '\0';

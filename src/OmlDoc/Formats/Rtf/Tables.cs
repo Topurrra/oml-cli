@@ -366,7 +366,8 @@ internal static class RtfTables
                     if (texts[level] is { } t && def.Levels[level].Marker is { } m && m.Ordered())
                         def.Levels[level].Pattern = new NumberPattern
                         {
-                            Text = BuildPattern(t.Text, t.Numbers, enc), Legal = t.Legal
+                            Text = BuildPattern(t.Text, t.Numbers, enc),
+                            Legal = t.Legal
                         };
                 }
                 lists[lsValue] = def;

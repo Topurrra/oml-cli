@@ -162,7 +162,11 @@ public sealed record SearchOptions
             "synonyms" => new() { Typos = false, ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack },
             "bm25f" => new()
             {
-                Typos = false, Synonyms = false, ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack
+                Typos = false,
+                Synonyms = false,
+                ConceptWeight = 0,
+                GlossaryDocs = false,
+                DomainPack = pack
             },
             "bm25" => new()
             {

@@ -286,7 +286,11 @@ internal static partial class DocParser
             }
             pieces.Add(new Piece
             {
-                CpStart = cpStart, CpEnd = cpEnd, Fc = fc, Compressed = compressed, PrmPrc = prmPrc
+                CpStart = cpStart,
+                CpEnd = cpEnd,
+                Fc = fc,
+                Compressed = compressed,
+                PrmPrc = prmPrc
             });
         }
         return pieces;

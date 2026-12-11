@@ -94,7 +94,13 @@ internal static partial class PdfLayout
     {
         var tl = new VisualLine
         {
-            Y = t.Y1, BaseY = t.Y1, MinX = t.X0, MaxX = t.X1, Column = -1, Table = t.Block, TableY0 = t.Y0
+            Y = t.Y1,
+            BaseY = t.Y1,
+            MinX = t.X0,
+            MaxX = t.X1,
+            Column = -1,
+            Table = t.Block,
+            TableY0 = t.Y0
         };
         int at = -1, lastAbove = -1;
         for (int i = 0; i < lines.Count; i++)

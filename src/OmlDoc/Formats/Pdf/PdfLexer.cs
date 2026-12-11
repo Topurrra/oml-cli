@@ -515,34 +515,68 @@ internal readonly struct ContentTok
 
     public static readonly ContentTok Null = new()
     {
-        Kind = ContentTokKind.Null, StrVal = "", BytesVal = [], ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Null,
+        StrVal = "",
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForBool(bool v) => new()
     {
-        Kind = ContentTokKind.Bool, BoolVal = v, StrVal = "", BytesVal = [], ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Bool,
+        BoolVal = v,
+        StrVal = "",
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForNumber(double v) => new()
     {
-        Kind = ContentTokKind.Number, NumVal = v, StrVal = "", BytesVal = [], ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Number,
+        NumVal = v,
+        StrVal = "",
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForName(string s) => new()
     {
-        Kind = ContentTokKind.Name, StrVal = s, BytesVal = [], ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Name,
+        StrVal = s,
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForOp(string op) => new()
     {
-        Kind = ContentTokKind.Op, StrVal = op, BytesVal = [], ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Op,
+        StrVal = op,
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForBytes(byte[] b) => new()
     {
-        Kind = ContentTokKind.Bytes, StrVal = "", BytesVal = b, ArrayVal = [], DictVal = []
+        Kind = ContentTokKind.Bytes,
+        StrVal = "",
+        BytesVal = b,
+        ArrayVal = [],
+        DictVal = []
     };
     public static ContentTok ForArray(List<ContentTok> a) => new()
     {
-        Kind = ContentTokKind.Array, StrVal = "", BytesVal = [], ArrayVal = a, DictVal = []
+        Kind = ContentTokKind.Array,
+        StrVal = "",
+        BytesVal = [],
+        ArrayVal = a,
+        DictVal = []
     };
     public static ContentTok ForDict(Dictionary<string, PdfObj> d) => new()
     {
-        Kind = ContentTokKind.Dict, StrVal = "", BytesVal = [], ArrayVal = [], DictVal = d
+        Kind = ContentTokKind.Dict,
+        StrVal = "",
+        BytesVal = [],
+        ArrayVal = [],
+        DictVal = d
     };
 }

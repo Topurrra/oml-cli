@@ -199,7 +199,8 @@ public sealed partial class MemoryWalStore
                     importedFromLegacy = records.Count;
                 }
                 catch (MemoryException)
-                    when (Open(folder) is not null) { } // another process imported first: use its WAL
+                    when (Open(folder) is not null)
+                { } // another process imported first: use its WAL
 
                 return Open(folder) ?? Create(folder);
             }
