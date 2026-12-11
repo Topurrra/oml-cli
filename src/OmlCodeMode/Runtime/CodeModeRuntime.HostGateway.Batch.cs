@@ -169,7 +169,8 @@ public sealed partial class CodeModeRuntime : IDisposable
                     : null);
         }
 
-        private BatchSlot ReuseBatchSlot(int seq, string toolPath, string canonArgs, PolicyDecision decision, LogEntry reusedEntry)
+        private BatchSlot ReuseBatchSlot(int seq, string toolPath, string canonArgs, PolicyDecision decision,
+            LogEntry reusedEntry)
         {
             var reusedResult =
                 _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
