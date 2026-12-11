@@ -14,7 +14,8 @@ public sealed partial class SegmentSearchIndex
     /// <summary>
     /// The decoded id of every document, built on the second search that passes an id filter without a key (one-off
     /// filters pay nothing, callers that repeat them stop decoding a string per candidate, about 60 ns each). Null for
-    /// the first use and for segments above <see cref="MaxCachedIdDocs"/>. Segments are immutable, so it never goes stale.
+    /// the first use and for segments above <see cref="MaxCachedIdDocs"/>. Segments are immutable, so it never goes
+    /// stale.
     /// </summary>
     private string[]? DecodedIdsForUnkeyedUse()
     {
@@ -47,9 +48,11 @@ public sealed partial class SegmentSearchIndex
         }
 
         var scopeFilter = scope?.IdFilter;
-        if (DisableIdMemo || (mask is not null && maskVersion < 0) || (scopeFilter is not null && scope!.IdFilterKey is null))
+        if (DisableIdMemo || (mask is not null && maskVersion < 0) ||
+            (scopeFilter is not null && scope!.IdFilterKey is null))
         {
-            // No key, so answers cannot be remembered: the decoded ids can (second unkeyed use on, small segments only).
+            // No key, so answers cannot be remembered: the decoded ids can (second unkeyed use on, small segments
+            // only).
             return new IdGate(combined, null, DisableIdMemo ? null : DecodedIdsForUnkeyedUse());
         }
 
@@ -88,8 +91,10 @@ public sealed partial class SegmentSearchIndex
         /// <summary>A required term is not in the index: nothing can match.</summary>
         public bool Impossible { get; }
 
-        /// <param name="shared">Scoring cursors to reuse for the same terms (decoded once; they only ever move forward together).</param>
-        public static RequiredMatcher Create(SegmentSearchIndex index, ReadOnlySpan<byte> span, List<string> phrases, TermCursor[]? shared = null)
+        /// <param name="shared">Scoring cursors to reuse for the same terms (decoded once; they only ever move
+        /// forward together).</param>
+        public static RequiredMatcher Create(
+            SegmentSearchIndex index, ReadOnlySpan<byte> span, List<string> phrases, TermCursor[]? shared = null)
         {
             var byTid = new Dictionary<int, TermCursor>();
             var owned = new List<TermCursor>();
@@ -118,7 +123,10 @@ public sealed partial class SegmentSearchIndex
                     {
                         if (!sharedByTid.TryGetValue(tid, out cur))
                         {
-                            cur = new TermCursor(span, index._header, tid, 1.0, 1.0, index.ReadTermMeta(span, tid)) { Order = int.MaxValue };
+                            cur = new TermCursor(span, index._header, tid, 1.0, 1.0, index.ReadTermMeta(span, tid))
+                            {
+                                Order = int.MaxValue
+                            };
                             owned.Add(cur);
                         }
 
@@ -136,7 +144,8 @@ public sealed partial class SegmentSearchIndex
             return new RequiredMatcher(cursors, multi.ToArray(), impossible: false, owned);
         }
 
-        /// <summary>The first document at or after <paramref name="target"/> holding every required term (int.MaxValue when none).</summary>
+        /// <summary>The first document at or after <paramref name="target"/> holding every required term
+        /// (int.MaxValue when none).</summary>
         public int Next(int target)
         {
             var c0 = Cursors[0];
@@ -164,7 +173,8 @@ public sealed partial class SegmentSearchIndex
             return int.MaxValue;
         }
 
-        /// <summary>True when there is a phrase of two or more words (else <see cref="PhrasesMatch"/> is always true).</summary>
+        /// <summary>True when there is a phrase of two or more words (else <see cref="PhrasesMatch"/> is always
+        /// true).</summary>
         public bool HasPhrases => _phrases.Length > 0;
 
         /// <summary>Every multi-word phrase occurs in order in the document <see cref="Next"/> returned.</summary>
@@ -235,11 +245,11 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// The documents a query's -terms and -"phrases" exclude. Phrases are expanded into a set as before; a -term is not:
-    /// it keeps a cursor on its posting list and answers <see cref="Contains"/> by skipping to the document asked about,
-    /// so the blocks of a common term that the scan never visits are never decoded. Scans ask in increasing order; an
-    /// earlier document than the last asked rewinds the cursors, so any order is correct (only slower). Not thread
-    /// safe: <see cref="Materialize"/> first when several threads ask.
+    /// The documents a query's -terms and -"phrases" exclude. Phrases are expanded into a set as before; a -term is
+    /// not: it keeps a cursor on its posting list and answers <see cref="Contains"/> by skipping to the document asked
+    /// about, so the blocks of a common term that the scan never visits are never decoded. Scans ask in increasing
+    /// order; an earlier document than the last asked rewinds the cursors, so any order is correct (only slower). Not
+    /// thread safe: <see cref="Materialize"/> first when several threads ask.
     /// </summary>
     private sealed class DocExclusion : IDisposable
     {
@@ -398,7 +408,8 @@ public sealed partial class SegmentSearchIndex
         return true;
     }
 
-    /// <summary>Metadata (or kind / id / tag) comparison for a <c>--filter</c> style filter; a missing value never matches.</summary>
+    /// <summary>Metadata (or kind / id / tag) comparison for a <c>--filter</c> style filter; a missing value never
+    /// matches.</summary>
     private bool MetaMatches(ReadOnlySpan<byte> span, int docId, FieldFilter f, ref SearchDocument? doc)
     {
         var mf = f.AsMetadataFilter();
@@ -417,12 +428,15 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>title:/keys:/body: scope: every analysed word of the value occurs in that field of the document.</summary>
+    /// <summary>title:/keys:/body: scope: every analysed word of the value occurs in that field of the
+    /// document.</summary>
     private bool ScopedTermsMatch(ReadOnlySpan<byte> span, int docId, FieldFilter f)
     {
         var field = _header.Fields ? (f.Field == "title" ? 0 : f.Field == "keys" ? 1 : 2) : 0;
         var any = false;
-        foreach (var term in TextAnalyzer.Tokens(f.Value, _options.Normalize, Mode).Select(static t => t.Term).Distinct(StringComparer.Ordinal))
+        foreach (var term in TextAnalyzer.Tokens(f.Value, _options.Normalize, Mode)
+                     .Select(static t => t.Term)
+                     .Distinct(StringComparer.Ordinal))
         {
             any = true;
             var tid = LookupTermId(span, term);

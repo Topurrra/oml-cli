@@ -15,7 +15,8 @@ public enum HybridFusion
     /// </summary>
     Linear = 1,
 
-    /// <summary>Like Linear, but only the lexical candidates are reordered; semantic-only documents are not added.</summary>
+    /// <summary>Like Linear, but only the lexical candidates are reordered; semantic-only documents are not
+    /// added.</summary>
     Rerank = 2,
 }
 
@@ -34,18 +35,21 @@ public sealed record SearchOptions
     public bool ParseOperators { get; init; } = true;
 
     /// <summary>
-    /// Script-aware tokenization (default on): CJK bigrams, Georgian suffix stripper, Greek final sigma. It only changes
-    /// words with non-Latin letters, so English/ASCII results are identical whether it is on or off. Stored in the index.
+    /// Script-aware tokenization (default on): CJK bigrams, Georgian suffix stripper, Greek final sigma. It only
+    /// changes words with non-Latin letters, so English/ASCII results are identical whether it is on or off. Stored in
+    /// the index.
     /// </summary>
     public bool ScriptAware { get; init; } = true;
 
     /// <summary>
-    /// Fold accents out of stems ("cafe" matches the accented spelling; Greek tonos, Cyrillic yo). Off by default so Latin text with accents
-    /// keeps its legacy terms. Stored in the index: queries follow the index, not this option.
+    /// Fold accents out of stems ("cafe" matches the accented spelling; Greek tonos, Cyrillic yo). Off by default so
+    /// Latin text with accents keeps its legacy terms. Stored in the index: queries follow the index, not this
+    /// option.
     /// </summary>
     public bool FoldDiacritics { get; init; }
 
-    /// <summary>The analyzer mode these options index and query with, for hosts that tokenize text the same way.</summary>
+    /// <summary>The analyzer mode these options index and query with, for hosts that tokenize text the same
+    /// way.</summary>
     public Text.AnalyzerMode Analyzer =>
         (ScriptAware ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
         (FoldDiacritics ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
@@ -81,14 +85,16 @@ public sealed record SearchOptions
 
     /// <summary>
     /// How lexical and semantic results are combined when an embedder is set. Linear (default since S3) was chosen on
-    /// SciFact train + the repo quality suite: unlike RRF it never fell below lexical-only there. Rrf keeps the old ranking.
+    /// SciFact train + the repo quality suite: unlike RRF it never fell below lexical-only there. Rrf keeps the old
+    /// ranking.
     /// </summary>
     public HybridFusion Fusion { get; init; } = HybridFusion.Linear;
 
     /// <summary>Linear/Rerank fusion: weight of the normalised cosine (lexical gets 1 - this).</summary>
     public double SemanticWeight { get; init; } = 0.5;
 
-    /// <summary>Linear/Rerank fusion: how many lexical candidates are kept, as a multiple of top (at least 64).</summary>
+    /// <summary>Linear/Rerank fusion: how many lexical candidates are kept, as a multiple of top (at least
+    /// 64).</summary>
     public int FusionDepthFactor { get; init; } = 8;
 
     /// <summary>
@@ -112,17 +118,18 @@ public sealed record SearchOptions
     public bool LazySymSpell { get; init; }
 
     /// <summary>
-    /// Query option, with <see cref="LazySymSpell"/>, for an index opened from a file: keep the table built on first use in a
-    /// cache file next to the index (<c>.sym</c>), and load it from there in later processes instead of building it again.
-    /// It is only a cache: a read-only folder means it is not written, a stale or damaged file is rebuilt, and several
-    /// processes may write it at once (each writes a temporary file and renames it). It is about as big as the table the
-    /// index omitted. Default false: nothing is written.
+    /// Query option, with <see cref="LazySymSpell"/>, for an index opened from a file: keep the table built on first
+    /// use in a cache file next to the index (<c>.sym</c>), and load it from there in later processes instead of
+    /// building it again. It is only a cache: a read-only folder means it is not written, a stale or damaged file is
+    /// rebuilt, and several processes may write it at once (each writes a temporary file and renames it). It is about
+    /// as big as the table the index omitted. Default false: nothing is written.
     /// </summary>
     public bool PersistLazySymSpell { get; init; }
 
     /// <summary>
-    /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on abstracts); the text is
-    /// decompressed when a hit is displayed. Everything else, including every score, is unchanged. Default false.
+    /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on
+    /// abstracts); the text is decompressed when a hit is displayed. Everything else, including every score, is
+    /// unchanged. Default false.
     /// </summary>
     public bool CompressStoredText { get; init; }
 
@@ -153,7 +160,10 @@ public sealed record SearchOptions
             "full" => new() { DomainPack = pack },
             "typos" => new() { ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack },
             "synonyms" => new() { Typos = false, ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack },
-            "bm25f" => new() { Typos = false, Synonyms = false, ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack },
+            "bm25f" => new()
+            {
+                Typos = false, Synonyms = false, ConceptWeight = 0, GlossaryDocs = false, DomainPack = pack
+            },
             "bm25" => new()
             {
                 Normalize = false,
@@ -169,7 +179,8 @@ public sealed record SearchOptions
                 DomainPack = pack,
             },
             "grep" => new() { Substring = true, GlossaryDocs = false, DomainPack = pack },
-            _ => throw new ArgumentException($"Unknown search mode '{mode}'. Use full, typos, synonyms, bm25f, bm25 or grep.", nameof(mode)),
+            _ => throw new ArgumentException(
+                $"Unknown search mode '{mode}'. Use full, typos, synonyms, bm25f, bm25 or grep.", nameof(mode)),
         };
     }
 }

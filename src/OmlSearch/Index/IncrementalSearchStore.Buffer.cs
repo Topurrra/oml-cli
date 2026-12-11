@@ -61,7 +61,9 @@ public sealed partial class IncrementalSearchStore
         return _liveCount;
     }
 
-    /// <summary>1 when <paramref name="id"/> counts as live (in the buffer, or in a segment and not masked), else 0.</summary>
+    /// <summary>
+    /// 1 when <paramref name="id"/> counts as live (in the buffer, or in a segment and not masked), else 0.
+    /// </summary>
     private int LiveContribution(string id)
     {
         if (_buffer.ContainsKey(id))
@@ -69,7 +71,9 @@ public sealed partial class IncrementalSearchStore
             return 1;
         }
 
-        return _docSegment.TryGetValue(id, out var segId) && !(_tombstones.TryGetValue(id, out var t) && t >= segId) ? 1 : 0;
+        return _docSegment.TryGetValue(id, out var segId) && !(_tombstones.TryGetValue(id, out var t) && t >= segId)
+            ? 1
+            : 0;
     }
 
     private void InvalidateLiveCount() => _liveCount = -1;
@@ -121,7 +125,9 @@ public sealed partial class IncrementalSearchStore
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query) =>
-        hits.Count == 0 || (hits[0].Score < _options.WeakScore && CoverageOf(hits[0].Document, query) < _options.WeakCoverage);
+        hits.Count == 0
+        || (hits[0].Score < _options.WeakScore
+            && CoverageOf(hits[0].Document, query) < _options.WeakCoverage);
 
     public double Coverage(SearchDocument doc, string query) => CoverageOf(doc, query);
 }

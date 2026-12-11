@@ -92,7 +92,10 @@ public static class BinaryIndexCodec
         }
     }
 
-    public static BaselineSearchIndex? Load(string path, SearchOptions? options = null, string? expectedSignatureKey = null)
+    public static BaselineSearchIndex? Load(
+        string path,
+        SearchOptions? options = null,
+        string? expectedSignatureKey = null)
     {
         try
         {

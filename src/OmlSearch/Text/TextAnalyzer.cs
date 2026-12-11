@@ -10,8 +10,10 @@ public static partial class TextAnalyzer
 {
     private static readonly HashSet<string> Stop = new(StringComparer.Ordinal)
     {
-        "a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "by", "for", "with", "from", "into", "onto", "about",
-        "is", "are", "was", "were", "be", "been", "being", "am", "it", "its", "this", "that", "these", "those", "there", "here",
+        "a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "by", "for", "with", "from", "into", "onto",
+        "about",
+        "is", "are", "was", "were", "be", "been", "being", "am", "it", "its", "this", "that", "these", "those",
+        "there", "here",
         "i", "me", "my", "we", "our", "us", "you", "your", "he", "she", "they", "them", "their",
         "do", "does", "did", "doing", "done", "how", "what", "why", "when", "where", "which", "who", "whom",
         "can", "could", "should", "would", "will", "shall", "may", "might", "must", "so", "if", "then", "than",
@@ -100,7 +102,8 @@ public static partial class TextAnalyzer
                 continue;
             }
 
-            var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+            var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length &&
+                        char.IsLetterOrDigit(text[i + 1]);
             if (char.IsLetterOrDigit(c) || inner)
             {
                 if (start < 0)
@@ -257,7 +260,8 @@ public static partial class TextAnalyzer
         return false;
     }
 
-    public static List<(string Raw, string Term)> Tokens(string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None)
+    public static List<(string Raw, string Term)> Tokens(
+        string text, bool normalize = true, AnalyzerMode mode = AnalyzerMode.None)
     {
         var tokens = new List<(string, string)>();
         if (!normalize)
@@ -308,7 +312,8 @@ public static partial class TextAnalyzer
         return tokens;
     }
 
-    /// <summary>Like <see cref="Norm(string)"/>, additionally folding Georgian Mtavruli to Mkhedruli under <see cref="AnalyzerMode.Scripts"/>.</summary>
+    /// <summary>Like <see cref="Norm(string)"/>, additionally folding Georgian Mtavruli to Mkhedruli under
+    /// <see cref="AnalyzerMode.Scripts"/>.</summary>
     public static string Norm(string s, AnalyzerMode mode)
     {
         if ((mode & AnalyzerMode.Scripts) == 0)
@@ -328,7 +333,8 @@ public static partial class TextAnalyzer
         return sb.ToString();
     }
 
-    /// <summary>Invariant lower-casing; under <see cref="AnalyzerMode.Scripts"/> Georgian Mtavruli folds to Mkhedruli.</summary>
+    /// <summary>Invariant lower-casing; under <see cref="AnalyzerMode.Scripts"/> Georgian Mtavruli folds to
+    /// Mkhedruli.</summary>
     public static string Lower(string part, AnalyzerMode mode)
     {
         var lower = part.ToLowerInvariant();
@@ -385,7 +391,8 @@ public static partial class TextAnalyzer
     /// Light English suffix normalization for search recall parity.
     /// </summary>
     /// <remarks>Kept as its own one-argument overload so callers can still pass <c>TextAnalyzer.Stem</c> as a
-    /// method group (an optional parameter breaks <c>.Select(TextAnalyzer.Stem)</c> in dependent code such as OmlMemory).</remarks>
+    /// method group (an optional parameter breaks <c>.Select(TextAnalyzer.Stem)</c> in dependent code such as
+    /// OmlMemory).</remarks>
     public static string Stem(string w) => Stem(w, AnalyzerMode.None);
 
     /// <summary>
@@ -444,7 +451,8 @@ public static partial class TextAnalyzer
         {
             w = Undouble(w[..^3]);
         }
-        else if (w.EndsWith("ed", StringComparison.Ordinal) && w.Length >= 5 && !w.EndsWith("eed", StringComparison.Ordinal))
+        else if (w.EndsWith("ed", StringComparison.Ordinal) && w.Length >= 5 &&
+                 !w.EndsWith("eed", StringComparison.Ordinal))
         {
             w = Undouble(w[..^2]);
         }
@@ -500,7 +508,12 @@ public static partial class TextAnalyzer
         return d[a.Length, b.Length];
     }
 
-    public static string Snippet(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue, AnalyzerMode mode = AnalyzerMode.None)
+    public static string Snippet(
+        string body,
+        IReadOnlyCollection<string> terms,
+        bool normalize,
+        int max = int.MaxValue,
+        AnalyzerMode mode = AnalyzerMode.None)
     {
         var lines = body.Split('\n').Select(Clean).Where(static l => l.Length > 0).ToList();
         if (lines.Count == 0)
@@ -509,7 +522,8 @@ public static partial class TextAnalyzer
         }
 
         var best = lines
-            .Select((line, i) => (line, i, n: Terms(line, normalize, mode).Distinct(StringComparer.Ordinal).Count(terms.Contains)))
+            .Select((line, i) =>
+                (line, i, n: Terms(line, normalize, mode).Distinct(StringComparer.Ordinal).Count(terms.Contains)))
             .OrderByDescending(static x => x.n)
             .ThenBy(static x => x.i)
             .First();
@@ -549,7 +563,8 @@ public static partial class TextAnalyzer
     private static string Clean(string line)
     {
         var t = line.Trim();
-        if (t.StartsWith("|---", StringComparison.Ordinal) || t.StartsWith("```", StringComparison.Ordinal) || t.StartsWith("//", StringComparison.Ordinal))
+        if (t.StartsWith("|---", StringComparison.Ordinal) || t.StartsWith("```", StringComparison.Ordinal) ||
+            t.StartsWith("//", StringComparison.Ordinal))
         {
             t = t.TrimStart('/').Trim();
         }
@@ -559,7 +574,10 @@ public static partial class TextAnalyzer
             return "";
         }
 
-        t = t.TrimStart('#', '-', '*', '>', ' ').Replace("**", "", StringComparison.Ordinal).Replace(" | ", "; ", StringComparison.Ordinal).Trim('|', ' ');
+        t = t.TrimStart('#', '-', '*', '>', ' ')
+            .Replace("**", "", StringComparison.Ordinal)
+            .Replace(" | ", "; ", StringComparison.Ordinal)
+            .Trim('|', ' ');
         return MultiSpaceRegex().Replace(t, " ");
     }
 }

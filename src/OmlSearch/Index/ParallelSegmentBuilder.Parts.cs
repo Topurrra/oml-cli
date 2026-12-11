@@ -180,7 +180,8 @@ public static partial class ParallelSegmentBuilder
             scratch8.CopyTo(termDictIndex.AsSpan(tid * 8));
         }
 
-        var encodedTerms = new (int Df, float TermMax, int BlockCount, byte[] BlockIdxBytes, byte[] PostingsBytes)[sortedTerms.Length];
+        var encodedTerms =
+            new (int Df, float TermMax, int BlockCount, byte[] BlockIdxBytes, byte[] PostingsBytes)[sortedTerms.Length];
         var bitpack = formatVersion >= SegmentHeader.BitpackVersion && options.BitpackPostings;
         var posTable = formatVersion >= SegmentHeader.PositionTableVersion && options.PositionTable;
 
@@ -419,7 +420,8 @@ public static partial class ParallelSegmentBuilder
         var storeSym = formatVersion < 4 || options.BuildSymSpellTable;
         // Without a table the section holds an empty one (zero buckets, an 8-byte directory), a valid table that older
         // readers open and find no typo candidates in.
-        var symTable = SymTableBuilder.Build(sortedVocab, vocabCounts, storeSym ? symEligible : [], maxDegreeOfParallelism, legacy);
+        var symTable = SymTableBuilder.Build(
+            sortedVocab, vocabCounts, storeSym ? symEligible : [], maxDegreeOfParallelism, legacy);
         var symBucketCount = symTable.BucketCount;
         var symDirBits = symTable.DirBits;
         var symBucketsBytes = symTable.Buckets;
@@ -448,7 +450,9 @@ public static partial class ParallelSegmentBuilder
                     var sbyteBuf = new sbyte[vectorDim];
                     for (var d = 0; d < docCount; d++)
                     {
-                        EmbedSingleDoc(effectiveDocs[d], embedder, floatBuf, sbyteBuf, vectorDataBytes.AsSpan(d * rowStride, rowStride));
+                        EmbedSingleDoc(
+                            effectiveDocs[d], embedder, floatBuf, sbyteBuf,
+                            vectorDataBytes.AsSpan(d * rowStride, rowStride));
                     }
                 }
                 else
@@ -460,7 +464,9 @@ public static partial class ParallelSegmentBuilder
                         () => (FloatBuf: new float[vectorDim], SByteBuf: new sbyte[vectorDim]),
                         (d, _, local) =>
                         {
-                            EmbedSingleDoc(effectiveDocs[d], embedder, local.FloatBuf, local.SByteBuf, vectorDataBytes.AsSpan(d * rowStride, rowStride));
+                            EmbedSingleDoc(
+                                effectiveDocs[d], embedder, local.FloatBuf, local.SByteBuf,
+                                vectorDataBytes.AsSpan(d * rowStride, rowStride));
                             return local;
                         },
                         static _ => { });
@@ -518,7 +524,10 @@ public static partial class ParallelSegmentBuilder
         var header = new SegmentHeader
         {
             MagicValue = SegmentHeader.Magic,
-            Version = legacy ? 2 : posTable ? SegmentHeader.PositionTableVersion : bitpack ? SegmentHeader.BitpackVersion : Math.Min(formatVersion, SegmentHeader.FormatVersion),
+            Version = legacy ? 2
+                : posTable ? SegmentHeader.PositionTableVersion
+                : bitpack ? SegmentHeader.BitpackVersion
+                : Math.Min(formatVersion, SegmentHeader.FormatVersion),
             Flags = flags,
             DocCount = docCount,
             TermCount = sortedTerms.Length,
@@ -548,7 +557,8 @@ public static partial class ParallelSegmentBuilder
 
     /// <summary>
     /// A built segment before it is laid out: the header and the section payloads in file order (sections, then vector
-    /// data, then the vector model id). <see cref="BuildBytes(IReadOnlyList{SearchDocument}, SearchOptions?, string?, int?)"/>
+    /// data, then the vector model id).
+    /// <see cref="BuildBytes(IReadOnlyList{SearchDocument}, SearchOptions?, string?, int?)"/>
     /// copies them into one array; <see cref="BuildToFile"/> writes them one after the other, so the file is never held
     /// a second time in memory and may be larger than an array can be.
     /// </summary>

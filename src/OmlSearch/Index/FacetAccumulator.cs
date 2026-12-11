@@ -2,7 +2,9 @@ using OmlSearch.Models;
 
 namespace OmlSearch.Index;
 
-/// <summary>Counts facet values over a match set; merged across segments, then capped into <see cref="FacetResult"/>s.</summary>
+/// <summary>
+/// Counts facet values over a match set; merged across segments, then capped into <see cref="FacetResult"/>s.
+/// </summary>
 internal sealed class FacetAccumulator
 {
     public FacetAccumulator(IReadOnlyList<string> fields)

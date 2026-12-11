@@ -108,7 +108,9 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         return lazy ? LoadFromOmlvLazy(full) : LoadFromOmlv(full);
     }
 
-    /// <summary>Memory-maps an .omlv file; weights and scales are read on demand (see <see cref="LoadFromPath"/>).</summary>
+    /// <summary>
+    /// Memory-maps an .omlv file; weights and scales are read on demand (see <see cref="LoadFromPath"/>).
+    /// </summary>
     public static Model2VecEmbedder LoadFromOmlvLazy(string omlvPath)
     {
         try
@@ -148,7 +150,8 @@ public sealed class Model2VecEmbedder : ITextEmbedder
                 if (ver != OmlvVersion) throw new InvalidDataException($"Unsupported OMLV version {ver}.");
 
                 var idLen = r.Read7BitEncodedInt();
-                if (idLen < 0 || idLen > length - ums.Position) throw new InvalidDataException("Corrupted OMLV model id length.");
+                if (idLen < 0 || idLen > length - ums.Position)
+                    throw new InvalidDataException("Corrupted OMLV model id length.");
                 var modelId = Encoding.UTF8.GetString(r.ReadBytes(idLen));
                 var rows = r.ReadInt32();
                 var dim = r.ReadInt32();
@@ -160,7 +163,8 @@ public sealed class Model2VecEmbedder : ITextEmbedder
                 var tokenizer = HfTokenizer.ReadBinary(r, length);
                 var scalesOffset = ums.Position;
                 var weightsOffset = scalesOffset + 4L * rows;
-                if (weightsOffset + (long)rows * dim > length) throw new InvalidDataException("Truncated OMLV model file.");
+                if (weightsOffset + (long)rows * dim > length)
+                    throw new InvalidDataException("Truncated OMLV model file.");
 
                 return new Model2VecEmbedder(modelId, tokenizer, map, scalesOffset, weightsOffset, rows, dim);
             }
@@ -180,8 +184,10 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         var weightsPath = Path.Combine(dir, "model.safetensors");
         var cfgPath = Path.Combine(dir, "config.json");
 
-        if (!File.Exists(tokPath)) throw new FileNotFoundException("Missing tokenizer.json in Model2Vec directory.", tokPath);
-        if (!File.Exists(weightsPath)) throw new FileNotFoundException("Missing model.safetensors in Model2Vec directory.", weightsPath);
+        if (!File.Exists(tokPath))
+            throw new FileNotFoundException("Missing tokenizer.json in Model2Vec directory.", tokPath);
+        if (!File.Exists(weightsPath))
+            throw new FileNotFoundException("Missing model.safetensors in Model2Vec directory.", weightsPath);
 
         if (modelId is null)
         {
@@ -191,7 +197,8 @@ public sealed class Model2VecEmbedder : ITextEmbedder
                 try
                 {
                     using var cfgDoc = JsonDocument.Parse(File.ReadAllBytes(cfgPath));
-                    if (cfgDoc.RootElement.TryGetProperty("tokenizer_name", out var tn) && tn.ValueKind == JsonValueKind.String)
+                    if (cfgDoc.RootElement.TryGetProperty("tokenizer_name", out var tn)
+                        && tn.ValueKind == JsonValueKind.String)
                     {
                         modelId = string.IsNullOrWhiteSpace(modelId) ? tn.GetString() ?? "model2vec" : modelId;
                     }
@@ -298,7 +305,8 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         if (ver != OmlvVersion) throw new InvalidDataException($"Unsupported OMLV version {ver}.");
 
         var idLen = r.Read7BitEncodedInt();
-        if (idLen < 0 || idLen > fs.Length - r.BaseStream.Position) throw new InvalidDataException("Corrupted OMLV model id length.");
+        if (idLen < 0 || idLen > fs.Length - r.BaseStream.Position)
+            throw new InvalidDataException("Corrupted OMLV model id length.");
         var modelId = Encoding.UTF8.GetString(r.ReadBytes(idLen));
         var rows = r.ReadInt32();
         var dim = r.ReadInt32();
@@ -371,13 +379,16 @@ public sealed class Model2VecEmbedder : ITextEmbedder
         SimdVectorMath.NormalizeInPlace(dest);
     }
 
-    /// <summary>The longest token list <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> reads from a text (longer texts are cut).</summary>
+    /// <summary>
+    /// The longest token list <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> reads from a text
+    /// (longer texts are cut).
+    /// </summary>
     public const int MaxEmbedTokens = 512;
 
     /// <summary>
-    /// The model's token ids of a text, exactly the ones <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> sums (special tokens
-    /// skipped, at most <see cref="MaxEmbedTokens"/>); 0 for a blank text. Keep them to embed the same text again with
-    /// <see cref="EmbedTokenIds"/> without tokenising it.
+    /// The model's token ids of a text, exactly the ones <see cref="Embed(ReadOnlySpan{char}, Span{float})"/> sums
+    /// (special tokens skipped, at most <see cref="MaxEmbedTokens"/>); 0 for a blank text. Keep them to embed the
+    /// same text again with <see cref="EmbedTokenIds"/> without tokenising it.
     /// </summary>
     public int TokenizeIds(ReadOnlySpan<char> text, Span<int> ids)
     {
@@ -458,7 +469,8 @@ public sealed class Model2VecEmbedder : ITextEmbedder
     private ReadOnlySpan<sbyte> RowOf(int row)
     {
         if (_weights is not null) return _weights.AsSpan(row * _dim, _dim);
-        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(_map!.Slice(_weightsOffset + (long)row * _dim, _dim));
+        return System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(
+            _map!.Slice(_weightsOffset + (long)row * _dim, _dim));
     }
 
     public void Dispose() => _map?.Dispose();

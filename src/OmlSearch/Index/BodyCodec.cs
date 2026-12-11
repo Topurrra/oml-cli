@@ -22,7 +22,10 @@ internal static class BodyCodec
         return ms.ToArray();
     }
 
-    /// <summary>Inflates exactly <paramref name="rawLen"/> bytes into <paramref name="dest"/>; false when the frame is damaged or the length is wrong.</summary>
+    /// <summary>
+    /// Inflates exactly <paramref name="rawLen"/> bytes into <paramref name="dest"/>; false when the frame is damaged
+    /// or the length is wrong.
+    /// </summary>
     public static bool TryDecompress(ReadOnlySpan<byte> frame, byte[] dest, int rawLen)
     {
         try

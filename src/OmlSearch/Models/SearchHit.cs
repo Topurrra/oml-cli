@@ -65,7 +65,12 @@ public sealed record SearchHit
 
     public int Tier { get; init; }
 
-    public void Deconstruct(out SearchDocument Document, out double Score, out string Snippet, out int[] MatchedFields, out int Tier)
+    public void Deconstruct(
+        out SearchDocument Document,
+        out double Score,
+        out string Snippet,
+        out int[] MatchedFields,
+        out int Tier)
     {
         Document = this.Document;
         Score = this.Score;

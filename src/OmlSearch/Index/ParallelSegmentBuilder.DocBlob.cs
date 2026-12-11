@@ -72,7 +72,12 @@ public static partial class ParallelSegmentBuilder
         }
     }
 
-    private static void EncodeDocBlob(ArrayBufferWriter<byte> w, SearchDocument doc, bool hasMetadata, bool hasLex, bool compressBody = false)
+    private static void EncodeDocBlob(
+        ArrayBufferWriter<byte> w,
+        SearchDocument doc,
+        bool hasMetadata,
+        bool hasLex,
+        bool compressBody = false)
     {
         WriteStr(w, doc.Id);
         WriteStr(w, doc.Kind);
@@ -105,7 +110,9 @@ public static partial class ParallelSegmentBuilder
             Varint.WriteUInt32(w, (uint)n);
             if (n > 0)
             {
-                foreach (var kv in doc.Metadata.Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value)).OrderBy(static p => p.Key, StringComparer.Ordinal))
+                foreach (var kv in doc.Metadata
+                    .Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value))
+                    .OrderBy(static p => p.Key, StringComparer.Ordinal))
                 {
                     WriteStr(w, kv.Key);
                     WriteStr(w, kv.Value ?? "");
@@ -205,10 +212,17 @@ public static partial class ParallelSegmentBuilder
         w.Advance(len);
     }
 
-    /// <summary>Bodies of at least this many stored bytes are decoded on first read when the caller asks for it.</summary>
+    /// <summary>
+    /// Bodies of at least this many stored bytes are decoded on first read when the caller asks for it.
+    /// </summary>
     internal const int LazyBodyMinBytes = 256;
 
-    internal static SearchDocument DecodeDocBlob(ReadOnlySpan<byte> blob, bool hasLex = false, bool compressedBody = false, bool skipBody = false, bool lazyBody = false)
+    internal static SearchDocument DecodeDocBlob(
+        ReadOnlySpan<byte> blob,
+        bool hasLex = false,
+        bool compressedBody = false,
+        bool skipBody = false,
+        bool lazyBody = false)
     {
         var off = 0;
         var id = ReadStr(blob, ref off);

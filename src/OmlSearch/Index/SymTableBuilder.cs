@@ -4,7 +4,9 @@ using OmlSearch.Storage;
 
 namespace OmlSearch.Index;
 
-/// <summary>The SymSpell delete table of one segment: the SymBuckets and SymPool sections (see <see cref="SymLayout"/>).</summary>
+/// <summary>
+/// The SymSpell delete table of one segment: the SymBuckets and SymPool sections (see <see cref="SymLayout"/>).
+/// </summary>
 internal sealed class SymTable
 {
     public required byte[] Buckets { get; init; }
@@ -31,7 +33,9 @@ internal static class SymTableBuilder
         }
     }
 
-    /// <summary>Eligible for SymSpell delete keys: a vocabulary word that maps to a term, pure alphabetic, length 3..22.</summary>
+    /// <summary>
+    /// Eligible for SymSpell delete keys: a vocabulary word that maps to a term, pure alphabetic, length 3..22.
+    /// </summary>
     public static bool IsEligible(int termId, string raw)
     {
         if (termId < 0 || raw.Length < 3 || raw.Length > 22) return false;
@@ -150,7 +154,8 @@ internal static class SymTableBuilder
                 BinaryPrimitives.WriteInt32LittleEndian(e[8..], symPoolIntCount);
                 BinaryPrimitives.WriteInt32LittleEndian(e[12..], takeCount);
                 var lp = symPoolWriter.GetSpan(takeCount * 4);
-                for (var j = 0; j < takeCount; j++) BinaryPrimitives.WriteInt32LittleEndian(lp[(j * 4)..], bucketVids[j]);
+                for (var j = 0; j < takeCount; j++)
+                    BinaryPrimitives.WriteInt32LittleEndian(lp[(j * 4)..], bucketVids[j]);
                 symPoolWriter.Advance(takeCount * 4);
                 symPoolIntCount += takeCount;
                 bucketIdx++;
@@ -187,9 +192,11 @@ internal static class SymTableBuilder
             var sb = symBucketsBytes.AsSpan();
             for (var i = 0; i < dirLen; i++) BinaryPrimitives.WriteInt32LittleEndian(sb[(i * 4)..], symDir[i]);
             var valsOff = dirLen * 4;
-            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt32LittleEndian(sb[(valsOff + i * 4)..], symVals[i]);
+            for (var i = 0; i < symBucketCount; i++)
+                BinaryPrimitives.WriteUInt32LittleEndian(sb[(valsOff + i * 4)..], symVals[i]);
             var keysOff = valsOff + symBucketCount * 4;
-            for (var i = 0; i < symBucketCount; i++) BinaryPrimitives.WriteUInt16LittleEndian(sb[(keysOff + i * 2)..], symKeys[i]);
+            for (var i = 0; i < symBucketCount; i++)
+                BinaryPrimitives.WriteUInt16LittleEndian(sb[(keysOff + i * 2)..], symKeys[i]);
         }
 
         return new SymTable

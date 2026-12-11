@@ -35,9 +35,9 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
     private long _tombVersion;
     private readonly Dictionary<string, int> _docSegment = new(StringComparer.Ordinal);
 
-    // The document-id to segment map is needed by writes (upsert, delete, merge, compaction) and by the live count when
-    // documents are masked. A store that is only searched never builds it: opening a store of millions of documents
-    // would otherwise decode every id. True once the map is filled; it is filled in full or not at all.
+    // The document-id to segment map is needed by writes (upsert, delete, merge, compaction) and by the live count
+    // when documents are masked. A store that is only searched never builds it: opening a store of millions of
+    // documents would otherwise decode every id. True once the map is filled; it is filled in full or not at all.
     private bool _idMapReady = true;
 
     // Segments with an id up to this one came from AppendDocuments and are never rewritten by a merge (0 = none).
@@ -52,12 +52,13 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
 
     /// <summary>
     /// Embedder wrapper for the write-buffer index: remembers the vector of each text it embedded, so rebuilding the
-    /// buffer index after a write embeds only new or changed documents. Embedding is deterministic, so the vectors (and
-    /// every result) are the same as without it. The wrapped embedder belongs to the caller and is not disposed.
+    /// buffer index after a write embeds only new or changed documents. Embedding is deterministic, so the vectors
+    /// (and every result) are the same as without it. The wrapped embedder belongs to the caller and is not disposed.
     /// </summary>
     private sealed class CachingEmbedder(Semantic.ITextEmbedder inner) : Semantic.ITextEmbedder
     {
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> _cache = new(StringComparer.Ordinal);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, float[]> _cache =
+            new(StringComparer.Ordinal);
 
         public string ModelId => inner.ModelId;
 
@@ -76,10 +77,16 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             vec.AsSpan().CopyTo(destination);
         }
 
-        public void EmbedBatch(IReadOnlyList<string> texts, float[] destinationFlat, int maxDegreeOfParallelism = -1) =>
+        public void EmbedBatch(
+            IReadOnlyList<string> texts,
+            float[] destinationFlat,
+            int maxDegreeOfParallelism = -1) =>
             inner.EmbedBatch(texts, destinationFlat, maxDegreeOfParallelism);
 
-        /// <summary>Drops everything when the cache outgrew <paramref name="maxEntries"/> (stale texts of replaced documents, queries).</summary>
+        /// <summary>
+        /// Drops everything when the cache outgrew <paramref name="maxEntries"/> (stale texts of replaced documents,
+        /// queries).
+        /// </summary>
         public void Trim(int maxEntries)
         {
             if (_cache.Count > maxEntries)
@@ -102,30 +109,34 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
     /// <summary>Number of buffered documents that triggers an automatic segment flush.</summary>
     public int AutoFlushThreshold { get; set; } = 256;
 
-    /// <summary>Maximum number of segments before triggering a size-tiered suffix merge (&lt;= 0 disables auto-merge).</summary>
+    /// <summary>
+    /// Maximum number of segments before triggering a size-tiered suffix merge (&lt;= 0 disables auto-merge).
+    /// </summary>
     public int MaxSegmentsBeforeMerge { get; set; } = 4;
 
     /// <summary>
-    /// <see cref="AppendDocuments"/> starts a new segment once the documents it holds have this many characters (title,
-    /// keys and body together). One segment is built in memory and must stay under about 2 GB; an index is about
-    /// 2.4 times the text it indexes with stored text and the typo table (measured on Wikipedia, RESULTS.md S7), so the
-    /// default of 300 million characters gives segments of about 0.7 GB. The build peaks at about 0.2 GB plus 26
-    /// bytes of memory per character up to about 65 million characters, then stays near 2 GiB (see <see cref="BuildMemory"/>),
-    /// so lower it on a small machine.
+    /// <see cref="AppendDocuments"/> starts a new segment once the documents it holds have this many characters
+    /// (title, keys and body together). One segment is built in memory and must stay under about 2 GB; an index is
+    /// about 2.4 times the text it indexes with stored text and the typo table (measured on Wikipedia, RESULTS.md S7),
+    /// so the default of 300 million characters gives segments of about 0.7 GB. The build peaks at about 0.2 GB plus
+    /// 26 bytes of memory per character up to about 65 million characters, then stays near 2 GiB (see
+    /// <see cref="BuildMemory"/>), so lower it on a small machine.
     /// </summary>
     public long SegmentSplitChars { get; set; } = DefaultSegmentSplitChars;
 
     /// <summary>
-    /// When true, <see cref="AppendDocuments"/> runs a full compacting collection after each segment it builds, so a long
-    /// build of many segments peaks at about one segment's memory, not two. Off by default (a collection costs a few
-    /// milliseconds to a second); the CLI turns it on for a split build.
+    /// When true, <see cref="AppendDocuments"/> runs a full compacting collection after each segment it builds, so a
+    /// long build of many segments peaks at about one segment's memory, not two. Off by default (a collection costs a
+    /// few milliseconds to a second); the CLI turns it on for a split build.
     /// </summary>
     public bool CollectAfterSegment { get; set; }
 
     /// <summary>The default of <see cref="SegmentSplitChars"/>: 300 million characters.</summary>
     public const long DefaultSegmentSplitChars = 300_000_000;
 
-    /// <summary>The characters <see cref="AppendDocuments"/> counts for one document against <see cref="SegmentSplitChars"/>.</summary>
+    /// <summary>
+    /// The characters <see cref="AppendDocuments"/> counts for one document against <see cref="SegmentSplitChars"/>.
+    /// </summary>
     public static long CharsOf(SearchDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
@@ -197,28 +208,40 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
                 throw new InvalidDataException("Corrupted store manifest: root is not an object.");
             }
 
-            var version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt32() : -1;
+            var version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
+                ? v.GetInt32()
+                : -1;
             if (version != ManifestVersion)
             {
                 throw new InvalidDataException($"Unsupported store manifest version {version}.");
             }
 
-            _generation = root.TryGetProperty("generation", out var g) && g.ValueKind == JsonValueKind.Number ? g.GetInt64() : 0;
-            _nextSegmentId = root.TryGetProperty("nextSegmentId", out var ns) && ns.ValueKind == JsonValueKind.Number ? ns.GetInt32() : 1;
+            _generation = root.TryGetProperty("generation", out var g) && g.ValueKind == JsonValueKind.Number
+                ? g.GetInt64()
+                : 0;
+            _nextSegmentId = root.TryGetProperty("nextSegmentId", out var ns) && ns.ValueKind == JsonValueKind.Number
+                ? ns.GetInt32()
+                : 1;
 
-            var manifestModelId = root.TryGetProperty("modelId", out var mid) && mid.ValueKind == JsonValueKind.String ? mid.GetString() : null;
-            var manifestDim = root.TryGetProperty("vectorDim", out var vd) && vd.ValueKind == JsonValueKind.Number ? vd.GetInt32() : 0;
+            var manifestModelId = root.TryGetProperty("modelId", out var mid) && mid.ValueKind == JsonValueKind.String
+                ? mid.GetString()
+                : null;
+            var manifestDim = root.TryGetProperty("vectorDim", out var vd) && vd.ValueKind == JsonValueKind.Number
+                ? vd.GetInt32()
+                : 0;
             if (_options.Embedder is { } embedder)
             {
                 if (manifestDim > 0 && embedder.Dimensions != manifestDim)
                 {
-                    throw new InvalidOperationException($"Store vectors use dimension {manifestDim}, but the configured embedder uses {embedder.Dimensions}.");
+                    throw new InvalidOperationException(
+                        $"Store vectors use dimension {manifestDim}, but the configured embedder uses {embedder.Dimensions}.");
                 }
 
                 if (!string.IsNullOrEmpty(manifestModelId) && !string.IsNullOrEmpty(embedder.ModelId) &&
                     !string.Equals(manifestModelId, embedder.ModelId, StringComparison.Ordinal))
                 {
-                    throw new InvalidOperationException($"Store vectors were built with model '{manifestModelId}', which does not match embedder '{embedder.ModelId}'.");
+                    throw new InvalidOperationException(
+                        $"Store vectors were built with model '{manifestModelId}', which does not match embedder '{embedder.ModelId}'.");
                 }
             }
 
@@ -227,7 +250,8 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
                 foreach (var s in segs.EnumerateArray())
                 {
                     var id = s.GetProperty("id").GetInt32();
-                    var fileName = s.GetProperty("fileName").GetString() ?? throw new InvalidDataException("Manifest segment missing fileName.");
+                    var fileName = s.GetProperty("fileName").GetString()
+                        ?? throw new InvalidDataException("Manifest segment missing fileName.");
                     var docCount = s.GetProperty("docCount").GetInt32();
                     var createdUtc = s.TryGetProperty("createdUtc", out var cu) && cu.ValueKind == JsonValueKind.String
                         ? DateTimeOffset.Parse(cu.GetString()!, System.Globalization.CultureInfo.InvariantCulture)
@@ -240,12 +264,22 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
                     }
 
                     var index = SegmentSearchIndex.OpenFile(path, SegmentOptions());
-                    _segments.Add(new SegmentEntry { Id = id, FileName = fileName, Index = index, DocCount = docCount, CreatedUtc = createdUtc });
+                    _segments.Add(new SegmentEntry
+                    {
+                        Id = id,
+                        FileName = fileName,
+                        Index = index,
+                        DocCount = docCount,
+                        CreatedUtc = createdUtc
+                    });
                 }
             }
 
             _idMapReady = false;
-            _frozenThroughSegmentId = root.TryGetProperty("frozenThroughSegmentId", out var fz) && fz.ValueKind == JsonValueKind.Number ? fz.GetInt32() : 0;
+            _frozenThroughSegmentId = root.TryGetProperty("frozenThroughSegmentId", out var fz)
+                && fz.ValueKind == JsonValueKind.Number
+                    ? fz.GetInt32()
+                    : 0;
 
             _segments.Sort(static (a, b) => a.Id.CompareTo(b.Id));
 
@@ -268,7 +302,8 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
                 _nextSegmentId = _segments[^1].Id + 1;
             }
 
-            // Masked documents need the map to be counted. Searches run under a read lock, so it cannot be filled lazily there.
+            // Masked documents need the map to be counted. Searches run under a read lock, so it cannot be filled
+            // lazily there.
             if (_tombstones.Count > 0)
             {
                 EnsureIdMap();
@@ -276,7 +311,10 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         }
     }
 
-    /// <summary>Fills the id map from the segments (decodes every document id once). Callers hold the write lock or are loading.</summary>
+    /// <summary>
+    /// Fills the id map from the segments (decodes every document id once). Callers hold the write lock or are
+    /// loading.
+    /// </summary>
     private void EnsureIdMap()
     {
         if (_idMapReady)
@@ -302,7 +340,8 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         {
             var name = Path.GetFileName(file);
             var isTmp = name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
-            var isSegment = name.StartsWith("seg_", StringComparison.Ordinal) && name.EndsWith(".oml2", StringComparison.Ordinal);
+            var isSegment = name.StartsWith("seg_", StringComparison.Ordinal)
+                && name.EndsWith(".oml2", StringComparison.Ordinal);
             if ((isTmp || isSegment) && !referenced.Contains(name))
             {
                 BestEffortFile.Delete(file); // a locked orphan stays for the next open
@@ -347,7 +386,9 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
                 w.WriteNumber("id", seg.Id);
                 w.WriteString("fileName", seg.FileName);
                 w.WriteNumber("docCount", seg.DocCount);
-                w.WriteString("createdUtc", seg.CreatedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+                w.WriteString(
+                    "createdUtc",
+                    seg.CreatedUtc.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
                 w.WriteEndObject();
             }
 

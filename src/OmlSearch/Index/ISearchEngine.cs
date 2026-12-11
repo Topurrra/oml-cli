@@ -21,7 +21,9 @@ public interface ISearchEngine : IDisposable
         var idFilter = scope.IdFilter;
         return Search(query, top, filters.Count == 0 && idFilter is null
             ? filter
-            : doc => (filter is null || filter(doc)) && (idFilter is null || idFilter(doc.Id)) && filters.All(f => f.Matches(doc)));
+            : doc => (filter is null || filter(doc))
+                && (idFilter is null || idFilter(doc.Id))
+                && filters.All(f => f.Matches(doc)));
     }
     bool IsWeak(IReadOnlyList<SearchHit> hits, string query);
     double Coverage(SearchDocument doc, string query);

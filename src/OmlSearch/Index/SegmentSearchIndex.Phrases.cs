@@ -7,8 +7,9 @@ namespace OmlSearch.Index;
 public sealed partial class SegmentSearchIndex
 {
     /// <summary>
-    /// Which cursors (by <see cref="TermCursor.Order"/>) are proximity terms, or null when a proximity term this segment
-    /// holds has no cursor: then a document with one cursor term could still get the bonus. The proximity bonus needs
+    /// Which cursors (by <see cref="TermCursor.Order"/>) are proximity terms, or null when a proximity term this
+    /// segment holds has no cursor: then a document with one cursor term could still get the bonus. The proximity bonus
+    /// needs
     /// two proximity terms in the document, so a document that can hold at most one of them is bounded without it.
     /// </summary>
     private bool[]? ProximityCursors(ReadOnlySpan<byte> span, TermCursor[] cursors, List<string> primaryTerms)
@@ -147,8 +148,8 @@ public sealed partial class SegmentSearchIndex
     {
         if (!_options.Normalize)
         {
-            // Without normalisation the index holds the lower-cased words themselves at consecutive positions (no stems,
-            // no stop words dropped), so a phrase or +word must be looked up the same way.
+            // Without normalisation the index holds the lower-cased words themselves at consecutive positions (no
+            // stems, no stop words dropped), so a phrase or +word must be looked up the same way.
             return TextAnalyzer.Terms(phrase, normalize: false, Mode).ToArray();
         }
 
@@ -205,11 +206,19 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// Adds the proximity bonus to the top candidates. With <paramref name="skipRank"/> &gt; 0, a tier-0 candidate whose
-    /// score plus the largest bonus stays below the skipRank-th best tier-0 score is left unboosted (it cannot reach
+    /// Adds the proximity bonus to the top candidates. With <paramref name="skipRank"/> &gt; 0, a tier-0 candidate
+    /// whose score plus the largest bonus stays below the skipRank-th best tier-0 score is left unboosted (it cannot
+    /// reach
     /// that rank); returns that score when it skipped any, so the caller shows nothing below it, else NaN.
     /// </summary>
-    private double ApplyProximityBoost(ReadOnlySpan<byte> span, List<CandidateDoc> candidates, List<string> primaryTerms, int top, int skipRank = 0, GlobalSearchStats? globalStats = null, SharedTopK? shared = null)
+    private double ApplyProximityBoost(
+        ReadOnlySpan<byte> span,
+        List<CandidateDoc> candidates,
+        List<string> primaryTerms,
+        int top,
+        int skipRank = 0,
+        GlobalSearchStats? globalStats = null,
+        SharedTopK? shared = null)
     {
         if (primaryTerms.Count < 2 || candidates.Count == 0) return double.NaN;
 
@@ -294,7 +303,8 @@ public sealed partial class SegmentSearchIndex
             var evalOrder = evalList.ToArray();
             Array.Sort(evalOrder, (a, b) => candidates[a].DocId.CompareTo(candidates[b].DocId));
 
-            // Cursors holding the candidate with at least one position; their position spans stay valid until they move.
+            // Cursors holding the candidate with at least one position; their position spans stay valid until they
+            // move.
             Span<int> withPos = stackalloc int[cursors.Length];
             foreach (var ci in evalOrder)
             {
@@ -318,7 +328,10 @@ public sealed partial class SegmentSearchIndex
                 {
                     for (var b = a + 1; b < termCount; b++)
                     {
-                        if (HasClosePair(cursors[withPos[a]].CurrentPositions(), cursors[withPos[b]].CurrentPositions(), maxDist: 2))
+                        if (HasClosePair(
+                            cursors[withPos[a]].CurrentPositions(),
+                            cursors[withPos[b]].CurrentPositions(),
+                            maxDist: 2))
                         {
                             closePairs++;
                         }

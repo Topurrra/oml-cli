@@ -41,7 +41,8 @@ public static class ScriptText
     public static char LowerGeorgian(char c) =>
         c >= 'Ა' && c <= 'Ჿ' ? (char)(c - 0x1C90 + 0x10D0) : c;
 
-    private const string Latin1Fold = "aaaaaaæ" + "c" + "eeee" + "iiii" + "d" + "n" + "ooooo" + "÷" + "o" + "uuuu" + "y" + "þ" + "y";
+    private const string Latin1Fold =
+        "aaaaaaæ" + "c" + "eeee" + "iiii" + "d" + "n" + "ooooo" + "÷" + "o" + "uuuu" + "y" + "þ" + "y";
 
     private const string LatinExtAFold =
         "aaaaaa" + "cccccccc" + "dddd" + "eeeeeeeeee" + "gggggggg" + "hhhh" + "iiiiiiiiii" + "ĳĳ" + "jj" + "kkk"
@@ -153,7 +154,8 @@ public static class ScriptText
 
     /// <summary>
     /// Light Georgian suffix stripper for lower-case Mkhedruli words: postposition, then case ending, then the plural
-    /// marker. Words shorter than <c>MinStem + 1</c> letters, and words with non-Georgian letters, are returned unchanged.
+    /// marker. Words shorter than <c>MinStem + 1</c> letters, and words with non-Georgian letters, are returned
+    /// unchanged.
     /// </summary>
     public static string StemGeorgian(string w)
     {

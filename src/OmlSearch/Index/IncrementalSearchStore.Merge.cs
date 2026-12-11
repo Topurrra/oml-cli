@@ -11,7 +11,8 @@ public sealed partial class IncrementalSearchStore
         // while also absorbing comparably small adjacent tiers without touching huge base segments unnecessarily.
         // Segments written by AppendDocuments are never merged: a merge reads every document into memory.
         var firstMergeable = 0;
-        while (firstMergeable < _segments.Count && _segments[firstMergeable].Id <= _frozenThroughSegmentId) firstMergeable++;
+        while (firstMergeable < _segments.Count && _segments[firstMergeable].Id <= _frozenThroughSegmentId)
+            firstMergeable++;
         if (_segments.Count - firstMergeable < 2)
         {
             CommitManifest();
@@ -100,8 +101,8 @@ public sealed partial class IncrementalSearchStore
     /// and drops the old ones. The documents are streamed: they are read segment by segment and built into a segment
     /// whenever <see cref="SegmentSplitChars"/> characters are held, so memory is one segment's documents (plus the id
     /// map), not the whole store. A store that fits one segment ends up with one segment, as always; a split store
-    /// stays split, and its new segments are frozen like those of <see cref="AppendDocuments"/>. With a domain pack that
-    /// builds glossary documents the old in-memory rewrite is used (it needs every document at once).
+    /// stays split, and its new segments are frozen like those of <see cref="AppendDocuments"/>. With a domain pack
+    /// that builds glossary documents the old in-memory rewrite is used (it needs every document at once).
     /// </summary>
     public void Compact()
     {
@@ -234,7 +235,9 @@ public sealed partial class IncrementalSearchStore
     /// <summary>The largest segment file that opens as one span (2 GB minus one byte). Tests lower it.</summary>
     internal static long MaxSegmentFileBytes = int.MaxValue;
 
-    /// <summary>Characters per segment learned from a segment that came out too large (long.MaxValue until then).</summary>
+    /// <summary>
+    /// Characters per segment learned from a segment that came out too large (long.MaxValue until then).
+    /// </summary>
     private long _learnedSplitChars = long.MaxValue;
 
     private long EffectiveSplitChars => Math.Min(SegmentSplitChars, _learnedSplitChars);
@@ -277,7 +280,8 @@ public sealed partial class IncrementalSearchStore
         }
         catch (ParallelSegmentBuilder.SegmentTooLargeException ex)
         {
-            throw new InvalidOperationException($"One document alone would make a segment file of {ex.TotalBytes / 1048576} MB, more than the 2 GB one segment can be.");
+            throw new InvalidOperationException(
+                $"One document alone would make a segment file of {ex.TotalBytes / 1048576} MB, more than the 2 GB one segment can be.");
         }
     }
 

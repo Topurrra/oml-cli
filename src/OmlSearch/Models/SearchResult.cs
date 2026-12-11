@@ -12,7 +12,8 @@ public sealed record AnalyzedQuery(
     IReadOnlyList<string> ConceptAdditions);
 
 /// <summary>
-/// Complete search response including hits, weak-confidence signal, timing telemetry, and optional analyzed query breakdown.
+/// Complete search response including hits, weak-confidence signal, timing telemetry, and optional analyzed query
+/// breakdown.
 /// </summary>
 public sealed record SearchResult(
     string Query,
