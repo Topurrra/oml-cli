@@ -4,6 +4,8 @@
 //   LayoutCheck [--golden <file>]          check; exit 0 when every flow matches, 1 when one differs
 //   LayoutCheck --write [--golden <file>]  write the digests from the layout as it is (only from an unchanged layout)
 //   LayoutCheck --dump <path>              print the full result of the flows whose path contains <path>
+//   LayoutCheck --dump / --extra <count>   the same over count more generated flows: run it with the layout before
+//                                          and after a change and compare the two outputs
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -15,6 +17,7 @@ using ServiceStudioBridge.Layout;
 var golden = Path.Combine(Path.GetDirectoryName(SourceFile())!, "positions.txt");
 var write = false;
 string? dump = null;
+var extra = 0;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -22,14 +25,23 @@ for (var i = 0; i < args.Length; i++)
         case "--write": write = true; break;
         case "--golden" when i + 1 < args.Length: golden = args[++i]; break;
         case "--dump" when i + 1 < args.Length: dump = args[++i]; break;
+        case "--extra" when i + 1 < args.Length && int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out extra):
+            i++;
+            break;
         default:
-            Console.Error.WriteLine($"unknown argument {args[i]}: use --write, --golden <file> or --dump <path>");
+            Console.Error.WriteLine(
+                $"unknown argument {args[i]}: use --write, --golden <file>, --dump <path> or --extra <count>");
             return 2;
     }
 }
+if (extra > 0 && dump == null)
+{
+    Console.Error.WriteLine("--extra goes with --dump: positions.txt pins the corpus only");
+    return 2;
+}
 
 var clock = Stopwatch.StartNew();
-var flows = Corpus.Build();
+var flows = Corpus.Build(extra);
 var results = new List<(string Path, string Text)>();
 foreach (var flow in flows) results.Add((flow.Path, Run(flow)));
 results.Add(("(only)", RunOnly()));

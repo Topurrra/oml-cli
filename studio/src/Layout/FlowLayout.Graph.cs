@@ -143,17 +143,25 @@ namespace ServiceStudioBridge.Layout
             // How many nodes only the branch from u to v leads to (not reached from u's other branches).
             protected int Own(int u, int v)
             {
-                var mine = new bool[N]; Collect(v, mine);
-                var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
+                var (mine, others) = Branches(u, v);
                 return order.Count(i => mine[i] && !others[i]);
             }
 
             // How many nodes the branch from u to v leads to that u's other branches also lead to.
             protected int Shared(int u, int v)
             {
-                var mine = new bool[N]; Collect(v, mine);
-                var others = new bool[N]; foreach (var w in outs[u]) if (w != v) Collect(w, others);
+                var (mine, others) = Branches(u, v);
                 return order.Count(i => mine[i] && others[i]);
+            }
+
+            // The nodes the branch from u to v leads to, and those u's other branches lead to.
+            private (bool[] Mine, bool[] Others) Branches(int u, int v)
+            {
+                var mine = new bool[N];
+                Collect(v, mine);
+                var others = new bool[N];
+                foreach (var w in outs[u]) if (w != v) Collect(w, others);
+                return (mine, others);
             }
         }
     }

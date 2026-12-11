@@ -10,10 +10,11 @@ internal static class Corpus
 {
     public const int GeneratedCount = 700;
 
-    public static List<Flow> Build()
+    /// <summary>The corpus, and extra generated flows after it (for a wider comparison with --dump).</summary>
+    public static List<Flow> Build(int extra = 0)
     {
         var flows = HandMade();
-        for (var i = 0; i < GeneratedCount; i++)
+        for (var i = 0; i < GeneratedCount + extra; i++)
             flows.Add(new Generator((ulong)i * 7919 + 17, $"/Generated{i:D3}", i).Flow);
         return flows;
     }
