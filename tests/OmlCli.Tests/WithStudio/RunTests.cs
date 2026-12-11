@@ -39,7 +39,7 @@ public sealed class RunTests(StudioFixture studio) : StudioTest(studio)
         finally { Model.EndSharing(); }
 
         var steps = Path.Combine(dir, "run-steps.json");
-        File.WriteAllText(steps, new JsonObject { ["steps"] = new JsonArray(new JsonArray("validate", path), new JsonArray("install", "a.oml", "b.oml"), new JsonArray("census", path)) }.ToJsonString());
+        File.WriteAllText(steps, new JsonObject { ["steps"] = new JsonArray(new JsonArray("validate", path), new JsonArray("install", "a.oml", "b.oml"), new JsonArray("inspect", path, "--stats")) }.ToJsonString());
         var (stopCode, stopped) = RunSteps(steps);
         if (stopCode != 2 || stopped?["results"] is not JsonArray { Count: 2 } || stopped["stoppedAfterStep"]?.GetValue<int>() != 2)
             failures.Add("run: a refused step did not stop the run after step 2");
@@ -57,7 +57,7 @@ public sealed class RunTests(StudioFixture studio) : StudioTest(studio)
         Console.SetOut(writer);
         try
         {
-            var code = Cli.Run(Model.ServiceStudioDir, new[] { "run", steps }.Concat(extra).ToArray());
+            var code = Cli.Run(Model.ServiceStudioDir, new[] { "batch", steps }.Concat(extra).ToArray());
             return (code, JsonNode.Parse(writer.ToString()));
         }
         finally { Console.SetOut(previous); }

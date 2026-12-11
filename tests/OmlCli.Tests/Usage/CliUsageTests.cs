@@ -1,82 +1,31 @@
 using OmlCli.Shared;
 namespace OmlCli.Tests.Usage;
 
-// The usage text and the argument rewriting that runs before any command (src/Shared/CliUsage.cs): old names, merged commands,
-// unknown options and the closest real option. tests/aliases-check.ps1 and tests/commands-check.ps1 run the same through oml.exe.
+// The usage text and argument normalization (src/Shared/CliUsage.cs): --html/--out rewriting,
+// unknown options, and the closest real option. tests/aliases-check.ps1 and tests/commands-check.ps1 verify the CLI.
 public class CliUsageTests
 {
     [Fact]
     public void Normalize_leaves_no_arguments_alone() => Assert.Empty(CliUsage.Normalize([]));
 
     [Theory]
-    [InlineData("census a.oml", "stats a.oml")]
-    [InlineData("meta a.oml", "header a.oml")]
-    [InlineData("expr x", "expression x")]
-    [InlineData("api", "model-types")]
-    [InlineData("widgets", "widget-types")]
-    [InlineData("setup", "explorer-menu")]
-    [InlineData("run steps.json", "batch steps.json")]
-    [InlineData("evolve", "learn")]
-    [InlineData("library status", "outsystems-docs status")]
-    [InlineData("warn Foo", "explain-warning Foo")]
-    [InlineData("dif a.json", "show-change a.json")]
-    [InlineData("qa record", "browser record")]
-    public void Normalize_replaces_an_old_command_name(string before, string after) =>
-        Assert.Equal(after.Split(' '), CliUsage.Normalize(before.Split(' ')));
-
-    [Fact]
-    public void Normalize_replaces_the_name_asked_about_in_help() =>
-        Assert.Equal(["help", "stats"], CliUsage.Normalize(["help", "census"]));
-
-    [Fact]
-    public void Normalize_renames_test_scaffold_to_test_bdd() =>
-        Assert.Equal(["test", "bdd", "--out", "d"], CliUsage.Normalize(["test", "scaffold", "--out", "d"]));
+    [InlineData("census a.oml")]
+    [InlineData("stats a.oml")]
+    [InlineData("inspect a.oml --stats")]
+    [InlineData("doc library")]
+    [InlineData("spec expr Foo")]
+    [InlineData("map mock --out d")]
+    public void Normalize_keeps_command_names_as_typed(string line) =>
+        Assert.Equal(line.Split(' '), CliUsage.Normalize(line.Split(' ')));
 
     [Fact]
     public void Normalize_does_not_change_its_input()
     {
-        string[] args = ["census", "a.oml"];
+        string[] args = ["inspect", "a.oml"];
         var result = CliUsage.Normalize(args);
-        Assert.Equal(["census", "a.oml"], args);
+        Assert.Equal(["inspect", "a.oml"], args);
         Assert.NotSame(args, result);
     }
-
-    [Theory]
-    [InlineData("inspect a.oml --stats", "stats a.oml")]
-    [InlineData("inspect --stats a.oml --own", "stats a.oml --own")]
-    [InlineData("inspect a.oml --header", "header a.oml")]
-    [InlineData("doc library", "outsystems-docs")]
-    [InlineData("doc library fetch --source product", "outsystems-docs fetch --source product")]
-    [InlineData("doc warning NoErrorHandlingInFlow", "explain-warning NoErrorHandlingInFlow")]
-    [InlineData("doc recipes", "recipes")]
-    [InlineData("spec model-types", "model-types")]
-    [InlineData("spec widget-types", "widget-types")]
-    [InlineData("spec expr Foo", "expression Foo")]
-    [InlineData("new --templates", "templates")]
-    [InlineData("learn usage --hours 2", "log summary --hours 2")]
-    [InlineData("menu explorer --status", "explorer-menu --status")]
-    [InlineData("doctor --selftest --show", "selftest")]
-    [InlineData("dashboard --change a.json", "show-change a.json")]
-    [InlineData("map mock --out d", "mock --out d")]
-    public void Normalize_turns_a_merged_form_into_the_command_that_runs_it(string before, string after) =>
-        Assert.Equal(after.Split(' '), CliUsage.Normalize(before.Split(' ')));
-
-    [Theory]
-    [InlineData("inspect a.oml")]
-    [InlineData("inspect a.oml --own")]
-    [InlineData("doc warning")]
-    [InlineData("doc")]
-    [InlineData("spec check x.json")]
-    [InlineData("find Customer a.oml")]
-    public void Normalize_keeps_what_is_not_a_merged_form(string line) =>
-        Assert.Equal(line.Split(' '), CliUsage.Normalize(line.Split(' ')));
-
-    [Theory]
-    [InlineData("inspect a.oml --stats --help", "inspect --stats")]
-    [InlineData("doc library --help", "doc library")]
-    [InlineData("spec model-types -h", "spec model-types")]
-    public void Normalize_asks_help_for_the_new_form_when_help_is_given(string line, string form) =>
-        Assert.Equal(["help", form], CliUsage.Normalize(line.Split(' ')));
 
     [Fact]
     public void Normalize_reads_a_html_report_option_in_either_spelling_where_the_command_has_only_one()
@@ -93,21 +42,6 @@ public class CliUsageTests
     [Fact]
     public void Normalize_keeps_both_html_and_out_when_both_are_given() =>
         Assert.Equal(["map", "impact", "X", "--out", "r.html", "--html", "a.html"], CliUsage.Normalize(["map", "impact", "X", "--out", "r.html", "--html", "a.html"]));
-
-    [Theory]
-    [InlineData("census", "stats")]
-    [InlineData("stats", "stats")]
-    [InlineData("find", "find")]
-    [InlineData("", "")]
-    public void NewName_maps_only_old_names(string old, string expected) => Assert.Equal(expected, CliUsage.NewName(old));
-
-    [Theory]
-    [InlineData("census", "stats")]
-    [InlineData("test scaffold", "test bdd")]
-    [InlineData("lt status", "lt status")]
-    [InlineData("qa record", "browser record")]
-    [InlineData("find", "find")]
-    public void NewLogName_renames_a_command_as_an_old_log_wrote_it(string old, string expected) => Assert.Equal(expected, CliUsage.NewLogName(old));
 
     [Theory]
     [InlineData("agnet", "agent", 1)]
@@ -306,26 +240,6 @@ public class CliUsageTests
     [InlineData("Project", false)]
     [InlineData("", false)]
     public void IsArea_recognises_an_area_heading(string line, bool expected) => Assert.Equal(expected, CliUsage.IsArea(line));
-
-    [Fact]
-    public void Every_merged_form_runs_a_command_that_has_usage_lines() =>
-        Assert.All(CliUsage.Merged, m => Assert.NotEqual(CliUsage.Text, CliUsage.For(m.Runs.Split(' ')[0]), StringComparer.Ordinal));
-
-    [Fact]
-    public void Every_merged_form_is_shown_by_a_usage_line()
-    {
-        var shown = CliUsage.Text.Split('\n').Select(l => CliUsage.FormOf(l.TrimEnd('\r'))).Where(f => f is not null).ToHashSet();
-        var missing = CliUsage.Merged.Select(m => m.Form).Where(f => !shown.Contains(f)).ToList();
-        Assert.True(missing.Count == 0, "no usage line shows: " + string.Join(", ", missing));
-    }
-
-    [Fact]
-    public void FormOf_gives_null_for_a_line_that_is_not_a_merged_form()
-    {
-        Assert.Null(CliUsage.FormOf("oml find <Name> [module.oml]..."));
-        Assert.Null(CliUsage.FormOf("Project:"));
-        Assert.Null(CliUsage.FormOf(""));
-    }
 
     [Theory]
     [InlineData(typeof(FileNotFoundException), true)]
