@@ -3,8 +3,9 @@ using OmlSearch.Models;
 namespace OmlSearch.Rerank;
 
 /// <summary>
-/// Opt-in second stage: rescoring the top hits of any <see cref="SearchResult"/> with a cross-encoder. Nothing is loaded
-/// until the first <see cref="Rerank"/> call. Ask the engine for at least <see cref="RerankOptions.TopN"/> hits first.
+/// Opt-in second stage: rescoring the top hits of any <see cref="SearchResult"/> with a cross-encoder. Nothing is
+/// loaded until the first <see cref="Rerank"/> call. Ask the engine for at least <see cref="RerankOptions.TopN"/> hits
+/// first.
 /// </summary>
 public sealed class Reranker : IDisposable
 {
@@ -29,8 +30,8 @@ public sealed class Reranker : IDisposable
     }
 
     /// <summary>
-    /// The first <c>TopN</c> hits reordered by cross-encoder logit (their <see cref="SearchHit.Score"/> becomes that logit,
-    /// ties broken by the old rank); the hits after them keep their order and score. Same hits, same count.
+    /// The first <c>TopN</c> hits reordered by cross-encoder logit (their <see cref="SearchHit.Score"/> becomes that
+    /// logit, ties broken by the old rank); the hits after them keep their order and score. Same hits, same count.
     /// </summary>
     public SearchResult Rerank(SearchResult result)
     {
@@ -62,7 +63,9 @@ public sealed class Reranker : IDisposable
         return result with { Hits = hits };
     }
 
-    /// <summary>Cross-encoder logit of one pair; exposed for hosts and benchmarks that rank their own candidates.</summary>
+    /// <summary>
+    /// Cross-encoder logit of one pair; exposed for hosts and benchmarks that rank their own candidates.
+    /// </summary>
     public float Score(string query, SearchDocument document) =>
         _encoder.Score(query, DefaultPassage(document), _options.MaxTokens);
 

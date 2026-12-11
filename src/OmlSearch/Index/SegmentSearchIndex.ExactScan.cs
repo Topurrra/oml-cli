@@ -9,8 +9,9 @@ public sealed partial class SegmentSearchIndex
     /// Scores matching documents with the same result as the exhaustive loop (every document of the union, phrases and
     /// filters checked per document): same documents, same scores bit for bit. Faster in three ways: required words and
     /// phrases drive a conjunctive (leapfrog) scan instead of the union; filters are checked only on documents that
-    /// match; and with <paramref name="heapLimit"/> &gt; 0 only the top that many are kept, skipping documents and blocks
-    /// whose upper bound cannot reach the k-th score (block-max WAND). Returns the k-th score when documents were left
+    /// match; and with <paramref name="heapLimit"/> &gt; 0 only the top that many are kept,
+    /// skipping documents and blocks whose upper bound cannot reach the k-th score (block-max WAND).
+    /// Returns the k-th score when documents were left
     /// out that way (the caller checks it never needs one), or NaN when every matching document is in
     /// <paramref name="results"/>.
     /// </summary>
@@ -37,7 +38,9 @@ public sealed partial class SegmentSearchIndex
         var n = cursors.Length;
         var on = new TermCursor[n];
         var hasFilters = filters is not null || userFilter is not null || idFilter is not null;
-        var heap = heapLimit > 0 ? new PriorityQueue<CandidateDoc, MinHeapKey>(LegacyCapacity ? heapLimit + 1 : Math.Min(heapLimit + 1, 16)) : null;
+        var heap = heapLimit > 0
+            ? new PriorityQueue<CandidateDoc, MinHeapKey>(LegacyCapacity ? heapLimit + 1 : Math.Min(heapLimit + 1, 16))
+            : null;
         var full = false;
         var dropped = false; // skipped by an upper bound: final score strictly below theta + boostSlack
         var evicted = false; // fell out of the full top list: final score at most the heap minimum
@@ -129,7 +132,8 @@ public sealed partial class SegmentSearchIndex
 
         // The bound for a document that can hold fewer than two proximity terms: it gets no bonus, so theta0.
         double ThetaFor(int possiblePrimary) => possiblePrimary >= 2 || primaryByOrder is null ? theta : theta0;
-        bool IsPrim(TermCursor c) => primaryByOrder is null || (uint)c.Order < (uint)primaryByOrder.Length && primaryByOrder[c.Order];
+        bool IsPrim(TermCursor c) =>
+            primaryByOrder is null || (uint)c.Order < (uint)primaryByOrder.Length && primaryByOrder[c.Order];
 
         if (required is not null)
         {
@@ -209,7 +213,8 @@ public sealed partial class SegmentSearchIndex
                 if (ok > optNe) optNe = ok;
             }
 
-            // The first candidate at or after x: every required term, and (once optional terms are essential) one of them.
+            // The first candidate at or after x: every required term, and (once optional terms are essential) one of
+            // them.
             int NextCandidate(int x)
             {
                 while (true)
@@ -333,8 +338,9 @@ public sealed partial class SegmentSearchIndex
         }
         else if (heap is not null && !LegacyUnionScan && n <= 64)
         {
-            // Block-max MaxScore. Cursors sorted by upper bound; the longest prefix whose bounds sum below the threshold
-            // is non-essential: a document holding only those terms cannot reach it, so only documents of the other
+            // Block-max MaxScore. Cursors sorted by upper bound; the longest prefix whose bounds sum below the
+            // threshold is non-essential: a document holding only those terms cannot reach it, so only documents of
+            // the other
             // (essential) cursors are candidates. A candidate's essential terms are scored first; each non-essential
             // cursor is decoded at the candidate only while the exact part plus the block maxima of the rest can still
             // reach the threshold. Scores are summed in the legacy order, so every accepted score is the same double.
@@ -350,7 +356,8 @@ public sealed partial class SegmentSearchIndex
                 partDoc[i] = -1;
                 byUb[i] = i;
                 ub[i] = cursors[i].TermMax * cursors[i].BoundScale;
-                prim[i] = primaryByOrder is null || (uint)cursors[i].Order < (uint)primaryByOrder.Length && primaryByOrder[cursors[i].Order];
+                prim[i] = primaryByOrder is null
+                    || (uint)cursors[i].Order < (uint)primaryByOrder.Length && primaryByOrder[cursors[i].Order];
             }
 
             for (var i = 1; i < n; i++)
@@ -539,8 +546,8 @@ public sealed partial class SegmentSearchIndex
                     if (score > 0) Accept(d, score);
                 }
 
-                // Every cursor on the candidate moves past it (non-essential ones too, so a cursor left behind at the end
-                // marks documents that were never candidates).
+                // Every cursor on the candidate moves past it (non-essential ones too, so a cursor left behind at the
+                // end marks documents that were never candidates).
                 for (var i = 0; i < n; i++)
                 {
                     if (cursors[i].CurrentDocId == d) cursors[i].MoveNext();
@@ -612,7 +619,8 @@ public sealed partial class SegmentSearchIndex
                         // Nothing in [pivotDoc, minLast] can reach the threshold, nor anything before pivotDoc.
                         dropped = true;
                         var next = minLast == int.MaxValue ? int.MaxValue : minLast + 1;
-                        if (pivot + 1 < active && cursors[pivot + 1].CurrentDocId < next) next = cursors[pivot + 1].CurrentDocId;
+                        if (pivot + 1 < active && cursors[pivot + 1].CurrentDocId < next)
+                            next = cursors[pivot + 1].CurrentDocId;
                         if (next <= pivotDoc) next = pivotDoc + 1;
                         for (var i = 0; i <= pivot; i++) cursors[i].AdvanceTo(next);
                         continue;
@@ -636,7 +644,8 @@ public sealed partial class SegmentSearchIndex
                 {
                     // Only while pruning: documents before pivotDoc hold only terms whose maxima sum below theta.
                     dropped = true;
-                    for (var i = 0; i < pivot && cursors[i].CurrentDocId < pivotDoc; i++) cursors[i].AdvanceTo(pivotDoc);
+                    for (var i = 0; i < pivot && cursors[i].CurrentDocId < pivotDoc; i++)
+                        cursors[i].AdvanceTo(pivotDoc);
                 }
             }
         }

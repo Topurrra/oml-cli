@@ -14,7 +14,10 @@ public sealed partial class MemoryWalStore
         return chainHash;
     }
 
-    internal (byte[] ChainHash, long FrameOffset, byte[] PrevHash) AppendTracked(MemoryRecord record, ReadOnlySpan<byte> prevHash, bool flushToDisk = false)
+    internal (byte[] ChainHash, long FrameOffset, byte[] PrevHash) AppendTracked(
+        MemoryRecord record,
+        ReadOnlySpan<byte> prevHash,
+        bool flushToDisk = false)
     {
         if (prevHash.Length != HashBytes)
         {
@@ -39,7 +42,10 @@ public sealed partial class MemoryWalStore
         _ = AppendBatchTracked(records, ref prevHash, flushToDisk);
     }
 
-    internal (long LastFrameOffset, byte[] PrevOfLastHash) AppendBatchTracked(IReadOnlyList<MemoryRecord> records, ref byte[] prevHash, bool flushToDisk = true)
+    internal (long LastFrameOffset, byte[] PrevOfLastHash) AppendBatchTracked(
+        IReadOnlyList<MemoryRecord> records,
+        ref byte[] prevHash,
+        bool flushToDisk = true)
     {
         long lastFrameOffset = -1;
         var prevOfLastHash = new byte[HashBytes];
@@ -49,7 +55,12 @@ public sealed partial class MemoryWalStore
             throw new ArgumentException($"Previous hash must be {HashBytes} bytes.", nameof(prevHash));
         }
 
-        using var fs = new FileStream(WalPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, bufferSize: 65536);
+        using var fs = new FileStream(
+            WalPath,
+            FileMode.Open,
+            FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 65536);
         var pos = fs.Seek(0, SeekOrigin.End);
 
         foreach (var r in records)

@@ -88,7 +88,8 @@ public static class Converter
     }
 
     /// Chunked JSON (see Chunker for the rules).
-    public static string ToChunksJson(string path, int maxTokens, Format? format = null, ConvertOptions? options = null) =>
+    public static string ToChunksJson(
+        string path, int maxTokens, Format? format = null, ConvertOptions? options = null) =>
         StructuredOutput.ChunksJson(ConvertMapped(path, format, options).Map, maxTokens);
 
     /// NDJSON: one object per Markdown piece, or per chunk when chunkTokens is given.
@@ -115,7 +116,8 @@ public static class Converter
         }
     }
 
-    private static (byte[] Bytes, Format Format, Package.Package? Zip) ResolveFileFormat(string path, Format? explicitFormat)
+    private static (byte[] Bytes, Format Format, Package.Package? Zip) ResolveFileFormat(
+        string path, Format? explicitFormat)
     {
         byte[] bytes;
         try { bytes = File.ReadAllBytes(path); }

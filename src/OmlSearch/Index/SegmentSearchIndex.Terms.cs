@@ -123,7 +123,8 @@ public sealed partial class SegmentSearchIndex
         var off = (int)_header.Section(SegmentSection.TermDictIndex).Offset + tid * 8;
         var uOff = BinaryPrimitives.ReadInt32LittleEndian(span[off..]);
         var uLen = BinaryPrimitives.ReadInt32LittleEndian(span[(off + 4)..]);
-        return Encoding.UTF8.GetString(span.Slice((int)_header.Section(SegmentSection.TermDictBytes).Offset + uOff, uLen));
+        return Encoding.UTF8.GetString(
+            span.Slice((int)_header.Section(SegmentSection.TermDictBytes).Offset + uOff, uLen));
     }
 
     private double ComputeIdf(ReadOnlySpan<byte> span, int tid)

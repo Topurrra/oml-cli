@@ -49,12 +49,13 @@ public sealed partial class MemoryWalStore
     //
     // Threat model. The snapshot trusts the WAL prefix it covered. When the WAL has grown since the snapshot, only the
     // tail is scanned, so an in-place same-size edit of an EARLIER frame made after the snapshot went unseen: the
-    // boundary-frame hash cannot see it (an editor who changes a middle frame without recomputing the chain leaves every
-    // stored hash, the boundary frame's included, intact; only rehashing that middle frame shows it) and the growth
-    // changes the mtime anyway. The seal tells "the growth was ours" from "someone else touched the file": the WAL's
-    // length and mtime equal the seal exactly only if nothing but this engine (or another engine, which seals under the
-    // same lock) wrote since. Anything else (no seal, unreadable or torn seal, length or mtime different) means a full
-    // verified scan, reported like any other bad frame, and the snapshot and seal are rebuilt from the verified state.
+    // boundary-frame hash cannot see it (an editor who changes a middle frame without recomputing the chain leaves
+    // every stored hash, the boundary frame's included, intact; only rehashing that middle frame shows it) and the
+    // growth changes the mtime anyway. The seal tells "the growth was ours" from "someone else touched the file": the
+    // WAL's length and mtime equal the seal exactly only if nothing but this engine (or another engine, which seals
+    // under the same lock) wrote since. Anything else (no seal, unreadable or torn seal, length or mtime different)
+    // means a full verified scan, reported like any other bad frame, and the snapshot and seal are rebuilt from the
+    // verified state.
     // A crash between append and seal leaves a mismatch: the next open scans fully once (safe, slower once).
     // Out of scope: an attacker who also forges the mtime and the seal.
     // The seal is overwritten in place (one 64-byte write, no flush, no rename): a torn write fails its checksum and
@@ -69,7 +70,12 @@ public sealed partial class MemoryWalStore
         seal = default;
         try
         {
-            using var h = File.OpenHandle(SealPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            using var h = File.OpenHandle(
+                SealPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                FileOptions.RandomAccess);
             if (RandomAccess.GetLength(h) != SealBytes)
             {
                 return false;
@@ -101,7 +107,9 @@ public sealed partial class MemoryWalStore
         }
     }
 
-    /// <summary>Best effort: a failed write leaves a seal that no longer matches the WAL, which only costs one full scan.</summary>
+    /// <summary>
+    /// Best effort: a failed write leaves a seal that no longer matches the WAL, which only costs one full scan.
+    /// </summary>
     internal void WriteSeal(long length, long mtimeTicks, long lastFrameOffset, ReadOnlySpan<byte> lastHash)
     {
         if (lastHash.Length != HashBytes)
@@ -121,7 +129,12 @@ public sealed partial class MemoryWalStore
             Span<byte> sum = stackalloc byte[32];
             SHA256.HashData(b[..48], sum);
             sum[..16].CopyTo(b.Slice(48, 16));
-            using var h = File.OpenHandle(SealPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, FileOptions.None);
+            using var h = File.OpenHandle(
+                SealPath,
+                FileMode.OpenOrCreate,
+                FileAccess.Write,
+                FileShare.ReadWrite | FileShare.Delete,
+                FileOptions.None);
             RandomAccess.Write(h, b, 0);
 
             // A longer foreign or old file at this path would otherwise keep its tail, fail the size check on
@@ -131,9 +144,7 @@ public sealed partial class MemoryWalStore
                 RandomAccess.SetLength(h, SealBytes);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the seal is optional
     }
 
     private MemoryWalStore(string rootDir)
@@ -187,10 +198,9 @@ public sealed partial class MemoryWalStore
                     InstallAtomically(folder, LegacyToWalRecords(records, problems, total), overwrite: false);
                     importedFromLegacy = records.Count;
                 }
-                catch (MemoryException) when (Open(folder) is not null)
-                {
-                    // another process finished the same import first: use its WAL
-                }
+                catch (MemoryException)
+                    when (Open(folder) is not null)
+                { } // another process imported first: use its WAL
 
                 return Open(folder) ?? Create(folder);
             }
@@ -215,7 +225,10 @@ public sealed partial class MemoryWalStore
             }
             catch (IOException e) when (e is not DirectoryNotFoundException)
             {
-                throw new MemoryException("Another memory command holds the WAL lock and did not finish in 30 seconds.", 1, "Run the command again.");
+                throw new MemoryException(
+                    "Another memory command holds the WAL lock and did not finish in 30 seconds.",
+                    1,
+                    "Run the command again.");
             }
         }
 

@@ -291,11 +291,13 @@ internal static partial class OdfTable
         int col = 0;
         foreach (var child in table.ChildElems())
         {
-            if (child.Is(Ns.Table, "table-columns") || child.Is(Ns.Table, "table-header-columns") || child.Is(Ns.Table, "table-column-group"))
+            if (child.Is(Ns.Table, "table-columns") || child.Is(Ns.Table, "table-header-columns")
+                || child.Is(Ns.Table, "table-column-group"))
             {
                 foreach (var sub in child.Descendants(Ns.Table, "table-column"))
                 {
-                    int rep = (int)Math.Min(Math.Max(ParseU64(sub.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
+                    int rep = (int)Math.Min(
+                        Math.Max(ParseU64(sub.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
                     if (sub.Attr(Ns.Table, "visibility") is "collapse" or "filter")
                         state.HiddenColRanges.Add((col, col + rep));
                     col += rep;
@@ -303,7 +305,8 @@ internal static partial class OdfTable
             }
             else if (child.Is(Ns.Table, "table-column"))
             {
-                int rep = (int)Math.Min(Math.Max(ParseU64(child.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
+                int rep = (int)Math.Min(
+                    Math.Max(ParseU64(child.Attr(Ns.Table, "number-columns-repeated")) ?? 1ul, 1ul), 100_000ul);
                 if (child.Attr(Ns.Table, "visibility") is "collapse" or "filter")
                     state.HiddenColRanges.Add((col, col + rep));
                 col += rep;
@@ -357,7 +360,8 @@ internal static partial class OdfTable
         XmlElement row, OdfCtx ctx, TableState state)
     {
         var output = new List<RowCell>();
-        bool omitHiddenCols = !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice && state.HiddenColRanges.Count > 0;
+        bool omitHiddenCols = !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice
+            && state.HiddenColRanges.Count > 0;
         int colCursor = 0;
         foreach (var cell in row.ChildElems())
         {

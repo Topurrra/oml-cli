@@ -11,7 +11,8 @@ public sealed partial class IncrementalSearchStore
 
     /// <summary>
     /// Search with metadata filters (applied before scoring) and facets (counts over the full lexical match set of all
-    /// live documents, after all filters; a document replaced by an upsert is counted once). See <see cref="SearchScope"/>.
+    /// live documents, after all filters; a document replaced by an upsert is counted once). See
+    /// <see cref="SearchScope"/>.
     /// </summary>
     public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
@@ -38,23 +39,28 @@ public sealed partial class IncrementalSearchStore
             var bufferIndex = EnsureBufferIndex();
             var sourceCount = segments.Length + (bufferIndex is not null ? 1 : 0);
 
-            // A query with nothing left to match (stop words only, say) counts 0 in every source: answered here, without
-            // the fan-out (S17). Every source decides from its own options and header, as its count would.
+            // A query with nothing left to match (stop words only, say) counts 0 in every source: answered here,
+            // without the fan-out (S17). Every source decides from its own options and header, as its count would.
             if (!LegacyCountFanOut && CannotMatchAll(segments, bufferIndex, query))
             {
                 return 0;
             }
 
-            // Store statistics only change which terms a query matches through typo corrections and synonyms (both read
-            // global document counts) and the substring mode; without them every segment expands the query the same way.
+            // Store statistics only change which terms a query matches through typo corrections and synonyms (both
+            // read global document counts) and the substring mode; without them every segment expands the query the
+            // same way.
             var countNeedsStats = _options.Typos || _options.Synonyms || _options.Substring || LegacyCountStats;
-            var globalStats = sourceCount > 1 && countNeedsStats ? BuildGlobalStats(segments, bufferIndex, query) : null;
+            var globalStats = sourceCount > 1 && countNeedsStats
+                ? BuildGlobalStats(segments, bufferIndex, query)
+                : null;
             var tombstones = _tombstones;
             var total = 0;
             void CountSegment(int i)
             {
                 var seg = segments[i];
-                Interlocked.Add(ref total, seg.Index.CountMatchesCore(query, scope, filter, LiveMask(seg.Id, tombstones), globalStats));
+                Interlocked.Add(
+                    ref total,
+                    seg.Index.CountMatchesCore(query, scope, filter, LiveMask(seg.Id, tombstones), globalStats));
             }
 
             // Many segments (a split store): count them in parallel.
@@ -108,7 +114,8 @@ public sealed partial class IncrementalSearchStore
                 var emptyAnalyzed = string.IsNullOrWhiteSpace(query)
                     ? new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), [])
                     : AnalyzeQueryLocked(query, _segments.ToArray(), EnsureBufferIndex(), globalStats: null);
-                return new SearchResult(query ?? "", [], true, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
+                return new SearchResult(
+                    query ?? "", [], true, liveCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
             }
 
             var segments = _segments.ToArray();
@@ -119,7 +126,8 @@ public sealed partial class IncrementalSearchStore
             var sourceCount = segments.Length + (bufferIndex is not null ? 1 : 0);
             if (sourceCount > 1 && !_options.Substring)
             {
-                // The statistics are built inside the sources' parallel collection (see StatsJob): one fan-out, not two.
+                // The statistics are built inside the sources' parallel collection (see StatsJob): one fan-out, not
+                // two.
                 StatsJob stats;
                 if (SeparateStatsPass)
                 {
@@ -151,7 +159,8 @@ public sealed partial class IncrementalSearchStore
                 Parallel.For(0, segments.Length, i =>
                 {
                     segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
+                    segmentHits[i] = SearchSegment(
+                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
                 });
             }
             else
@@ -159,7 +168,8 @@ public sealed partial class IncrementalSearchStore
                 for (var i = 0; i < segments.Length; i++)
                 {
                     segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-                    segmentHits[i] = SearchSegment(segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
+                    segmentHits[i] = SearchSegment(
+                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
                 }
             }
 
@@ -178,7 +188,8 @@ public sealed partial class IncrementalSearchStore
             if (bufferIndex is not null)
             {
                 var bufSink = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-                bufferIndex.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var bufRaw, scope, bufSink);
+                bufferIndex.SearchWithGlobalStatsRaw(
+                    query, perSegTop, filter, globalStats, out var bufRaw, scope, bufSink);
                 all.AddRange(bufRaw);
                 if (bufSink is not null) facetTotal!.Merge(bufSink);
             }
@@ -229,7 +240,8 @@ public sealed partial class IncrementalSearchStore
             }
 
             var weak = shown.Count == 0 ||
-                       (shown[0].Score < _options.WeakScore && CoverageOf(shown[0].Document, query) < _options.WeakCoverage);
+                       (shown[0].Score < _options.WeakScore &&
+                        CoverageOf(shown[0].Document, query) < _options.WeakCoverage);
 
             var analyzed = AnalyzeQueryLocked(query, segments, bufferIndex, globalStats);
             sw.Stop();
@@ -323,7 +335,8 @@ public sealed partial class IncrementalSearchStore
             live = id => !(tombstones.TryGetValue(id, out var t) && t >= segId);
         }
 
-        seg.Index.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var rawHits, scope, facetSink, live);
+        seg.Index.SearchWithGlobalStatsRaw(
+            query, perSegTop, filter, globalStats, out var rawHits, scope, facetSink, live);
         return rawHits;
     }
 
@@ -343,7 +356,10 @@ public sealed partial class IncrementalSearchStore
 
     private double CoverageOf(SearchDocument doc, string query)
     {
-        var terms = TextAnalyzer.Terms(query, _options.Normalize, _options.Analyzer).Distinct(StringComparer.Ordinal).Take(64).ToArray();
+        var terms = TextAnalyzer.Terms(query, _options.Normalize, _options.Analyzer)
+            .Distinct(StringComparer.Ordinal)
+            .Take(64)
+            .ToArray();
         if (terms.Length == 0)
         {
             return 0;

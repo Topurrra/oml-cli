@@ -249,7 +249,8 @@ internal static class Content
         // Direct paragraph properties overlay the style chain: an explicit
         // outlineLvl of 9 ("no outline level") turns a style heading off.
         HeadingSpec? directOutline = null;
-        if (ppr?.Find(Ns.W, "outlineLvl")?.Attr(Ns.W, "val") is { } raw && byte.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out var outline))
+        if (ppr?.Find(Ns.W, "outlineLvl")?.Attr(Ns.W, "val") is { } raw
+            && byte.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture, out var outline))
             directOutline = new HeadingSpec(outline < 9 ? (byte)(outline + 1) : null);
         var styleHeading = pstyleId is { } id ? ctx.Styles.HeadingLevel(id) : null;
         var heading = (directOutline ?? styleHeading)?.Level;
@@ -301,10 +302,12 @@ internal static class Content
         XmlElement? ppr, string? pstyleId, Ctx ctx)
     {
         var direct = ppr?.Find(Ns.W, "numPr");
-        ulong? directNumId = direct?.Find(Ns.W, "numId")?.Attr(Ns.W, "val") is { } nv && ulong.TryParse(nv, System.Globalization.CultureInfo.InvariantCulture, out var nid)
+        ulong? directNumId = direct?.Find(Ns.W, "numId")?.Attr(Ns.W, "val") is { } nv
+            && ulong.TryParse(nv, System.Globalization.CultureInfo.InvariantCulture, out var nid)
             ? nid
             : null;
-        int? directIlvl = direct?.Find(Ns.W, "ilvl")?.Attr(Ns.W, "val") is { } lv && ulong.TryParse(lv, System.Globalization.CultureInfo.InvariantCulture, out var il)
+        int? directIlvl = direct?.Find(Ns.W, "ilvl")?.Attr(Ns.W, "val") is { } lv
+            && ulong.TryParse(lv, System.Globalization.CultureInfo.InvariantCulture, out var il)
             ? (int)Math.Min(il, int.MaxValue)
             : null;
 
@@ -394,7 +397,8 @@ internal static class Content
 
     /// A w:trPr grid filler count (gridBefore/gridAfter).
     private static int GridFiller(XmlElement? trpr, string name) =>
-        trpr?.Find(Ns.W, name)?.Attr(Ns.W, "val") is { } v && ulong.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var n)
+        trpr?.Find(Ns.W, name)?.Attr(Ns.W, "val") is { } v
+            && ulong.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var n)
             ? (int)Math.Min(n, 1000)
             : 0;
 
@@ -489,7 +493,8 @@ internal static class Content
                 {
                     var tcpr = child.Find(Ns.W, "tcPr");
                     bool covered = tcpr?.Find(Ns.W, "vMerge") is { } v && v.Attr(Ns.W, "val") != "restart";
-                    int colSpan = tcpr?.Find(Ns.W, "gridSpan")?.Attr(Ns.W, "val") is { } gv && ulong.TryParse(gv, System.Globalization.CultureInfo.InvariantCulture, out var gs)
+                    int colSpan = tcpr?.Find(Ns.W, "gridSpan")?.Attr(Ns.W, "val") is { } gv
+                        && ulong.TryParse(gv, System.Globalization.CultureInfo.InvariantCulture, out var gs)
                         ? (int)Math.Clamp(gs, 1, 1000)
                         : 1;
                     // Legacy hMerge: a non-restart hMerge cell folds into the

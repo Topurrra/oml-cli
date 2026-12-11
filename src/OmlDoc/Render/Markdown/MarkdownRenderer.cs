@@ -224,7 +224,8 @@ public static class MarkdownRenderer
     private static bool BlockIsBlank(Block block) =>
         block is Block.Paragraph p && Inline.AreEmpty(p.Inlines);
 
-    private static void CollectNoteRefs(IReadOnlyList<Block> blocks, Dictionary<string, Note> valid, List<string> order, HashSet<string> seen)
+    private static void CollectNoteRefs(
+        IReadOnlyList<Block> blocks, Dictionary<string, Note> valid, List<string> order, HashSet<string> seen)
     {
         void WalkInlines(IReadOnlyList<Inline> inlines)
         {
@@ -381,9 +382,11 @@ public static class MarkdownRenderer
                 {
                     ReadOnlySpan<char> ps = pt.Value.AsSpan();
                     if (ps.IsEmpty) return false;
-                    if (ps.IndexOfAny('\r', '\n') < 0 && !char.IsWhiteSpace(ps[0]) && !char.IsWhiteSpace(ps[^1]) && ps[^1] != '\\')
+                    if (ps.IndexOfAny('\r', '\n') < 0 && !char.IsWhiteSpace(ps[0]) && !char.IsWhiteSpace(ps[^1])
+                        && ps[^1] != '\\')
                     {
-                        Escaper.AppendEscapedText(ps, InlineContext.Block, new EscapeOpts { AtLineStart = true }, outSb);
+                        Escaper.AppendEscapedText(
+                            ps, InlineContext.Block, new EscapeOpts { AtLineStart = true }, outSb);
                         return true;
                     }
                 }
@@ -458,7 +461,8 @@ public static class MarkdownRenderer
     {
         if (!rc.Options.OrderedDecimalLists || list.Marker != MarkerKind.Decimal) return false;
         string own = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        return label == own || (label.Length == own.Length + 1 && label.StartsWith(own, StringComparison.Ordinal) && label[^1] == ')');
+        return label == own
+            || (label.Length == own.Length + 1 && label.StartsWith(own, StringComparison.Ordinal) && label[^1] == ')');
     }
 
     private static bool AppendList(List list, Ctx rc, StringBuilder outSb)

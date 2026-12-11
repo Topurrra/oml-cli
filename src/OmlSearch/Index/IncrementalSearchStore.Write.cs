@@ -72,13 +72,15 @@ public sealed partial class IncrementalSearchStore
     }
 
     /// <summary>
-    /// Indexes an arbitrarily large stream of new documents, one bounded segment at a time: documents are read until they
-    /// hold <see cref="SegmentSplitChars"/> characters, built into a segment file (sorted by id, written straight to disk),
-    /// opened, committed to the manifest, and dropped from memory before the next ones are read. Memory stays at one
+    /// Indexes an arbitrarily large stream of new documents, one bounded segment at a time: documents are read until
+    /// they hold <see cref="SegmentSplitChars"/> characters, built into a segment file (sorted by id, written straight
+    /// to disk), opened, committed to the manifest, and dropped from memory before the next ones are read. Memory
+    /// stays at one
     /// segment's build however large the whole index gets, and a store is not limited to 2 GB (each segment is, and
     /// searches combine segments with global term statistics, so scores do not depend on where the splits fall).
-    /// The segments are never merged by later upserts. An id that is already in the store, or comes twice in the stream,
-    /// is replaced like an upsert does: the last document with that id wins and the earlier copy is masked (counted
+    /// The segments are never merged by later upserts. An id that is already in the store, or comes twice in the
+    /// stream, is replaced like an upsert does: the last document with that id wins and the earlier copy is masked
+    /// (counted
     /// once by <see cref="Count"/>, never returned by a search). Detecting it needs the document-id map, so the first
     /// append to a store that was opened with segments decodes every stored id once.
     /// A crash leaves the store as of the last committed segment. Returns the number of documents indexed (a document
@@ -114,9 +116,11 @@ public sealed partial class IncrementalSearchStore
                     segments++;
                     if (CollectAfterSegment)
                     {
-                        // The finished segment's arrays are garbage now; without this the collector may let them pile up
-                        // beside the next segment's (peak memory about twice one segment for text with many terms).
-                        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                        // The finished segment's arrays are garbage now; without this the collector may let them
+                        // pile up beside the next segment's (peak memory about twice one segment for text with
+                        // many terms).
+                        System.Runtime.GCSettings.LargeObjectHeapCompactionMode =
+                            System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
                         GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
                     }
 

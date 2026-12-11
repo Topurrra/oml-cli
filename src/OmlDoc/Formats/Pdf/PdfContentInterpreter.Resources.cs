@@ -70,7 +70,8 @@ internal sealed partial class PdfContentInterpreter
             if (PdfLexer.IsWs(data[lexer.Pos]) &&
                 data[lexer.Pos + 1] == (byte)'E' &&
                 data[lexer.Pos + 2] == (byte)'I' &&
-                (lexer.Pos + 3 >= data.Length || PdfLexer.IsWs(data[lexer.Pos + 3]) || PdfLexer.IsDelimiter(data[lexer.Pos + 3])))
+                (lexer.Pos + 3 >= data.Length || PdfLexer.IsWs(data[lexer.Pos + 3])
+                    || PdfLexer.IsDelimiter(data[lexer.Pos + 3])))
             {
                 lexer.Pos += 3;
                 return;

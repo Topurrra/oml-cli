@@ -14,7 +14,8 @@ internal static partial class DocxFast
     private const int MinChunkedBytes = 64 * 1024;
     private const int MinChunkSize = 32 * 1024;
 
-    private static readonly SearchValues<byte> TextSpecialBytes = SearchValues.Create((byte)'&', (byte)'\r', (byte)'\n');
+    private static readonly SearchValues<byte> TextSpecialBytes =
+        SearchValues.Create((byte)'&', (byte)'\r', (byte)'\n');
 
     public static List<Block> ParseDocumentBody(byte[] mainBytes, string mainPart, Ctx ctx)
     {
@@ -179,7 +180,8 @@ internal static partial class DocxFast
         long totalNodes = 2;
         for (int i = 0; i < nodeCounts.Length; i++) totalNodes += nodeCounts[i];
         if (totalNodes > Package.Limits.MaxXmlNodes)
-            throw ConvertException.ResourceLimit("max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
+            throw ConvertException.ResourceLimit(
+                "max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
 
         return chunkItems;
     }
@@ -249,7 +251,8 @@ internal static partial class DocxFast
         long totalNodes = 2;
         for (int i = 0; i < nodeCounts.Length; i++) totalNodes += nodeCounts[i];
         if (totalNodes > Package.Limits.MaxXmlNodes)
-            throw ConvertException.ResourceLimit("max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
+            throw ConvertException.ResourceLimit(
+                "max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
 
         return bodies;
     }

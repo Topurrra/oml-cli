@@ -13,12 +13,13 @@ public sealed partial class SegmentSearchIndex
     internal bool CanSearchHybrid => _options.Hybrid && _options.Embedder is not null && _header.HasVectors;
 
     /// <summary>Cosine of one document against a quantised query (see <see cref="SourcePartial.QVec"/>).</summary>
-    internal float CosineOfDoc(int docId, sbyte[] qVec, float qScale) => CosineForDoc(_buffer.Span, docId, qVec, qScale);
+    internal float CosineOfDoc(int docId, sbyte[] qVec, float qScale) =>
+        CosineForDoc(_buffer.Span, docId, qVec, qScale);
 
     /// <summary>
-    /// <see cref="SemKey"/> packed so that unsigned order is <see cref="SemKey"/> order: the cosine's bits mapped to an
-    /// ordered integer (zero of either sign as +0, NaN lowest, as <see cref="float.CompareTo(float)"/> orders them), then
-    /// the document id reversed (the smaller id wins a tie).
+    /// <see cref="SemKey"/> packed so that unsigned order is <see cref="SemKey"/> order: the cosine's bits mapped to
+    /// an ordered integer (zero of either sign as +0, NaN lowest, as <see cref="float.CompareTo(float)"/> orders
+    /// them), then the document id reversed (the smaller id wins a tie).
     /// </summary>
     internal static ulong SemOrderKey(float cos, int doc)
     {
@@ -38,7 +39,8 @@ public sealed partial class SegmentSearchIndex
 
     internal static int DocOfSemKey(ulong key) => (int)(uint.MaxValue - (uint)key);
 
-    /// <summary>Moves the <paramref name="k"/> largest (distinct) keys to the front, in no particular order (quickselect).</summary>
+    /// <summary>Moves the <paramref name="k"/> largest (distinct) keys to the front, in no particular order
+    /// (quickselect).</summary>
     internal static void SelectLargest(Span<ulong> a, int k)
     {
         if (k <= 0 || k >= a.Length)
@@ -74,7 +76,8 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>Embeds and Int8-quantises the query; null when the segment has no vectors or the query embeds to zero.</summary>
+    /// <summary>Embeds and Int8-quantises the query; null when the segment has no vectors or the query embeds to
+    /// zero.</summary>
     private sbyte[]? EmbedQueryInt8(string queryText, ITextEmbedder embedder, out float qScale)
     {
         qScale = 0f;
@@ -102,14 +105,19 @@ public sealed partial class SegmentSearchIndex
             return 0f;
         }
 
-        return SimdVectorMath.DotInt8(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(row[4..]), docScale, qInt8, qScale);
+        return SimdVectorMath.DotInt8(
+            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, sbyte>(row[4..]), docScale, qInt8, qScale);
     }
 
     /// <summary>
     /// Starts the semantic scan of a large hybrid segment on the thread pool, or returns null when the search is not
     /// hybrid or the segment is small (then the scan runs after the lexical scan, as before).
     /// </summary>
-    private EarlySemantic? StartEarlySemantic(ReadOnlySpan<byte> span, ParsedQuery parsed, int semLimit, bool anyFilter)
+    private EarlySemantic? StartEarlySemantic(
+        ReadOnlySpan<byte> span,
+        ParsedQuery parsed,
+        int semLimit,
+        bool anyFilter)
     {
         if (!_options.Hybrid || _options.Embedder is not { } embedder || !_header.HasVectors ||
             string.IsNullOrWhiteSpace(parsed.PositiveText) || !SplitSemanticScan)
@@ -140,8 +148,10 @@ public sealed partial class SegmentSearchIndex
 
         if (_header.VectorModelId.Length > 0 && !string.IsNullOrEmpty(embedder.ModelId))
         {
-            var segModel = Encoding.UTF8.GetString(span.Slice((int)_header.VectorModelId.Offset, (int)_header.VectorModelId.Length));
-            if (!string.IsNullOrEmpty(segModel) && !string.Equals(segModel, embedder.ModelId, StringComparison.Ordinal))
+            var segModel = Encoding.UTF8.GetString(
+                span.Slice((int)_header.VectorModelId.Offset, (int)_header.VectorModelId.Length));
+            if (!string.IsNullOrEmpty(segModel)
+                && !string.Equals(segModel, embedder.ModelId, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
                     $"Segment vectors were built with model '{segModel}', which does not match query embedder '{embedder.ModelId}'.");
@@ -150,21 +160,22 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// How many semantic hits each shard keeps before filtering: the hit limit without filters, four times it (at least
-    /// 128) with any, never more than the documents.
+    /// How many semantic hits each shard keeps before filtering: the hit limit without filters, four times it (at
+    /// least 128) with any, never more than the documents.
     /// </summary>
     private int SemanticRawLimit(int semLimit, bool anyFilter) =>
         Math.Min(_header.DocCount, anyFilter ? Math.Max(semLimit * 4, 128) : semLimit);
 
-    /// <summary>True when the semantic scan takes the split path (<see cref="ComputeSemanticTops"/>, then <see cref="TakeSemanticTops"/>).</summary>
+    /// <summary>True when the semantic scan takes the split path (<see cref="ComputeSemanticTops"/>, then
+    /// <see cref="TakeSemanticTops"/>).</summary>
     private bool SplitSemanticScan => _header.DocCount >= 8192 && !LegacySemanticScan;
 
     /// <summary>
-    /// First half of the semantic scan of a large segment: the same shards as the priority-queue scan (one per processor),
-    /// so the same candidates (a filtered search keeps the best <paramref name="rawLimit"/> of each shard before
-    /// filtering, so the shards decide what survives). Each shard's best are picked by a selection over packed keys
-    /// instead of a priority queue, cosines come from the exact integer dot product, and a few workers walk the shards
-    /// (a task per core cost more than it saved). Reads no filter, so it may run beside the lexical scan.
+    /// First half of the semantic scan of a large segment: the same shards as the priority-queue scan (one per
+    /// processor), so the same candidates (a filtered search keeps the best <paramref name="rawLimit"/> of each shard
+    /// before filtering, so the shards decide what survives). Each shard's best are picked by a selection over packed
+    /// keys instead of a priority queue, cosines come from the exact integer dot product, and a few workers walk the
+    /// shards (a task per core cost more than it saved). Reads no filter, so it may run beside the lexical scan.
     /// </summary>
     private unsafe SemanticTops ComputeSemanticTops(sbyte[] qArr, float qScale, int rawLimit)
     {
@@ -207,7 +218,9 @@ public sealed partial class SegmentSearchIndex
 
                             // Bit for bit SimdVectorMath.DotInt8(doc, docScale, query, qScale).
                             var abScale = docScale * qScale;
-                            var cos = abScale == 0f ? 0f : SimdVectorMath.DotInt8Sum((sbyte*)(row + 4), q, dim, qSum) * abScale;
+                            var cos = abScale == 0f
+                                ? 0f
+                                : SimdVectorMath.DotInt8Sum((sbyte*)(row + 4), q, dim, qSum) * abScale;
                             if (cos < vecFloor) continue;
 
                             cosAll[d] = cos;
@@ -261,7 +274,11 @@ public sealed partial class SegmentSearchIndex
         using var _ = t;
         var tops = t.Tops;
         var total = t.Count;
-        var anyFilter = excludedDocs is not null || positivePhrases is not null || filters is not null || userFilter is not null || idFilter is not null;
+        var anyFilter = excludedDocs is not null
+            || positivePhrases is not null
+            || filters is not null
+            || userFilter is not null
+            || idFilter is not null;
         var result = new List<(int DocId, float Cos)>(Math.Min(semLimit, total));
         var from = 0;
         var batch = Math.Max(semLimit, 64);
@@ -278,8 +295,11 @@ public sealed partial class SegmentSearchIndex
                 if (anyFilter)
                 {
                     if (excludedDocs is not null && excludedDocs.Contains(docId)) continue;
-                    if (positivePhrases is not null && !MatchesAllPositivePhrases(span, docId, positivePhrases)) continue;
-                    if ((filters is not null || userFilter is not null || idFilter is not null) && !PassesFilters(span, docId, filters, userFilter, idFilter)) continue;
+                    if (positivePhrases is not null && !MatchesAllPositivePhrases(span, docId, positivePhrases))
+                        continue;
+                    if ((filters is not null || userFilter is not null || idFilter is not null)
+                        && !PassesFilters(span, docId, filters, userFilter, idFilter))
+                        continue;
                 }
 
                 result.Add((docId, t.CosAll[docId]));
@@ -308,10 +328,18 @@ public sealed partial class SegmentSearchIndex
         var docCount = _header.DocCount;
         var stride = 4 + dim;
         var vecFloor = (float)_options.SemanticFloor;
-        var rawLimit = SemanticRawLimit(semLimit, excludedDocs is not null || positivePhrases is not null || filters is not null || userFilter is not null || idFilter is not null);
+        var rawLimit = SemanticRawLimit(
+            semLimit,
+            excludedDocs is not null
+                || positivePhrases is not null
+                || filters is not null
+                || userFilter is not null
+                || idFilter is not null);
         if (SplitSemanticScan)
         {
-            return TakeSemanticTops(span, ComputeSemanticTops(qArr, qScale, rawLimit), semLimit, excludedDocs, positivePhrases, filters, userFilter, idFilter);
+            return TakeSemanticTops(
+                span, ComputeSemanticTops(qArr, qScale, rawLimit), semLimit, excludedDocs, positivePhrases, filters,
+                userFilter, idFilter);
         }
 
         var rawTop = new List<(int DocId, float Cos)>(rawLimit);
@@ -418,7 +446,9 @@ public sealed partial class SegmentSearchIndex
             var (docId, cos) = rawTop[i];
             if (excludedDocs is not null && excludedDocs.Contains(docId)) continue;
             if (positivePhrases is not null && !MatchesAllPositivePhrases(span, docId, positivePhrases)) continue;
-            if ((filters is not null || userFilter is not null || idFilter is not null) && !PassesFilters(span, docId, filters, userFilter, idFilter)) continue;
+            if ((filters is not null || userFilter is not null || idFilter is not null)
+                && !PassesFilters(span, docId, filters, userFilter, idFilter))
+                continue;
 
             filtered.Add((docId, cos));
             if (filtered.Count == semLimit) break;

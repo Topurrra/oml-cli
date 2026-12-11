@@ -52,7 +52,9 @@ internal static class HtmlFormatParser
         var clone = new XmlElement { Local = "body" };
         foreach (var child in root.Children)
         {
-            if (child is XmlElement e && (e.Local == "head" || e.Local == "title" || e.Local == "meta" || e.Local == "link" || e.Local == "style"))
+            if (child is XmlElement e
+                && (e.Local == "head" || e.Local == "title" || e.Local == "meta" || e.Local == "link"
+                    || e.Local == "style"))
                 continue;
             if (child is XmlElement htmlEl && htmlEl.Local == "html")
             {
@@ -258,7 +260,8 @@ internal static class HtmlFormatParser
             }
 
             int nStart = pos;
-            while (pos < len && !char.IsWhiteSpace(html[pos]) && html[pos] != '=' && html[pos] != '>' && html[pos] != '/')
+            while (pos < len && !char.IsWhiteSpace(html[pos]) && html[pos] != '=' && html[pos] != '>'
+                && html[pos] != '/')
                 pos++;
             if (pos == nStart)
             {

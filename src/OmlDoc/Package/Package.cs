@@ -101,7 +101,8 @@ public sealed class Package : IDisposable
         if (read > cap)
         {
             throw remainingTotal < Limits.MaxEntryBytes
-                ? ConvertException.ResourceLimit("max_total_bytes", $"{name} exceeds the archive's remaining decompression budget")
+                ? ConvertException.ResourceLimit(
+                    "max_total_bytes", $"{name} exceeds the archive's remaining decompression budget")
                 : ConvertException.ResourceLimit("max_entry_bytes", $"{name} exceeds the decompression cap");
         }
 
@@ -202,10 +203,7 @@ public sealed class Package : IDisposable
                 cfb.TryGetEntryInfo("EncryptedPackage", out _))
                 return ConvertException.Encrypted();
         }
-        catch (Exception)
-        {
-            // Not a readable CFB (OpenMcdf throws several types); fall through to the legacy-format diagnosis.
-        }
+        catch (Exception) { } // not a readable CFB: diagnose as a legacy format
         return ConvertException.Malformed(
             "OLE compound document where an OOXML package was expected (legacy binary format?)");
     }

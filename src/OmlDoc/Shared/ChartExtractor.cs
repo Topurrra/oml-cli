@@ -17,7 +17,8 @@ internal static class ChartExtractor
         public static readonly Pts Empty = new([], 0);
     }
 
-    private sealed record Ser(string Name, Pts? Cat, Pts? Val, Pts? X, Pts? Y, Pts? Size, bool Secondary, bool IsXy, bool IsBubble);
+    private sealed record Ser(
+        string Name, Pts? Cat, Pts? Val, Pts? X, Pts? Y, Pts? Size, bool Secondary, bool IsXy, bool IsBubble);
 
     /// Blocks for every chart in the worksheet's drawing parts, in drawing order.
     public static List<Block> SheetBlocks(Package.Package pkg, string sheetPart)
@@ -28,13 +29,18 @@ internal static class ChartExtractor
         var rels = Relationships.ReadRels(pkg, relsPart);
         foreach (var (_, rel) in rels.Iter())
         {
-            if (rel.Mode != TargetMode.Internal || !rel.RelType.EndsWith("/relationships/drawing", StringComparison.Ordinal)) continue;
+            if (rel.Mode != TargetMode.Internal
+                || !rel.RelType.EndsWith("/relationships/drawing", StringComparison.Ordinal)) continue;
             string drawingPart;
             try { drawingPart = PathResolver.Resolve(sheetPart, rel.Target).Path; }
             catch (ConvertException) { continue; } // a relationship target outside the package: nothing to read
             XmlElement? drawing;
             try { drawing = pkg.OptionalXmlPart(drawingPart); }
-            catch (ConvertException e) when (!e.IsFatal) { Log.Warn($"skipping corrupt part {drawingPart}: {e.Message}"); continue; }
+            catch (ConvertException e) when (!e.IsFatal)
+            {
+                Log.Warn($"skipping corrupt part {drawingPart}: {e.Message}");
+                continue;
+            }
             if (drawing is null) continue;
             var drawingRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(drawingPart));
             foreach (var chartRef in drawing.Descendants(Ns.Chart, "chart"))
@@ -42,7 +48,10 @@ internal static class ChartExtractor
                 if (chartRef.AttrQualified(Ns.R, "id") is not { } rid ||
                     Relationships.RelTargetBytes(pkg, drawingRels, drawingPart, rid) is not { } part) continue;
                 try { blocks.AddRange(Blocks(XmlParser.ParseXml(part.Bytes))); }
-                catch (ConvertException e) when (!e.IsFatal) { Log.Warn($"skipping corrupt chart part {part.Path}: {e.Message}"); }
+                catch (ConvertException e) when (!e.IsFatal)
+                {
+                    Log.Warn($"skipping corrupt chart part {part.Path}: {e.Message}");
+                }
             }
         }
         return blocks;
@@ -52,7 +61,9 @@ internal static class ChartExtractor
     public static List<Block> Blocks(XmlElement root)
     {
         var blocks = new List<Block>();
-        var chart = root.Is(Ns.Chart, "chartSpace") ? root.Find(Ns.Chart, "chart") : root.FirstDescendant(Ns.Chart, "chart");
+        var chart = root.Is(Ns.Chart, "chartSpace")
+            ? root.Find(Ns.Chart, "chart")
+            : root.FirstDescendant(Ns.Chart, "chart");
         var plotArea = chart?.Find(Ns.Chart, "plotArea") ?? root.FirstDescendant(Ns.Chart, "plotArea");
         if (plotArea is null) return blocks;
 
@@ -65,7 +76,8 @@ internal static class ChartExtractor
             title = TitleText(t);
             autoTitle = title is null;
         }
-        else if (chart is not null && chart.Find(Ns.Chart, "autoTitleDeleted")?.AttrUnqualified("val") is not ("1" or "true"))
+        else if (chart is not null
+            && chart.Find(Ns.Chart, "autoTitleDeleted")?.AttrUnqualified("val") is not ("1" or "true"))
         {
             autoTitle = true;
         }
@@ -112,7 +124,8 @@ internal static class ChartExtractor
                 if (name.Length == 0) name = $"Series {n}";
                 if (secondary) name += " (secondary axis)";
                 result.Add(xy
-                    ? new Ser(name, null, null, ReadPts(ser.Find(Ns.Chart, "xVal")), ReadPts(ser.Find(Ns.Chart, "yVal")),
+                    ? new Ser(name, null, null, ReadPts(ser.Find(Ns.Chart, "xVal")),
+                        ReadPts(ser.Find(Ns.Chart, "yVal")),
                         bubble ? ReadPts(ser.Find(Ns.Chart, "bubbleSize")) : null, secondary, true, bubble)
                     : new Ser(name, ReadPts(ser.Find(Ns.Chart, "cat")), ReadPts(ser.Find(Ns.Chart, "val")),
                         null, null, null, secondary, false, false));
@@ -156,7 +169,8 @@ internal static class ChartExtractor
     }
 
     private static string? AxisTitle(XmlElement plotArea, string axis) =>
-        plotArea.FindAll(Ns.Chart, axis).Select(a => a.Find(Ns.Chart, "title")).FirstOrDefault(t => t is not null) is { } t
+        plotArea.FindAll(Ns.Chart, axis).Select(a => a.Find(Ns.Chart, "title"))
+            .FirstOrDefault(t => t is not null) is { } t
             ? TitleText(t)
             : null;
 
@@ -177,12 +191,16 @@ internal static class ChartExtractor
         int max = -1;
         foreach (var pt in cache.FindAll(Ns.Chart, "pt"))
         {
-            if (!int.TryParse(pt.AttrUnqualified("idx"), System.Globalization.CultureInfo.InvariantCulture, out int idx) || idx < 0 || idx >= MaxRows) continue;
+            if (!int.TryParse(pt.AttrUnqualified("idx"), System.Globalization.CultureInfo.InvariantCulture, out int idx)
+                || idx < 0 || idx >= MaxRows) continue;
             if (pt.Find(Ns.Chart, "v") is not { } v) continue;
             map.TryAdd(idx, Text.CleanText(v.Text()));
             if (idx > max) max = idx;
         }
-        int count = cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c) ? Math.Min(c, MaxRows) : 0;
+        int count = cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc
+            && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c)
+            ? Math.Min(c, MaxRows)
+            : 0;
         return new Pts(map, Math.Max(count, max + 1));
     }
 
@@ -191,7 +209,11 @@ internal static class ChartExtractor
         // c:lvl elements run innermost first; an outer label covers every
         // inner point from its idx up to the next outer label.
         var levels = cache.FindAll(Ns.Chart, "lvl").Select(ReadLevel).ToList();
-        int count = Math.Max(cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c) ? Math.Min(c, MaxRows) : 0,
+        int count = Math.Max(
+            cache.Find(Ns.Chart, "ptCount")?.AttrUnqualified("val") is { } pc
+                && int.TryParse(pc, System.Globalization.CultureInfo.InvariantCulture, out int c)
+                ? Math.Min(c, MaxRows)
+                : 0,
             levels.Count == 0 ? 0 : levels.Max(l => l.Count));
         var map = new Dictionary<int, string>();
         for (int i = 0; i < count; i++)
@@ -231,7 +253,8 @@ internal static class ChartExtractor
                 label = At(s.Cat, i);
                 if (label.Length > 0) break;
             }
-            if (label.Length == 0 && series.All(s => s.Cat is null || s.Cat.Count == 0)) label = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (label.Length == 0 && series.All(s => s.Cat is null || s.Cat.Count == 0))
+                label = (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
             var row = new List<Cell> { C(label) };
             row.AddRange(series.Select(s => C(At(s.Val, i))));
             grid.Add(row);

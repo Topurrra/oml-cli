@@ -8,7 +8,8 @@ namespace OmlDoc.Formats.Sheet;
 
 internal static partial class XlsxFast
 {
-    public static Xlsx.SheetContent ToSheetContent(SheetParseResult fast, Dictionary<(uint Row, uint Col), List<Checkbox>> checkboxes)
+    public static Xlsx.SheetContent ToSheetContent(
+        SheetParseResult fast, Dictionary<(uint Row, uint Col), List<Checkbox>> checkboxes)
     {
         var sc = new Xlsx.SheetContent
         {
@@ -38,7 +39,8 @@ internal static partial class XlsxFast
         out StringBuilder? mdOut)
     {
         mdOut = null;
-        if (checkboxes.Count > 0 || fast.Merges.Count > 0 || fast.HiddenCols.Count > 0 || fast.HasHiddenRows || fast.HasWhitespaceOnlyCells || !fast.AscendingUniqueCoords)
+        if (checkboxes.Count > 0 || fast.Merges.Count > 0 || fast.HiddenCols.Count > 0 || fast.HasHiddenRows
+            || fast.HasWhitespaceOnlyCells || !fast.AscendingUniqueCoords)
             return false;
 
         if (fast.MinRow == uint.MaxValue)
@@ -49,7 +51,9 @@ internal static partial class XlsxFast
 
         ulong rowCount64 = (ulong)fast.MaxRow - fast.MinRow + 1;
         ulong colCount64 = (ulong)fast.MaxCol - fast.MinCol + 1;
-        slots = Xlsx.SaturatingAdd(slots, rowCount64 > 0 && colCount64 > ulong.MaxValue / rowCount64 ? ulong.MaxValue : rowCount64 * colCount64);
+        slots = Xlsx.SaturatingAdd(
+            slots,
+            rowCount64 > 0 && colCount64 > ulong.MaxValue / rowCount64 ? ulong.MaxValue : rowCount64 * colCount64);
         if (slots > Limits.MaxGridSlots)
         {
             throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
@@ -113,7 +117,8 @@ internal static partial class XlsxFast
         if (bodyStartRelRow < totalOutputRows)
         {
             int bodyCount = totalOutputRows - bodyStartRelRow;
-            bool denseNoGaps = rows.Count == totalOutputRows && firstNonEmptyIdx == 0 && lastNonEmptyIdx == rows.Count - 1;
+            bool denseNoGaps = rows.Count == totalOutputRows && firstNonEmptyIdx == 0
+                && lastNonEmptyIdx == rows.Count - 1;
 
             if (denseNoGaps && bodyCount >= ParallelRowRenderThreshold && ParallelContext.Depth == 0)
             {

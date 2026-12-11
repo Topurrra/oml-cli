@@ -6,10 +6,11 @@ namespace OmlMemory.Engine;
 
 /// <summary>
 /// What the reranker keeps of a record between recalls (M16): its search terms in order as ids (the same terms
-/// <c>TextAnalyzer.Terms(text, true, mode)</c> gives), its chat speaker, and, for a Model2Vec embedder, the token ids of the
-/// text the index embeds, so the dense cosine needs no tokenising. Everything is a pure function of the record, so the
-/// features are the numbers they always were; a miss costs what the work cost before. The cache is bounded and starts over
-/// when full. Callers hold <c>lock (cache)</c> while they read it; the arrays inside an entry are never changed.
+/// <c>TextAnalyzer.Terms(text, true, mode)</c> gives), its chat speaker, and, for a Model2Vec embedder, the token ids
+/// of the text the index embeds, so the dense cosine needs no tokenising. Everything is a pure function of the record,
+/// so the features are the numbers they always were; a miss costs what the work cost before. The cache is bounded and
+/// starts over when full. Callers hold <c>lock (cache)</c> while they read it; the arrays inside an entry are never
+/// changed.
 /// </summary>
 internal sealed class RerankCache(AnalyzerMode mode)
 {
@@ -38,7 +39,10 @@ internal sealed class RerankCache(AnalyzerMode mode)
 
     public int VocabCount => _vocab.Count;
 
-    /// <summary>Starts over when full. Call once before a batch of reads, never in the middle of one (ids are only comparable within a generation).</summary>
+    /// <summary>
+    /// Starts over when full. Call once before a batch of reads, never in the middle of one (ids are only comparable
+    /// within a generation).
+    /// </summary>
     public void ResetIfFull()
     {
         if (_entries.Count < MaxEntries && _vocab.Count < MaxVocab) return;
@@ -73,7 +77,10 @@ internal sealed class RerankCache(AnalyzerMode mode)
         return e;
     }
 
-    /// <summary>The token ids of the text the index embeds for the record (see <see cref="Model2VecEmbedder.TokenizeIds"/>), kept on the entry.</summary>
+    /// <summary>
+    /// The token ids of the text the index embeds for the record (see <see cref="Model2VecEmbedder.TokenizeIds"/>),
+    /// kept on the entry.
+    /// </summary>
     public static int[] TokenIds(Entry e, Model2VecEmbedder embedder)
     {
         if (ReferenceEquals(e.TokenOwner, embedder) && e.TokenIds is { } have) return have;
@@ -86,9 +93,9 @@ internal sealed class RerankCache(AnalyzerMode mode)
     }
 
     /// <summary>
-    /// The ids of <c>TextAnalyzer.Terms(text, true, mode)</c>, in order. Words are looked up in the word cache (a word's
-    /// terms are made once), found as <c>OmlMemoryEngine.DistinctTerms</c> finds them; text the script rules touch takes the
-    /// analyzer's own path.
+    /// The ids of <c>TextAnalyzer.Terms(text, true, mode)</c>, in order. Words are looked up in the word cache (a
+    /// word's terms are made once), found as <c>OmlMemoryEngine.DistinctTerms</c> finds them; text the script rules
+    /// touch takes the analyzer's own path.
     /// </summary>
     internal int[] TermIds(string text)
     {
@@ -103,7 +110,10 @@ internal sealed class RerankCache(AnalyzerMode mode)
         for (var i = 0; i <= text.Length; i++)
         {
             var c = i < text.Length ? text[i] : ' ';
-            var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+            var inner = c is '.' or '_' or '#' or '-'
+                && start >= 0
+                && i + 1 < text.Length
+                && char.IsLetterOrDigit(text[i + 1]);
             if (char.IsLetterOrDigit(c) || inner)
             {
                 if (start < 0) start = i;

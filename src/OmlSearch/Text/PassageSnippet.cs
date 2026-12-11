@@ -5,7 +5,12 @@ namespace OmlSearch.Text;
 /// </summary>
 internal static class PassageSnippet
 {
-    public static string Extract(string body, IReadOnlyCollection<string> terms, bool normalize, int max = int.MaxValue, AnalyzerMode mode = AnalyzerMode.None)
+    public static string Extract(
+        string body,
+        IReadOnlyCollection<string> terms,
+        bool normalize,
+        int max = int.MaxValue,
+        AnalyzerMode mode = AnalyzerMode.None)
     {
         if (string.IsNullOrEmpty(body))
         {
@@ -53,7 +58,8 @@ internal static class PassageSnippet
                     bestScore = count;
                     bestIdx = lineIndex;
                     bestLine = cleaned;
-                    bestBread = currentHeading is not null && !string.Equals(currentHeading, cleaned, StringComparison.Ordinal)
+                    bestBread = currentHeading is not null
+                        && !string.Equals(currentHeading, cleaned, StringComparison.Ordinal)
                         ? currentHeading
                         : "";
                 }
@@ -72,7 +78,9 @@ internal static class PassageSnippet
             return "";
         }
 
-        var text = bestBread.Length > 0 && bestLine.Length + bestBread.Length + 3 <= max && !bestLine.Contains(bestBread, StringComparison.OrdinalIgnoreCase)
+        var text = bestBread.Length > 0
+            && bestLine.Length + bestBread.Length + 3 <= max
+            && !bestLine.Contains(bestBread, StringComparison.OrdinalIgnoreCase)
             ? $"{bestBread} — {bestLine}"
             : bestLine;
 
@@ -99,7 +107,9 @@ internal static class PassageSnippet
 
         var from = at <= max / 3 ? 0 : text.LastIndexOf(' ', Math.Max(0, at - max / 3)) + 1;
         var sliceEnd = Math.Min(text.Length, from + Math.Max(1, max - 6));
-        if (sliceEnd < text.Length && text.LastIndexOf(' ', sliceEnd - 1, sliceEnd - from) is var space && space > from + max / 2)
+        if (sliceEnd < text.Length
+            && text.LastIndexOf(' ', sliceEnd - 1, sliceEnd - from) is var space
+            && space > from + max / 2)
         {
             sliceEnd = space;
         }
@@ -107,7 +117,11 @@ internal static class PassageSnippet
         return (from > 0 ? "..." : "") + text[from..sliceEnd].Trim() + (sliceEnd < text.Length ? "..." : "");
     }
 
-    private static int CountDistinctMatches(string line, IReadOnlyCollection<string> terms, bool normalize, AnalyzerMode mode)
+    private static int CountDistinctMatches(
+        string line,
+        IReadOnlyCollection<string> terms,
+        bool normalize,
+        AnalyzerMode mode)
     {
         if (terms.Count == 0)
         {

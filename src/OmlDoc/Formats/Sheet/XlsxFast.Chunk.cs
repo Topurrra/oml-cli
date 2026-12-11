@@ -134,7 +134,9 @@ internal static partial class XlsxFast
                 continue;
             }
 
-            FastRow? fastRow = validRow && (rowHidden || true) ? new FastRow { RowIndex = rIdx, Hidden = rowHidden } : null;
+            FastRow? fastRow = validRow && (rowHidden || true)
+                ? new FastRow { RowIndex = rIdx, Hidden = rowHidden }
+                : null;
             uint nextCol = 0;
 
             // Parse children of <row> until </row>
@@ -166,7 +168,8 @@ internal static partial class XlsxFast
                     pos = relEnd < 0 ? end : pos + 2 + relEnd + 2;
                     continue;
                 }
-                if (pos + 3 < end && span[pos + 1] == (byte)'!' && span[pos + 2] == (byte)'-' && span[pos + 3] == (byte)'-')
+                if (pos + 3 < end && span[pos + 1] == (byte)'!' && span[pos + 2] == (byte)'-'
+                    && span[pos + 3] == (byte)'-')
                 {
                     int relEnd = span.Slice(pos + 4, end - (pos + 4)).IndexOf("-->"u8);
                     pos = relEnd < 0 ? end : pos + 4 + relEnd + 3;
@@ -196,7 +199,9 @@ internal static partial class XlsxFast
                 ulong? styleIdx = null;
                 byte cellType = (byte)'n'; // 's'=shared, 'n'=num, 'i'=inlineStr, 'b'=bool, 'r'=str, 'e'=err/date
 
-                if (!ParseCellAttrs(span, end, ref pos, ref cellSelfClosing, ref hasRefAttr, ref cRow, ref cCol, ref styleIdx, ref cellType))
+                if (!ParseCellAttrs(
+                        span, end, ref pos, ref cellSelfClosing, ref hasRefAttr, ref cRow, ref cCol, ref styleIdx,
+                        ref cellType))
                     return default;
                 BumpNodes(ref output.Nodes);
 
@@ -211,7 +216,8 @@ internal static partial class XlsxFast
                 if (coordsValid) nextCol = targetCol + 1;
                 if (!validRow)
                 {
-                    if (!cellSelfClosing && !SkipElementBody(span, end, "c"u8, ref pos, ref output.Nodes)) return default;
+                    if (!cellSelfClosing && !SkipElementBody(span, end, "c"u8, ref pos, ref output.Nodes))
+                        return default;
                     continue;
                 }
 
@@ -249,7 +255,8 @@ internal static partial class XlsxFast
                                 }
                                 else
                                 {
-                                    if (!CountTextNodes(tSlice, ref output.Nodes, out string dec, decode: true)) return default;
+                                    if (!CountTextNodes(tSlice, ref output.Nodes, out string dec, decode: true))
+                                        return default;
                                     if (hasV)
                                     {
                                         inlineRichSb.Clear();
@@ -261,7 +268,8 @@ internal static partial class XlsxFast
                             }
                             else if (capturingIsT && !inIsRPh)
                             {
-                                if (!CountTextNodes(tSlice, ref output.Nodes, out string dec, decode: true)) return default;
+                                if (!CountTextNodes(tSlice, ref output.Nodes, out string dec, decode: true))
+                                    return default;
                                 inlineRichSb.Append(dec);
                             }
                             else
@@ -288,7 +296,8 @@ internal static partial class XlsxFast
                                 break;
                             }
                             if (capturingV && cDepth == 1) capturingV = false;
-                            if (capturingIsT && ((inIsR && cDepth == capIsDepth + 1) || (!inIsR && cDepth == capIsDepth)))
+                            if (capturingIsT
+                                && ((inIsR && cDepth == capIsDepth + 1) || (!inIsR && cDepth == capIsDepth)))
                                 capturingIsT = false;
                             if (inIsR && cDepth == capIsDepth) inIsR = false;
                             if (inIsRPh && cDepth <= capIsDepth) inIsRPh = false;
@@ -301,7 +310,8 @@ internal static partial class XlsxFast
                             pos = relEnd < 0 ? end : pos + 2 + relEnd + 2;
                             continue;
                         }
-                        if (pos + 3 < end && span[pos + 1] == (byte)'!' && span[pos + 2] == (byte)'-' && span[pos + 3] == (byte)'-')
+                        if (pos + 3 < end && span[pos + 1] == (byte)'!' && span[pos + 2] == (byte)'-'
+                            && span[pos + 3] == (byte)'-')
                         {
                             int relEnd = span.Slice(pos + 4, end - (pos + 4)).IndexOf("-->"u8);
                             pos = relEnd < 0 ? end : pos + 4 + relEnd + 3;
@@ -311,12 +321,14 @@ internal static partial class XlsxFast
 
                         pos++;
                         int chStart = pos;
-                        while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;
+                        while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'>' && span[pos] != (byte)'/')
+                            pos++;
                         ReadOnlySpan<byte> chLocal = LocalByteName(span.Slice(chStart, pos - chStart));
                         bool chSc = false;
                         if (!SkipAttributesBounds(span, end, ref pos, ref chSc)) return default;
                         if (!chSc && cDepth + 2 >= Limits.MaxXmlDepth)
-                            throw ConvertException.ResourceLimit("max_xml_depth", $"element nesting exceeds {Limits.MaxXmlDepth}");
+                            throw ConvertException.ResourceLimit(
+                                "max_xml_depth", $"element nesting exceeds {Limits.MaxXmlDepth}");
                         BumpNodes(ref output.Nodes);
 
                         if (!chSc)
@@ -324,7 +336,8 @@ internal static partial class XlsxFast
                             cDepth++;
                             if (cDepth == 2)
                             {
-                                if (!hasV && inlineRichSb.Length == 0 && AsciiEquals(chLocal, "v") && cellType != (byte)'i')
+                                if (!hasV && inlineRichSb.Length == 0 && AsciiEquals(chLocal, "v")
+                                    && cellType != (byte)'i')
                                 {
                                     capturingV = true;
                                 }
@@ -372,7 +385,8 @@ internal static partial class XlsxFast
                 if (cellText.Length == 0) continue;
                 if (string.IsNullOrWhiteSpace(cellText)) output.HasWhitespaceOnlyCells = true;
 
-                if (fastRow is not null && targetRow == rIdx && (fastRow.Cells.Count == 0 || targetCol > fastRow.MaxCol))
+                if (fastRow is not null && targetRow == rIdx
+                    && (fastRow.Cells.Count == 0 || targetCol > fastRow.MaxCol))
                 {
                     fastRow.Cells.Add(new CellEntry(targetCol, cellText));
                     fastRow.MaxCol = targetCol;
@@ -427,7 +441,8 @@ internal static partial class XlsxFast
                     if (Utf8Parser.TryParse(v, out ulong idx, out int consumed) && consumed == v.Length)
                     {
                         if (idx < (ulong)shared.Count) return Xlsx.FormatAsText(fmt, shared[(int)idx]);
-                        Log.Debug($"shared string index {PathResolver.DebugQuote(Encoding.UTF8.GetString(v))} out of range");
+                        Log.Debug(
+                            $"shared string index {PathResolver.DebugQuote(Encoding.UTF8.GetString(v))} out of range");
                         return "";
                     }
                 }
@@ -476,7 +491,8 @@ internal static partial class XlsxFast
                     if (v.IsEmpty) return "";
                     if (!double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double n))
                     {
-                        Log.Debug($"unparseable numeric cell value {PathResolver.DebugQuote(Encoding.UTF8.GetString(v))}");
+                        Log.Debug(
+                            $"unparseable numeric cell value {PathResolver.DebugQuote(Encoding.UTF8.GetString(v))}");
                         return "";
                     }
                     return Xlsx.RenderNumber(fmt, n, date1904);

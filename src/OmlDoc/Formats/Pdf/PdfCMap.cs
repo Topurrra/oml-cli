@@ -72,7 +72,8 @@ internal sealed class PdfCMap
                             if (src.Kind == PdfKind.Name && src.StrVal == "endbfchar") break;
                             var dst = lexer.ReadObject();
                             if (dst is null) break;
-                            if (src.Kind == PdfKind.Bytes && dst.Kind == PdfKind.Bytes && src.BytesVal.Length is >= 1 and <= 4)
+                            if (src.Kind == PdfKind.Bytes && dst.Kind == PdfKind.Bytes
+                                && src.BytesVal.Length is >= 1 and <= 4)
                             {
                                 ulong code = BytesToCode(src.BytesVal);
                                 string u = CollapseDoubledSymbol(DecodeUtf16BeTarget(dst.BytesVal));
@@ -92,7 +93,8 @@ internal sealed class PdfCMap
                             var eObj = lexer.ReadObject();
                             var dObj = lexer.ReadObject();
                             if (eObj is null || dObj is null) break;
-                            if (sObj.Kind == PdfKind.Bytes && eObj.Kind == PdfKind.Bytes && sObj.BytesVal.Length is >= 1 and <= 4)
+                            if (sObj.Kind == PdfKind.Bytes && eObj.Kind == PdfKind.Bytes
+                                && sObj.BytesVal.Length is >= 1 and <= 4)
                             {
                                 int blen = sObj.BytesVal.Length;
                                 ulong start = BytesToCode(sObj.BytesVal);

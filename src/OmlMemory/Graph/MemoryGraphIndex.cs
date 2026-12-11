@@ -24,15 +24,17 @@ public sealed partial class MemoryGraphIndex
     private readonly Dictionary<string, HashSet<int>> _entityToRecords = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _canonicalNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<int, string[]> _recordToEntities = [];
-    private readonly Dictionary<string, Dictionary<string, HashSet<int>>> _entityEdges = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<string, HashSet<int>>> _entityEdges =
+        new(StringComparer.OrdinalIgnoreCase);
 
     [GeneratedRegex(@"\b(?:[A-Z][a-z0-9]+(?:[A-Z0-9][a-zA-Z0-9]*)+|[a-z]+(?:[A-Z][a-zA-Z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[a-zA-Z]+(?:-[a-zA-Z0-9]+)*-\d+[a-zA-Z0-9-]*)\b")]
     private static partial Regex EntityIdentifierRegex();
 
     /// <summary>
-    /// The identifier matches of <paramref name="text"/>. Every alternative of <see cref="EntityIdentifierRegex"/> needs an
-    /// ASCII capital, an underscore or a hyphen, so text without one (a plain lower-case question) cannot match and the
-    /// regex (a few milliseconds the first time it runs in a process) is not run at all.
+    /// The identifier matches of <paramref name="text"/>. Every alternative of
+    /// <see cref="EntityIdentifierRegex"/> needs an ASCII capital, an underscore or a hyphen, so text without one (a
+    /// plain lower-case question) cannot match and the regex (a few milliseconds the first time it runs in a process)
+    /// is not run at all.
     /// </summary>
     private static IEnumerable<Match> IdentifierMatches(string text)
     {
@@ -321,7 +323,8 @@ public sealed partial class MemoryGraphIndex
 
         maxDepth = Math.Clamp(maxDepth, 1, 3);
         var visitedDepth = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { [rootCanon] = 0 };
-        var result = new Dictionary<string, (int Hops, HashSet<int> Seqs, double Score)>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, (int Hops, HashSet<int> Seqs, double Score)>(
+            StringComparer.OrdinalIgnoreCase);
         var queue = new Queue<(string Entity, int Depth, double Score)>();
         queue.Enqueue((rootCanon, 0, 1.0));
 
@@ -371,7 +374,11 @@ public sealed partial class MemoryGraphIndex
             .ThenByDescending(static kv => kv.Value.Score)
             .ThenBy(static kv => kv.Key, StringComparer.OrdinalIgnoreCase)
             .Take(top)
-            .Select(static kv => new GraphNeighbor(kv.Key, kv.Value.Hops, kv.Value.Seqs.Order().ToArray(), Math.Round(kv.Value.Score, 4)))
+            .Select(static kv => new GraphNeighbor(
+                kv.Key,
+                kv.Value.Hops,
+                kv.Value.Seqs.Order().ToArray(),
+                Math.Round(kv.Value.Score, 4)))
             .ToList();
     }
 

@@ -21,8 +21,8 @@ public sealed class SearchDocument
     }
 
     /// <summary>
-    /// A stored body decoded on first read of <see cref="Body"/> (search hits: most callers never read it). The function
-    /// must not depend on the index staying open; two threads may both run it and get the same text.
+    /// A stored body decoded on first read of <see cref="Body"/> (search hits: most callers never read it). The
+    /// function must not depend on the index staying open; two threads may both run it and get the same text.
     /// </summary>
     internal Func<string>? PendingBody
     {
@@ -58,7 +58,9 @@ public sealed class SearchDocument
     public IReadOnlyDictionary<string, string> Metadata { get; init; } = EmptyMetadata;
 
     /// <summary>Keys plus lexical-only keys: what the lexical index tokenizes in the keys field.</summary>
-    internal string IndexedKeys => LexicalKeys.Length == 0 ? Keys : Keys.Length == 0 ? LexicalKeys : Keys + " " + LexicalKeys;
+    internal string IndexedKeys => LexicalKeys.Length == 0
+        ? Keys
+        : Keys.Length == 0 ? LexicalKeys : Keys + " " + LexicalKeys;
 
     internal static readonly IReadOnlyDictionary<string, string> EmptyMetadata = new Dictionary<string, string>(0);
 }

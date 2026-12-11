@@ -41,8 +41,8 @@ public sealed class FolderScanReport
     /// <summary>
     /// One warning line for a truncated scan: which limit stopped it, how much was left out, and the exact flag that
     /// raises it. <paramref name="maxFiles"/> and <paramref name="maxBytes"/> are the limits that applied;
-    /// <paramref name="limitsAreDefaults"/> says whether the user did not set them (the message then names the default).
-    /// Null when nothing was left out.
+    /// <paramref name="limitsAreDefaults"/> says whether the user did not set them (the message then names the
+    /// default). Null when nothing was left out.
     /// </summary>
     public string? DescribeTruncation(long maxFiles, long maxBytes, bool limitsAreDefaults)
     {
@@ -52,18 +52,23 @@ public sealed class FolderScanReport
         }
 
         var inv = CultureInfo.InvariantCulture;
-        var left = $"{FilesLeftOut.ToString("N0", inv)} more file(s), about {ByteSize.Format(BytesLeftOut)}, were not indexed";
+        var left =
+            $"{FilesLeftOut.ToString("N0", inv)} more file(s), about {ByteSize.Format(BytesLeftOut)}, were not indexed";
         string limit, fix;
         if (FileLimitHit)
         {
             var needed = FilesRead + FilesLeftOut;
-            limit = limitsAreDefaults ? $"the default limit of {maxFiles.ToString("N0", inv)} files" : $"--max-files {maxFiles.ToString("N0", inv)}";
+            limit = limitsAreDefaults
+                ? $"the default limit of {maxFiles.ToString("N0", inv)} files"
+                : $"--max-files {maxFiles.ToString("N0", inv)}";
             fix = $"Raise it with --max-files {needed.ToString(inv)}";
         }
         else
         {
             var needed = BytesRead + BytesLeftOut;
-            limit = limitsAreDefaults ? $"the default limit of {ByteSize.Format(maxBytes)}" : $"--max-size {ByteSize.Format(maxBytes)}";
+            limit = limitsAreDefaults
+                ? $"the default limit of {ByteSize.Format(maxBytes)}"
+                : $"--max-size {ByteSize.Format(maxBytes)}";
             fix = $"Raise it with --max-size {needed.ToString(inv)} (bytes; 2GB style sizes work too)";
         }
 

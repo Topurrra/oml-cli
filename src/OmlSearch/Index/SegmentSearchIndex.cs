@@ -58,7 +58,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     internal double AvgLenKeys => _header.AvgLenKeys;
     internal double AvgLenBody => _header.AvgLenBody;
 
-    /// <summary>Tests: score every matching document on the filtered / required / multi-source paths (no top-list pruning).</summary>
+    /// <summary>Tests: score every matching document on the filtered / required / multi-source paths
+    /// (no top-list pruning).</summary>
     internal bool ForceExhaustiveScan { get; set; }
 
     private static long s_exactScanFallbacks;
@@ -72,16 +73,20 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size.</summary>
     internal static bool LegacyCapacity { get; set; }
 
-    /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a time.</summary>
+    /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a
+    /// time.</summary>
     internal static bool LegacyAdvance { get; set; }
 
-    /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position loop.</summary>
+    /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position
+    /// loop.</summary>
     internal static bool LegacySkipPositions { get; set; }
 
-    /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in v5.</summary>
+    /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in
+    /// v5.</summary>
     internal static bool LegacyPositionTable { get; set; }
 
-    /// <summary>Semantic top-list key: cosine, then the smaller document id wins a tie (it is kept, the larger is evicted).</summary>
+    /// <summary>Semantic top-list key: cosine, then the smaller document id wins a tie (it is kept, the larger is
+    /// evicted).</summary>
     private readonly record struct SemKey(float Cos, int DocId) : IComparable<SemKey>
     {
         public int CompareTo(SemKey other)
@@ -109,7 +114,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
 
     private IdMemo? _idMemo;
 
-    /// <summary>Segments with more documents than this never cache their decoded ids (about 45 bytes per document).</summary>
+    /// <summary>Segments with more documents than this never cache their decoded ids (about 45 bytes per
+    /// document).</summary>
     internal const int MaxCachedIdDocs = 262_144;
 
     private string[]? _decodedIds;
@@ -117,7 +123,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     private readonly object _decodedIdsLock = new();
 
     /// <summary>Bytes held by the decoded id cache (0 until the second search with an unkeyed id filter).</summary>
-    internal long DecodedIdCacheBytes => Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
+    internal long DecodedIdCacheBytes =>
+        Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
 
     /// <summary>Tests: never remember id filter answers (every document asks the filter).</summary>
     internal static bool DisableIdMemo { get; set; }
@@ -131,10 +138,12 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Tests: decode posting blocks through bounds-checked spans only.</summary>
     internal static bool SafeDecode { get; set; }
 
-    /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a block.</summary>
+    /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a
+    /// block.</summary>
     internal static bool StorePassedPositions { get; set; }
 
-    /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads (0 = off).</summary>
+    /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads
+    /// (0 = off).</summary>
     internal static int PrefetchAhead = 6;
 
     /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan.</summary>
@@ -146,7 +155,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Tests: build every excluded-document set up front (no skipping).</summary>
     internal static bool EagerExclusion { get; set; }
 
-    /// <summary>A looked-up term and its id (-1: not in this segment); entries are replaced whole, so readers need no lock.</summary>
+    /// <summary>A looked-up term and its id (-1: not in this segment); entries are replaced whole, so readers need no
+    /// lock.</summary>
     private sealed class TermIdEntry(string term, int id)
     {
         public readonly string Term = term;
@@ -154,8 +164,9 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     }
 
     /// <summary>
-    /// The last terms looked up, by hash slot: one query asks for the same few terms 4 to 6 times per segment (statistics,
-    /// expansion, cursors, proximity, required terms). Ids depend only on the file, so a hit returns what the search gives.
+    /// The last terms looked up, by hash slot: one query asks for the same few terms 4 to 6 times per segment
+    /// (statistics, expansion, cursors, proximity, required terms). Ids depend only on the file, so a hit returns what
+    /// the search gives.
     /// </summary>
     private readonly TermIdEntry?[] _termIdMemo = new TermIdEntry?[TermIdMemoSize];
 
@@ -167,10 +178,12 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Tests and benchmarks: hits carry their body decoded.</summary>
     internal static bool EagerBodies { get; set; }
 
-    /// <summary>A semantic scan started before the lexical scan: the query vector and the running shard scan (null when the vector is empty).</summary>
+    /// <summary>A semantic scan started before the lexical scan: the query vector and the running shard scan
+    /// (null when the vector is empty).</summary>
     private sealed record EarlySemantic(sbyte[]? QVec, float QScale, Task<SemanticTops>? Tops);
 
-    /// <summary>The best <c>rawLimit</c> cosines of each shard, packed as <see cref="SemOrderKey"/>, plus every cosine by document.</summary>
+    /// <summary>The best <c>rawLimit</c> cosines of each shard, packed as <see cref="SemOrderKey"/>, plus every cosine
+    /// by document.</summary>
     private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count) : IDisposable
     {
         public float[] CosAll { get; } = cosAll;

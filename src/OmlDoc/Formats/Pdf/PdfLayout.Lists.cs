@@ -61,7 +61,10 @@ internal static partial class PdfLayout
         int skipWs = char.IsWhiteSpace(after) ? 2 : 1;
         stripLen = delim + skipWs;
 
-        if (ulong.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out ulong decVal) && decVal > 0)
+        if (ulong.TryParse(
+                token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out ulong decVal)
+            && decVal > 0)
         {
             kind = MarkerKind.Decimal;
             number = decVal;
@@ -69,11 +72,13 @@ internal static partial class PdfLayout
         }
 
         bool activeLowerRoman = activeStack.Count > 0 && activeStack[^1].Kind == MarkerKind.LowerRoman;
-        bool insideAlphaOrDecimal = activeStack.Count > 0 && activeStack[^1].Kind is MarkerKind.LowerAlpha or MarkerKind.Decimal;
+        bool insideAlphaOrDecimal = activeStack.Count > 0
+            && activeStack[^1].Kind is MarkerKind.LowerAlpha or MarkerKind.Decimal;
 
         if (TryParseRoman(token, upper: true, out ulong upRom))
         {
-            if (token.Length > 1 || char.IsWhiteSpace(after) || (activeStack.Count > 0 && activeStack[^1].Kind == MarkerKind.UpperRoman))
+            if (token.Length > 1 || char.IsWhiteSpace(after)
+                || (activeStack.Count > 0 && activeStack[^1].Kind == MarkerKind.UpperRoman))
             {
                 kind = MarkerKind.UpperRoman;
                 number = upRom;
@@ -83,7 +88,8 @@ internal static partial class PdfLayout
         }
 
         if (TryParseRoman(token, upper: false, out ulong loRom) &&
-            (token.Length > 1 || activeLowerRoman || (insideAlphaOrDecimal && token is "i") || (token is "i" && delimCh == '.')))
+            (token.Length > 1 || activeLowerRoman || (insideAlphaOrDecimal && token is "i")
+                || (token is "i" && delimCh == '.')))
         {
             kind = MarkerKind.LowerRoman;
             number = loRom;
@@ -154,9 +160,12 @@ internal static partial class PdfLayout
             bool isSubBullet = top.Kind == MarkerKind.Bullet && kind == MarkerKind.Bullet &&
                                top.BulletGlyph is '•' or '●' or null && bulletGlyph is '◦' or '○' or '▪';
             bool isSubOrdered = number == 1 &&
-                                ((top.Kind == MarkerKind.Decimal && kind is MarkerKind.LowerAlpha or MarkerKind.LowerRoman or MarkerKind.Bullet) ||
-                                 (top.Kind == MarkerKind.LowerAlpha && kind is MarkerKind.LowerRoman or MarkerKind.Bullet) ||
-                                 (top.Kind == MarkerKind.UpperRoman && kind is MarkerKind.LowerAlpha or MarkerKind.Decimal));
+                                ((top.Kind == MarkerKind.Decimal
+                                  && kind is MarkerKind.LowerAlpha or MarkerKind.LowerRoman or MarkerKind.Bullet) ||
+                                 (top.Kind == MarkerKind.LowerAlpha
+                                  && kind is MarkerKind.LowerRoman or MarkerKind.Bullet) ||
+                                 (top.Kind == MarkerKind.UpperRoman
+                                  && kind is MarkerKind.LowerAlpha or MarkerKind.Decimal));
 
             if (isSubBullet || isSubOrdered)
             {

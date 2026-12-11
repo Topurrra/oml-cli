@@ -9,10 +9,10 @@ public enum RecencyPreference
 }
 
 /// <summary>
-/// What a recall question says about time, read without an LLM: a window of days ("in 2023", "last week", "before March 3",
-/// "since 2021", "3 weeks ago") and/or a preference for the newest or oldest record ("latest", "most recent", "currently",
-/// "first time", "originally"). "How long ago" and event references with no date ("after the trip") are not windows: they
-/// change nothing.
+/// What a recall question says about time, read without an LLM: a window of days ("in 2023", "last week",
+/// "before March 3", "since 2021", "3 weeks ago") and/or a preference for the newest or oldest record ("latest",
+/// "most recent", "currently", "first time", "originally"). "How long ago" and event references with no date
+/// ("after the trip") are not windows: they change nothing.
 /// </summary>
 public sealed class TimeIntent
 {
@@ -32,7 +32,9 @@ public sealed class TimeIntent
 
     public RecencyPreference Recency { get; }
 
-    /// <summary>The single days the question names (at most a week of them), as index date keys can match them.</summary>
+    /// <summary>
+    /// The single days the question names (at most a week of them), as index date keys can match them.
+    /// </summary>
     public IReadOnlyList<DateSpan> Days { get; }
 
     public bool HasWindow => Min is not null || Max is not null;
@@ -43,13 +45,15 @@ public sealed class TimeIntent
 
     private static readonly string[] NewestWords =
     [
-        "latest", "most recent", "most recently", "newest", "last time", "recently", "current", "currently", "these days", "at the moment",
+        "latest", "most recent", "most recently", "newest", "last time", "recently", "current", "currently",
+        "these days", "at the moment",
         "nowadays", "up to date", "right now", "as of now",
     ];
 
     private static readonly string[] OldestWords =
     [
-        "first time", "earliest", "originally", "at first", "initially", "oldest", "very first", "to begin with", "in the beginning",
+        "first time", "earliest", "originally", "at first", "initially", "oldest", "very first", "to begin with",
+        "in the beginning",
         "first",
     ];
 
@@ -57,7 +61,9 @@ public sealed class TimeIntent
 
     private static readonly string[] AfterWords = ["after", "since", "following"];
 
-    /// <summary>The time intent of a query, or null when it has none. Relative dates resolve against <paramref name="today"/>.</summary>
+    /// <summary>
+    /// The time intent of a query, or null when it has none. Relative dates resolve against <paramref name="today"/>.
+    /// </summary>
     public static TimeIntent? Parse(string query, DateOnly today)
     {
         if (query.Length == 0) return null;
@@ -65,7 +71,9 @@ public sealed class TimeIntent
 
         var newest = ContainsAny(lower, PaddedNewest) || lower.Contains(" now ", StringComparison.Ordinal);
         var oldest = ContainsAny(lower, PaddedOldest);
-        var recency = newest == oldest ? RecencyPreference.None : newest ? RecencyPreference.Newest : RecencyPreference.Oldest;
+        var recency = newest == oldest ? RecencyPreference.None
+            : newest ? RecencyPreference.Newest
+            : RecencyPreference.Oldest;
 
         // Most questions carry no date at all: skip the date scan unless a digit or a date word is there.
         if (!HasDateTrigger(lower))
@@ -76,9 +84,13 @@ public sealed class TimeIntent
         DateOnly? min = null;
         DateOnly? max = null;
         var days = new List<DateSpan>();
-        var tolerance = lower.Contains(" year ago ", StringComparison.Ordinal) || lower.Contains(" years ago ", StringComparison.Ordinal) ? 60
-            : lower.Contains(" month ago ", StringComparison.Ordinal) || lower.Contains(" months ago ", StringComparison.Ordinal) ? 14
-            : lower.Contains(" week ago ", StringComparison.Ordinal) || lower.Contains(" weeks ago ", StringComparison.Ordinal) ? 3
+        var tolerance =
+            lower.Contains(" year ago ", StringComparison.Ordinal) ||
+            lower.Contains(" years ago ", StringComparison.Ordinal) ? 60
+            : lower.Contains(" month ago ", StringComparison.Ordinal) ||
+              lower.Contains(" months ago ", StringComparison.Ordinal) ? 14
+            : lower.Contains(" week ago ", StringComparison.Ordinal) ||
+              lower.Contains(" weeks ago ", StringComparison.Ordinal) ? 3
             : 1;
 
         foreach (var m in TextExtractor.Mentions(query, today))
@@ -132,8 +144,10 @@ public sealed class TimeIntent
 
     private static readonly string[] DateTriggers =
     [
-        " ago ", " last ", " this ", " next ", " past ", " yesterday", " today", " tomorrow", " tonight", " in a ", " in an ", " in one ",
-        " january", " february", " march", " april", " may ", " june", " july", " august", " september", " sept", " october", " november", " december",
+        " ago ", " last ", " this ", " next ", " past ", " yesterday", " today", " tomorrow", " tonight", " in a ",
+        " in an ", " in one ",
+        " january", " february", " march", " april", " may ", " june", " july", " august", " september", " sept",
+        " october", " november", " december",
         " jan ", " feb ", " mar ", " apr ", " jun ", " jul ", " aug ", " sep ", " oct ", " nov ", " dec ",
         " monday", " tuesday", " wednesday", " thursday", " friday", " saturday", " sunday", " tues", " thurs",
     ];

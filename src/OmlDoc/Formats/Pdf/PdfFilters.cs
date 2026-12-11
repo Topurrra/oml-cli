@@ -73,9 +73,18 @@ internal static class PdfFilters
             int predictor = (int)((resolve?.Invoke(predObj) ?? predObj).AsInt() ?? 1);
             if (predictor > 1)
             {
-                int colors = Math.Clamp((int)((resolve?.Invoke(dp.GetValueOrDefault("Colors")) ?? dp.GetValueOrDefault("Colors"))?.AsInt() ?? 1), 1, 64);
-                int bpc = Math.Clamp((int)((resolve?.Invoke(dp.GetValueOrDefault("BitsPerComponent")) ?? dp.GetValueOrDefault("BitsPerComponent"))?.AsInt() ?? 8), 1, 16);
-                int cols = Math.Clamp((int)((resolve?.Invoke(dp.GetValueOrDefault("Columns")) ?? dp.GetValueOrDefault("Columns"))?.AsInt() ?? 1), 1, 1_000_000);
+                int colors = Math.Clamp(
+                    (int)((resolve?.Invoke(dp.GetValueOrDefault("Colors"))
+                        ?? dp.GetValueOrDefault("Colors"))?.AsInt() ?? 1),
+                    1, 64);
+                int bpc = Math.Clamp(
+                    (int)((resolve?.Invoke(dp.GetValueOrDefault("BitsPerComponent"))
+                        ?? dp.GetValueOrDefault("BitsPerComponent"))?.AsInt() ?? 8),
+                    1, 16);
+                int cols = Math.Clamp(
+                    (int)((resolve?.Invoke(dp.GetValueOrDefault("Columns"))
+                        ?? dp.GetValueOrDefault("Columns"))?.AsInt() ?? 1),
+                    1, 1_000_000);
                 decoded = ApplyPredictor(decoded, predictor, colors, bpc, cols);
             }
         }

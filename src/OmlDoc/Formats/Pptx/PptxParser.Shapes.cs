@@ -19,7 +19,8 @@ internal static partial class PptxParser
                 continue;
             }
             if (child.Ns != Ns.P) continue;
-            if (ctx.OmitHidden && child.Local is "sp" or "cxnSp" or "grpSp" or "graphicFrame" or "pic" && IsHiddenShape(child))
+            if (ctx.OmitHidden && child.Local is "sp" or "cxnSp" or "grpSp" or "graphicFrame" or "pic"
+                && IsHiddenShape(child))
             {
                 Interlocked.Increment(ref ctx.HiddenShapes[0]);
                 continue;

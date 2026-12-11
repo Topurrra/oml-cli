@@ -23,7 +23,9 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
 
     private readonly Dictionary<int, int> _rowOfSeq = [];
 
-    /// <summary>The token-id table generations the ids in this table belong to (a table of an older generation is dropped).</summary>
+    /// <summary>
+    /// The token-id table generations the ids in this table belong to (a table of an older generation is dropped).
+    /// </summary>
     internal readonly int ClaimGeneration = claimGeneration;
 
     internal readonly int TermGeneration = termGeneration;
@@ -102,13 +104,15 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
 
     internal int[] ClaimPoolFor(int extra)
     {
-        if (ClaimPoolLen + extra > ClaimPool.Length) Array.Resize(ref ClaimPool, Math.Max(ClaimPool.Length * 2, ClaimPoolLen + extra));
+        if (ClaimPoolLen + extra > ClaimPool.Length)
+            Array.Resize(ref ClaimPool, Math.Max(ClaimPool.Length * 2, ClaimPoolLen + extra));
         return ClaimPool;
     }
 
     internal int[] TermPoolFor(int extra)
     {
-        if (TermPoolLen + extra > TermPool.Length) Array.Resize(ref TermPool, Math.Max(TermPool.Length * 2, TermPoolLen + extra));
+        if (TermPoolLen + extra > TermPool.Length)
+            Array.Resize(ref TermPool, Math.Max(TermPool.Length * 2, TermPoolLen + extra));
         return TermPool;
     }
 
@@ -120,7 +124,9 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
         Dead++;
     }
 
-    /// <summary>The record is no longer live. True if the table now has so many dead rows that it should be made again.</summary>
+    /// <summary>
+    /// The record is no longer live. True if the table now has so many dead rows that it should be made again.
+    /// </summary>
     internal bool Remove(int seq)
     {
         if (_rowOfSeq.Remove(seq, out var row)) Kill(row);

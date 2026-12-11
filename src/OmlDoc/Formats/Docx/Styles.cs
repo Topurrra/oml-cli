@@ -75,7 +75,8 @@ public sealed class Styles
         {
             var name = (style.Find(Ns.W, "name")?.Attr(Ns.W, "val") ?? "").ToLowerAscii();
             if (name.StartsWith("heading ", StringComparison.Ordinal) &&
-                byte.TryParse(name["heading ".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture, out var level))
+                byte.TryParse(
+                    name["heading ".Length..].Trim(), System.Globalization.CultureInfo.InvariantCulture, out var level))
             {
                 return new HeadingSpec(level);
             }
@@ -110,7 +111,8 @@ public sealed class Styles
 
     /// The numId referenced by a numbering style's own numPr, without inheritance.
     public ulong? DirectNumId(string id) =>
-        _chains.Definition(id)?.Find(Ns.W, "pPr")?.Find(Ns.W, "numPr")?.Find(Ns.W, "numId")?.Attr(Ns.W, "val") is { } v &&
+        _chains.Definition(id)?.Find(Ns.W, "pPr")?.Find(Ns.W, "numPr")?.Find(Ns.W, "numId")
+            ?.Attr(Ns.W, "val") is { } v &&
         ulong.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, out var numId)
             ? numId
             : null;

@@ -198,16 +198,7 @@ internal static partial class PptxParser
 
                 var slideRels = allRels[slideIndex];
 
-                var layoutPath = RelTargetOfType(slideRels, slidePath, LayoutRel);
-                if (layoutPath is not null && !layouts.ContainsKey(layoutPath))
-                {
-                    var info = LoadLayout(pkg, layoutPath);
-                    if (info.MasterPath is { } mp && !masters.ContainsKey(mp))
-                        masters[mp] = LoadMaster(pkg, mp);
-                    layouts[layoutPath] = info;
-                }
-                var layout = layoutPath is null ? null : layouts.GetValueOrDefault(layoutPath);
-                var master = layout?.MasterPath is null ? null : masters.GetValueOrDefault(layout.MasterPath);
+                var (layout, master) = ResolveLayout(pkg, slideRels, slidePath, layouts, masters);
 
                 var ctx = new SlideCtx
                 {
@@ -228,31 +219,15 @@ internal static partial class PptxParser
                 if (targeted.Contains(slidePath) && slideAnchors.TryGetValue(slidePath, out var anchor))
                     blocks.Add(new Block.Paragraph([new Inline.Anchor(anchor)]));
                 if (isHidden)
-                    blocks.Add(new Block.Paragraph([new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
+                    blocks.Add(new Block.Paragraph(
+                        [new Inline.Text("(Hidden slide)", new Style(false, true, false, false))]));
                 int slideBlocksStart = blocks.Count;
                 List<int>? shapeStarts = opts.Provenance ? new List<int>() : null;
                 ParseShapes(spTree, ctx, blocks, shapeStarts);
                 if (shapeStarts is not null)
                     StampSlide(blocks, slideBlocksStart, shapeStarts, slidePath, slideIndex + 1);
 
-                // Speaker notes, set off as a quote (fixed policy: included).
-                if (RelTargetOfType(slideRels, slidePath, NotesRel) is { } notesPath &&
-                    pkg.OptionalXmlPart(notesPath) is { } notesTree)
-                {
-                    var notesCtx = new SlideCtx
-                    {
-                        Pkg = pkg,
-                        Rels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(notesPath)),
-                        BasePart = notesPath,
-                        Assets = assets,
-                        DefaultText = defaultText,
-                        Layout = null,
-                        Master = null,
-                        InstanceCounter = instanceCounter,
-                        SlideAnchors = slideAnchors,
-                    };
-                    AppendSpeakerNotes(notesTree, notesCtx, opts.Provenance ? slideIndex + 1 : null, blocks);
-                }
+                AppendNotesOfSlide(ctx, slideRels, slidePath, opts.Provenance ? slideIndex + 1 : null, blocks);
 
                 if (opts.IncludeComments &&
                     RelTargetOfType(slideRels, slidePath, CommentsRel) is { } cmPath &&
@@ -280,6 +255,46 @@ internal static partial class PptxParser
             }
             return doc;
         }
+    }
+
+    /// The slide's layout and master, loaded once and cached by part path.
+    private static (LayoutInfo? Layout, MasterInfo? Master) ResolveLayout(
+        Package pkg, Relationships slideRels, string slidePath,
+        Dictionary<string, LayoutInfo> layouts, Dictionary<string, MasterInfo> masters)
+    {
+        var layoutPath = RelTargetOfType(slideRels, slidePath, LayoutRel);
+        if (layoutPath is not null && !layouts.ContainsKey(layoutPath))
+        {
+            var info = LoadLayout(pkg, layoutPath);
+            if (info.MasterPath is { } mp && !masters.ContainsKey(mp))
+                masters[mp] = LoadMaster(pkg, mp);
+            layouts[layoutPath] = info;
+        }
+        var layout = layoutPath is null ? null : layouts.GetValueOrDefault(layoutPath);
+        var master = layout?.MasterPath is null ? null : masters.GetValueOrDefault(layout.MasterPath);
+        return (layout, master);
+    }
+
+    /// Speaker notes, set off as a quote (fixed policy: included).
+    private static void AppendNotesOfSlide(
+        SlideCtx slideCtx, Relationships slideRels, string slidePath, int? slideNumber, List<Block> blocks)
+    {
+        if (RelTargetOfType(slideRels, slidePath, NotesRel) is not { } notesPath ||
+            slideCtx.Pkg.OptionalXmlPart(notesPath) is not { } notesTree)
+            return;
+        var notesCtx = new SlideCtx
+        {
+            Pkg = slideCtx.Pkg,
+            Rels = Relationships.ReadRels(slideCtx.Pkg, Relationships.RelsPartFor(notesPath)),
+            BasePart = notesPath,
+            Assets = slideCtx.Assets,
+            DefaultText = slideCtx.DefaultText,
+            Layout = null,
+            Master = null,
+            InstanceCounter = slideCtx.InstanceCounter,
+            SlideAnchors = slideCtx.SlideAnchors,
+        };
+        AppendSpeakerNotes(notesTree, notesCtx, slideNumber, blocks);
     }
 
     private static List<string> ReadSlidePaths(XmlElement pres, Relationships presRels, string presPart)
@@ -370,7 +385,9 @@ internal static partial class PptxParser
             if (cleaned.Length == 0) continue;
             string? authorId = cm.AttrUnqualified("authorId");
             string author = authorId is not null && authors.TryGetValue(authorId, out var a) ? a : "";
-            string label = author.Length > 0 ? $"Slide {slideNumber} ({author}): {cleaned}" : $"Slide {slideNumber}: {cleaned}";
+            string label = author.Length > 0
+                ? $"Slide {slideNumber} ({author}): {cleaned}"
+                : $"Slide {slideNumber}: {cleaned}";
             string noteId = $"comment:pptx:{slideNumber}:{idx++}";
             docNotes.Add(new Note
             {

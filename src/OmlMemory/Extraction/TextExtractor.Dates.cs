@@ -6,9 +6,11 @@ namespace OmlMemory.Extraction;
 public static partial class TextExtractor
 {
     private static readonly string[] MonthNames =
-        ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+        ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november",
+         "december"];
 
-    private static readonly string[] DayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    private static readonly string[] DayNames =
+        ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
 
     private static bool IsDateWord(string s)
     {
@@ -19,11 +21,14 @@ public static partial class TextExtractor
     /// <summary>1-12 for a month name or its 3-letter / "sept" abbreviation, else 0.</summary>
     private static int MonthIndex(string lower)
     {
-        if (lower.Length is < 3 or > 9 || lower[0] is not ('j' or 'f' or 'm' or 'a' or 's' or 'o' or 'n' or 'd')) return 0;
+        if (lower.Length is < 3 or > 9 ||
+            lower[0] is not ('j' or 'f' or 'm' or 'a' or 's' or 'o' or 'n' or 'd')) return 0;
         for (var m = 0; m < 12; m++)
         {
             var name = MonthNames[m];
-            if (lower == name || (lower.Length >= 3 && lower.Length < name.Length && name.StartsWith(lower, StringComparison.Ordinal) && (lower.Length == 3 || lower == "sept"))) return m + 1;
+            if (lower == name ||
+                (lower.Length >= 3 && lower.Length < name.Length && name.StartsWith(lower, StringComparison.Ordinal) &&
+                 (lower.Length == 3 || lower == "sept"))) return m + 1;
         }
 
         return 0;
@@ -53,22 +58,31 @@ public static partial class TextExtractor
         "ten" => 10,
         "eleven" => 11,
         "twelve" => 12,
-        _ => int.TryParse(lower, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && lower.Length <= 3 ? n : -1,
+        _ => int.TryParse(lower, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && lower.Length <= 3
+            ? n
+            : -1,
     };
 
     private static int ParseDay(string lower)
     {
         var s = lower;
-        if (s.Length > 2 && (s.EndsWith("st", StringComparison.Ordinal) || s.EndsWith("nd", StringComparison.Ordinal) || s.EndsWith("rd", StringComparison.Ordinal) || s.EndsWith("th", StringComparison.Ordinal)))
+        if (s.Length > 2 && (s.EndsWith("st", StringComparison.Ordinal) || s.EndsWith("nd", StringComparison.Ordinal) ||
+                             s.EndsWith("rd", StringComparison.Ordinal) || s.EndsWith("th", StringComparison.Ordinal)))
         {
             s = s[..^2];
         }
 
-        return s.Length <= 2 && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var d) && d is >= 1 and <= 31 ? d : -1;
+        return s.Length <= 2 && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var d) &&
+               d is >= 1 and <= 31
+            ? d
+            : -1;
     }
 
     private static int ParseYear(string s) =>
-        s.Length == 4 && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var y) && y is >= 1900 and <= 2100 ? y : -1;
+        s.Length == 4 && int.TryParse(s, NumberStyles.None, CultureInfo.InvariantCulture, out var y) &&
+        y is >= 1900 and <= 2100
+            ? y
+            : -1;
 
     private static DateOnly? Make(int y, int m, int d)
     {
@@ -78,9 +92,13 @@ public static partial class TextExtractor
 
     private static DateOnly MondayOf(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
 
-    private static DateSpan Month(int y, int m) => new(new DateOnly(y, m, 1), new DateOnly(y, m, DateTime.DaysInMonth(y, m)));
+    private static DateSpan Month(int y, int m) =>
+        new(new DateOnly(y, m, 1), new DateOnly(y, m, DateTime.DaysInMonth(y, m)));
 
-    /// <summary>The year-resolved day for a month/day with no year: the most recent such day on or before the reference (past-biased).</summary>
+    /// <summary>
+    /// The year-resolved day for a month/day with no year: the most recent such day on or before the reference
+    /// (past-biased).
+    /// </summary>
     private static DateOnly? ResolveYearless(int m, int d, DateOnly reference)
     {
         var cand = Make(reference.Year, m, d);
@@ -102,10 +120,14 @@ public static partial class TextExtractor
     public static List<DateSpan> Dates(string text, DateOnly reference) =>
         Mentions(text, reference).ConvertAll(static m => m.Span);
 
-    /// <summary>A date found in a text and the lower-case word just before the expression ("before", "since", "in", ...).</summary>
+    /// <summary>
+    /// A date found in a text and the lower-case word just before the expression ("before", "since", "in", ...).
+    /// </summary>
     public readonly record struct DateMention(DateSpan Span, string Before);
 
-    /// <summary><see cref="Dates"/> with the word that precedes each expression (what a query's "before X" / "after X" needs).</summary>
+    /// <summary>
+    /// <see cref="Dates"/> with the word that precedes each expression (what a query's "before X" / "after X" needs).
+    /// </summary>
     public static List<DateMention> Mentions(string text, DateOnly reference)
     {
         var result = new List<DateMention>();
@@ -169,10 +191,13 @@ public static partial class TextExtractor
                     i++;
                     continue;
                 }
-                else if (prev is "in" or "during" or "since" or "last" or "next" or "this" or "of" or "early" or "late" or "mid" or "until" or "by" or "from"
+                else if (prev is "in" or "during" or "since" or "last" or "next" or "this" or "of" or "early" or
+                             "late" or "mid" or "until" or "by" or "from"
                          or "before" or "after" or "till" or "to" or "around" or "between")
                 {
-                    var span = prev == "last" ? MonthYearless(month, reference.AddMonths(-1)) : prev == "next" ? NextMonth(month, reference) : MonthYearless(month, reference);
+                    var span = prev == "last" ? MonthYearless(month, reference.AddMonths(-1))
+                        : prev == "next" ? NextMonth(month, reference)
+                        : MonthYearless(month, reference);
                     Add(span);
                     continue;
                 }
@@ -277,7 +302,8 @@ public static partial class TextExtractor
             }
 
             // A bare year after a preposition: "in 2023", "since 2021".
-            if (ParseYear(w) is var yr and > 0 && prev is "in" or "since" or "during" or "until" or "by" or "from" or "of" or "year" or "before" or "after" or "through")
+            if (ParseYear(w) is var yr and > 0 && prev is "in" or "since" or "during" or "until" or "by" or "from" or
+                "of" or "year" or "before" or "after" or "through")
             {
                 Add(new DateSpan(new DateOnly(yr, 1, 1), new DateOnly(yr, 12, 31)));
             }
@@ -297,7 +323,14 @@ public static partial class TextExtractor
 
     private static bool TryUnit(string w, out char kind)
     {
-        kind = w switch { "day" or "days" => 'd', "week" or "weeks" => 'w', "month" or "months" => 'm', "year" or "years" => 'y', _ => '\0' };
+        kind = w switch
+        {
+            "day" or "days" => 'd',
+            "week" or "weeks" => 'w',
+            "month" or "months" => 'm',
+            "year" or "years" => 'y',
+            _ => '\0'
+        };
         return kind != '\0';
     }
 
@@ -309,7 +342,10 @@ public static partial class TextExtractor
         _ => d.AddYears(n),
     };
 
-    /// <summary>dir -1 = last (strictly before), 1 = next (strictly after), 0 = this (in the current Monday-Sunday week), -2 = on or before.</summary>
+    /// <summary>
+    /// dir -1 = last (strictly before), 1 = next (strictly after), 0 = this (in the current Monday-Sunday week),
+    /// -2 = on or before.
+    /// </summary>
     private static DateOnly WeekdayRelative(DateOnly reference, int weekday, int dir)
     {
         var diff = weekday - (int)reference.DayOfWeek;
@@ -333,8 +369,8 @@ public static partial class TextExtractor
 
     /// <summary>
     /// Index tokens for a set of dates, letters and digits only so every tokenizer keeps them whole:
-    /// <c>d20230514</c> for a single day, <c>m202305</c> for its month and <c>y2023</c> for its year (a longer span gets the
-    /// month and year of its start, plus the year only when it is a year).
+    /// <c>d20230514</c> for a single day, <c>m202305</c> for its month and <c>y2023</c> for its year (a longer span
+    /// gets the month and year of its start, plus the year only when it is a year).
     /// </summary>
     public static string DateKeys(IEnumerable<DateSpan> spans)
     {
@@ -353,7 +389,8 @@ public static partial class TextExtractor
         foreach (var s in spans)
         {
             if (s.IsDay) Put("d" + s.Start.ToString("yyyyMMdd", CultureInfo.InvariantCulture));
-            if (s.End.DayNumber - s.Start.DayNumber <= 31) Put("m" + s.Start.ToString("yyyyMM", CultureInfo.InvariantCulture));
+            if (s.End.DayNumber - s.Start.DayNumber <= 31)
+                Put("m" + s.Start.ToString("yyyyMM", CultureInfo.InvariantCulture));
             Put("y" + s.Start.Year.ToString(CultureInfo.InvariantCulture));
         }
 

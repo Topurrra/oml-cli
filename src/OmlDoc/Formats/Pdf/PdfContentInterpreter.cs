@@ -126,8 +126,10 @@ internal sealed partial class PdfContentInterpreter
         {
             if (rules.Count >= MaxRulesPerPage) return;
             double dx = Math.Abs(x1 - x0), dy = Math.Abs(y1 - y0);
-            if (dy <= 1.0 && dx >= 3) rules.Add(new PdfRule(Math.Min(x0, x1), (y0 + y1) * 0.5, Math.Max(x0, x1), (y0 + y1) * 0.5));
-            else if (dx <= 1.0 && dy >= 3) rules.Add(new PdfRule((x0 + x1) * 0.5, Math.Min(y0, y1), (x0 + x1) * 0.5, Math.Max(y0, y1)));
+            if (dy <= 1.0 && dx >= 3)
+                rules.Add(new PdfRule(Math.Min(x0, x1), (y0 + y1) * 0.5, Math.Max(x0, x1), (y0 + y1) * 0.5));
+            else if (dx <= 1.0 && dy >= 3)
+                rules.Add(new PdfRule((x0 + x1) * 0.5, Math.Min(y0, y1), (x0 + x1) * 0.5, Math.Max(y0, y1)));
         }
     }
 
@@ -135,7 +137,8 @@ internal sealed partial class PdfContentInterpreter
 
     private bool _prov;
 
-    /// Box of a run in user space (convention: 1 em tall, baseline 25% from the bottom, in the writing direction's frame).
+    /// Box of a run in user space (convention: 1 em tall, baseline 25% from the bottom, in the writing direction's
+    /// frame).
     private int OrigBox(double x0, double y0, double x1, double y1, double fs, byte dir)
     {
         if (!_prov) return 0;
@@ -212,7 +215,8 @@ internal sealed partial class PdfContentInterpreter
             double y0 = _doc.Resolve(rect.ArrayVal[1])?.AsDouble() ?? 0;
             double x1 = _doc.Resolve(rect.ArrayVal[2])?.AsDouble() ?? 0;
             double y1 = _doc.Resolve(rect.ArrayVal[3])?.AsDouble() ?? 0;
-            _output.Links.Add(new PdfLinkBox(Math.Min(x0, x1), Math.Min(y0, y1), Math.Max(x0, x1), Math.Max(y0, y1), url));
+            _output.Links.Add(
+                new PdfLinkBox(Math.Min(x0, x1), Math.Min(y0, y1), Math.Max(x0, x1), Math.Max(y0, y1), url));
         }
     }
 
@@ -231,7 +235,8 @@ internal sealed partial class PdfContentInterpreter
             return doc.ReadStreamBytes(stm);
         if (contents.Kind == PdfKind.Array)
         {
-            if (contents.ArrayVal.Count == 1 && doc.Resolve(contents.ArrayVal[0]) is { Kind: PdfKind.Stream, StreamVal: { } s0 })
+            if (contents.ArrayVal.Count == 1
+                && doc.Resolve(contents.ArrayVal[0]) is { Kind: PdfKind.Stream, StreamVal: { } s0 })
                 return doc.ReadStreamBytes(s0);
 
             using var ms = new MemoryStream();

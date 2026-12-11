@@ -151,7 +151,8 @@ public sealed class Stylesheet
                     delta = delta with
                     {
                         Bold = value is "bold" or "bolder"
-                            || (uint.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var weight)
+                            || (uint.TryParse(
+                                    value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var weight)
                                 && weight >= 600),
                     };
                     break;

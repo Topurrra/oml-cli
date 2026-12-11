@@ -42,7 +42,9 @@ public static partial class FolderScanner
         ICollection<string>? skipped) =>
         EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, null).ToList();
 
-    /// <summary>Like the other overload; <paramref name="report"/> receives what was read and what a limit left out.</summary>
+    /// <summary>
+    /// Like the other overload; <paramref name="report"/> receives what was read and what a limit left out.
+    /// </summary>
     public static List<SearchDocument> ScanFolder(
         string folder,
         int maxFiles,
@@ -52,7 +54,8 @@ public static partial class FolderScanner
         FolderScanReport? report) =>
         EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, report).ToList();
 
-    /// <inheritdoc cref="EnumerateDocuments(string, int, long, IDocumentExtractor?, ICollection{string}?, FolderScanReport?)"/>
+    /// <inheritdoc
+    ///     cref="EnumerateDocuments(string, int, long, IDocumentExtractor?, ICollection{string}?, FolderScanReport?)"/>
     public static IEnumerable<SearchDocument> EnumerateDocuments(
         string folder,
         int maxFiles,
@@ -62,11 +65,13 @@ public static partial class FolderScanner
         EnumerateDocuments(folder, maxFiles, maxBytes, extractor, skipped, null);
 
     /// <summary>
-    /// The documents <see cref="ScanFolder(string, int, long, IDocumentExtractor?, ICollection{string}?)"/> returns, read one file
-    /// at a time while the caller enumerates, so a very large folder need not be held in memory. The folder is checked
+    /// The documents <see cref="ScanFolder(string, int, long, IDocumentExtractor?, ICollection{string}?)"/> returns,
+    /// read one file at a time while the caller enumerates, so a very large folder need not be held in memory.
+    /// The folder is checked
     /// at once (a missing one throws here, not at the first document); the files are listed up front, their content is
-    /// read lazily. <paramref name="skipped"/> fills as files are reached. With <paramref name="report"/> set, the counters
-    /// of files and bytes read fill as the caller enumerates, and a file or byte limit that stops the scan is recorded
+    /// read lazily. <paramref name="skipped"/> fills as files are reached. With <paramref name="report"/> set,
+    /// the counters of files and bytes read fill as the caller enumerates, and a file or byte limit that stops the scan
+    /// is recorded
     /// there with how much was left out (the file-count part at once, the byte part when the enumeration ends).
     /// </summary>
     public static IEnumerable<SearchDocument> EnumerateDocuments(
@@ -163,7 +168,9 @@ public static partial class FolderScanner
     }
 
     /// <summary>Adds the documents of one file; false when the byte budget is used up (stop scanning).</summary>
-    private static bool AddFile(string file, string rel, IDocumentExtractor? extractor, long maxBytes, ref long totalBytes, List<SearchDocument> docs)
+    private static bool AddFile(
+        string file, string rel, IDocumentExtractor? extractor, long maxBytes, ref long totalBytes,
+        List<SearchDocument> docs)
     {
         {
             var info = new FileInfo(file);
@@ -214,7 +221,9 @@ public static partial class FolderScanner
         return true;
     }
 
-    private static void EnumerateFiles(string root, string dir, List<string> acc, int maxFiles, IDocumentExtractor? extractor, ICollection<string>? skipped, FolderScanReport? report)
+    private static void EnumerateFiles(
+        string root, string dir, List<string> acc, int maxFiles, IDocumentExtractor? extractor,
+        ICollection<string>? skipped, FolderScanReport? report)
     {
         // Without a report the walk ends at the limit, as always; with one it goes on to count what is left out.
         if (acc.Count >= maxFiles && report is null)
@@ -341,8 +350,9 @@ public static partial class FolderScanner
     }
 
     /// <summary>
-    /// Flat <c>key: value</c> lines between a leading <c>---</c> and the next <c>---</c> (at most 64 lines). The keys become
-    /// document metadata (lower-cased, first one wins, surrounding quotes removed); the text itself stays in the body.
+    /// Flat <c>key: value</c> lines between a leading <c>---</c> and the next <c>---</c> (at most 64 lines). The keys
+    /// become document metadata (lower-cased, first one wins, surrounding quotes removed);
+    /// the text itself stays in the body.
     /// No closing line or no pairs: empty.
     /// </summary>
     internal static IReadOnlyDictionary<string, string> ParseFrontMatter(string[] lines)
@@ -370,7 +380,8 @@ public static partial class FolderScanner
 
             var key = line[..colon].Trim().ToLowerInvariant();
             var value = line[(colon + 1)..].Trim().Trim('"', '\'');
-            if (key.Length == 0 || value.Length == 0 || key.Any(static c => !(char.IsLetterOrDigit(c) || c is '_' or '-' or '.')))
+            if (key.Length == 0 || value.Length == 0
+                || key.Any(static c => !(char.IsLetterOrDigit(c) || c is '_' or '-' or '.')))
             {
                 continue;
             }

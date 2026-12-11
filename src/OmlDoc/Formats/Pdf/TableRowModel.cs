@@ -93,7 +93,8 @@ internal static class TableRowModel
         foreach (char c in t)
         {
             if (char.IsAsciiDigit(c)) digits++;
-            else if (c is not (' ' or '.' or ',' or '%' or '-' or '+' or '(' or ')' or '$' or '−' or '€' or '£')) other++;
+            else if (c is not (' ' or '.' or ',' or '%' or '-' or '+' or '(' or ')' or '$' or '−' or '€' or '£'))
+                other++;
         }
         return digits > 0 && other * 2 <= digits;
     }
@@ -117,7 +118,8 @@ internal static class TableRowModel
         if (last is '-' or ',' or '/' or '(' or '&' or ';') return true;
         int sp = t.LastIndexOf(' ');
         string word = sp < 0 ? t : t[(sp + 1)..];
-        return word is "of" or "and" or "or" or "the" or "for" or "to" or "in" or "on" or "with" or "a" or "an" or "by" or "at" or "from" or "as";
+        return word is "of" or "and" or "or" or "the" or "for" or "to" or "in" or "on" or "with" or "a" or "an"
+            or "by" or "at" or "from" or "as";
     }
 
     /// The feature vector of line `r`. Pure function of the arguments.
@@ -129,7 +131,8 @@ internal static class TableRowModel
         var row = rows[r];
         var prev = rows[r - 1];
 
-        int filled = 0, lower = 0, upper = 0, numeric = 0, underNumeric = 0, openEnd = 0, words = 0, prevChars = 0, prevAtFilled = 0;
+        int filled = 0, lower = 0, upper = 0, numeric = 0, underNumeric = 0, openEnd = 0, words = 0, prevChars = 0,
+            prevAtFilled = 0;
         int prevFilled = 0, prevWords = 0, mask = 0, prevMask = 0;
         for (int c = 0; c < nCols; c++)
         {
@@ -191,12 +194,14 @@ internal static class TableRowModel
         f[11] = (short)(mask == prevMask ? 1 : 0);
         f[12] = (short)(mask != prevMask && (mask & ~prevMask) == 0 ? 1 : 0);
         string first = row[0];
-        f[13] = (short)(first.Length is > 0 and <= 3 && (char.IsAsciiDigit(first[0]) || (first.Length <= 2 && char.IsLetter(first[0]))) ? 1 : 0);
+        f[13] = (short)(first.Length is > 0 and <= 3
+            && (char.IsAsciiDigit(first[0]) || (first.Length <= 2 && char.IsLetter(first[0]))) ? 1 : 0);
         f[14] = Q(words / fd, 8, 10);
         f[15] = Q(prevWords / (double)Math.Max(prevFilled, 1), 8, 10);
         f[16] = (short)(prev[0].Length == 0 ? 1 : 0);
         f[17] = (short)(r == n - 1 ? 1 : 0);
-        f[18] = (short)Math.Round(Math.Clamp(fs[r] / Math.Max(fs[r - 1], 1.0), 0.5, 2.0) * 32, MidpointRounding.AwayFromZero);
+        f[18] = (short)Math.Round(
+            Math.Clamp(fs[r] / Math.Max(fs[r - 1], 1.0), 0.5, 2.0) * 32, MidpointRounding.AwayFromZero);
         f[19] = Q(prevChars / (double)Math.Max(prevAtFilled, 1), 1, 60);
         f[20] = (short)(r + 1 < n && rows[r + 1][0].Length > 0 ? 1 : 0);
         f[21] = Q(nCols, 1, 12);

@@ -1,21 +1,23 @@
 namespace OmlMemory.Contradiction;
 
-// Pieces of Classify that the engine's add-time scan evaluates on interned token ids instead of string sets: what a single
-// token is worth to the pair test (function word, polarity word, which antonym pair sides it holds), the negation test of a
-// whole text, and the one place where the pair decision's last step (the claim core) is written down in numbers.
+// Pieces of Classify that the engine's add-time scan evaluates on interned token ids instead of string sets: what a
+// single token is worth to the pair test (function word, polarity word, which antonym pair sides it holds), the
+// negation test of a whole text, and the one place where the pair decision's last step (the claim core) is written
+// down in numbers.
 public sealed partial class LexicalContradictionDetector
 {
     internal const byte TokenFunction = 1;
 
     internal const byte TokenPolarity = 2;
 
-    /// <summary>The smallest Jaccard share at which two claims are about one subject (the constant Classify uses).</summary>
+    /// <summary>The smallest Jaccard share at which two claims are about one subject (the constant Classify
+    /// uses).</summary>
     internal const double SubjectOverlap = MinSubjectOverlap;
 
     private static Dictionary<string, (ulong A, ulong B)>? _antonymMasks;
 
-    // Built on first use (not in a static initializer: the other partial file's tables must exist first). Immutable once
-    // built, so a race only builds it twice.
+    // Built on first use (not in a static initializer: the other partial file's tables must exist first). Immutable
+    // once built, so a race only builds it twice.
     private static Dictionary<string, (ulong A, ulong B)> AntonymMasks => _antonymMasks ??= BuildAntonymMasks();
 
     private static Dictionary<string, (ulong A, ulong B)> BuildAntonymMasks()
@@ -52,8 +54,9 @@ public sealed partial class LexicalContradictionDetector
     internal static bool MasksAvailable => PairsFitSignature;
 
     /// <summary>
-    /// What one claim token is worth to the pair test: its flags (<see cref="TokenFunction"/>, <see cref="TokenPolarity"/>)
-    /// and the bit masks of the antonym pair sides it is (bit i of <paramref name="a"/> = it is word A of pair i, as in
+    /// What one claim token is worth to the pair test: its flags (<see cref="TokenFunction"/>,
+    /// <see cref="TokenPolarity"/>) and the bit masks of the antonym pair sides it is (bit i of
+    /// <paramref name="a"/> = it is word A of pair i, as in
     /// <see cref="PolaritySignature"/>). A text's masks are the OR over its distinct tokens.
     /// </summary>
     internal static byte TokenInfo(string token, out ulong a, out ulong b)
@@ -76,9 +79,9 @@ public sealed partial class LexicalContradictionDetector
 
     /// <summary>
     /// The last test of <see cref="Classify(PreparedText, PreparedText)"/> before it says Contradiction, from counts:
-    /// the two texts with the polarity words taken out are nearly the same text (<c>SameClaimCore</c>). The counts are the
-    /// distinct tokens of each text (<paramref name="aCount"/>, <paramref name="bCount"/>), those that are not polarity
-    /// words (<paramref name="aCore"/>, <paramref name="bCore"/>) and the non-polarity tokens they share.
+    /// the two texts with the polarity words taken out are nearly the same text (<c>SameClaimCore</c>). The counts are
+    /// the distinct tokens of each text (<paramref name="aCount"/>, <paramref name="bCount"/>), those that are not
+    /// polarity words (<paramref name="aCore"/>, <paramref name="bCore"/>) and the non-polarity tokens they share.
     /// </summary>
     internal static bool SameClaimCoreCounts(int aCount, int bCount, int aCore, int bCore, int sharedCore)
     {

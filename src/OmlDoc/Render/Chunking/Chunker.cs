@@ -200,7 +200,9 @@ public static class Chunker
             else if (c == ' ') lastSpace = i - 1;
         }
         if (i >= end) return end;
-        int cut = lastLine > from ? lastLine : lastSentence > from ? lastSentence + 1 : lastSpace > from ? lastSpace + 1 : -1;
+        int cut = lastLine > from
+            ? lastLine
+            : lastSentence > from ? lastSentence + 1 : lastSpace > from ? lastSpace + 1 : -1;
         if (cut <= from) cut = Math.Max(from + 1, i);
         return cut;
     }

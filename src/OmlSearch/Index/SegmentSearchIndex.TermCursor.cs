@@ -53,7 +53,8 @@ public sealed partial class SegmentSearchIndex
 
         // v6 position table of the current block (FlagPositionTable): parsed on the first positions request of a block.
         private readonly bool _posTable;
-        private int _posArea = -1; // offset of the block's positions (after the table), -1 until parsed or without a table
+        private int _posArea = -1; // offset of the block's positions (after the table),
+        // -1 until parsed or without a table
         private int _posAreaLen;
         private int _posTableOff;
         private int _posTableBits;
@@ -139,10 +140,12 @@ public sealed partial class SegmentSearchIndex
 
         public int TermId { get; }
 
-        /// <summary>Position of this cursor in the query's cursor list (summation order tie-break, see <see cref="LegacyBefore"/>).</summary>
+        /// <summary>Position of this cursor in the query's cursor list (summation order tie-break, see
+        /// <see cref="LegacyBefore"/>).</summary>
         public int Order { get; set; }
 
-        /// <summary>Multiplier that turns the stored block / term maxima into upper bounds under global statistics.</summary>
+        /// <summary>Multiplier that turns the stored block / term maxima into upper bounds under global
+        /// statistics.</summary>
         public double BoundScale { get; set; } = 1.0;
 
         private int[]? _prevDocs;
@@ -150,8 +153,8 @@ public sealed partial class SegmentSearchIndex
         private int _prevDocsCount;
 
         /// <summary>
-        /// The posting <paramref name="k"/> places before the current one (k &gt;= 1), or -1 when there is none: from the
-        /// current block, else from earlier blocks (the last one decoded is cached).
+        /// The posting <paramref name="k"/> places before the current one (k &gt;= 1), or -1 when there is none: from
+        /// the current block, else from earlier blocks (the last one decoded is cached).
         /// </summary>
         public int DocBefore(int k)
         {
@@ -212,7 +215,8 @@ public sealed partial class SegmentSearchIndex
             return -1;
         }
 
-        /// <summary>Every document id of the posting list, in order (does not move the cursor). Pooled array; length is <see cref="Df"/>.</summary>
+        /// <summary>Every document id of the posting list, in order (does not move the cursor). Pooled array; length is
+        /// <see cref="Df"/>.</summary>
         public int[] RentAllDocIds()
         {
             var all = ArrayPool<int>.Shared.Rent(Math.Max(1, Df));
@@ -253,7 +257,8 @@ public sealed partial class SegmentSearchIndex
             return all;
         }
 
-        /// <summary>Benchmarks: decodes each block once (see <see cref="DecodeAllBlocksForBench"/>); leaves the cursor exhausted.</summary>
+        /// <summary>Benchmarks: decodes each block once (see <see cref="DecodeAllBlocksForBench"/>); leaves the cursor
+        /// exhausted.</summary>
         internal (long Blocks, long Checksum) DecodeEveryBlock(bool withTf)
         {
             long sum = 0;
@@ -318,8 +323,8 @@ public sealed partial class SegmentSearchIndex
         }
 
         /// <summary>
-        /// Like <see cref="BlockMaxForDoc"/>, from block headers only, but remembers how far it looked: for targets that
-        /// never decrease (one scan), so skipping block after block costs one header read each.
+        /// Like <see cref="BlockMaxForDoc"/>, from block headers only, but remembers how far it looked: for targets
+        /// that never decrease (one scan), so skipping block after block costs one header read each.
         /// </summary>
         public (double BlockMax, int BlockLastDocId) ShallowBlockMax(int targetDocId)
         {
@@ -350,10 +355,12 @@ public sealed partial class SegmentSearchIndex
             if (_inBlockPos < _inBlockCount)
             {
                 CurrentDocId = _docIds[_inBlockPos];
-                if (System.Runtime.Intrinsics.X86.Sse.IsSupported && PrefetchAhead > 0 && _inBlockPos + PrefetchAhead < _inBlockCount)
+                if (System.Runtime.Intrinsics.X86.Sse.IsSupported && PrefetchAhead > 0 &&
+                    _inBlockPos + PrefetchAhead < _inBlockCount)
                 {
                     // The lengths a later ScoreCurrentDoc reads: on large stores they are a cache miss per document.
-                    System.Runtime.Intrinsics.X86.Sse.Prefetch0(_basePtr + _docMetaBase + (long)_docIds[_inBlockPos + PrefetchAhead] * 24 + 12);
+                    System.Runtime.Intrinsics.X86.Sse.Prefetch0(
+                        _basePtr + _docMetaBase + (long)_docIds[_inBlockPos + PrefetchAhead] * 24 + 12);
                 }
 
                 return;
@@ -378,7 +385,8 @@ public sealed partial class SegmentSearchIndex
 
             // The target lies in the decoded block when it is not past the block's last decoded id (the header walk
             // below would stop at this block too): then only the in-block search runs.
-            if (LegacyAdvance || _decodedBlockIdx != _blockCursorIdx || _inBlockCount == 0 || targetDocId > _docIds[_inBlockCount - 1])
+            if (LegacyAdvance || _decodedBlockIdx != _blockCursorIdx || _inBlockCount == 0 ||
+                targetDocId > _docIds[_inBlockCount - 1])
             {
                 var s = Span;
                 // Skip blocks whose LastDocId < targetDocId without decoding postings!
@@ -425,8 +433,8 @@ public sealed partial class SegmentSearchIndex
 
         /// <summary>
         /// The first index from <paramref name="pos"/> in the decoded block whose document is at least
-        /// <paramref name="target"/> (the block's count when none is): a few steps one by one (most leaps are short), then
-        /// eight ids per compare (the ids rise, so the ones below the target are a prefix).
+        /// <paramref name="target"/> (the block's count when none is): a few steps one by one (most leaps are short),
+        /// then eight ids per compare (the ids rise, so the ones below the target are a prefix).
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private unsafe int SeekInBlock(int pos, int target)
@@ -445,7 +453,9 @@ public sealed partial class SegmentSearchIndex
                 {
                     while (pos + 8 <= cnt)
                     {
-                        var lt = System.Runtime.Intrinsics.Vector256.ExtractMostSignificantBits(System.Runtime.Intrinsics.Vector256.LessThan(System.Runtime.Intrinsics.Vector256.Load(d + pos), t));
+                        var lt = System.Runtime.Intrinsics.Vector256.ExtractMostSignificantBits(
+                            System.Runtime.Intrinsics.Vector256.LessThan(
+                                System.Runtime.Intrinsics.Vector256.Load(d + pos), t));
                         if (lt != 0xFFu) return pos + System.Numerics.BitOperations.TrailingZeroCount(~lt);
                         pos += 8;
                     }

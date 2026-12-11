@@ -9,9 +9,13 @@ namespace OmlSearch.Ingestion;
 /// </summary>
 public interface IDocumentExtractor
 {
-    /// <summary>Returns true when this extractor can handle the given file extension (including the leading dot).</summary>
+    /// <summary>
+    /// Returns true when this extractor can handle the given file extension (including the leading dot).
+    /// </summary>
     bool CanHandle(string extension);
 
-    /// <summary>Extracts zero or more searchable documents from a file, given its absolute and folder-relative paths.</summary>
+    /// <summary>
+    /// Extracts zero or more searchable documents from a file, given its absolute and folder-relative paths.
+    /// </summary>
     IReadOnlyList<SearchDocument> Extract(string filePath, string relativePath);
 }

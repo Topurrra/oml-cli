@@ -100,7 +100,8 @@ internal static class Stsh
     /// (self-referencing bases exist in corrupt files) are cut by a visited set
     /// and resolve from their acyclic prefix; valid chains of any depth resolve
     /// fully.
-    internal static ResolvedStyle Resolve(ushort istd, Dictionary<ushort, Std> stds, Dictionary<ushort, ResolvedStyle> memo)
+    internal static ResolvedStyle Resolve(
+        ushort istd, Dictionary<ushort, Std> stds, Dictionary<ushort, ResolvedStyle> memo)
     {
         if (memo.TryGetValue(istd, out var hit)) return hit.Clone();
         // Walk root-ward collecting the unresolved suffix of the chain.

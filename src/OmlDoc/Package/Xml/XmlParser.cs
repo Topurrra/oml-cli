@@ -231,7 +231,8 @@ public static partial class XmlParser
                 if (attrLen != 0)
                 {
                     ReadOnlySpan<char> aName = span.Slice(attrStart, attrLen);
-                    if (aName.Equals("xmlns", StringComparison.Ordinal) || aName.StartsWith("xmlns:", StringComparison.Ordinal))
+                    if (aName.Equals("xmlns", StringComparison.Ordinal)
+                        || aName.StartsWith("xmlns:", StringComparison.Ordinal))
                         hasXmlns = true;
                     rawAttrs.Add(new RawAttrSpan(attrStart, attrLen, valStart, valLen, hasVal));
                 }
@@ -293,7 +294,8 @@ public static partial class XmlParser
             {
                 var ra = rawAttrs[aIdx];
                 ReadOnlySpan<char> aName = span.Slice(ra.NameStart, ra.NameLen);
-                if (aName.Equals("xmlns", StringComparison.Ordinal) || aName.StartsWith("xmlns:", StringComparison.Ordinal))
+                if (aName.Equals("xmlns", StringComparison.Ordinal)
+                    || aName.StartsWith("xmlns:", StringComparison.Ordinal))
                     continue;
                 if (!ra.HasVal)
                 {

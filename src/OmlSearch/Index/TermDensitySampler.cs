@@ -11,8 +11,8 @@ namespace OmlSearch.Index;
 /// <remarks>
 /// Words are runs of letters and digits, lower-cased; a run of Han, Hiragana or Katakana counts as its character pairs
 /// (what the indexer makes of it). A word of 3 to 22 letters is eligible for the typo table and adds the key count the
-/// table builder gives it (<c>1 + (len &gt;= 4 ? len : 0) + (len &gt;= 6 ? len * (len - 1) / 2 : 0)</c>). This is a count
-/// of terms, not the indexer's exact tokens (no stemming, no splitting of identifiers), which is enough to tell
+/// table builder gives it (<c>1 + (len &gt;= 4 ? len : 0) + (len &gt;= 6 ? len * (len - 1) / 2 : 0)</c>). This is a
+/// count of terms, not the indexer's exact tokens (no stemming, no splitting of identifiers), which is enough to tell
 /// Wikipedia-like text from CJK text or random identifiers. Distinct words are counted with a fixed 512 KB bit table
 /// (linear counting): no allocation grows with the input, the answer depends only on the text, and the same text always
 /// gives the same estimate.
@@ -28,7 +28,9 @@ public sealed class TermDensitySampler
     private long _symKeys;
     private long _termChars;
 
-    /// <summary>The three densities of what was added, for <see cref="BuildMemory.ChooseSplitChars(long, TextDensity)"/>.</summary>
+    /// <summary>
+    /// The three densities of what was added, for <see cref="BuildMemory.ChooseSplitChars(long, TextDensity)"/>.
+    /// </summary>
     public TextDensity Density => new(TermsPerChar, SymKeysPerChar, TermCharsPerChar);
 
     /// <summary>Characters added so far.</summary>
@@ -135,7 +137,10 @@ public sealed class TermDensitySampler
     }
 
     private void SetWord(ulong hash, int len, bool letters) =>
-        Set(hash, letters && len is >= 3 and <= 22 ? 1 + (len >= 4 ? len : 0) + (len >= 6 ? len * (len - 1) / 2 : 0) : 0, len);
+        Set(
+            hash,
+            letters && len is >= 3 and <= 22 ? 1 + (len >= 4 ? len : 0) + (len >= 6 ? len * (len - 1) / 2 : 0) : 0,
+            len);
 
     private void Set(ulong hash, int symKeys, int len)
     {

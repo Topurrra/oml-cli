@@ -168,7 +168,8 @@ internal static class EmlParser
         byte[] decodedBytes = DecodeTransferEncoding(bodyBytes, cte);
         string? fileName = CleanHeaderValue(cdFilename ?? ctName);
 
-        if (isAttachment || (!mimeType.StartsWith("text/", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(fileName)))
+        if (isAttachment
+            || (!mimeType.StartsWith("text/", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(fileName)))
         {
             string name = string.IsNullOrEmpty(fileName) ? $"attachment_{attachments.Count + 1}" : fileName;
             assets.Add(mimeType, name, decodedBytes);
@@ -178,7 +179,8 @@ internal static class EmlParser
 
         if (!mimeType.StartsWith("text/", StringComparison.OrdinalIgnoreCase))
         {
-            if (decodedBytes.Length > 0 && !mimeType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
+            if (decodedBytes.Length > 0
+                && !mimeType.Equals("application/octet-stream", StringComparison.OrdinalIgnoreCase))
             {
                 string name = $"part_{attachments.Count + 1}";
                 assets.Add(mimeType, name, decodedBytes);
@@ -447,10 +449,8 @@ internal static class EmlParser
                     CodePages.EnsureRegistered();
                     return Encoding.GetEncoding(cs).GetString(bytes);
                 }
-                catch (Exception e) when (e is ArgumentException or NotSupportedException)
-                {
-                    // Unknown charset name: fall through to strict UTF-8 / Win1252.
-                }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException) { }
+                // unknown charset: use UTF-8
             }
         }
         return Csv.CsvParser.Decode(bytes);

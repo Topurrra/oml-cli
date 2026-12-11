@@ -140,7 +140,8 @@ internal sealed class PdfDocument
 
             var startObj = lexer.ReadObject();
             var countObj = lexer.ReadObject();
-            if (startObj?.AsInt() is not { } startId || countObj?.AsInt() is not { } count || count < 0 || count > 2_000_000)
+            if (startObj?.AsInt() is not { } startId || countObj?.AsInt() is not { } count || count < 0
+                || count > 2_000_000)
                 return false;
 
             for (int k = 0; k < (int)count; k++)
@@ -163,7 +164,8 @@ internal sealed class PdfDocument
     {
         trailerDict = PdfObj.Null;
         var lexer = new PdfLexer(_bytes, off);
-        if (lexer.ReadObject()?.AsInt() is not { } || lexer.ReadObject()?.AsInt() is not { } || lexer.ReadBareKeyword() != "obj")
+        if (lexer.ReadObject()?.AsInt() is not { } || lexer.ReadObject()?.AsInt() is not { }
+            || lexer.ReadBareKeyword() != "obj")
             return false;
         var streamObj = lexer.ReadObject();
         if (streamObj is null || streamObj.Kind != PdfKind.Stream || streamObj.StreamVal is null)

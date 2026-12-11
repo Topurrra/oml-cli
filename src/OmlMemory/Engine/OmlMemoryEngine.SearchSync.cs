@@ -38,9 +38,9 @@ public sealed partial class OmlMemoryEngine
             }
             catch (InvalidDataException)
             {
-                // The search folder is derived data (rebuilt from the WAL records below). One this build cannot read, such
-                // as a newer index format written by a later build or a damaged segment, is dropped and rebuilt instead
-                // of failing every recall.
+                // The search folder is derived data (rebuilt from the WAL records below). One this build cannot read,
+                // such as a newer index format written by a later build or a damaged segment, is dropped and rebuilt
+                // instead of failing every recall.
                 Directory.Delete(_searchDir, recursive: true);
                 Directory.CreateDirectory(_searchDir);
                 search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
@@ -146,7 +146,10 @@ public sealed partial class OmlMemoryEngine
                          gs.NextSeq > 0 &&
                          gs.NextSeq <= _nextExpectedSeq &&
                          GetRecordBySeq(gs.NextSeq - 1) is { } boundaryRec &&
-                         string.Equals(boundaryRec.Hash, Convert.ToHexString(gs.LastHash).ToLowerInvariant(), StringComparison.Ordinal))
+                         string.Equals(
+                             boundaryRec.Hash,
+                             Convert.ToHexString(gs.LastHash).ToLowerInvariant(),
+                             StringComparison.Ordinal))
                 {
                     _graph.LoadCompact(gs.Records);
                     if (_lazyFromSnap && gs.NextSeq < (_nextExpectedSeq - _tailAppendedRecords.Count))
@@ -193,7 +196,10 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    /// <summary>How this engine's search index analyzes text; memory's own matching (overlap, coverage, contradiction) follows it.</summary>
+    /// <summary>
+    /// How this engine's search index analyzes text; memory's own matching (overlap, coverage, contradiction) follows
+    /// it.
+    /// </summary>
     private AnalyzerMode Mode => _options.SearchOptions.Analyzer;
 
     private static SearchOptions BuildSearchOptions(MemoryOptions options) =>
@@ -203,7 +209,11 @@ public sealed partial class OmlMemoryEngine
     // settings (or by an older exe, which wrote no extraction stamp) is re-indexed once.
     private string CurrentModelId() =>
         (_options.SearchOptions.Embedder?.ModelId ?? "") +
-        (_options.ExtractAtAdd ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture) + (_options.IndexEntities ? "e" : "") + (_options.ExtractedKeysLexicalOnly ? "l" : "") : "") +
+        (_options.ExtractAtAdd
+            ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture)
+                + (_options.IndexEntities ? "e" : "")
+                + (_options.ExtractedKeysLexicalOnly ? "l" : "")
+            : "") +
         (_options.IndexFacts ? "|f" + _options.FactMinChars.ToString(CultureInfo.InvariantCulture) : "");
 
     private (int Seq, string ModelId) ReadSyncMeta()
@@ -212,7 +222,10 @@ public sealed partial class OmlMemoryEngine
         try
         {
             var lines = File.ReadAllLines(_syncMetaPath);
-            var seq = lines.Length > 0 && int.TryParse(lines[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s) ? s : -1;
+            var seq = lines.Length > 0
+                && int.TryParse(lines[0].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var s)
+                ? s
+                : -1;
             var model = lines.Length > 1 ? lines[1].Trim() : "";
             return (seq, model);
         }
@@ -268,7 +281,10 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    /// <summary>The persistent-index document of a record: <see cref="ToSearchDocument(MemoryRecord, string)"/> plus the extracted entity and date keys.</summary>
+    /// <summary>
+    /// The persistent-index document of a record: <see cref="ToSearchDocument(MemoryRecord, string)"/> plus the
+    /// extracted entity and date keys.
+    /// </summary>
     private SearchDocument IndexDocument(MemoryRecord r)
     {
         if (!_options.ExtractAtAdd) return ToSearchDocument(r, "");
@@ -293,8 +309,8 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Entities and date tokens found in the record's text (see <see cref="TextExtractor"/>), dates resolved against the
-    /// record's own timestamp. Derived, never stored. Dropped as a whole when the redactor sees a secret in it.
+    /// Entities and date tokens found in the record's text (see <see cref="TextExtractor"/>), dates resolved against
+    /// the record's own timestamp. Derived, never stored. Dropped as a whole when the redactor sees a secret in it.
     /// </summary>
     private string ExtractedKeys(MemoryRecord r)
     {
@@ -303,8 +319,8 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Extra index documents for a long record, one per atomic fact (sentence group), id "seq:k". They only widen what a
-    /// query can match; a hit on one counts for its parent record (see <see cref="ParentSeq"/>).
+    /// Extra index documents for a long record, one per atomic fact (sentence group), id "seq:k". They only widen
+    /// what a query can match; a hit on one counts for its parent record (see <see cref="ParentSeq"/>).
     /// </summary>
     private IEnumerable<SearchDocument> FactDocuments(MemoryRecord r)
     {
@@ -340,7 +356,8 @@ public sealed partial class OmlMemoryEngine
         // The plain record id first: it is the only shape unless fact documents are indexed.
         if (int.TryParse(docId, NumberStyles.None, CultureInfo.InvariantCulture, out seq)) return true;
         var colon = docId.IndexOf(':');
-        return colon > 0 && int.TryParse(docId.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out seq);
+        return colon > 0
+            && int.TryParse(docId.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out seq);
     }
 
     internal static SearchDocument ToSearchDocument(MemoryRecord r) => ToSearchDocument(r, "");
@@ -352,12 +369,25 @@ public sealed partial class OmlMemoryEngine
         Title = r.Text,
         Open = "",
         TitleIsName = false,
-        Keys = string.Join(' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Append(extraKeys).Where(static s => s.Length > 0)),
+        Keys = string.Join(
+            ' ',
+            new[] { r.Scope }
+                .Concat(r.Entities)
+                .Append(r.Kind)
+                .Concat(r.Tags)
+                .Append(extraKeys)
+                .Where(static s => s.Length > 0)),
         Body = r.Why,
         Shown = r.Text,
         Names = new[] { r.Scope }.Concat(r.Entities).Where(static s => s.Length > 0).ToArray(),
         Tags = r.Tags,
-        TimestampUtc = DateTimeOffset.TryParse(r.TimestampUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var dto) ? dto : null,
+        TimestampUtc = DateTimeOffset.TryParse(
+            r.TimestampUtc,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal,
+            out var dto)
+            ? dto
+            : null,
     };
 
     private string StatusOf(MemoryRecord r, DateTime now)
@@ -374,5 +404,7 @@ public sealed partial class OmlMemoryEngine
         (r.ValidFrom is null || r.ValidFrom <= at) && (r.ValidUntil is null || at < r.ValidUntil);
 
     private static bool SameScope(MemoryRecord a, MemoryRecord b) =>
-        a.Scope.Length == 0 || b.Scope.Length == 0 || string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase);
+        a.Scope.Length == 0
+        || b.Scope.Length == 0
+        || string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase);
 }

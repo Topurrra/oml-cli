@@ -53,7 +53,8 @@ public static class MathMl
         {
             case "semantics":
                 if (TexAnnotation(e) is { } annotation) tex.PushStr(annotation);
-                else if (e.ChildElems().FirstOrDefault(c => c.Local is not ("annotation" or "annotation-xml")) is { } first)
+                else if (e.ChildElems()
+                    .FirstOrDefault(c => c.Local is not ("annotation" or "annotation-xml")) is { } first)
                     WalkElem(first, tex);
                 break;
             case "annotation": case "annotation-xml": break;
@@ -181,7 +182,9 @@ public static class MathMl
         string width = (e.AttrAny("width") ?? "0").Trim();
         bool negative = width.StartsWith('-') || width.StartsWith("negative", StringComparison.Ordinal);
         string magStr = new(width.TrimStart('-').TakeWhile(c => Str.IsAsciiDigit(c) || c == '.').ToArray());
-        double magnitude = double.TryParse(magStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double m) ? m : 1.0;
+        double magnitude = double.TryParse(magStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double m)
+            ? m
+            : 1.0;
         if (magnitude == 0.0) return;
         tex.PushStr(negative ? "\\!" : "\\ ");
     }

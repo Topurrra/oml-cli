@@ -39,9 +39,9 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// True when typo candidates can be found: the index stores its SymSpell table, or <see cref="SearchOptions.LazySymSpell"/>
-    /// builds it on first use. False for an index written without the table and opened without lazy building
-    /// (corrections are then off; everything else is unchanged).
+    /// True when typo candidates can be found: the index stores its SymSpell table, or
+    /// <see cref="SearchOptions.LazySymSpell"/> builds it on first use. False for an index written without the
+    /// table and opened without lazy building (corrections are then off; everything else is unchanged).
     /// </summary>
     public bool TypoToleranceAvailable => !_header.NoSymTable || _options.LazySymSpell;
 

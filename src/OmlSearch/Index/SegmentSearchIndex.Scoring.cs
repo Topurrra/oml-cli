@@ -18,7 +18,9 @@ public sealed partial class SegmentSearchIndex
         return c;
     }
 
-    /// <summary>True when an upper bound (with a margin for float rounding of the stored maxima) cannot reach the threshold.</summary>
+    /// <summary>
+    /// True when an upper bound (with a margin for float rounding of the stored maxima) cannot reach the threshold.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool BelowThreshold(double upperBound, double threshold) =>
         upperBound * (1.0 + 1e-6) + 1e-6 < threshold;
@@ -27,7 +29,14 @@ public sealed partial class SegmentSearchIndex
     /// Score of the cursors sitting on document <paramref name="doc"/>, summed in the exhaustive loop's order, so the
     /// double is bit for bit what that loop produced. <paramref name="order"/> is created on first need.
     /// </summary>
-    private double SumLegacyOrder(TermCursor[] on, int m, int doc, ref LegacyOrder? order, double avgT, double avgK, double avgB)
+    private double SumLegacyOrder(
+        TermCursor[] on,
+        int m,
+        int doc,
+        ref LegacyOrder? order,
+        double avgT,
+        double avgK,
+        double avgB)
     {
         if (m <= 2)
         {
@@ -42,8 +51,16 @@ public sealed partial class SegmentSearchIndex
         return SumLegacyOrder(on, parts, m, doc, ref order);
     }
 
-    /// <summary>The same with each cursor's score part already computed (<paramref name="parts"/>[i] belongs to <paramref name="on"/>[i]).</summary>
-    private static double SumLegacyOrder(TermCursor[] on, ReadOnlySpan<double> parts, int m, int doc, ref LegacyOrder? order)
+    /// <summary>
+    /// The same with each cursor's score part already computed (<paramref name="parts"/>[i] belongs to
+    /// <paramref name="on"/>[i]).
+    /// </summary>
+    private static double SumLegacyOrder(
+        TermCursor[] on,
+        ReadOnlySpan<double> parts,
+        int m,
+        int doc,
+        ref LegacyOrder? order)
     {
         if (m <= 2)
         {

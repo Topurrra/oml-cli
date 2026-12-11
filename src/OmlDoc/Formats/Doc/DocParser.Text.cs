@@ -51,7 +51,8 @@ internal static partial class DocParser
                     char u = (char)units[unitIdx];
                     int width = 1;
                     Rune rune;
-                    if (char.IsHighSurrogate(u) && unitIdx + 1 < units.Count && char.IsLowSurrogate((char)units[unitIdx + 1]))
+                    if (char.IsHighSurrogate(u) && unitIdx + 1 < units.Count
+                        && char.IsLowSurrogate((char)units[unitIdx + 1]))
                     {
                         rune = new Rune(char.ConvertToUtf32(u, (char)units[unitIdx + 1]));
                         width = 2;

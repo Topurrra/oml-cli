@@ -53,7 +53,8 @@ public static class LegacyLogFormat
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
     public static string NowIso() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
-    public static string FormatIso(DateTime t) => t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
+    public static string FormatIso(DateTime t) =>
+        t.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     public static string Sanitize(string text)
     {
@@ -70,7 +71,8 @@ public static class LegacyLogFormat
             }
             else if (char.IsSurrogate(c) || c is >= '\ufdd0' and <= '\ufdef' || c is '\ufffe' or '\uffff')
             {
-                // Lone surrogates and noncharacters are not valid text: they crash strict UTF-8 and the embedder's ICU normalizer.
+                // Lone surrogates and noncharacters are not valid text: they crash strict UTF-8 and the embedder's ICU
+                // normalizer.
                 sb.Append('\ufffd');
             }
             else
@@ -149,7 +151,8 @@ public static class LegacyLogFormat
             return null;
         }
 
-        ReadOnlySpan<int> gaps = [OTs, OKind, OConf, OSup, OSrc, OMethod, OTags, OFrom, OUntil, OScope, OEntities, OHash, OText];
+        ReadOnlySpan<int> gaps =
+            [OTs, OKind, OConf, OSup, OSrc, OMethod, OTags, OFrom, OUntil, OScope, OEntities, OHash, OText];
         foreach (var gap in gaps)
         {
             if (line[gap - 1] != (byte)' ')
@@ -185,7 +188,12 @@ public static class LegacyLogFormat
 
             DateTime? ParseDate(string text) => text == "-"
                 ? null
-                : DateTime.TryParseExact(text, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var d)
+                : DateTime.TryParseExact(
+                    text,
+                    "yyyy-MM-dd'T'HH:mm:ss'Z'",
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out var d)
                     ? d
                     : throw new FormatException();
 
@@ -224,7 +232,8 @@ public static class LegacyLogFormat
         }
     }
 
-    private static string[] SplitCsv(string s) => s.Length == 0 ? [] : s.Split(',', StringSplitOptions.RemoveEmptyEntries);
+    private static string[] SplitCsv(string s) =>
+        s.Length == 0 ? [] : s.Split(',', StringSplitOptions.RemoveEmptyEntries);
 
     public static string? RawHash(byte[] buf, int start)
     {

@@ -92,7 +92,16 @@ internal static partial class PdfLayout
     /// else after the last line above it that does.
     private static void InsertTableLine(List<VisualLine> lines, TableRegion t)
     {
-        var tl = new VisualLine { Y = t.Y1, BaseY = t.Y1, MinX = t.X0, MaxX = t.X1, Column = -1, Table = t.Block, TableY0 = t.Y0 };
+        var tl = new VisualLine
+        {
+            Y = t.Y1,
+            BaseY = t.Y1,
+            MinX = t.X0,
+            MaxX = t.X1,
+            Column = -1,
+            Table = t.Block,
+            TableY0 = t.Y0
+        };
         int at = -1, lastAbove = -1;
         for (int i = 0; i < lines.Count; i++)
         {
@@ -134,8 +143,14 @@ internal static partial class PdfLayout
                 Math.Abs(p.FontSize - r.FontSize) <= 0.5 && Math.Abs(p.X - r.X) <= r.FontSize * 0.3 &&
                 Math.Abs(r.Y - p.EndY) <= r.FontSize * 0.6)
             {
-                bool space = Math.Abs(r.Y - p.EndY) > r.FontSize * 0.2 && !p.Text.EndsWith(' ') && !r.Text.StartsWith(' ');
-                runs[w - 1] = p with { Text = space ? p.Text + " " + r.Text : p.Text + r.Text, EndY = r.EndY, Box = UnionBoxes(boxes, p.Box, r.Box) };
+                bool space = Math.Abs(r.Y - p.EndY) > r.FontSize * 0.2 && !p.Text.EndsWith(' ')
+                    && !r.Text.StartsWith(' ');
+                runs[w - 1] = p with
+                {
+                    Text = space ? p.Text + " " + r.Text : p.Text + r.Text,
+                    EndY = r.EndY,
+                    Box = UnionBoxes(boxes, p.Box, r.Box)
+                };
                 continue;
             }
             runs[w++] = r;
@@ -318,7 +333,8 @@ internal static partial class PdfLayout
         var t = text.AsSpan().Trim();
         if (t.Length == 0 || t.Length > 6) return false;
         if (t.Length == 1)
-            return t[0] is '•' or '◦' or '▪' or '●' or '○' or '■' or '□' or '-' or '–' or '—' or '‣' or '⁃' or '*' or '·'
+            return t[0] is '•' or '◦' or '▪' or '●' or '○' or '■' or '□'
+                or '-' or '–' or '—' or '‣' or '⁃' or '*' or '·'
                 or '⮚' or '➢' or '►' or '▶' or '✓' or '✔' or '' or '' or '';
         int start = t[0] == '(' ? 1 : 0;
         char last = t[^1];
@@ -329,10 +345,12 @@ internal static partial class PdfLayout
         {
             if (!char.IsAsciiLetterOrDigit(c) && c != '.') return false;
         }
-        return body.Length <= 2 || body.ToString().All(c => char.IsAsciiDigit(c) || c == '.') || TryParseRoman(body.ToString().ToLowerInvariant(), upper: false, out _);
+        return body.Length <= 2 || body.ToString().All(c => char.IsAsciiDigit(c) || c == '.')
+            || TryParseRoman(body.ToString().ToLowerInvariant(), upper: false, out _);
     }
 
-    private static void FlushSegment(VisualLine line, int startIdx, int endIdx, List<PdfLinkBox> links, HashSet<string> validNoteIds)
+    private static void FlushSegment(
+        VisualLine line, int startIdx, int endIdx, List<PdfLinkBox> links, HashSet<string> validNoteIds)
     {
         if (startIdx >= endIdx) return;
         var segInlines = new List<Inline>();
@@ -363,7 +381,8 @@ internal static partial class PdfLayout
             {
                 var prev = line.Runs[i - 1];
                 double gap = r.X - prev.EndX;
-                double spaceThreshold = Math.Max(1.0, Math.Min(prev.SpaceEm, r.SpaceEm) * Math.Min(prev.FontSize, r.FontSize) * 0.55);
+                double spaceThreshold = Math.Max(
+                    1.0, Math.Min(prev.SpaceEm, r.SpaceEm) * Math.Min(prev.FontSize, r.FontSize) * 0.55);
                 if (gap > spaceThreshold && !EndsWithWs(segInlines, linkInlines) && !char.IsWhiteSpace(cleaned[0]))
                 {
                     if (openUrl is not null) linkInlines.Add(Inline.Plain(" "));
@@ -420,7 +439,9 @@ internal static partial class PdfLayout
             for (int ci = 0; ci < r.Text.Length; ci++)
             {
                 double mid = (cxs[ci] + cxs[ci + 1]) * 0.5;
-                urls[ci] = char.IsWhiteSpace(r.Text[ci]) ? (ci > 0 ? urls[ci - 1] : null) : FindLinkUrlAt(mid, my, links);
+                urls[ci] = char.IsWhiteSpace(r.Text[ci])
+                    ? (ci > 0 ? urls[ci - 1] : null)
+                    : FindLinkUrlAt(mid, my, links);
                 if (ci > 0 && urls[ci] != urls[ci - 1]) anyDiff = true;
             }
 

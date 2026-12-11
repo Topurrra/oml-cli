@@ -83,10 +83,12 @@ public sealed class HfTokenizer
 
         var modelType = model.TryGetProperty("type", out var mt) ? mt.GetString() ?? "WordPiece" : "WordPiece";
         var isUnigram = string.Equals(modelType, "Unigram", StringComparison.OrdinalIgnoreCase);
-        var subwordPrefix = model.TryGetProperty("continuing_subword_prefix", out var csp) && csp.ValueKind == JsonValueKind.String
+        var subwordPrefix = model.TryGetProperty("continuing_subword_prefix", out var csp)
+            && csp.ValueKind == JsonValueKind.String
             ? csp.GetString() ?? "##"
             : (isUnigram ? "\u2581" : "##");
-        var maxChars = model.TryGetProperty("max_input_chars_per_word", out var mc) && mc.ValueKind == JsonValueKind.Number
+        var maxChars = model.TryGetProperty("max_input_chars_per_word", out var mc)
+            && mc.ValueKind == JsonValueKind.Number
             ? mc.GetInt32()
             : 100;
 
@@ -123,7 +125,9 @@ public sealed class HfTokenizer
         }
 
         var unkId = -1;
-        if (model.TryGetProperty("unk_token", out var ut) && ut.ValueKind == JsonValueKind.String && ut.GetString() is { } unkTok)
+        if (model.TryGetProperty("unk_token", out var ut)
+            && ut.ValueKind == JsonValueKind.String
+            && ut.GetString() is { } unkTok)
         {
             vocab.TryGetValue(unkTok, out unkId);
         }
@@ -148,7 +152,9 @@ public sealed class HfTokenizer
             foreach (var item in added.EnumerateArray())
             {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                var id = item.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number ? idEl.GetInt32() : -1;
+                var id = item.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.Number
+                    ? idEl.GetInt32()
+                    : -1;
                 var content = item.TryGetProperty("content", out var ctEl) ? ctEl.GetString() : null;
                 var isSpecial = item.TryGetProperty("special", out var spEl) && spEl.ValueKind == JsonValueKind.True;
 
@@ -177,7 +183,8 @@ public sealed class HfTokenizer
             lowercase = lc.ValueKind == JsonValueKind.True;
         }
 
-        if (norm.TryGetProperty("strip_accents", out var sa) && sa.ValueKind is JsonValueKind.True or JsonValueKind.False)
+        if (norm.TryGetProperty("strip_accents", out var sa)
+            && sa.ValueKind is JsonValueKind.True or JsonValueKind.False)
         {
             stripAccents = sa.ValueKind == JsonValueKind.True;
         }

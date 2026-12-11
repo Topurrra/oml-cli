@@ -13,15 +13,19 @@ public sealed partial class SegmentSearchIndex
     /// corrected, adds this segment's candidate corrections to <paramref name="dest"/> (raw token to term to edit
     /// distance). The store picks the best three over all segments, so a split store corrects as one segment would.
     /// </summary>
-    internal void GatherTypoCandidates(string query, GlobalSearchStats stats, Dictionary<string, Dictionary<string, int>> dest)
+    internal void GatherTypoCandidates(
+        string query, GlobalSearchStats stats, Dictionary<string, Dictionary<string, int>> dest)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (!_options.Typos || string.IsNullOrWhiteSpace(query)) return;
         var span = _buffer.Span;
         var parsed = QueryMemo.Parse(query, _options.ParseOperators);
-        foreach (var (raw, term) in QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, Mode).DistinctBy(static t => t.Term).Take(64))
+        foreach (var (raw, term) in QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, Mode)
+                     .DistinctBy(static t => t.Term)
+                     .Take(64))
         {
-            if (stats.GlobalDf.GetValueOrDefault(term) > 0 || raw.Length < 4 || raw.Length > 24 || !raw.All(char.IsLetter) || _domain.SynonymsOf(term).Length != 0)
+            if (stats.GlobalDf.GetValueOrDefault(term) > 0 || raw.Length < 4 || raw.Length > 24 ||
+                !raw.All(char.IsLetter) || _domain.SynonymsOf(term).Length != 0)
             {
                 continue;
             }
@@ -31,7 +35,8 @@ public sealed partial class SegmentSearchIndex
             if (all.Count == 0) continue;
             lock (dest)
             {
-                if (!dest.TryGetValue(raw, out var merged)) dest[raw] = merged = new Dictionary<string, int>(StringComparer.Ordinal);
+                if (!dest.TryGetValue(raw, out var merged))
+                    dest[raw] = merged = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (var (t, d) in all) merged[t] = d;
             }
         }
@@ -66,7 +71,11 @@ public sealed partial class SegmentSearchIndex
         foreach (var c in conceptAdditions) dest.Add(c);
     }
 
-    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights, List<string> PositivePrimaryTerms, List<string> ConceptAdditions) ExpandQuery(
+    private (
+        List<(string Term, string[] Matches)> Own,
+        Dictionary<string, double> Weights,
+        List<string> PositivePrimaryTerms,
+        List<string> ConceptAdditions) ExpandQuery(
         ReadOnlySpan<byte> span,
         ParsedQuery parsed,
         GlobalSearchStats? globalStats)
@@ -84,7 +93,9 @@ public sealed partial class SegmentSearchIndex
             }
         }
 
-        foreach (var (raw, term) in QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, Mode).DistinctBy(static t => t.Term).Take(64))
+        foreach (var (raw, term) in QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, Mode)
+                     .DistinctBy(static t => t.Term)
+                     .Take(64))
         {
             var termExists = LookupTermId(span, term) >= 0 ||
                              (globalStats is not null && globalStats.GlobalDf.GetValueOrDefault(term) > 0);
@@ -96,7 +107,12 @@ public sealed partial class SegmentSearchIndex
                        && _domain.SynonymsOf(term).Length == 0;
 
             string[] matches = typo
-                ? [term, .. (globalStats?.TypoPicks is { } picks && picks.TryGetValue(raw, out var global) ? global : SymSpellCorrections(span, raw))]
+                ? [
+                    term,
+                    .. (globalStats?.TypoPicks is { } picks && picks.TryGetValue(raw, out var global)
+                        ? global
+                        : SymSpellCorrections(span, raw))
+                ]
                 : [term];
             own.Add((term, matches));
             positivePrimary.Add(term);
@@ -168,8 +184,10 @@ public sealed partial class SegmentSearchIndex
         return (own, weights, positivePrimary, conceptAdditions);
     }
 
-    /// <param name="all">When given, receives every candidate within edit distance (term, distance) before the best three are picked.</param>
-    private IEnumerable<string> SymSpellCorrections(ReadOnlySpan<byte> span, string raw, Dictionary<string, int>? all = null)
+    /// <param name="all">When given, receives every candidate within edit distance (term, distance) before the best
+    /// three are picked.</param>
+    private IEnumerable<string> SymSpellCorrections(
+        ReadOnlySpan<byte> span, string raw, Dictionary<string, int>? all = null)
     {
         if (_header.VocabCount == 0)
         {
@@ -277,7 +295,10 @@ public sealed partial class SegmentSearchIndex
                 var vi = _header.Section(SegmentSection.VocabIndex);
                 var vb = _header.Section(SegmentSection.VocabBytes);
                 sidecar = SymSidecar.PathFor(_path);
-                sidecarKey = SymSidecar.KeyOf(span.Slice((int)vi.Offset, (int)vi.Length), span.Slice((int)vb.Offset, (int)vb.Length), _buffer.Length);
+                sidecarKey = SymSidecar.KeyOf(
+                    span.Slice((int)vi.Offset, (int)vi.Length),
+                    span.Slice((int)vb.Offset, (int)vb.Length),
+                    _buffer.Length);
                 if (SymSidecar.TryLoad(sidecar, sidecarKey) is { } cached)
                 {
                     Volatile.Write(ref _lazySym, cached);
@@ -308,7 +329,9 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    private void ProbeSymHash(ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2, SymTable? lazy)
+    private void ProbeSymHash(
+        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2,
+        SymTable? lazy)
     {
         if (_header.Version >= 3)
         {
@@ -390,7 +413,9 @@ public sealed partial class SegmentSearchIndex
     /// that word: the word itself, or one deletion (word length 4+), or two deletions (length 6+). That is exactly
     /// the membership the full 64-bit v2 bucket encoded, so the candidate set is unchanged.
     /// </summary>
-    private void ProbeSymHashV3(ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2, SymTable? lazy)
+    private void ProbeSymHashV3(
+        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2,
+        SymTable? lazy)
     {
         // Either the stored sections of the file, or the table built in memory for a segment written without one.
         int n, dirBits;
@@ -454,7 +479,9 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    private void AcceptIfVariant(ReadOnlySpan<byte> span, int vid, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2, Span<char> wordBuf)
+    private void AcceptIfVariant(
+        ReadOnlySpan<byte> span, int vid, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2,
+        Span<char> wordBuf)
     {
         if ((uint)vid >= (uint)_header.VocabCount || seenVocab.Contains(vid)) return;
         var utf8 = GetVocabUtf8(span, vid, out _, out _);
@@ -466,7 +493,8 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>True when raw minus the skipped positions equals word minus 0, 1 (len 4+) or 2 (len 6+) characters.</summary>
+    /// <summary>True when raw minus the skipped positions equals word minus 0, 1 (len 4+) or 2 (len 6+)
+    /// characters.</summary>
     internal static bool IsDeleteVariant(ReadOnlySpan<char> word, ReadOnlySpan<char> raw, int skip1, int skip2)
     {
         var probeLen = raw.Length - (skip1 >= 0 ? 1 : 0) - (skip2 >= 0 ? 1 : 0);

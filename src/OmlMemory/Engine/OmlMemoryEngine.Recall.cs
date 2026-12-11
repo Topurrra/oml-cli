@@ -40,7 +40,9 @@ public sealed partial class OmlMemoryEngine
             if (RecordCountUnlocked == 0 || LiveCountUnlocked == 0)
             {
                 sw.Stop();
-                return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice);
+                return new MemoryRecallResult(
+                    query, [], [], Weak: true, TotalSearched: 0,
+                    Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice);
             }
 
             if (scope is not null)
@@ -51,7 +53,9 @@ public sealed partial class OmlMemoryEngine
                     var emptyWarn = _badCount == 0
                         ? null
                         : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";
-                    return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
+                    return new MemoryRecallResult(
+                        query, [], [], Weak: true, TotalSearched: 0,
+                        Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
                 }
 
                 return RecallScopedCore(query, scope, kind, top, at, sw);
@@ -89,12 +93,14 @@ public sealed partial class OmlMemoryEngine
             var rerank = RerankActive;
             var candidateTop = rerank ? RerankPool : Math.Min(Math.Max(top * 6, 30), 120);
             var search = EnsureSearchSynced();
-            // IdLive answers the same for the same live map and kind when no live record has a validity window (then the
-            // time does not matter): OmlSearch may then remember its answers between recalls.
+            // IdLive answers the same for the same live map and kind when no live record has a validity window
+            // (then the time does not matter): OmlSearch may then remember its answers between recalls.
             var liveScope = new SearchScope
             {
                 IdFilter = IdLive,
-                IdFilterKey = _boundedLiveCount == 0 ? new LiveFilterKey(Interlocked.Read(ref _liveVersion), kind) : null,
+                IdFilterKey = _boundedLiveCount == 0
+                    ? new LiveFilterKey(Interlocked.Read(ref _liveVersion), kind)
+                    : null,
             };
             SearchResult sr;
             var searchQuery = _options.QueryFocus ? QueryFocus.Rewrite(query) : query;
@@ -159,7 +165,8 @@ public sealed partial class OmlMemoryEngine
             }
 
             var graphActivated = false;
-            var graphByQuery = _options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames);
+            var graphByQuery = _options.EnableGraphRecall &&
+                MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames);
             if (graphByQuery)
             {
                 EnsureGraphBuilt();
@@ -173,13 +180,16 @@ public sealed partial class OmlMemoryEngine
                         var graphScores = _graph.SpreadActivation(
                             queryEntities,
                             seedRecs,
-                            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+                            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) &&
+                                MatchesScopeKind(rec, scope, kind) ? rec : null,
                             trapIntent);
 
                         if (graphScores.Count > 0)
                         {
                             var anchor = scored.Count > 0 ? scored.Max(static s => s.Score) : 1.0;
-                            var trapWanted = trapIntent && !(scored.Count > 0 && scored.MaxBy(static s => s.Score).Record.Kind == MemoryKinds.Trap);
+                            var trapWanted = trapIntent &&
+                                !(scored.Count > 0 &&
+                                    scored.MaxBy(static s => s.Score).Record.Kind == MemoryKinds.Trap);
                             var maxGraph = Math.Max(1e-9, graphScores.Values.Max());
                             var bySeqIdx = new Dictionary<int, int>(scored.Count);
                             for (var si = 0; si < scored.Count; si++)
@@ -189,7 +199,8 @@ public sealed partial class OmlMemoryEngine
 
                             foreach (var (gSeq, gRaw) in graphScores)
                             {
-                                if (!_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at) || !MatchesScopeKind(gRec, scope, kind))
+                                if (!_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at) ||
+                                    !MatchesScopeKind(gRec, scope, kind))
                                 {
                                     continue;
                                 }
@@ -237,7 +248,12 @@ public sealed partial class OmlMemoryEngine
                 .OrderByDescending(static k => k.Score)
                 .ThenByDescending(static k => k.Record.Seq)
                 .Take(top)
-                .Select(k => new MemoryHit(MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(), _options.Redactor.Mask(ReferenceEquals(k.Snippet, LazySnippet) ? hitBySeq![k.Record.Seq].Snippet : k.Snippet)))
+                .Select(k => new MemoryHit(
+                    MaskRecord(k.Record, _options.Redactor),
+                    k.Score,
+                    k.Overrides.ToArray(),
+                    _options.Redactor.Mask(
+                        ReferenceEquals(k.Snippet, LazySnippet) ? hitBySeq![k.Record.Seq].Snippet : k.Snippet)))
                 .ToList();
 
             var weak = !graphActivated && ComputeWeak(query, finalHits, sr);
@@ -253,7 +269,8 @@ public sealed partial class OmlMemoryEngine
                 {
                     if (shownIds.Contains(t.Seq)) return false;
                     if (!IsLiveAt(t, at)) return false;
-                    if (scope is not null && t.Scope.Length > 0 && !string.Equals(t.Scope, scope, StringComparison.OrdinalIgnoreCase)) return false;
+                    if (scope is not null && t.Scope.Length > 0 &&
+                        !string.Equals(t.Scope, scope, StringComparison.OrdinalIgnoreCase)) return false;
                     traps.Add(MaskRecord(t, _options.Redactor));
                     return true;
                 }
@@ -261,7 +278,10 @@ public sealed partial class OmlMemoryEngine
                 // The newest traps first. Only the first TrapsShown + shownIds.Count are sorted out of the whole list
                 // (each shown id can skip one); the full sort runs only if records outside their validity window
                 // skipped more than that. Same traps, same order as sorting the whole list.
-                var newest = TopSorted(_liveTraps, TrapsShown + shownIds.Count, static (a, b) => b.Seq.CompareTo(a.Seq));
+                var newest = TopSorted(
+                    _liveTraps,
+                    TrapsShown + shownIds.Count,
+                    static (a, b) => b.Seq.CompareTo(a.Seq));
                 foreach (var t in newest)
                 {
                     if (traps.Count >= TrapsShown) break;
@@ -313,7 +333,8 @@ public sealed partial class OmlMemoryEngine
     /// </summary>
     private bool CanSkipLiveFilter(string? kind, IncrementalSearchStore search)
     {
-        if (kind is not null || _liveBySeq.Count < LiveFilterSkipMinRecords || _boundedLiveCount != 0 || _badCount != 0 || _options.IndexFacts)
+        if (kind is not null || _liveBySeq.Count < LiveFilterSkipMinRecords || _boundedLiveCount != 0 ||
+            _badCount != 0 || _options.IndexFacts)
         {
             return false;
         }
@@ -345,7 +366,10 @@ public sealed partial class OmlMemoryEngine
     // Bumped (under the write lock) before every change this engine makes to the search index.
     private long _indexEpoch;
 
-    /// <summary>Smallest store that tries <see cref="CanSkipLiveFilter"/>. Either path gives the same result, so tests lower it to cover the skip on small stores.</summary>
+    /// <summary>
+    /// Smallest store that tries <see cref="CanSkipLiveFilter"/>. Either path gives the same result, so tests lower it
+    /// to cover the skip on small stores.
+    /// </summary>
     internal static int LiveFilterSkipMinRecords = 2048;
 
     private int _liveFilterSkips;
@@ -368,9 +392,14 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    /// <summary>The co-activation boost of a record that has direct (lexical) evidence is at most <see cref="MemoryOptions.GraphBoostCap"/> of it.</summary>
+    /// <summary>
+    /// The co-activation boost of a record that has direct (lexical) evidence is at most
+    /// <see cref="MemoryOptions.GraphBoostCap"/> of it.
+    /// </summary>
     private double CapGraphBoost(double boostedScore, double lexicalScore) =>
-        _options.GraphBoostCap < 0 ? boostedScore : Math.Min(boostedScore, lexicalScore * (1.0 + _options.GraphBoostCap));
+        _options.GraphBoostCap < 0
+            ? boostedScore
+            : Math.Min(boostedScore, lexicalScore * (1.0 + _options.GraphBoostCap));
 
     private MemoryRecallResult RecallScopedCore(
         string query,
@@ -403,7 +432,9 @@ public sealed partial class OmlMemoryEngine
             var emptyWarn = _badCount == 0
                 ? null
                 : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";
-            return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
+            return new MemoryRecallResult(
+                query, [], [], Weak: true, TotalSearched: 0,
+                Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice, emptyWarn);
         }
 
         var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
@@ -424,7 +455,8 @@ public sealed partial class OmlMemoryEngine
                 var rec = match.Rec;
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
-                scored.Add(new OverrideCandidate(rec, match.Score * recencyFactor * confFactor, rec.Text, Mode, Analysis(rec)));
+                scored.Add(new OverrideCandidate(
+                    rec, match.Score * recencyFactor * confFactor, rec.Text, Mode, Analysis(rec)));
             }
         }
         else
@@ -492,7 +524,8 @@ public sealed partial class OmlMemoryEngine
                     var graphScores = scopedGraph.SpreadActivationRanked(
                         queryEntities,
                         seedRecs,
-                        seq => scopedMap.TryGetValue(seq, out var rec) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+                        seq => scopedMap.TryGetValue(seq, out var rec) &&
+                            MatchesScopeKind(rec, scope, kind) ? rec : null,
                         trapIntent);
 
                     if (graphScores.Count > 0)
@@ -553,7 +586,8 @@ public sealed partial class OmlMemoryEngine
                             }
                             else
                             {
-                                scored.Add(new OverrideCandidate(gRec, graphCandidateScore, gRec.Text, Mode, Analysis(gRec)));
+                                scored.Add(new OverrideCandidate(
+                                    gRec, graphCandidateScore, gRec.Text, Mode, Analysis(gRec)));
                                 graphActivated = true;
                             }
                         }
@@ -593,7 +627,10 @@ public sealed partial class OmlMemoryEngine
             }
 
             // Newest first; at most TrapsShown + shownIds.Count are ever looked at (each shown id skips one).
-            var newestTraps = TopSorted(scopeTraps, TrapsShown + shownIds.Count, static (a, b) => b.Seq.CompareTo(a.Seq));
+            var newestTraps = TopSorted(
+                scopeTraps,
+                TrapsShown + shownIds.Count,
+                static (a, b) => b.Seq.CompareTo(a.Seq));
             foreach (var t in newestTraps)
             {
                 if (traps.Count >= TrapsShown) break;

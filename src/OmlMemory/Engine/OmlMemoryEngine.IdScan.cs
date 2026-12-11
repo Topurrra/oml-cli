@@ -70,10 +70,10 @@ public sealed partial class OmlMemoryEngine
 
     /// <summary>
     /// <c>FindClashes</c> over a whole scope with the built-in detector: the first three records (in the order of
-    /// <paramref name="candidates"/>) for which <c>Classify(mine, record)</c> is Contradiction. The rule is Classify's, read
-    /// from counts: a pair is only compared if it shares two tokens or a subject share, and says Contradiction if (an
-    /// antonym pair is crossed, or the texts are one subject with a negation on exactly one side) and, for longer texts,
-    /// what is left without the polarity words is nearly the same.
+    /// <paramref name="candidates"/>) for which <c>Classify(mine, record)</c> is Contradiction. The rule is
+    /// Classify's, read from counts: a pair is only compared if it shares two tokens or a subject share, and says
+    /// Contradiction if (an antonym pair is crossed, or the texts are one subject with a negation on exactly one
+    /// side) and, for longer texts, what is left without the polarity words is nearly the same.
     /// </summary>
     private List<MemoryRecord> ScanClashesById(
         IEnumerable<MemoryRecord> candidates,
@@ -145,7 +145,8 @@ public sealed partial class OmlMemoryEngine
                 if (mineNegation == NegationOf(rec, r.Text)) continue;
             }
 
-            if (!LexicalContradictionDetector.SameClaimCoreCounts(mineCount, ids.Length, mineCore, core, coreShared)) continue;
+            if (!LexicalContradictionDetector.SameClaimCoreCounts(
+                    mineCount, ids.Length, mineCore, core, coreShared)) continue;
 
             clashes.Add(r);
             if (clashes.Count == 3) break;
@@ -156,17 +157,20 @@ public sealed partial class OmlMemoryEngine
 
     /// <summary>
     /// The similar-record loop of <c>FindSimilar</c> over a whole scope, on term ids: every record in
-    /// <paramref name="pool"/> whose Jaccard share of distinct terms with <paramref name="mine"/> reaches the threshold,
-    /// with that share (the pool's order is kept).
+    /// <paramref name="pool"/> whose Jaccard share of distinct terms with <paramref name="mine"/> reaches the
+    /// threshold, with that share (the pool's order is kept).
     /// </summary>
-    private List<(MemoryRecord Record, double Share)> ScanSimilarById(IEnumerable<MemoryRecord> pool, HashSet<string> mine)
+    private List<(MemoryRecord Record, double Share)> ScanSimilarById(
+        IEnumerable<MemoryRecord> pool,
+        HashSet<string> mine)
     {
         var table = _termIds;
         table.ResetIfFull();
         var stamp = table.NextStamp();
         foreach (var t in mine)
         {
-            var id = table.Intern(t); // not table.Marks[table.Intern(t)]: the array is read before Intern can replace it
+            var id = table.Intern(t);
+            // not table.Marks[table.Intern(t)]: the array is read before Intern can replace it
             table.Marks[id] = stamp;
         }
 

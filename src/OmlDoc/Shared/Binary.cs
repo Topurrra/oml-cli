@@ -89,7 +89,8 @@ public static class Binary
         while (fat.Count > numSectors)
         {
             uint last = fat[^1];
-            if (last == 0 || last == difatSector || last == fatSector || last == freeSector) fat.RemoveAt(fat.Count - 1);
+            if (last == 0 || last == difatSector || last == fatSector || last == freeSector)
+                fat.RemoveAt(fat.Count - 1);
             else break;
         }
         if (fat.Count > numSectors)

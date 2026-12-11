@@ -221,7 +221,8 @@ internal sealed partial class PdfContentInterpreter
     {
         double charEm = _gs.FontSize != 0 ? _gs.CharSpace / _gs.FontSize : 0;
         double wordEm = _gs.FontSize != 0 ? _gs.WordSpace / _gs.FontSize : 0;
-        var (text, widthEm, charEndsEm) = _gs.Font.DecodeAndMeasureWithCharEnds(bytes, charEm, wordEm, trackChars: true);
+        var (text, widthEm, charEndsEm) =
+            _gs.Font.DecodeAndMeasureWithCharEnds(bytes, charEm, wordEm, trackChars: true);
 
         var combined = _tm.Multiply(_gs.Ctm);
         double effFontSize = Math.Abs(_gs.FontSize) * Math.Sqrt(combined.A * combined.A + combined.B * combined.B);
@@ -241,7 +242,8 @@ internal sealed partial class PdfContentInterpreter
             {
                 _output.Runs.Add(new PdfTextRun(
                     x0, y0, Math.Max(x0, x1), effFontSize,
-                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, null, dir, y1, OrigBox(x0, y0, x1, y1, effFontSize, dir)));
+                    _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, null, dir, y1,
+                    OrigBox(x0, y0, x1, y1, effFontSize, dir)));
                 return;
             }
             double[]? charXs = null;
@@ -258,7 +260,8 @@ internal sealed partial class PdfContentInterpreter
 
             _output.Runs.Add(new PdfTextRun(
                 x0, y0, Math.Max(x0, x1), effFontSize,
-                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, charXs, 0, 0, OrigBox(x0, y0, x1, y1, effFontSize, 0)));
+                _gs.Font.Bold, _gs.Font.Italic, _struckTag, text, _gs.Font.SpaceWidthEm, charXs, 0, 0,
+                OrigBox(x0, y0, x1, y1, effFontSize, 0)));
         }
     }
 
@@ -290,7 +293,9 @@ internal sealed partial class PdfContentInterpreter
         {
             if (runSb.Length > 0 && runX0 is { } rx0)
             {
-                double[]? charXs = dir == 0 && charBoundaries.Count == runSb.Length + 1 ? charBoundaries.ToArray() : null;
+                double[]? charXs = dir == 0 && charBoundaries.Count == runSb.Length + 1
+                    ? charBoundaries.ToArray()
+                    : null;
                 _output.Runs.Add(new PdfTextRun(
                     rx0, runY0, Math.Max(rx0, runLastX), effFontSize,
                     _gs.Font.Bold, _gs.Font.Italic, _struckTag, runSb.ToString(), _gs.Font.SpaceWidthEm, charXs,
@@ -306,7 +311,8 @@ internal sealed partial class PdfContentInterpreter
             var item = arr[i];
             if (item.Kind == ContentTokKind.Bytes)
             {
-                var (text, widthEm, charEndsEm) = _gs.Font.DecodeAndMeasureWithCharEnds(item.BytesVal, charEm, wordEm, trackChars: true);
+                var (text, widthEm, charEndsEm) =
+                    _gs.Font.DecodeAndMeasureWithCharEnds(item.BytesVal, charEm, wordEm, trackChars: true);
                 var c = _tm.Multiply(_gs.Ctm);
                 var (x0, y0) = c.Transform(0, _gs.Rise);
                 double dxScale = _gs.FontSize * _gs.HorizScale;

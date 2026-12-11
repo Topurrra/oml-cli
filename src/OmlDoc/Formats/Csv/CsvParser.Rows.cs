@@ -105,7 +105,12 @@ internal static partial class CsvParser
             if (rel > 0)
             {
                 if (state == 0) { fieldStart = i; state = 1; }
-                else if (state == 3) { quotedSb ??= new StringBuilder(); quotedSb.Append(span.Slice(i, rel)); state = 1; }
+                else if (state == 3)
+                {
+                    quotedSb ??= new StringBuilder();
+                    quotedSb.Append(span.Slice(i, rel));
+                    state = 1;
+                }
                 else if (state == 2)
                 {
                     if (quotedSb is null)

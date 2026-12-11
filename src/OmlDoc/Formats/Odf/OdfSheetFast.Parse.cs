@@ -153,7 +153,8 @@ internal static partial class OdfSheetFast
             }
 
             // Can we run chunked parallel over a big block of <table:table-row> outside header/group?
-            if (!inHeaderRows && (end - pos) >= ChunkByteThreshold && ParallelContext.Depth == 0 && tbl.Rows.Count == 0 && tbl.PendingLeadingOrInteriorEmptyRows == 0)
+            if (!inHeaderRows && (end - pos) >= ChunkByteThreshold && ParallelContext.Depth == 0
+                && tbl.Rows.Count == 0 && tbl.PendingLeadingOrInteriorEmptyRows == 0)
             {
                 int rowBlockStart = pos - 1 - tname.Length; // start at '<'
                 // Verify remainder contains only table-row elements cleanly (or until end)
@@ -217,7 +218,8 @@ internal static partial class OdfSheetFast
             if (!r.Ok) return false;
             totalNodes += r.Nodes;
             if (totalNodes > Limits.MaxStreamNodes)
-                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
+                throw ConvertException.ResourceLimit(
+                    "max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
             exp = SatAdd(exp, r.Expansion);
             expBytes = SatAdd(expBytes, r.ExpansionBytes);
         }
@@ -239,7 +241,9 @@ internal static partial class OdfSheetFast
                 if (pending > 0)
                 {
                     exp = SatAdd(exp, pending);
-                    if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+                    if (exp > Limits.MaxExpansion)
+                        throw ConvertException.ResourceLimit(
+                            "max_expansion", "table repeat expansion exceeds the content budget");
                     for (ulong p = 0; p < pending; p++) tbl.Rows.Add(new FastOdsRow());
                     pending = 0;
                 }
@@ -247,10 +251,14 @@ internal static partial class OdfSheetFast
                 if (entry.Repeat > 1)
                 {
                     exp = SatAdd(exp, entry.Repeat - 1);
-                    if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+                    if (exp > Limits.MaxExpansion)
+                        throw ConvertException.ResourceLimit(
+                            "max_expansion", "table repeat expansion exceeds the content budget");
                 }
                 exp = SatAdd(exp, row.EmptyCellExpansionCharge);
-                if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+                if (exp > Limits.MaxExpansion)
+                    throw ConvertException.ResourceLimit(
+                        "max_expansion", "table repeat expansion exceeds the content budget");
 
                 for (ulong rep = 0; rep < entry.Repeat; rep++)
                 {
@@ -286,7 +294,8 @@ internal static partial class OdfSheetFast
                 pos = tEnd;
                 continue;
             }
-            if (pos + 1 < end && (span[pos + 1] == (byte)'?' || span[pos + 1] == (byte)'!' || span[pos + 1] == (byte)'/'))
+            if (pos + 1 < end
+                && (span[pos + 1] == (byte)'?' || span[pos + 1] == (byte)'!' || span[pos + 1] == (byte)'/'))
                 return res;
 
             pos++;
@@ -297,12 +306,16 @@ internal static partial class OdfSheetFast
 
             int beforeRows = dummyTbl.Rows.Count;
             ulong beforePending = dummyTbl.PendingLeadingOrInteriorEmptyRows;
-            if (!ParseOneRowForChunk(span, end, ref pos, out bool isEmpty, out ulong repeat, out var parsedRow, ref res.Nodes, ref res.Expansion, ref res.ExpansionBytes))
+            if (!ParseOneRowForChunk(
+                    span, end, ref pos, out bool isEmpty, out ulong repeat, out var parsedRow,
+                    ref res.Nodes, ref res.Expansion, ref res.ExpansionBytes))
                 return res;
             if (res.Expansion > Limits.MaxExpansion)
-                throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+                throw ConvertException.ResourceLimit(
+                    "max_expansion", "table repeat expansion exceeds the content budget");
             if (res.ExpansionBytes > Limits.MaxExpansionTextBytes)
-                throw ConvertException.ResourceLimit("max_expansion_text_bytes", "table repeat expansion duplicates more text than the budget");
+                throw ConvertException.ResourceLimit(
+                    "max_expansion_text_bytes", "table repeat expansion duplicates more text than the budget");
             res.Entries.Add((isEmpty, repeat, parsedRow));
             _ = beforeRows; _ = beforePending;
         }
@@ -313,7 +326,8 @@ internal static partial class OdfSheetFast
     private static bool ParseOneRow(ReadOnlySpan<byte> span, int end, ref int pos, FastOdsTable tbl, ref int nodes)
     {
         ulong exp = tbl.Expansion, expBytes = tbl.ExpansionBytes;
-        if (!ParseOneRowForChunk(span, end, ref pos, out bool isEmpty, out ulong repeat, out var row, ref nodes, ref exp, ref expBytes))
+        if (!ParseOneRowForChunk(
+                span, end, ref pos, out bool isEmpty, out ulong repeat, out var row, ref nodes, ref exp, ref expBytes))
             return false;
 
         if (isEmpty)
@@ -324,18 +338,25 @@ internal static partial class OdfSheetFast
         if (tbl.PendingLeadingOrInteriorEmptyRows > 0)
         {
             exp = SatAdd(exp, tbl.PendingLeadingOrInteriorEmptyRows);
-            if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+            if (exp > Limits.MaxExpansion)
+                throw ConvertException.ResourceLimit(
+                    "max_expansion", "table repeat expansion exceeds the content budget");
             for (ulong p = 0; p < tbl.PendingLeadingOrInteriorEmptyRows; p++) tbl.Rows.Add(new FastOdsRow());
             tbl.PendingLeadingOrInteriorEmptyRows = 0;
         }
         if (repeat > 1)
         {
             exp = SatAdd(exp, repeat - 1);
-            if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+            if (exp > Limits.MaxExpansion)
+                throw ConvertException.ResourceLimit(
+                    "max_expansion", "table repeat expansion exceeds the content budget");
         }
         exp = SatAdd(exp, row!.EmptyCellExpansionCharge);
-        if (exp > Limits.MaxExpansion) throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
-        if (expBytes > Limits.MaxExpansionTextBytes) throw ConvertException.ResourceLimit("max_expansion_text_bytes", "table repeat expansion duplicates more text than the budget");
+        if (exp > Limits.MaxExpansion)
+            throw ConvertException.ResourceLimit("max_expansion", "table repeat expansion exceeds the content budget");
+        if (expBytes > Limits.MaxExpansionTextBytes)
+            throw ConvertException.ResourceLimit(
+                "max_expansion_text_bytes", "table repeat expansion duplicates more text than the budget");
 
         tbl.Expansion = exp;
         tbl.ExpansionBytes = expBytes;

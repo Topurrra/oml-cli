@@ -21,22 +21,33 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
     [GeneratedRegex(@"\bgh[opusr]_[A-Za-z0-9]{36,}", Ci, TimeoutMs)] private static partial Regex GithubTokenRx();
     [GeneratedRegex(@"\bgithub_pat_[A-Za-z0-9_]{30,}", Ci, TimeoutMs)] private static partial Regex GithubPatRx();
     [GeneratedRegex(@"\bxox[abprs]-[A-Za-z0-9-]{10,}", Ci, TimeoutMs)] private static partial Regex SlackTokenRx();
-    [GeneratedRegex(@"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+", Ci, TimeoutMs)] private static partial Regex SlackWebhookRx();
-    [GeneratedRegex(@"\b(sk|rk)_(live|test)_[A-Za-z0-9]{24,}", Ci, TimeoutMs)] private static partial Regex StripeKeyRx();
-    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", Ci, TimeoutMs)] private static partial Regex JwtRx();
-    [GeneratedRegex(@"-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----", Ci, TimeoutMs)] private static partial Regex PrivateKeyRx();
-    [GeneratedRegex(@"\b(postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|amqp|sqlserver)://[^\s:/]+:[^\s@]+@[^\s/]+", Ci, TimeoutMs)] private static partial Regex DbUrlRx();
+    [GeneratedRegex(@"https://hooks\.slack\.com/services/T[A-Za-z0-9]+/B[A-Za-z0-9]+/[A-Za-z0-9]+", Ci, TimeoutMs)]
+    private static partial Regex SlackWebhookRx();
+    [GeneratedRegex(@"\b(sk|rk)_(live|test)_[A-Za-z0-9]{24,}", Ci, TimeoutMs)]
+    private static partial Regex StripeKeyRx();
+    [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b", Ci, TimeoutMs)]
+    private static partial Regex JwtRx();
+    [GeneratedRegex(@"-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----", Ci, TimeoutMs)]
+    private static partial Regex PrivateKeyRx();
+    [GeneratedRegex(@"\b(postgres|postgresql|mysql|mongodb|mongodb\+srv|redis|amqp|sqlserver)://[^\s:/]+:[^\s@]+@[^\s/]+", Ci, TimeoutMs)]
+    private static partial Regex DbUrlRx();
     [GeneratedRegex(@"\b0x[a-fA-F0-9]{64}\b", Ci, TimeoutMs)] private static partial Regex EthKeyRx();
     [GeneratedRegex(@"\bsk-ant-[A-Za-z0-9_\-]{20,}", Ci, TimeoutMs)] private static partial Regex AnthropicKeyRx();
     [GeneratedRegex(@"\bsk-(?:proj-)?[A-Za-z0-9_\-]{20,}", Ci, TimeoutMs)] private static partial Regex OpenAiKeyRx();
     [GeneratedRegex(@"\bnpm_[A-Za-z0-9]{36,}", Ci, TimeoutMs)] private static partial Regex NpmTokenRx();
     [GeneratedRegex(@"\bBearer\s+[A-Za-z0-9._~+/=-]{16,}", Ci, TimeoutMs)] private static partial Regex BearerRx();
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex PasswordValueRx();
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)\s+is\s+[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex PasswordPhraseRx();
-    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:secret|token|api[_-]?key|account[_-]?key|access[_-]?key|client[_-]?secret|connection[_ -]?string|aws_secret_access_key)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)] private static partial Regex SecretValueRx();
-    [GeneratedRegex(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex LongTokenRx();
-    [GeneratedRegex(@"\b(?:\d[ -]?){11,18}\d\b", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex CardRx();
-    [GeneratedRegex(@"\b(\d{3})-(\d{2})-(\d{4})\b", RegexOptions.CultureInvariant, TimeoutMs)] private static partial Regex SsnRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)]
+    private static partial Regex PasswordValueRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:password|passwd|pwd)\s+is\s+[""']?[^\s""';]{6,}", Ci, TimeoutMs)]
+    private static partial Regex PasswordPhraseRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9])(?:secret|token|api[_-]?key|account[_-]?key|access[_-]?key|client[_-]?secret|connection[_ -]?string|aws_secret_access_key)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)]
+    private static partial Regex SecretValueRx();
+    [GeneratedRegex(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex LongTokenRx();
+    [GeneratedRegex(@"\b(?:\d[ -]?){11,18}\d\b", RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex CardRx();
+    [GeneratedRegex(@"\b(\d{3})-(\d{2})-(\d{4})\b", RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex SsnRx();
 
     private static readonly (string Kind, Regex Rx)[] Compiled =
     [
@@ -166,8 +177,9 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
     }
 
     /// <summary>
-    /// A path or file name such as <c>bench/results/coldbench_before_a448f79.json</c>: the token is joined by '/' or '_'
-    /// in short segments and is followed by a dot and a short alphabetic extension. Random secrets have no such shape.
+    /// A path or file name such as <c>bench/results/coldbench_before_a448f79.json</c>: the token is joined by '/' or
+    /// '_' in short segments and is followed by a dot and a short alphabetic extension. Random secrets have no such
+    /// shape.
     /// </summary>
     private static bool LooksLikeFilePath(string text, Match m)
     {

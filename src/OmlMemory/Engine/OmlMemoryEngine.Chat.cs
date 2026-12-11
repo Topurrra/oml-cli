@@ -7,10 +7,16 @@ public sealed partial class OmlMemoryEngine
     private const int ChatSessionTop = 20;
 
     /// <summary>
-    /// <see cref="MemoryOptions.ChatContext"/>: the speaker boost, the session boost and the next-turn neighbours, applied
-    /// to the candidates of a global recall before overrides are resolved. Does nothing while the option is off.
+    /// <see cref="MemoryOptions.ChatContext"/>: the speaker boost, the session boost and the next-turn neighbours,
+    /// applied to the candidates of a global recall before overrides are resolved. Does nothing while the option is
+    /// off.
     /// </summary>
-    private void ApplyChatLevers(List<(MemoryRecord Record, double Score, string Snippet)> scored, string query, DateTime at, string? scope, string? kind)
+    private void ApplyChatLevers(
+        List<(MemoryRecord Record, double Score, string Snippet)> scored,
+        string query,
+        DateTime at,
+        string? scope,
+        string? kind)
     {
         if (!_options.ChatContext || scored.Count == 0) return;
 
@@ -44,7 +50,10 @@ public sealed partial class OmlMemoryEngine
             {
                 if (agg.TryGetValue(scored[i].Record.TimestampUtc, out var a))
                 {
-                    scored[i] = (scored[i].Record, scored[i].Score * (1 + _options.ChatSessionBoost * a / max), scored[i].Snippet);
+                    scored[i] = (
+                        scored[i].Record,
+                        scored[i].Score * (1 + _options.ChatSessionBoost * a / max),
+                        scored[i].Snippet);
                 }
             }
         }
@@ -79,7 +88,9 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    /// <summary>The speaker of a chat turn written as "Name: text" (one word of 1 to 24 letters), lower case; null otherwise.</summary>
+    /// <summary>
+    /// The speaker of a chat turn written as "Name: text" (one word of 1 to 24 letters), lower case; null otherwise.
+    /// </summary>
     internal static string? ChatSpeaker(string text)
     {
         var c = text.IndexOf(':');

@@ -14,8 +14,8 @@ internal static partial class PdfLayout
     private const double FurnitureBand = 0.09;
     private const double RepeatBand = 0.15;
 
-    /// Opt-in position-only rule (ConvertOptions.StripPageHeaders): a block of 1 to 4 text rows in the outer band of the
-    /// page, set apart from the next line by more than this many normal line pitches, is a running header or footer
+    /// Opt-in position-only rule (ConvertOptions.StripPageHeaders): a block of 1 to 4 text rows in the outer band of
+    /// the page, set apart from the next line by more than this many normal line pitches, is a running header or footer
     /// even when it occurs on one page only.
     /// The rule also takes a block in the outer 12.5% of the page, up to 4 rows, set in a larger type than the body
     /// (running titles are often bold), and works on a page of two lines.
@@ -110,7 +110,8 @@ internal static partial class PdfLayout
             bool newRow = double.IsNaN(lastY) || Math.Abs(lastY - l.BaseY) > l.BaseFontSize * 0.5;
             bool inBand = (fromTop ? edge - l.BaseY : l.BaseY - edge) <= EdgeBand * h;
             // The block ends where the band ends, a fourth row starts, or the next row is far enough away.
-            if (newRow && block.Count > 0 && (!inBand || rows >= EdgeRows || Math.Abs(lastY - l.BaseY) > EdgeGapPitches * 1.2 * bodySize))
+            if (newRow && block.Count > 0
+                && (!inBand || rows >= EdgeRows || Math.Abs(lastY - l.BaseY) > EdgeGapPitches * 1.2 * bodySize))
             {
                 next = l;
                 break;
@@ -191,7 +192,8 @@ internal static partial class PdfLayout
         if (t.Length == 0 || t.Length > 24) return false;
         t = t.Trim("-–—|[]()<>•·. ");
         if (t.Length == 0) return false;
-        ReadOnlySpan<string> words = ["page ", "pages ", "pg. ", "pg ", "p. ", "p ", "seite ", "página ", "pagina ", "page", "p."];
+        ReadOnlySpan<string> words = [
+            "page ", "pages ", "pg. ", "pg ", "p. ", "p ", "seite ", "página ", "pagina ", "page", "p."];
         foreach (var w in words)
         {
             if (t.StartsWith(w, StringComparison.OrdinalIgnoreCase)) { t = t[w.Length..].TrimStart(); break; }

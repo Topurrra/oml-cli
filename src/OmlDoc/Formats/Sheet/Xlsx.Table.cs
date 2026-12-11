@@ -171,7 +171,8 @@ internal static partial class Xlsx
             expansion = SaturatingAdd(expansion, (ulong)rn * (ulong)cn - 1);
             if (expansion > Limits.MaxExpansion)
             {
-                throw ConvertException.ResourceLimit("max_expansion", "merge region expansion exceeds the content budget");
+                throw ConvertException.ResourceLimit(
+                    "max_expansion", "merge region expansion exceeds the content budget");
             }
             origins[(r0, c0)] = ((uint)cn, (uint)rn);
             for (int r = r0; r < r0 + rn; r++)

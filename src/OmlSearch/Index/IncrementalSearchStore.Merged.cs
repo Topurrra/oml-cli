@@ -7,14 +7,17 @@ public sealed partial class IncrementalSearchStore
 {
     private readonly record struct MergedEntry(int Src, int DocId, int Tier, double Score);
 
-    /// <summary>Tests and benchmarks: store statistics in their own parallel pass before the collection (before S15a).</summary>
+    /// <summary>Tests and benchmarks: store statistics in their own parallel pass before the collection
+    /// (before S15a).</summary>
     internal static bool SeparateStatsPass { get; set; }
 
     /// <summary>
-    /// Store statistics built by the workers of the sources' parallel collection: a worker first expands its own source,
-    /// then any source no worker has claimed yet, then waits only for parts other running workers have claimed (a few
+    /// Store statistics built by the workers of the sources' parallel collection: a worker first expands its own
+    /// source, then any source no worker has claimed yet, then waits only for parts other running workers have
+    /// claimed (a few
     /// microseconds; never for work nobody runs, so it cannot deadlock), and the first to get there finishes the
-    /// statistics once. The parts and the finish are those of <see cref="BuildGlobalStats"/>, so the result is the same.
+    /// statistics once. The parts and the finish are those of <see cref="BuildGlobalStats"/>, so the result is the
+    /// same.
     /// </summary>
     private sealed class StatsJob
     {
@@ -52,7 +55,8 @@ public sealed partial class IncrementalSearchStore
         /// <summary>Statistics built beforehand.</summary>
         public static StatsJob Done(GlobalSearchStats stats) => new(stats);
 
-        /// <summary>The statistics; <paramref name="preferred"/> is the caller's own source (expanded first), or -1.</summary>
+        /// <summary>The statistics; <paramref name="preferred"/> is the caller's own source (expanded first),
+        /// or -1.</summary>
         public GlobalSearchStats Get(int preferred)
         {
             if (Volatile.Read(ref _stats) is { } ready)
@@ -129,8 +133,9 @@ public sealed partial class IncrementalSearchStore
 
     /// <summary>
     /// Search over several sources (segments and the write buffer) whose scores must be comparable: every source finds
-    /// its candidates under the store's global statistics (and, for hybrid, its semantic hits), then the candidates are
-    /// merged, fused once when hybrid, and only the documents that are shown are decoded. Sources prune against one
+    /// its candidates under the store's global statistics (and, for hybrid, its semantic hits), then the candidates
+    /// are merged, fused once when hybrid, and only the documents that are shown are decoded. Sources prune against
+    /// one
     /// shared k-th best score. Gives what a single segment holding the same documents gives.
     /// </summary>
     private SearchResult SearchMerged(
@@ -168,7 +173,8 @@ public sealed partial class IncrementalSearchStore
         var mode = hybrid ? PartialMode.GlobalHybrid : PartialMode.GlobalLexical;
         var srcTop = hybrid ? top : perSegTop;
         // Lexical: sources keep perSegTop candidates (the wider list read when duplicates leave too few shown) but
-        // prune against the k-th best of the shown count; documents left out that way trigger the exact fallback below.
+        // prune against the k-th best of the shown count; documents left out that way trigger the exact fallback
+        // below.
         var shownCount = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
         var shared = new SharedTopK(hybrid ? candidateLimit : (LegacyPerSegTopBound ? perSegTop : shownCount));
         var shownTop = hybrid || LegacyPerSegTopBound ? 0 : top;
@@ -181,7 +187,9 @@ public sealed partial class IncrementalSearchStore
         {
             var globalStats = stats.Get(i);
             sinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-            ps[i] = sources[i].CollectPartialCore(query, srcTop, filter, globalStats, scope, sinks[i], masks[i], forceExhaustive, mode, shared, tombVersion, shownTop);
+            ps[i] = sources[i].CollectPartialCore(
+                query, srcTop, filter, globalStats, scope, sinks[i], masks[i], forceExhaustive, mode, shared,
+                tombVersion, shownTop);
         }
 
         var sequential = RunSequential(n, liveCount, parsed);
@@ -209,9 +217,12 @@ public sealed partial class IncrementalSearchStore
         List<SearchHit> shown;
         if (hybrid)
         {
-            var fused = FuseMerged(ps, sources, top, candidateLimit, scoreFusion, out var rankedTruncated, out var rankedAtMost);
+            var fused = FuseMerged(
+                ps, sources, top, candidateLimit, scoreFusion, out var rankedTruncated, out var rankedAtMost);
             SortMerged(fused, sources);
-            shown = ConsumeMerged(fused, sources, ps, matched, rerankCap, double.NaN, rankedTruncated ? rankedAtMost : double.NaN, out var rankedFallback);
+            shown = ConsumeMerged(
+                fused, sources, ps, matched, rerankCap, double.NaN, rankedTruncated ? rankedAtMost : double.NaN,
+                out var rankedFallback);
             if (rankedFallback)
             {
                 // A plain match outside the ranked candidates could rank among the shown ones: the full lists decide.
@@ -240,7 +251,8 @@ public sealed partial class IncrementalSearchStore
                     var c = ps[i].Candidates;
                     var take = Math.Min(width, c.Count);
                     cut |= take < c.Count;
-                    while (take > 0 && take < c.Count && c[take].Tier == c[take - 1].Tier && c[take].Score == c[take - 1].Score)
+                    while (take > 0 && take < c.Count && c[take].Tier == c[take - 1].Tier
+                        && c[take].Score == c[take - 1].Score)
                     {
                         take++;
                     }
@@ -250,8 +262,10 @@ public sealed partial class IncrementalSearchStore
                         entries.Add(new MergedEntry(i, c[j].DocId, c[j].Tier, c[j].Score));
                     }
 
-                    if (!double.IsNaN(ps[i].LeftOutBelow)) below = double.IsNaN(below) ? ps[i].LeftOutBelow : Math.Max(below, ps[i].LeftOutBelow);
-                    if (!double.IsNaN(ps[i].LeftOutAtMost)) atMost = double.IsNaN(atMost) ? ps[i].LeftOutAtMost : Math.Max(atMost, ps[i].LeftOutAtMost);
+                    if (!double.IsNaN(ps[i].LeftOutBelow))
+                        below = double.IsNaN(below) ? ps[i].LeftOutBelow : Math.Max(below, ps[i].LeftOutBelow);
+                    if (!double.IsNaN(ps[i].LeftOutAtMost))
+                        atMost = double.IsNaN(atMost) ? ps[i].LeftOutAtMost : Math.Max(atMost, ps[i].LeftOutAtMost);
                 }
 
                 SortMerged(entries, sources);
@@ -272,7 +286,9 @@ public sealed partial class IncrementalSearchStore
                 {
                     if (!double.IsNaN(ps[i].LeftOutBelow) || !double.IsNaN(ps[i].LeftOutAtMost))
                     {
-                        ps[i] = sources[i].CollectPartialCore(query, srcTop, filter, stats.Get(-1), scope, null, masks[i], true, mode, null, tombVersion);
+                        ps[i] = sources[i].CollectPartialCore(
+                            query, srcTop, filter, stats.Get(-1), scope, null, masks[i], true, mode, null,
+                            tombVersion);
                     }
                 }
             }
@@ -282,12 +298,21 @@ public sealed partial class IncrementalSearchStore
         var tFinish = QueryProfiler.Start();
         shown = ApplyRerank(query, shown, top);
         var weak = shown.Count == 0 ||
-                   (shown[0].Score < _options.WeakScore && CoverageOf(shown[0].Document, query) < _options.WeakCoverage);
+                   (shown[0].Score < _options.WeakScore
+                    && CoverageOf(shown[0].Document, query) < _options.WeakCoverage);
         var analyzed = MergeAnalyses(
             query,
             parsed.PositiveText,
-            QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer).Select(static t => t.Raw).Distinct(StringComparer.Ordinal).Take(64).ToArray(),
-            QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer).Select(static t => t.Term).Distinct(StringComparer.Ordinal).Take(64).ToArray(),
+            QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer)
+                .Select(static t => t.Raw)
+                .Distinct(StringComparer.Ordinal)
+                .Take(64)
+                .ToArray(),
+            QueryMemo.Tokens(parsed.PositiveText, _options.Normalize, _options.Analyzer)
+                .Select(static t => t.Term)
+                .Distinct(StringComparer.Ordinal)
+                .Take(64)
+                .ToArray(),
             ps.Select(static p => p.Analyzed).ToArray());
         QueryProfiler.Stop(QueryProfiler.StoreFinish, tFinish);
         sw.Stop();
@@ -302,7 +327,8 @@ public sealed partial class IncrementalSearchStore
             parsed.Warnings is { Count: > 0 } w ? w : null);
     }
 
-    /// <summary>Orders entries by tier, then score, then external document id (the order a single segment shows).</summary>
+    /// <summary>Orders entries by tier, then score, then external document id (the order a single segment
+    /// shows).</summary>
     private static void SortMerged(List<MergedEntry> entries, SegmentSearchIndex[] sources) =>
         entries.Sort((a, b) =>
         {
@@ -315,7 +341,8 @@ public sealed partial class IncrementalSearchStore
 
     /// <summary>
     /// Decodes entries in order until <paramref name="rerankCap"/> documents are shown, skipping ids already shown and
-    /// documents a shown one makes a duplicate. <paramref name="fallback"/> is set when a document the pruned scans left
+    /// documents a shown one makes a duplicate. <paramref name="fallback"/> is set when a document the pruned scans
+    /// left
     /// out (bounds <paramref name="below"/> and <paramref name="atMost"/>) could rank among the ones shown.
     /// </summary>
     private static List<SearchHit> ConsumeMerged(
@@ -363,7 +390,14 @@ public sealed partial class IncrementalSearchStore
     /// the store (by score before the proximity bonus) plus every exact-name match, the best semantic hits of the
     /// store, one normalisation (best lexical score, minimum and maximum cosine) for all of them.
     /// </summary>
-    private List<MergedEntry> FuseMerged(SourcePartial[] ps, SegmentSearchIndex[] sources, int top, int candidateLimit, bool scoreFusion, out bool truncated, out double atMost)
+    private List<MergedEntry> FuseMerged(
+        SourcePartial[] ps,
+        SegmentSearchIndex[] sources,
+        int top,
+        int candidateLimit,
+        bool scoreFusion,
+        out bool truncated,
+        out double atMost)
     {
         static long Key(int src, int docId) => ((long)src << 32) | (uint)docId;
 
@@ -462,7 +496,8 @@ public sealed partial class IncrementalSearchStore
                 foreach (var (src, c) in lexical)
                 {
                     inLex.Add(Key(src, c.DocId));
-                    items.Add(new FuseItem(Key(src, c.DocId), c.Tier, c.Score, sources[src].CosineOfDoc(c.DocId, qVec, qScale)));
+                    items.Add(new FuseItem(
+                        Key(src, c.DocId), c.Tier, c.Score, sources[src].CosineOfDoc(c.DocId, qVec, qScale)));
                 }
 
                 if (_options.Fusion == HybridFusion.Linear)
@@ -494,6 +529,8 @@ public sealed partial class IncrementalSearchStore
                 });
         }
 
-        return fused.Select(static f => new MergedEntry((int)(f.Key >> 32), (int)(f.Key & 0xFFFFFFFFL), f.Tier, f.Score)).ToList();
+        return fused
+            .Select(static f => new MergedEntry((int)(f.Key >> 32), (int)(f.Key & 0xFFFFFFFFL), f.Tier, f.Score))
+            .ToList();
     }
 }

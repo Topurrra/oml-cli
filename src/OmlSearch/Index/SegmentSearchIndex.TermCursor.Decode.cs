@@ -9,7 +9,8 @@ public sealed partial class SegmentSearchIndex
 {
     private sealed partial class TermCursor : IDisposable
     {
-        /// <summary>The documents and frequencies of <paramref name="cnt"/> postings from byte <paramref name="p"/>; returns the offset after them.</summary>
+        /// <summary>The documents and frequencies of <paramref name="cnt"/> postings from byte
+        /// <paramref name="p"/>; returns the offset after them.</summary>
         private unsafe int DecodeUnchecked(int p, int cnt)
         {
             var b = _basePtr + p;
@@ -39,7 +40,8 @@ public sealed partial class SegmentSearchIndex
             return (int)(b - _basePtr);
         }
 
-        /// <summary>The same value as <see cref="Varint.ReadUInt32"/> for a varint of at most 5 bytes (it stops after 5).</summary>
+        /// <summary>The same value as <see cref="Varint.ReadUInt32"/> for a varint of at most 5 bytes (it stops
+        /// after 5).</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static unsafe uint ReadVarint(ref byte* b)
         {
@@ -79,9 +81,10 @@ public sealed partial class SegmentSearchIndex
             }
 
             var prevDoc = -1;
-            // A posting takes at most 21 bytes (a 5-byte delta, the flag byte, three 5-byte frequencies): when that many
-            // per posting fit before the end of the file, decode without bounds checks. The count byte of a damaged file can
-            // exceed the block buffers, so it must fit them too (the checked path then throws as before).
+            // A posting takes at most 21 bytes (a 5-byte delta, the flag byte, three 5-byte frequencies): when that
+            // many per posting fit before the end of the file, decode without bounds checks. The count byte of a
+            // damaged file can exceed the block buffers, so it must fit them too (the checked path then throws as
+            // before).
             var i0 = 0;
             if (!SafeDecode && p + cnt * 21L <= _totalLen
                 && cnt <= _docIds.Length && cnt <= _tfT.Length && cnt <= _tfK.Length && cnt <= _tfB.Length)
@@ -126,11 +129,13 @@ public sealed partial class SegmentSearchIndex
             if (System.Runtime.Intrinsics.X86.Sse.IsSupported)
             {
                 var upTo = Math.Min(cnt, PrefetchAhead);
-                for (var i = 0; i < upTo; i++) System.Runtime.Intrinsics.X86.Sse.Prefetch0(_basePtr + _docMetaBase + (long)_docIds[i] * 24 + 12);
+                for (var i = 0; i < upTo; i++)
+                    System.Runtime.Intrinsics.X86.Sse.Prefetch0(_basePtr + _docMetaBase + (long)_docIds[i] * 24 + 12);
             }
         }
 
-        /// <summary>The builder's cap on stored positions per document and term (ParallelSegmentBuilder.MaxStoredPositionsPerDocTerm).</summary>
+        /// <summary>The builder's cap on stored positions per document and term
+        /// (ParallelSegmentBuilder.MaxStoredPositionsPerDocTerm).</summary>
         private const int MaxPositionsPerPosting = 64;
 
         private static InvalidDataException CorruptBlock() =>
@@ -138,10 +143,11 @@ public sealed partial class SegmentSearchIndex
 
         /// <summary>
         /// The 128 document ids of the full bitpacked block at <paramref name="blockOff"/> (its count byte) into
-        /// <paramref name="dest"/> from <paramref name="at"/>; returns the offset of the block's positions. Everything is
-        /// checked before a byte is read past the widths: widths at most 32, the packed groups inside the block and the
-        /// file, and the decoded ids rising to exactly the block's stored last id, below the document count. Remembers
-        /// where the frequency groups are for <see cref="EnsureTf"/> when decoding into the cursor's own block.
+        /// <paramref name="dest"/> from <paramref name="at"/>; returns the offset of the block's positions.
+        /// Everything is checked before a byte is read past the widths: widths at most 32, the packed groups inside
+        /// the block and the file, and the decoded ids rising to exactly the block's stored last id, below the
+        /// document count. Remembers where the frequency groups are for <see cref="EnsureTf"/> when decoding into the
+        /// cursor's own block.
         /// </summary>
         private unsafe int UnpackDocs(int blockOff, int biOff, int[] dest, int at)
         {
@@ -155,7 +161,8 @@ public sealed partial class SegmentSearchIndex
             int bd = s[p], bt = s[p + 1], bk = s[p + 2], bb = s[p + 3];
             var blockLen = BinaryPrimitives.ReadInt32LittleEndian(s[(biOff + 12)..]);
             var lastDoc = BinaryPrimitives.ReadInt32LittleEndian(s[biOff..]);
-            var end = p + 4L + BitPack.PackedBytes(bd) + BitPack.PackedBytes(bt) + BitPack.PackedBytes(bk) + BitPack.PackedBytes(bb);
+            var end = p + 4L + BitPack.PackedBytes(bd) + BitPack.PackedBytes(bt) + BitPack.PackedBytes(bk)
+                + BitPack.PackedBytes(bb);
             // A frequency needs at most 31 bits (it is a non-negative int); a delta may use 32.
             if ((uint)bd > 32 || (uint)bt > 31 || (uint)bk > 31 || (uint)bb > 31
                 || end > _totalLen || blockLen < 0 || end > (long)blockOff + blockLen)
@@ -210,7 +217,8 @@ public sealed partial class SegmentSearchIndex
             _tfPackedOff = -1;
         }
 
-        /// <summary>Decodes the positions of the block's documents up to and including <paramref name="upTo"/> (they are stored in order).</summary>
+        /// <summary>Decodes the positions of the block's documents up to and including <paramref name="upTo"/>
+        /// (they are stored in order).</summary>
         private void DecodePositions(int upTo)
         {
             if (_posTable && _inBlockCount >= SegmentHeader.PositionTableMinDocs)
@@ -325,17 +333,19 @@ public sealed partial class SegmentSearchIndex
             new("Corrupted OML2 index: a posting block's position table is damaged. Rebuild the index: omlsearch index <folder> --out <file>.");
 
         /// <summary>
-        /// Reads the current block's v6 position table header (at <see cref="_posBytesStart"/>): checks the width, that
-        /// the table and at least one byte per posting fit in the block and the file, and that the last end offset is
-        /// exactly the length of the positions (the rest of the block). Then <see cref="_posBytesStart"/> is the first
-        /// position byte, as in blocks without a table.
+        /// Reads the current block's v6 position table header (at <see cref="_posBytesStart"/>): checks the width,
+        /// that the table and at least one byte per posting fit in the block and the file, and that the last end
+        /// offset is exactly the length of the positions (the rest of the block). Then
+        /// <see cref="_posBytesStart"/> is the first position byte, as in blocks without a table.
         /// </summary>
         private void ParsePositionTable()
         {
             var s = Span;
             var t = _posBytesStart;
             var biOff = _blockIndexBase + (_blockStart + _decodedBlockIdx) * 16;
-            var blockEnd = (long)_postingsBase + BinaryPrimitives.ReadInt32LittleEndian(s[(biOff + 8)..]) + BinaryPrimitives.ReadInt32LittleEndian(s[(biOff + 12)..]);
+            var blockEnd = (long)_postingsBase
+                + BinaryPrimitives.ReadInt32LittleEndian(s[(biOff + 8)..])
+                + BinaryPrimitives.ReadInt32LittleEndian(s[(biOff + 12)..]);
             if ((uint)t + 1L >= (uint)s.Length || blockEnd > _totalLen)
             {
                 throw CorruptTable();
@@ -366,12 +376,14 @@ public sealed partial class SegmentSearchIndex
             _posBytesStart = (int)area;
         }
 
-        /// <summary>The end offset of posting <paramref name="i"/>'s positions (from the first position byte); table parsed.</summary>
+        /// <summary>The end offset of posting <paramref name="i"/>'s positions (from the first position byte); table
+        /// parsed.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private unsafe int PosEnd(int i)
         {
             var bit = i * _posTableBits;
-            var x = BinaryPrimitives.ReadUInt64LittleEndian(new ReadOnlySpan<byte>(_basePtr + _posTableOff + (bit >> 3), 8));
+            var x = BinaryPrimitives.ReadUInt64LittleEndian(
+                new ReadOnlySpan<byte>(_basePtr + _posTableOff + (bit >> 3), 8));
             return (int)((x >> (bit & 7)) & ((1UL << _posTableBits) - 1));
         }
 
@@ -475,7 +487,8 @@ public sealed partial class SegmentSearchIndex
             _posDecodedCount = upTo + 1;
         }
 
-        /// <summary>The offset after the positions of <paramref name="docs"/> documents starting at byte <paramref name="p"/>.</summary>
+        /// <summary>The offset after the positions of <paramref name="docs"/> documents starting at byte
+        /// <paramref name="p"/>.</summary>
         private unsafe int SkipPositions(int p, int docs)
         {
             var s = Span;
@@ -491,8 +504,10 @@ public sealed partial class SegmentSearchIndex
                     var q = (int)(b - _basePtr);
                     while (cnt > 0 && (long)q + 64 <= _totalLen)
                     {
-                        var lo = (uint)System.Runtime.Intrinsics.X86.Avx2.MoveMask(System.Runtime.Intrinsics.X86.Avx.LoadVector256(_basePtr + q));
-                        var hi = (uint)System.Runtime.Intrinsics.X86.Avx2.MoveMask(System.Runtime.Intrinsics.X86.Avx.LoadVector256(_basePtr + q + 32));
+                        var lo = (uint)System.Runtime.Intrinsics.X86.Avx2.MoveMask(
+                            System.Runtime.Intrinsics.X86.Avx.LoadVector256(_basePtr + q));
+                        var hi = (uint)System.Runtime.Intrinsics.X86.Avx2.MoveMask(
+                            System.Runtime.Intrinsics.X86.Avx.LoadVector256(_basePtr + q + 32));
                         var ends = ~(((ulong)hi << 32) | lo);
                         var n = System.Numerics.BitOperations.PopCount(ends);
                         if (n < cnt)
@@ -502,7 +517,8 @@ public sealed partial class SegmentSearchIndex
                             continue;
                         }
 
-                        // The cnt-th end of this step (lowest set bits cleared one by one: no bit deposit, which is slow on some CPUs).
+                        // The cnt-th end of this step (lowest set bits cleared one by one: no bit deposit, which is
+                        // slow on some CPUs).
                         for (var k = 1; k < cnt; k++) ends &= ends - 1;
                         q += System.Numerics.BitOperations.TrailingZeroCount(ends) + 1;
                         cnt = 0;

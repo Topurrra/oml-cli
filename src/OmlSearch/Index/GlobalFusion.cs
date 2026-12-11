@@ -2,7 +2,9 @@ using OmlSearch.Models;
 
 namespace OmlSearch.Index;
 
-/// <summary>One lexical candidate of a segment: internal document id, tier (exact-name matches first) and score.</summary>
+/// <summary>
+/// One lexical candidate of a segment: internal document id, tier (exact-name matches first) and score.
+/// </summary>
 internal readonly record struct CandidateDoc(int DocId, int Tier, double Score);
 
 /// <summary>How a segment prepares its part of a query that a store merges across sources.</summary>
@@ -14,7 +16,9 @@ internal enum PartialMode
     /// <summary>Lexical search of one source of several: candidates and bounds, no hits.</summary>
     GlobalLexical,
 
-    /// <summary>Hybrid search of one source of several: lexical candidates and semantic hits for the store to fuse once.</summary>
+    /// <summary>
+    /// Hybrid search of one source of several: lexical candidates and semantic hits for the store to fuse once.
+    /// </summary>
     GlobalHybrid,
 }
 
@@ -35,7 +39,9 @@ internal sealed class SourcePartial(SegmentSearchIndex index)
     /// <summary>Lexical score before the proximity bonus (global hybrid mode only), by internal document id.</summary>
     public Dictionary<int, double>? PreScores { get; init; }
 
-    /// <summary>Documents the pruned scan left out score strictly below this (NaN: nothing left out this way).</summary>
+    /// <summary>
+    /// Documents the pruned scan left out score strictly below this (NaN: nothing left out this way).
+    /// </summary>
     public double LeftOutBelow { get; init; } = double.NaN;
 
     /// <summary>Documents the pruned scan evicted score at most this (NaN: none evicted).</summary>
@@ -63,22 +69,29 @@ internal sealed class SourcePartial(SegmentSearchIndex index)
 
     public List<(string Term, string[] Matches)> Own { get; init; } = [];
 
-    /// <summary>True when the candidates are the best few by score (a heap), not every match (global hybrid mode).</summary>
+    /// <summary>
+    /// True when the candidates are the best few by score (a heap), not every match (global hybrid mode).
+    /// </summary>
     public bool HeapLimited { get; init; }
 
     /// <summary>
     /// Ranked reciprocal-rank mode: <see cref="Candidates"/> holds the exact matches and the best plain matches only;
-    /// every other plain match is in <see cref="Dense"/> (score by internal document id, NaN for none). See <see cref="RankedRrf"/>.
+    /// every other plain match is in <see cref="Dense"/> (score by internal document id, NaN for none).
+    /// See <see cref="RankedRrf"/>.
     /// </summary>
     public bool Ranked { get; init; }
 
-    /// <summary>Scores of all plain matches by internal id (rented from the array pool; null when all of them are candidates).</summary>
+    /// <summary>
+    /// Scores of all plain matches by internal id (rented from the array pool; null when all of them are candidates).
+    /// </summary>
     public double[]? Dense { get; set; }
 
     /// <summary>Number of documents of the source (length of the used part of <see cref="Dense"/>).</summary>
     public int DenseCount { get; init; }
 
-    /// <summary>Score and id of the worst plain candidate when more plain matches exist (they all rank below it); NaN when none.</summary>
+    /// <summary>
+    /// Score and id of the worst plain candidate when more plain matches exist (they all rank below it); NaN when none.
+    /// </summary>
     public double LeftoverScore { get; init; } = double.NaN;
 
     public int LeftoverDoc { get; init; } = -1;
@@ -139,7 +152,9 @@ internal sealed class SharedTopK
     }
 }
 
-/// <summary>A candidate of the fusion: a key that names the document (source and internal id), tier, lexical score and cosine.</summary>
+/// <summary>
+/// A candidate of the fusion: a key that names the document (source and internal id), tier, lexical score and cosine.
+/// </summary>
 internal readonly record struct FuseItem(long Key, int Tier, double Lex, float Cos);
 
 /// <summary>A fused document: key, tier, fused score.</summary>

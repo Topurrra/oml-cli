@@ -98,7 +98,9 @@ internal static partial class PdfLayout
         {
             if (e.Count == 0) continue;
             cellCount += e.Count;
-            aligned += Math.Max(ModeCount(e.Select(v => v.X0)), Math.Max(ModeCount(e.Select(v => v.X1)), ModeCount(e.Select(v => (v.X0 + v.X1) * 0.5))));
+            aligned += Math.Max(
+                ModeCount(e.Select(v => v.X0)),
+                Math.Max(ModeCount(e.Select(v => v.X1)), ModeCount(e.Select(v => (v.X0 + v.X1) * 0.5))));
         }
         if (aligned < cellCount * 0.7) return false;
 
@@ -187,7 +189,10 @@ internal static partial class PdfLayout
             if (t.Length == 0) continue;
             rowsWithLast++;
             if (IsEquationNumber(t)) eqNums++;
-            if (int.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) && n < 10000)
+            if (int.TryParse(
+                    t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out int n)
+                && n < 10000)
             {
                 nums++;
                 if (n < prevNum) descents++;
@@ -215,7 +220,9 @@ internal static partial class PdfLayout
         foreach (var row in rows)
         {
             string t = row[0];
-            if (t.Length is > 0 and <= 4 && long.TryParse(t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out long n))
+            if (t.Length is > 0 and <= 4 && long.TryParse(
+                    t, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                    out long n))
             {
                 numeric++;
                 if (prev >= 0)
@@ -232,7 +239,8 @@ internal static partial class PdfLayout
                 textWords += CountWords(row[c]);
             }
         }
-        return numeric >= rows.Count * 0.8 && pairs > 0 && ascending >= pairs * 0.7 && textCells > 0 && textWords >= textCells * 4;
+        return numeric >= rows.Count * 0.8 && pairs > 0 && ascending >= pairs * 0.7 && textCells > 0
+            && textWords >= textCells * 4;
     }
 
     /// Two or more columns of running text (a page in columns that was not split): the cells are sentence fragments
@@ -255,7 +263,8 @@ internal static partial class PdfLayout
                 {
                     pairs++;
                     bool lower = char.IsLower(t[0]);
-                    bool open = prev[^1] is not ('.' or ':' or ';' or '?' or '!' or ')' or '%') && !char.IsAsciiDigit(prev[^1]);
+                    bool open = prev[^1] is not ('.' or ':' or ';' or '?' or '!' or ')' or '%')
+                        && !char.IsAsciiDigit(prev[^1]);
                     if (lower || (open && prev.Length > 20)) carry++;
                 }
                 prev = t;

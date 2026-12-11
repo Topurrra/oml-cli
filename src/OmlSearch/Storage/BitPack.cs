@@ -26,7 +26,10 @@ internal static class BitPack
         return 32 - System.Numerics.BitOperations.LeadingZeroCount(or);
     }
 
-    /// <summary>Packs exactly 128 values, each below 2^<paramref name="bits"/>, into <c>16 * bits</c> bytes of <paramref name="dest"/>.</summary>
+    /// <summary>
+    /// Packs exactly 128 values, each below 2^<paramref name="bits"/>, into <c>16 * bits</c> bytes of
+    /// <paramref name="dest"/>.
+    /// </summary>
     public static void Pack(ReadOnlySpan<uint> values, int bits, Span<byte> dest)
     {
         if (values.Length != Count) throw new ArgumentException("BitPack packs exactly 128 values.", nameof(values));
@@ -59,8 +62,9 @@ internal static class BitPack
     }
 
     /// <summary>
-    /// Unpacks 128 values of width <paramref name="bits"/> (0..32) from <c>16 * bits</c> bytes at <paramref name="src"/>.
-    /// The caller checks that those bytes lie inside the buffer and that <paramref name="dst"/> holds 128 values.
+    /// Unpacks 128 values of width <paramref name="bits"/> (0..32) from <c>16 * bits</c> bytes at
+    /// <paramref name="src"/>. The caller checks that those bytes lie inside the buffer and that
+    /// <paramref name="dst"/> holds 128 values.
     /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static unsafe void Unpack(byte* src, int bits, uint* dst)

@@ -90,7 +90,8 @@ internal static partial class Xlsx
             {
                 if (sheets[i].Links.Count > 0 ||
                     (opts.IncludeComments && sheets[i].Comments.Count > 0) ||
-                    (opts.IncludeHeadersAndFooters && sheets[i].XmlBytes is { } b && b.AsSpan().IndexOf("headerFooter"u8) >= 0))
+                    (opts.IncludeHeadersAndFooters && sheets[i].XmlBytes is { } b
+                        && b.AsSpan().IndexOf("headerFooter"u8) >= 0))
                 {
                     hasCommentsOrHeaders = true;
                     break;
@@ -106,7 +107,8 @@ internal static partial class Xlsx
         if (!directMarkdown)
         {
             var doc = new Document { Metadata = meta };
-            AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts, null, drawings, hiddenShapes);
+            AssembleDocument(
+                doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts, null, drawings, hiddenShapes);
             return MarkdownRenderer.Render(doc, opts);
         }
 
@@ -121,7 +123,8 @@ internal static partial class Xlsx
             if (res.Failed) { failed++; continue; }
             slots = SaturatingAdd(slots, res.SlotsUsed);
             if (slots > Limits.MaxGridSlots)
-                throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
+                throw ConvertException.ResourceLimit(
+                    "max_grid_slots", $"workbook extent covers {slots} grid positions");
             totalHiddenRows += res.HiddenRowsOmitted;
             totalHiddenCols += res.HiddenColsOmitted;
             if (res.Markdown is { } sb) totalCap += sb.Length + 128;
@@ -151,7 +154,8 @@ internal static partial class Xlsx
             if (multiSheet || res.IsHidden)
             {
                 string headingRaw = res.IsHidden ? $"{res.Name} (hidden)" : res.Name;
-                string headingText = InlineRenderer.RenderInlines([Inline.Plain(headingRaw)], InlineContext.Heading, rc).Trim();
+                string headingText = InlineRenderer.RenderInlines(
+                    [Inline.Plain(headingRaw)], InlineContext.Heading, rc).Trim();
                 if (headingText.Length != 0)
                 {
                     if (any) outSb.Append("\n\n");
@@ -209,7 +213,8 @@ internal static partial class Xlsx
             {
                 slots = SaturatingAdd(slots, res.SlotsUsed);
                 if (slots > Limits.MaxGridSlots)
-                    throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
+                    throw ConvertException.ResourceLimit(
+                        "max_grid_slots", $"workbook extent covers {slots} grid positions");
             }
             int sheetFirstBlock = doc.Blocks.Count;
             if (multiSheet || res.IsHidden)
@@ -253,7 +258,8 @@ internal static partial class Xlsx
         if (hiddenRows > 0 || hiddenCols > 0)
         {
             if (hiddenRows > 0 && hiddenCols > 0)
-                notices.Add($"{hiddenRows} hidden row(s) and {hiddenCols} hidden column(s) omitted; pass --hidden to include.");
+                notices.Add(
+                    $"{hiddenRows} hidden row(s) and {hiddenCols} hidden column(s) omitted; pass --hidden to include.");
             else if (hiddenRows > 0)
                 notices.Add($"{hiddenRows} hidden row(s) omitted; pass --hidden to include.");
             else
@@ -289,7 +295,10 @@ internal static partial class Xlsx
             if (!XlsxFast.TryReadSharedStrings(ssBytes, out shared))
             {
                 try { shared = SharedStrings(XmlParser.ParseXml(ssBytes)); }
-                catch (ConvertException e) when (!e.IsFatal) { Log.Warn($"skipping corrupt part {ssPartName}: {e.Message}"); }
+                catch (ConvertException e) when (!e.IsFatal)
+                {
+                    Log.Warn($"skipping corrupt part {ssPartName}: {e.Message}");
+                }
             }
         }
         var styles = Styles.Read(SiblingPart(pkg, wbRels, wbPart, RelType.Styles, "styles.xml"));
@@ -400,7 +409,8 @@ internal static partial class Xlsx
 
         ulong localSlots = 0;
         bool needDomForFormulas = opts.IncludeFormulas && sheet.XmlBytes.AsSpan().IndexOf("<f"u8) >= 0;
-        bool needDomForHeaders = opts.IncludeHeadersAndFooters && sheet.XmlBytes.AsSpan().IndexOf("headerFooter"u8) >= 0;
+        bool needDomForHeaders = opts.IncludeHeadersAndFooters
+            && sheet.XmlBytes.AsSpan().IndexOf("headerFooter"u8) >= 0;
         if (!needDomForFormulas && !needDomForHeaders &&
             XlsxFast.TryReadWorksheet(sheet.XmlBytes, shared, styles, date1904, out var fast))
         {
@@ -410,14 +420,18 @@ internal static partial class Xlsx
                 (!opts.EmitSpanMarkers || fast.Merges.Count == 0) &&
                 XlsxFast.TryRenderSheetMarkdownDirect(fast, sheet.Checkboxes, ref localSlots, out var mdSb))
             {
-                return new ProcessedSheet(sheet.Name, sheet.IsHidden, Failed: false, localSlots, null, mdSb, 0, 0, [], []);
+                return new ProcessedSheet(
+                    sheet.Name, sheet.IsHidden, Failed: false, localSlots, null, mdSb, 0, 0, [], []);
             }
             var contentFast = XlsxFast.ToSheetContent(fast, sheet.Checkboxes);
             contentFast.Comments = sheet.Comments;
             contentFast.Links = sheet.Links;
             var sheetNotes = new List<Note>();
-            var tableFast = BuildTable(contentFast, opts, sheetIdx, sheetNotes, ref localSlots, out int hrFast, out int hcFast);
-            return ToProcessed(sheet.Name, sheet.IsHidden, localSlots, tableFast, directMarkdown, opts, hrFast, hcFast, sheetNotes, []);
+            var tableFast = BuildTable(
+                contentFast, opts, sheetIdx, sheetNotes, ref localSlots, out int hrFast, out int hcFast);
+            return ToProcessed(
+                sheet.Name, sheet.IsHidden, localSlots, tableFast, directMarkdown, opts, hrFast, hcFast,
+                sheetNotes, []);
         }
 
         XmlElement? wsElem;
@@ -443,7 +457,8 @@ internal static partial class Xlsx
         var hfSections = opts.IncludeHeadersAndFooters ? ReadHeaderFooterSections(wsElem) : [];
         var notes = new List<Note>();
         var table = BuildTable(content, opts, sheetIdx, notes, ref localSlots, out int hr, out int hc);
-        return ToProcessed(sheet.Name, sheet.IsHidden, localSlots, table, directMarkdown, opts, hr, hc, notes, hfSections);
+        return ToProcessed(
+            sheet.Name, sheet.IsHidden, localSlots, table, directMarkdown, opts, hr, hc, notes, hfSections);
     }
 
     private static ProcessedSheet ToProcessed(
@@ -459,11 +474,17 @@ internal static partial class Xlsx
         List<List<Block>> hfSections)
     {
         if (table is null)
-            return new ProcessedSheet(name, isHidden, Failed: false, localSlots, null, null, hiddenRowsOmitted, hiddenColsOmitted, [], hfSections);
+            return new ProcessedSheet(
+                name, isHidden, Failed: false, localSlots, null, null, hiddenRowsOmitted, hiddenColsOmitted, [],
+                hfSections);
         if (!directMarkdown)
-            return new ProcessedSheet(name, isHidden, Failed: false, localSlots, table, null, hiddenRowsOmitted, hiddenColsOmitted, notes, hfSections);
+            return new ProcessedSheet(
+                name, isHidden, Failed: false, localSlots, table, null, hiddenRowsOmitted, hiddenColsOmitted, notes,
+                hfSections);
         var sb = new StringBuilder();
         bool ok = TableRenderer.AppendTable(table, new Ctx([], AnchorMap.Empty, opts), sb);
-        return new ProcessedSheet(name, isHidden, Failed: false, localSlots, null, ok ? sb : null, hiddenRowsOmitted, hiddenColsOmitted, notes, hfSections);
+        return new ProcessedSheet(
+            name, isHidden, Failed: false, localSlots, null, ok ? sb : null, hiddenRowsOmitted, hiddenColsOmitted,
+            notes, hfSections);
     }
 }

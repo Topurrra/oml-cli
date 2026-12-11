@@ -129,7 +129,8 @@ internal static partial class XlsxFast
                 pos++;
                 return true;
             }
-            while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;
+            while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>'
+                && span[pos] != (byte)'/') pos++;
             while (pos < end && IsXmlWs(span[pos])) pos++;
             if (pos < end && span[pos] == (byte)'=')
             {
@@ -151,7 +152,8 @@ internal static partial class XlsxFast
         return false;
     }
 
-    private static bool SkipElementBody(ReadOnlySpan<byte> span, int end, ReadOnlySpan<byte> localTarget, ref int pos, ref int nodes)
+    private static bool SkipElementBody(
+        ReadOnlySpan<byte> span, int end, ReadOnlySpan<byte> localTarget, ref int pos, ref int nodes)
     {
         int depth = 1;
         while (pos < end && depth > 0)
@@ -323,7 +325,8 @@ internal static partial class XlsxFast
         out ReadOnlySpan<byte> name, out ReadOnlySpan<byte> val, out bool hasVal)
     {
         int nStart = pos;
-        while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;
+        while (pos < end && !IsXmlWs(span[pos]) && span[pos] != (byte)'=' && span[pos] != (byte)'>'
+            && span[pos] != (byte)'/') pos++;
         name = span.Slice(nStart, pos - nStart);
         val = default;
         hasVal = false;
@@ -371,7 +374,8 @@ internal static partial class XlsxFast
             if (c > Xlsx.MaxCols) return false;
         }
         ReadOnlySpan<byte> dSpan = r[digitsAt..];
-        if (!Utf8Parser.TryParse(dSpan, out uint rVal, out int con) || con != dSpan.Length || rVal is < 1 or > Xlsx.MaxRows)
+        if (!Utf8Parser.TryParse(dSpan, out uint rVal, out int con) || con != dSpan.Length
+            || rVal is < 1 or > Xlsx.MaxRows)
             return false;
         row = rVal - 1;
         col = c - 1;
@@ -457,7 +461,8 @@ internal static partial class XlsxFast
         for (int i = 0; i < s.Length; i++)
         {
             byte b = s[i];
-            if (!(b is (>= (byte)'0' and <= (byte)'9') or (>= (byte)'a' and <= (byte)'z') or (>= (byte)'A' and <= (byte)'Z') or (byte)'#'))
+            if (!(b is (>= (byte)'0' and <= (byte)'9') or (>= (byte)'a' and <= (byte)'z')
+                or (>= (byte)'A' and <= (byte)'Z') or (byte)'#'))
                 return false;
         }
         return true;

@@ -53,7 +53,8 @@ public sealed partial class SegmentSearchIndex
         return sink is null ? result : result with { Facets = sink.ToResults(scope.MaxFacetValues) };
     }
 
-    internal SearchResult SearchWithGlobalStats(string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats) =>
+    internal SearchResult SearchWithGlobalStats(
+        string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats) =>
         SearchWithGlobalStatsCore(query, top, filter, globalStats, out _);
 
     internal SearchResult SearchWithGlobalStatsRaw(
@@ -111,7 +112,8 @@ public sealed partial class SegmentSearchIndex
             var emptyAnalyzed = string.IsNullOrWhiteSpace(query)
                 ? new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), [])
                 : AnalyzeQueryInternal(query, globalStats);
-            return new SearchResult(query ?? "", [], true, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
+            return new SearchResult(
+                query ?? "", [], true, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), emptyAnalyzed);
         }
 
         var span = _buffer.Span;
@@ -130,8 +132,11 @@ public sealed partial class SegmentSearchIndex
             return subRes;
         }
 
-        var partial = CollectPartial(span, parsed, query, top, filter, globalStats, scope, facetSink, gate, forceExhaustive, PartialMode.Local, null);
-        return FinishLocal(partial, span, parsed, query, top, filter, globalStats, scope, idFilterArg, sw, out rawScoredHits);
+        var partial = CollectPartial(
+            span, parsed, query, top, filter, globalStats, scope, facetSink, gate, forceExhaustive,
+            PartialMode.Local, null);
+        return FinishLocal(
+            partial, span, parsed, query, top, filter, globalStats, scope, idFilterArg, sw, out rawScoredHits);
     }
 
     private SearchResult SearchSubstring(
@@ -150,7 +155,8 @@ public sealed partial class SegmentSearchIndex
             var doc = DecodeDoc(span, d);
             if (filter is not null && !filter(doc)) continue;
 
-            var hay = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names)).ToLowerInvariant();
+            var hay = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names))
+                .ToLowerInvariant();
             var n = parts.Count(w => hay.Contains(w, StringComparison.Ordinal));
             if (n > 0)
             {
@@ -167,7 +173,8 @@ public sealed partial class SegmentSearchIndex
         foreach (var x in ordered)
         {
             if (shown.Any(s => string.Equals(s.Doc.Parent, x.Doc.Id, StringComparison.Ordinal) ||
-                               (x.Doc.Open.Length > 0 && string.Equals(s.Doc.Open, x.Doc.Open, StringComparison.OrdinalIgnoreCase))))
+                               (x.Doc.Open.Length > 0
+                                && string.Equals(s.Doc.Open, x.Doc.Open, StringComparison.OrdinalIgnoreCase))))
             {
                 continue;
             }
@@ -194,8 +201,11 @@ public sealed partial class SegmentSearchIndex
             .Distinct(StringComparer.Ordinal)
             .Take(64)
             .ToArray();
-        var subAnalyzed = new AnalyzedQuery(rawQuery, parsed.PositiveText, subRawTerms, subStems, new Dictionary<string, double>(), []);
-        return new SearchResult(rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed, null, WarningsOf(parsed));
+        var subAnalyzed = new AnalyzedQuery(
+            rawQuery, parsed.PositiveText, subRawTerms, subStems, new Dictionary<string, double>(), []);
+        return new SearchResult(
+            rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed,
+            null, WarningsOf(parsed));
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query)
@@ -247,7 +257,8 @@ public sealed partial class SegmentSearchIndex
         return own.Count(o => o.Matches.Any(m => !missing.Contains(m))) / (double)own.Count;
     }
 
-    private static int[] MatchedFieldsForDoc(SearchDocument doc, HashSet<string> queryTerms, bool useFields, bool normalize, AnalyzerMode mode)
+    private static int[] MatchedFieldsForDoc(
+        SearchDocument doc, HashSet<string> queryTerms, bool useFields, bool normalize, AnalyzerMode mode)
     {
         if (queryTerms.Count == 0) return [];
         var fields = useFields

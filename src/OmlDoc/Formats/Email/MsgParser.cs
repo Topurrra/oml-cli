@@ -104,10 +104,7 @@ internal static class MsgParser
                 string? disp = FormatSender(name, addr);
                 if (!string.IsNullOrEmpty(disp)) list.Add(disp);
             }
-            catch (Exception)
-            {
-                // One damaged recipient storage (OpenMcdf throws several types) must not hide the others.
-            }
+            catch (Exception) { } // a damaged recipient storage must not hide the others
         }
         return list.Count == 0 ? null : string.Join(", ", list);
     }
@@ -131,10 +128,7 @@ internal static class MsgParser
                 assets.Add(mime, name, data);
                 attachments.Add((name, mime, data.Length));
             }
-            catch (Exception)
-            {
-                // One damaged attachment storage must not hide the others.
-            }
+            catch (Exception) { } // a damaged attachment storage must not hide the others
         }
     }
 

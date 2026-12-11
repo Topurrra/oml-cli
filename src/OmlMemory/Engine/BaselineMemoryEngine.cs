@@ -52,7 +52,8 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
     public static BaselineMemoryEngine Open(string directory, MemoryOptions? options = null)
     {
         var store = LegacyMemoryStore.Open(directory)
-                    ?? throw new MemoryException($"No memory store in {Path.GetFullPath(directory)}.", 1, "Run 'init' first.");
+                    ?? throw new MemoryException(
+                        $"No memory store in {Path.GetFullPath(directory)}.", 1, "Run 'init' first.");
         return new BaselineMemoryEngine(store, options ?? new MemoryOptions());
     }
 
@@ -89,12 +90,24 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
         if (cleanKind is not null && !MemoryKinds.IsLegacyKind(cleanKind))
         {
-            throw new MemoryException($"Legacy store kind must be one of: {string.Join(", ", MemoryKinds.LegacyKinds)}.", 2);
+            throw new MemoryException(
+                $"Legacy store kind must be one of: {string.Join(", ", MemoryKinds.LegacyKinds)}.", 2);
         }
 
-        var cleanEntities = (entities ?? []).Where(static e => !string.IsNullOrWhiteSpace(e)).Select(static e => e.Trim()).Distinct(StringComparer.Ordinal).ToArray();
-        var cleanTags = (tags ?? []).Where(static t => !string.IsNullOrWhiteSpace(t)).Select(static t => t.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source).Replace(' ', '-').Replace(',', '-');
+        var cleanEntities = (entities ?? [])
+            .Where(static e => !string.IsNullOrWhiteSpace(e))
+            .Select(static e => e.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var cleanTags = (tags ?? [])
+            .Where(static t => !string.IsNullOrWhiteSpace(t))
+            .Select(static t => t.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var cleanSource = LegacyLogFormat
+            .Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source)
+            .Replace(' ', '-')
+            .Replace(',', '-');
         var cleanScope = scope is null ? null : scope.Trim();
 
         if (confidence is < 0 or > 100)
@@ -127,7 +140,9 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
                 if (state.Replaced.TryGetValue(supersedes, out var by))
                 {
-                    throw new MemoryException($"Record {supersedes} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.", 1);
+                    throw new MemoryException(
+                        $"Record {supersedes} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                        1);
                 }
             }
 
@@ -209,7 +224,10 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             throw new MemoryException($"--why holds what looks like a secret ({secret}).", 2);
         }
 
-        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source).Replace(' ', '-').Replace(',', '-');
+        var cleanSource = LegacyLogFormat
+            .Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source)
+            .Replace(' ', '-')
+            .Replace(',', '-');
 
         return _store.WithLock(() =>
         {
@@ -223,7 +241,9 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
             if (state.Replaced.TryGetValue(seq, out var by))
             {
-                throw new MemoryException($"Record {seq} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.", 1);
+                throw new MemoryException(
+                    $"Record {seq} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                    1);
             }
 
             var rec = new MemoryRecord
@@ -299,7 +319,14 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
         if (pool.Count == 0)
         {
             sw.Stop();
-            return new MemoryRecallResult(query, [], [], Weak: true, TotalSearched: 0, Math.Round(sw.Elapsed.TotalMilliseconds, 3), PromptInjectionNotice);
+            return new MemoryRecallResult(
+                query,
+                [],
+                [],
+                Weak: true,
+                TotalSearched: 0,
+                Math.Round(sw.Elapsed.TotalMilliseconds, 3),
+                PromptInjectionNotice);
         }
 
         var byId = pool.ToDictionary(static r => "m" + r.Seq, StringComparer.Ordinal);
@@ -308,12 +335,14 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
         var res = index.Search(query, wideTop);
 
         var kept = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>();
-        foreach (var hit in res.Hits.OrderByDescending(static h => int.Parse(h.Document.Id[1..], System.Globalization.CultureInfo.InvariantCulture)))
+        foreach (var hit in res.Hits.OrderByDescending(static h =>
+                     int.Parse(h.Document.Id[1..], System.Globalization.CultureInfo.InvariantCulture)))
         {
             var rec = byId[hit.Document.Id];
             var newer = kept.FirstOrDefault(k =>
                 SameScope(k.Record, rec) &&
-                options.ContradictionDetector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, rec.ValidFrom, rec.ValidUntil) &&
+                options.ContradictionDetector.WindowsOverlap(
+                    k.Record.ValidFrom, k.Record.ValidUntil, rec.ValidFrom, rec.ValidUntil) &&
                 options.ContradictionDetector.Classify(k.Record.Text, rec.Text) == ContradictionRelation.Contradiction);
 
             if (newer.Record is not null)
@@ -329,7 +358,11 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             .OrderByDescending(static k => k.Score)
             .ThenByDescending(static k => k.Record.Seq)
             .Take(top)
-            .Select(k => new MemoryHit(MaskRecord(k.Record, options.Redactor), k.Score, k.Overrides.ToArray(), options.Redactor.Mask(k.Snippet)))
+            .Select(k => new MemoryHit(
+                MaskRecord(k.Record, options.Redactor),
+                k.Score,
+                k.Overrides.ToArray(),
+                options.Redactor.Mask(k.Snippet)))
             .ToList();
 
         var traps = new List<MemoryRecord>();
@@ -358,13 +391,15 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             PromptInjectionNotice);
     }
 
-    public IReadOnlyList<(MemoryRecord Record, string Status)> List(string? scope = null, string? kind = null, bool includeAll = false, int top = 200)
+    public IReadOnlyList<(MemoryRecord Record, string Status)> List(
+        string? scope = null, string? kind = null, bool includeAll = false, int top = 200)
     {
         var now = DateTime.UtcNow;
         if (includeAll)
         {
             var (records, problems, total, _) = _store.Scan();
-            var state = LegacyMemoryStore.Resolve(records, total, problems.Count, problems.Count > 0 ? problems[0].Id : -1);
+            var state = LegacyMemoryStore.Resolve(
+                records, total, problems.Count, problems.Count > 0 ? problems[0].Id : -1);
             return FilteredAll(records, scope, kind)
                 .Take(top)
                 .Select(r => (MaskRecord(r, _options.Redactor), StatusOf(r, state, now)))
@@ -475,12 +510,16 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
                 .ToArray();
 
             var shared = TrapTerms(t.Text)
-                .Where(term => term.Length >= 3 && !term.All(char.IsDigit) && !ignore.Contains(term) && cmdWords.Contains(term))
+                .Where(term => term.Length >= 3 && !term.All(char.IsDigit) && !ignore.Contains(term) &&
+                               cmdWords.Contains(term))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
             if (matchedEntities.Length == 0 && shared.Length < 2) continue;
-            found.Add(new TrapMatch(MaskRecord(t, _options.Redactor), matchedEntities.Concat(shared).ToArray(), matchedEntities.Length * 10 + shared.Length));
+            found.Add(new TrapMatch(
+                MaskRecord(t, _options.Redactor),
+                matchedEntities.Concat(shared).ToArray(),
+                matchedEntities.Length * 10 + shared.Length));
         }
 
         return found
@@ -511,14 +550,21 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             if (whySize > LegacyLogFormat.WhyMax)
                 throw new MemoryException($"Why is {whySize} bytes; legacy log limit is {LegacyLogFormat.WhyMax}.", 2);
 
-            if (scope is not null && scope.Length > 0 && (!ScopeFormRegex().IsMatch(scope) || LegacyLogFormat.ByteCount(scope) > LegacyLogFormat.ScopeMax))
-                throw new MemoryException($"Scope must contain letters, digits, _ . - and single inner spaces of at most {LegacyLogFormat.ScopeMax} bytes.", 2);
+            if (scope is not null && scope.Length > 0 &&
+                (!ScopeFormRegex().IsMatch(scope) || LegacyLogFormat.ByteCount(scope) > LegacyLogFormat.ScopeMax))
+                throw new MemoryException(
+                    $"Scope must contain letters, digits, _ . - and single inner spaces of at most {LegacyLogFormat.ScopeMax} bytes.",
+                    2);
 
-            if (entities.Any(e => !NameFormRegex().IsMatch(e.Replace("/", ""))) || LegacyLogFormat.ByteCount(string.Join(',', entities)) > LegacyLogFormat.EntitiesMax)
-                throw new MemoryException($"Entities exceed {LegacyLogFormat.EntitiesMax} bytes or have invalid characters.", 2);
+            if (entities.Any(e => !NameFormRegex().IsMatch(e.Replace("/", ""))) ||
+                LegacyLogFormat.ByteCount(string.Join(',', entities)) > LegacyLogFormat.EntitiesMax)
+                throw new MemoryException(
+                    $"Entities exceed {LegacyLogFormat.EntitiesMax} bytes or have invalid characters.", 2);
 
-            if (tags.Any(t => !NameFormRegex().IsMatch(t)) || LegacyLogFormat.ByteCount(string.Join(',', tags)) > LegacyLogFormat.TagsMax)
-                throw new MemoryException($"Tags exceed {LegacyLogFormat.TagsMax} bytes or have invalid characters.", 2);
+            if (tags.Any(t => !NameFormRegex().IsMatch(t)) ||
+                LegacyLogFormat.ByteCount(string.Join(',', tags)) > LegacyLogFormat.TagsMax)
+                throw new MemoryException(
+                    $"Tags exceed {LegacyLogFormat.TagsMax} bytes or have invalid characters.", 2);
         }
         catch (EncoderFallbackException)
         {
@@ -550,7 +596,8 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
     {
         var pool = live.Where(r =>
                 r.Kind is not (MemoryKinds.Log or MemoryKinds.Answer) &&
-                (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
+                (scope.Length == 0 || r.Scope.Length == 0 ||
+                 string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
             .ToList();
 
         if (pool.Count == 0) return [];
@@ -559,7 +606,8 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
         var byId = pool.ToDictionary(static r => "m" + r.Seq, StringComparer.Ordinal);
         return index.Search(text, 8).Hits
             .Select(h => byId[h.Document.Id])
-            .Where(r => _options.ContradictionDetector.WindowsOverlap(validFrom, validUntil, r.ValidFrom, r.ValidUntil) &&
+            .Where(r => _options.ContradictionDetector.WindowsOverlap(
+                            validFrom, validUntil, r.ValidFrom, r.ValidUntil) &&
                         _options.ContradictionDetector.Classify(text, r.Text) == ContradictionRelation.Contradiction)
             .Take(3)
             .ToList();
@@ -572,7 +620,8 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
 
         return live
             .Where(r => r.Kind != MemoryKinds.Log &&
-                        (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
+                        (scope.Length == 0 || r.Scope.Length == 0 ||
+                         string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
             .Select(r => (Record: r, Terms: TextAnalyzer.Terms(r.Text).ToHashSet(StringComparer.Ordinal)))
             .Where(static x => x.Terms.Count >= 3)
             .Select(x => (x.Record, Share: x.Terms.Count(mine.Contains) / (double)x.Terms.Union(mine).Count()))
@@ -584,31 +633,36 @@ public sealed partial class BaselineMemoryEngine : IMemoryEngine
             .ToList();
     }
 
-    internal static List<SearchDocument> ToSearchDocs(IEnumerable<MemoryRecord> records) => records.Select(static r => new SearchDocument
-    {
-        Id = "m" + r.Seq,
-        Kind = r.Kind,
-        Title = r.Text,
-        Open = $"memory show {r.Seq}",
-        TitleIsName = false,
-        Keys = string.Join(' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Where(static s => s.Length > 0)),
-        Body = r.Why,
-        Names = new[] { r.Scope }.Concat(r.Entities).Append("m" + r.Seq).Where(static s => s.Length > 0).ToArray(),
-        Tags = r.Tags,
-    }).ToList();
+    internal static List<SearchDocument> ToSearchDocs(IEnumerable<MemoryRecord> records) =>
+        records.Select(static r => new SearchDocument
+        {
+            Id = "m" + r.Seq,
+            Kind = r.Kind,
+            Title = r.Text,
+            Open = $"memory show {r.Seq}",
+            TitleIsName = false,
+            Keys = string.Join(
+            ' ', new[] { r.Scope }.Concat(r.Entities).Append(r.Kind).Concat(r.Tags).Where(static s => s.Length > 0)),
+            Body = r.Why,
+            Names = new[] { r.Scope }.Concat(r.Entities).Append("m" + r.Seq).Where(static s => s.Length > 0).ToArray(),
+            Tags = r.Tags,
+        }).ToList();
 
     internal static List<MemoryRecord> Filtered(IEnumerable<MemoryRecord> live, string? scope, string? kind) =>
         live.Where(r =>
-            (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
+            (scope is null || r.Scope.Length == 0 ||
+             string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
             (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase))).ToList();
 
     private static IEnumerable<MemoryRecord> FilteredAll(IEnumerable<MemoryRecord> all, string? scope, string? kind) =>
         all.Where(r =>
-            (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
+            (scope is null || r.Scope.Length == 0 ||
+             string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
             (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase)));
 
     private static bool SameScope(MemoryRecord a, MemoryRecord b) =>
-        a.Scope.Length == 0 || b.Scope.Length == 0 || string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase);
+        a.Scope.Length == 0 || b.Scope.Length == 0 ||
+        string.Equals(a.Scope, b.Scope, StringComparison.OrdinalIgnoreCase);
 
     private static string StatusOf(MemoryRecord r, LegacyMemoryState state, DateTime now)
     {

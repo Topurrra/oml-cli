@@ -28,13 +28,18 @@ internal static class SheetDrawings
         List<Item>? items = null;
         foreach (var (_, rel) in rels.Iter())
         {
-            if (rel.Mode != TargetMode.Internal || !rel.RelType.EndsWith("/relationships/drawing", StringComparison.Ordinal)) continue;
+            if (rel.Mode != TargetMode.Internal
+                || !rel.RelType.EndsWith("/relationships/drawing", StringComparison.Ordinal)) continue;
             string drawingPart;
             try { drawingPart = PathResolver.Resolve(sheetPart, rel.Target).Path; }
             catch (ConvertException) { continue; } // a relationship target outside the package: nothing to read
             XmlElement? drawing;
             try { drawing = pkg.OptionalXmlPart(drawingPart); }
-            catch (ConvertException e) when (!e.IsFatal) { Log.Warn($"skipping corrupt part {drawingPart}: {e.Message}"); continue; }
+            catch (ConvertException e) when (!e.IsFatal)
+            {
+                Log.Warn($"skipping corrupt part {drawingPart}: {e.Message}");
+                continue;
+            }
             if (drawing?.Find(Xdr, "wsDr") is not { } root) continue;
             var drawingRels = Relationships.ReadRels(pkg, Relationships.RelsPartFor(drawingPart));
             var walker = new Walker(pkg, drawingPart, drawingRels, assets, omitHidden);
@@ -67,7 +72,8 @@ internal static class SheetDrawings
                     if (Mc.AlternateBranch(child, SupportedNs) is { } branch) Anchors(branch, items);
                     continue;
                 }
-                if (child.Ns != Xdr || child.Local is not ("oneCellAnchor" or "twoCellAnchor" or "absoluteAnchor")) continue;
+                if (child.Ns != Xdr
+                    || child.Local is not ("oneCellAnchor" or "twoCellAnchor" or "absoluteAnchor")) continue;
                 uint row = uint.MaxValue, col = 0;
                 if (child.Find(Xdr, "from") is { } from)
                 {
@@ -79,7 +85,9 @@ internal static class SheetDrawings
         }
 
         private static uint Number(XmlElement? e) =>
-            e is not null && uint.TryParse(e.Text().Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out uint v) ? v : 0;
+            e is not null && uint.TryParse(e.Text().Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out uint v)
+                ? v
+                : 0;
 
         private void Objects(XmlElement parent, uint row, uint col, List<Item> items)
         {
@@ -105,7 +113,8 @@ internal static class SheetDrawings
                         if (Picture(child) is { } pic) items.Add(new Item(row, col, _seq++, [pic]));
                         break;
                     default:
-                        if (TextBox(child) is { Count: > 0 } paragraphs) items.Add(new Item(row, col, _seq++, paragraphs));
+                        if (TextBox(child) is { Count: > 0 } paragraphs)
+                            items.Add(new Item(row, col, _seq++, paragraphs));
                         break;
                 }
             }
@@ -122,7 +131,9 @@ internal static class SheetDrawings
 
         private Block.Paragraph? Picture(XmlElement pic)
         {
-            string alt = pic.FirstDescendant(Xdr, "cNvPr")?.AttrUnqualified("descr") is { } d ? Text.CleanText(d).Trim() : "";
+            string alt = pic.FirstDescendant(Xdr, "cNvPr")?.AttrUnqualified("descr") is { } d
+                ? Text.CleanText(d).Trim()
+                : "";
             if (alt.Length == 0) return null;
             var blip = pic.FirstDescendant(Ns.A, "blip");
             var rid = blip?.AttrQualified(Ns.R, "embed") ?? blip?.AttrQualified(Ns.R, "link");

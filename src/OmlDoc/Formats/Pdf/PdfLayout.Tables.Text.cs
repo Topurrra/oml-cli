@@ -38,7 +38,8 @@ internal static partial class PdfLayout
                 double a = lr[i].X, b = lr[i].EndX;
                 // bridge word gaps to the next run
                 if (i + 1 < lr.Count && lr[i + 1].X - b <= Math.Max(3.0, lr[i].FontSize * 0.5)) b = lr[i + 1].X;
-                int b0 = Math.Clamp((int)Math.Floor(a - x0), 0, bins - 1), b1 = Math.Clamp((int)Math.Ceiling(b - x0), 0, bins);
+                int b0 = Math.Clamp((int)Math.Floor(a - x0), 0, bins - 1),
+                    b1 = Math.Clamp((int)Math.Ceiling(b - x0), 0, bins);
                 for (int k = b0; k < b1; k++) mark[k] = true;
             }
             for (int k = 0; k < bins; k++) if (mark[k]) cov[k]++;
@@ -101,7 +102,8 @@ internal static partial class PdfLayout
                 else
                 {
                     double gap = r.X - p.EndX;
-                    double spaceThreshold = Math.Max(1.0, Math.Min(p.SpaceEm, r.SpaceEm) * Math.Min(p.FontSize, r.FontSize) * 0.55);
+                    double spaceThreshold = Math.Max(
+                        1.0, Math.Min(p.SpaceEm, r.SpaceEm) * Math.Min(p.FontSize, r.FontSize) * 0.55);
                     if (gap > spaceThreshold && !char.IsWhiteSpace(sb[^1]) && !char.IsWhiteSpace(t[0])) sb.Append(' ');
                 }
             }
