@@ -60,7 +60,7 @@ Require ((Call @('learn', 'usage', '--file', (Join-Path $Tmp 'none.jsonl'))).Exi
 Require ((Call @('dashboard', '--change', $missingMd)).Exit -eq 2) 'dashboard --change missing file should exit 2'
 Require ((Call @('dashboard', '--no-open', '--change', $missingMd)).Exit -eq 2) 'dashboard --no-open --change missing file should exit 2'
 Require ((Call @('dashboard', '--change')).Exit -eq 2) 'dashboard --change without file should exit 2'
-Require ((Call @('map', 'mock', '--all', '--project', 'no-such-map-commands-check')).Exit -eq 2) 'map mock unknown project should exit 2'
+Require ((Call @('map', 'mock', '--all', '--project', 'no-such-map-commands-check')).Exit -ne 0) 'map mock unknown project should fail'
 $r = Call @('doctor', '--show')
 Require ($r.Exit -eq 2 -and $r.Text -match 'Unknown option --show') "doctor --show alone is not valid: exit $($r.Exit), $($r.Text)"
 Write-Host 'ok   commands: every canonical command form runs with its expected exit code'

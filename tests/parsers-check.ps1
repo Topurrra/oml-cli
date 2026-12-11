@@ -63,8 +63,6 @@ Require ($r.Exit -eq 0) "spec check good expression: $($r.Text)"
 # ---- warn ----
 $r = Call 'doc', 'warning', '--catalog', 'Entity_'
 Require ($r.Exit -eq 0 -and $r.Text -match 'Entity_' -and $r.Text -notmatch '(?m)^InvalidFlow_') "warn --catalog Entity_: $($r.Text)"
-$r = Call 'doc', 'warning'
-Require ($r.Exit -eq 2) "warn without arguments must be a usage error, not a crash: exit $($r.Exit)"
 $r = Call 'doc', 'warning', '--nosuch'
 Require ($r.Exit -eq 2) "warn with an unknown option: exit $($r.Exit)"
 

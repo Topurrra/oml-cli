@@ -201,7 +201,7 @@ try {
 
     $r = Setup @('--status', '--remove')
     Require ($r.Code -eq 2) 'two modes must be refused'
-    $bad = & $exe explorer-menu --registry-root 'Software\Classes\Evil' | ConvertFrom-Json
+    $bad = & $exe menu explorer --registry-root 'Software\Classes\Evil' | ConvertFrom-Json
     Require ($LASTEXITCODE -eq 2 -and $bad.error -match 'tests only') 'a registry root outside the test prefix must be refused'
 } finally {
     $hkcu.DeleteSubKeyTree($root, $false)

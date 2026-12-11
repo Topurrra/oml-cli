@@ -129,7 +129,7 @@ Write-Host 'ok   mcp: other bytes with the same length and write time are read a
 # 5. Refusals: a gated command through read, an unknown command, bad args, memory add through read.
 $r = Ask 30 'read' @('install', 'Staged.oml', 'M.oml')
 Require ($r.result.isError -eq $true -and (Body $r).output.useTool -eq 'gated' -and (Body $r).output.error -match 'gated') "install through read: $($r.result.content[0].text)"
-$r = Ask 31 'read' @('doctor', '--selftest', '--show')
+$r = Ask 31 'read' @('no-such-command')
 Require ($r.result.isError -eq $true -and (Body $r).output.error -match 'not a command of oml mcp') "unknown command: $($r.result.content[0].text)"
 Send @{ jsonrpc = '2.0'; id = 32; method = 'tools/call'; params = @{ name = 'read'; arguments = @{ args = 'inspect M.oml' } } }
 $r = Receive

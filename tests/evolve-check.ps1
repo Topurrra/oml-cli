@@ -57,7 +57,7 @@ try {
   Require ($recall.recalled -contains 0 -and $recall.session -match '^[0-9a-f]{16}$' -and $recall.opts -contains '--module') "log: recall line $($recall | ConvertTo-Json -Compress)"
   $search = $rows | Where-Object cmd -eq 'doc'
   Require ($search.query -eq 'zzqxv qqvvk' -and $search.found -eq $false) "log: unfound search $($search | ConvertTo-Json -Compress)"
-  Require (($rows | Where-Object cmd -eq 'explain-warning').topic -eq 'InvalidEntity_OnlyAuto') 'log: warn id'
+  Require (($rows | Where-Object cmd -eq 'doc warning').topic -eq 'InvalidEntity_OnlyAuto') 'log: warn id'
   Require (($rows | Where-Object cmd -eq 'spec check').specKey -eq 'bogusKey') 'log: spec key'
   $text = Get-Content $log -Raw
   Require (-not $text.Contains('session-one') -and -not $text.Contains($p) -and -not $text.Contains('bad.json')) 'log: raw session id, folder or argument in the file'

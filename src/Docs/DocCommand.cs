@@ -35,7 +35,7 @@ static class DocCommand
         ["--search", .. var rest] => DocSearch.Run(rest, specOnly: false),
         ["read", .. var rest] => DocRead.Run(rest),
         ["open", .. var rest] => DocNotes.Open(rest),
-        ["recipes", .. var rest] => RecipesCommand.Run(rest),
+        ["recipes", .. var rest] => RecipesCommand.Run(rest, OmlCli.Shared.Terminal.TerminalOutput.ForceJson),
         ["library", .. var rest] => Library.Run(rest),
         ["warning", .. var rest] when rest.Length > 0 => Warn(rest),
         ["--search-verify"] => DocSearch.Verify(),
