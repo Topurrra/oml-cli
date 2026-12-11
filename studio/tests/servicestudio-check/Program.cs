@@ -26,11 +26,19 @@ var status = bridge.GetType("ServiceStudioBridge.Studio", throwOnError: true)!
     .Invoke(null, null);
 var capabilities = status!.GetType().GetProperty("Capabilities")!.GetValue(status)!;
 Console.WriteLine(JsonSerializer.Serialize(capabilities, new JsonSerializerOptions { WriteIndented = true }));
-var broken = capabilities.GetType().GetProperties().Where(p => p.GetValue(capabilities) is string s && !s.StartsWith("ok", StringComparison.Ordinal)).ToList();
-var fallback = capabilities.GetType().GetProperties().Where(p => p.GetValue(capabilities) is string s && s.StartsWith("ok, through the fallback", StringComparison.Ordinal)).ToList();
+var broken =
+    capabilities.GetType().GetProperties()
+        .Where(p => p.GetValue(capabilities) is string s && !s.StartsWith("ok", StringComparison.Ordinal)).ToList();
+var fallback =
+    capabilities.GetType().GetProperties()
+        .Where(
+            p =>
+                p.GetValue(capabilities) is string s
+                && s.StartsWith("ok, through the fallback", StringComparison.Ordinal)).ToList();
 foreach (var p in fallback)
 {
-    Console.WriteLine($"warn {p.Name} works only through its fallback in this Service Studio build: update oml studio's public route.");
+    Console.WriteLine(
+        $"warn {p.Name} works only through its fallback in this Service Studio build: update oml studio's public route.");
 }
 
 return broken.Count == 0 ? 0 : 1;

@@ -7,9 +7,9 @@ namespace ServiceStudioBridge;
 internal static partial class Studio
 {
     /// <summary>
-    /// No public element by that name. A static record, attribute or entity action is no public element of its own, so the
-    /// step names its entity, in the words of each caller: oml studio uses and consumers take a top-level element only,
-    /// getElementConsumers takes the entity as element and the record, attribute or action as part.
+    /// No public element by that name. A static record, attribute or entity action is no public element of its own, so
+    /// the step names its entity, in the words of each caller: oml studio uses and consumers take a top-level element
+    /// only, getElementConsumers takes the entity as element and the record, attribute or action as part.
     /// </summary>
     private static BridgeException NoPublicElement(string element, string? producer, string? kind, string? part) =>
         new($"No module exposes a public element named {element}"
@@ -26,19 +26,25 @@ internal static partial class Studio
     /// read-only), a structure's attributes, a role's actions. An entity action is also found by its
     /// verb (Create for CreateCustomer).
     /// </summary>
-    private static PartTarget FindPart(object found, string elementName, string described, string part, string? wantedKind)
+    private static PartTarget FindPart(
+        object found, string elementName, string described, string part, string? wantedKind)
     {
         var candidates = new List<(string Kind, object Part, string Collection)>();
-        candidates.AddRange(Reflect.Enumerate(Reflect.TryCall(found, "GetStaticRecords")).Select(r => ("Record", r, "StaticRecords")));
-        candidates.AddRange(Reflect.Enumerate(Reflect.TryGet(found, "EntityAttributes") ?? Reflect.TryGet(found, "StructureAttributes")).Select(a => ("Attribute", a, "Attributes")));
+        candidates.AddRange(
+            Reflect.Enumerate(Reflect.TryCall(found, "GetStaticRecords")).Select(r => ("Record", r, "StaticRecords")));
+        candidates.AddRange(
+            Reflect.Enumerate(Reflect.TryGet(found, "EntityAttributes") ?? Reflect.TryGet(found, "StructureAttributes"))
+                .Select(a => ("Attribute", a, "Attributes")));
         var readOnly = Reflect.TryGet(found, "ExposeReadOnly") is true;
         candidates.AddRange(Reflect.Enumerate(Reflect.TryGet(found, "EntityActions"))
             .Where(a => !readOnly || a.GetType().Name == "GetEntity")
             .Select(a => ("Action", a, "EntityActions")));
-        candidates.AddRange(Reflect.Enumerate(Reflect.TryGet(found, "RoleActions")).Select(a => ("Action", a, "RoleActions")));
+        candidates.AddRange(
+            Reflect.Enumerate(Reflect.TryGet(found, "RoleActions")).Select(a => ("Action", a, "RoleActions")));
         if (candidates.Count == 0)
         {
-            throw new BridgeException($"{described} has no parts Find Usages in all Modules searches for: it goes below the top level only for an entity's static "
+            throw new BridgeException(
+                $"{described} has no parts Find Usages in all Modules searches for: it goes below the top level only for an entity's static "
                 + "records, attributes and entity actions, a structure's attributes and a role's actions. Leave part out to search for the element itself.");
         }
 
@@ -46,7 +52,8 @@ internal static partial class Studio
         var named = candidates
             .Where(c => wantedKind == null || c.Kind == wantedKind)
             .Where(c => string.Equals(NameOf(c.Part), part, StringComparison.OrdinalIgnoreCase)
-                || (c.Kind == "Action" && string.Equals(NameOf(c.Part), part + elementName, StringComparison.OrdinalIgnoreCase)))
+                || (c.Kind == "Action"
+                    && string.Equals(NameOf(c.Part), part + elementName, StringComparison.OrdinalIgnoreCase)))
             .ToList();
         if (named.Count == 0)
         {
@@ -55,17 +62,23 @@ internal static partial class Studio
                 .GroupBy(c => c.Kind)
                 .Select(g =>
                 {
-                    var names = g.Select(c => NameOf(c.Part)).Where(n => n.Length > 0).Order(StringComparer.OrdinalIgnoreCase).ToList();
+                    var names =
+                        g.Select(c => NameOf(c.Part)).Where(n => n.Length > 0).Order(StringComparer.OrdinalIgnoreCase)
+                            .ToList();
                     return $"{g.Key.ToLowerInvariant()}s: {string.Join(", ", names)}";
                 });
-            throw new BridgeException($"{described} has no {(wantedKind ?? "part").ToLowerInvariant()} named {part}. It has {string.Join("; ", available)}."
+            throw new BridgeException(
+                $"{described} has no {(wantedKind ?? "part").ToLowerInvariant()} named {part}. It has {string.Join("; ", available)}."
                 + (readOnly ? " It's exposed read-only, so consumers can use only its Get action." : string.Empty));
         }
 
         if (named.Count > 1)
         {
             throw new BridgeException($"{described} has {named.Count} parts named {part}: "
-                + string.Join(", ", named.Select(c => $"a {c.Kind.ToLowerInvariant()}")) + ". Pass partKind (Record, Attribute or Action).");
+                + string.Join(
+                    ", ",
+                    named.Select(c => $"a {c.Kind.ToLowerInvariant()}"))
+                        + ". Pass partKind (Record, Attribute or Action).");
         }
 
         var (partKind, target, collection) = named[0];
@@ -83,7 +96,13 @@ internal static partial class Studio
     /// many places in each use it. Those that use it come first; those that don't stay listed, with 0.
     /// One search runs at a time, apart from oml studio's other calls.
     /// </summary>
-    private static UsageJob StartUsageSearch(Connection connection, UsageApi usage, object match, string readFrom, List<object> consumers, object elementKey,
+    private static UsageJob StartUsageSearch(
+        Connection connection,
+        UsageApi usage,
+        object match,
+        string readFrom,
+        List<object> consumers,
+        object elementKey,
         PartTarget? part, string? producerId, List<object> modules, string request)
     {
         var toSearch = new List<ConsumerToSearch>();
@@ -102,7 +121,8 @@ internal static partial class Studio
         var addedFromTabs = new List<string>();
         foreach (var tab in OpenTabs(connection))
         {
-            if (Reflect.TryGet(tab, "OwnerESpace") is not { } eSpace || KeyId(Reflect.TryGet(eSpace, "Key")) is not { } id || id == producerId)
+            if (Reflect.TryGet(tab, "OwnerESpace") is not { } eSpace
+                || KeyId(Reflect.TryGet(eSpace, "Key")) is not { } id || id == producerId)
             {
                 continue;
             }
@@ -125,7 +145,8 @@ internal static partial class Studio
             }
             catch (Exception ex)
             {
-                Log.Info($"getElementConsumers: checking open {Reflect.TryGet(eSpace, "Name")} failed ({Reflect.Unwrap(ex).Message})");
+                Log.Info(
+                    $"getElementConsumers: checking open {Reflect.TryGet(eSpace, "Name")} failed ({Reflect.Unwrap(ex).Message})");
             }
         }
 
@@ -140,18 +161,29 @@ internal static partial class Studio
                 using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(SearchTimeoutSeconds));
                 try
                 {
-                    Parallel.ForEach(toSearch, new ParallelOptions { MaxDegreeOfParallelism = SearchDownloads, CancellationToken = cancel.Token }, c =>
+                    Parallel.ForEach(
+                        toSearch,
+                        new ParallelOptions
+                        {
+                            MaxDegreeOfParallelism = SearchDownloads,
+                            CancellationToken = cancel.Token
+                        },
+                        c =>
                     {
                         found[KeyId(c.Key)!] = SearchConsumer(connection, usage, c, elementKey, part);
                         Interlocked.Increment(ref job.Done);
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the consumers without one weren't searched in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the consumers without one weren't searched in time.
 
-                return UsageOutcome(match, readFrom, toSearch, addedFromTabs, new Dictionary<string, UsageResult>(found), part, modules);
+                return UsageOutcome(
+                    match,
+                    readFrom,
+                    toSearch,
+                    addedFromTabs,
+                    new Dictionary<string, UsageResult>(found),
+                    part,
+                    modules);
             }
             finally
             {
@@ -192,14 +224,19 @@ internal static partial class Studio
             Of = job.Total,
             Seconds = elapsed,
             Job = job.Id,
-            Note = (job.Waiting ? "Waiting for another search to finish first. " : $"Searched {job.Done} of {job.Total} consumers in {elapsed} s. ")
+            Note = (job.Waiting ? "Waiting for another search to finish first. "
+                : $"Searched {job.Done} of {job.Total} consumers in {elapsed} s. ")
                 + $"It goes on in the background: call getElementConsumers with job \"{job.Id}\" (nothing else) for the result; each call waits up to "
                 + $"{CallBudgetSeconds} s for it. Other oml studio calls can run meanwhile.",
         });
     }
 
     /// <summary>The result of a finished search, paged as each call asks.</summary>
-    private static Func<int?, object> UsageOutcome(object match, string readFrom, List<ConsumerToSearch> toSearch, List<string> addedFromTabs,
+    private static Func<int?, object> UsageOutcome(
+        object match,
+        string readFrom,
+        List<ConsumerToSearch> toSearch,
+        List<string> addedFromTabs,
         Dictionary<string, UsageResult> results, PartTarget? part, List<object> modules)
     {
         var applicationByKey = new Dictionary<string, string?>();
@@ -261,7 +298,8 @@ internal static partial class Studio
             AddedFromOpenTabs = addedFromTabs.Count > 0 ? addedFromTabs : null,
             Consumers = Page(rows, limit, null),
             Unchecked = notSearched.Count > 0 ? notSearched : null,
-            UncheckedNote = notSearched.Count > 0 ? $"These couldn't be searched, so whether they use {target} is unknown." : null,
+            UncheckedNote = notSearched.Count > 0
+                ? $"These couldn't be searched, so whether they use {target} is unknown." : null,
         };
     }
 }

@@ -17,10 +17,12 @@ internal static partial class Studio
     /// <summary>How long after openModule oml studio watches for the reference check and its prompt.</summary>
     private static readonly TimeSpan PromptWatch = TimeSpan.FromMinutes(3);
 
-    /// <summary>How long the watch stays on a module whose tab is still busy with no dialog showing (something held for it).</summary>
+    /// <summary>How long the watch stays on a module whose tab is still busy with no dialog showing (something held for
+    /// it).</summary>
     private static readonly TimeSpan PromptHold = TimeSpan.FromHours(1);
 
-    /// <summary>How long a tab's queue may take to run an empty action before oml studio counts it busy, as Service Studio's own server does.</summary>
+    /// <summary>How long a tab's queue may take to run an empty action before oml studio counts it busy, as Service
+    /// Studio's own server does.</summary>
     private static readonly TimeSpan BusyProbe = TimeSpan.FromSeconds(1);
 
     /// <summary>How many times the watch brings a module's tab to the front, its first time included.</summary>
@@ -36,7 +38,8 @@ internal static partial class Studio
     /// <summary>The modules openModule is opening, by name.</summary>
     private static readonly ConcurrentDictionary<string, PendingOpen> Opening = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>How a module being opened is getting on since its tab loaded (the watch loop alone changes it).</summary>
+    /// <summary>How a module being opened is getting on since its tab loaded (the watch loop alone changes
+    /// it).</summary>
     private sealed class OpenProgress
     {
         /// <summary>When its tab was first seen loaded.</summary>
@@ -47,7 +50,8 @@ internal static partial class Studio
 
         public DateTime LastActivated { get; set; }
 
-        /// <summary>An empty action queued on its tab, which runs once the tab is idle, and when it was queued.</summary>
+        /// <summary>An empty action queued on its tab, which runs once the tab is idle, and when it was
+        /// queued.</summary>
         public Task? Probe { get; set; }
 
         public DateTime ProbeStarted { get; set; }
@@ -55,7 +59,8 @@ internal static partial class Studio
         /// <summary>Its tab's queue didn't run the latest probe within BusyProbe.</summary>
         public bool Busy { get; set; }
 
-        /// <summary>Its tab listed no modal dialog when last looked at: busy then means something is held until the tab is in front.</summary>
+        /// <summary>Its tab listed no modal dialog when last looked at: busy then means something is held until the tab
+        /// is in front.</summary>
         public bool NothingShowing { get; set; }
 
         public bool Held => Busy && NothingShowing;
@@ -82,11 +87,14 @@ internal static partial class Studio
 
     private sealed record Dialog(string Title, bool IsMessage);
 
-    /// <summary>Runs body on Avalonia's UI thread and returns what it returns; throws when the thread doesn't get to it in time.</summary>
+    /// <summary>Runs body on Avalonia's UI thread and returns what it returns; throws when the thread doesn't get to it
+    /// in time.</summary>
     private static T OnUiThread<T>(Func<T> body, int timeoutMilliseconds = 3000)
     {
         var dispatcherType = Reflect.FindType("Avalonia.Threading.Dispatcher", "Avalonia.Base");
-        var dispatcher = Reflect.Static(dispatcherType, "UIThread") ?? throw new BridgeException("Avalonia's UI dispatcher isn't there.");
+        var dispatcher =
+            Reflect.Static(dispatcherType, "UIThread")
+            ?? throw new BridgeException("Avalonia's UI dispatcher isn't there.");
         if (Reflect.Call(dispatcher, "CheckAccess") is true)
         {
             return body();
@@ -104,11 +112,13 @@ internal static partial class Studio
                 done.TrySetException(Reflect.Unwrap(ex));
             }
         };
-        (dispatcherType.GetMethod("InvokeAsync", [typeof(Action)]) ?? throw new BridgeException("Dispatcher.InvokeAsync(Action) is missing"))
+        (dispatcherType.GetMethod("InvokeAsync", [typeof(Action)])
+            ?? throw new BridgeException("Dispatcher.InvokeAsync(Action) is missing"))
             .Invoke(dispatcher, [action]);
         try
         {
-            return done.Task.Wait(timeoutMilliseconds) ? done.Task.Result : throw new BridgeException("Service Studio's UI thread didn't answer in time.");
+            return done.Task.Wait(timeoutMilliseconds) ? done.Task.Result
+                : throw new BridgeException("Service Studio's UI thread didn't answer in time.");
         }
         catch (AggregateException ex)
         {
@@ -119,8 +129,12 @@ internal static partial class Studio
     /// <summary>Service Studio's windows (call on the UI thread).</summary>
     private static List<object> Windows()
     {
-        var app = Reflect.Static(Reflect.FindType("Avalonia.Application", "Avalonia.Controls"), "Current") ?? throw new BridgeException("Avalonia hasn't started.");
-        var lifetime = Reflect.Get(app, "ApplicationLifetime") ?? throw new BridgeException("Avalonia has no application lifetime.");
+        var app =
+            Reflect.Static(Reflect.FindType("Avalonia.Application", "Avalonia.Controls"), "Current")
+            ?? throw new BridgeException("Avalonia hasn't started.");
+        var lifetime =
+            Reflect.Get(app, "ApplicationLifetime")
+            ?? throw new BridgeException("Avalonia has no application lifetime.");
         return Reflect.Enumerate(Reflect.Get(lifetime, "Windows"));
     }
 
@@ -136,10 +150,12 @@ internal static partial class Studio
         || window.GetType().Name.EndsWith("DialogWindow", StringComparison.Ordinal)
         || Reflect.TryGet(window, "Owner") != null;
 
-    private static string? MessageTitle(object window) => Reflect.TryGet(Reflect.TryGet(window, "DataContext"), "Title") as string;
+    private static string? MessageTitle(object window) =>
+        Reflect.TryGet(Reflect.TryGet(window, "DataContext"), "Title") as string;
 
     private static string WindowTitle(object window) =>
-        (IsMessageDialog(window) ? MessageTitle(window) : null) is { Length: > 0 } title ? title : Reflect.TryGet(window, "Title") as string ?? "(untitled)";
+        (IsMessageDialog(window) ? MessageTitle(window) : null) is { Length: > 0 } title ? title
+            : Reflect.TryGet(window, "Title") as string ?? "(untitled)";
 
     /// <summary>The dialogs open in Service Studio.</summary>
     private static List<Dialog> OpenDialogs() => OnUiThread(() => Windows()
@@ -167,9 +183,11 @@ internal static partial class Studio
                         Owned = Reflect.TryGet(w, "Owner") != null,
                         Dialog = IsDialog(w),
                         Tab = owners.GetValueOrDefault(w),
-                        Message = IsDialog(w) && !IsMessageDialog(w) && MessageOf(w) is { } message ? new { message.Id, message.Type } : null,
+                        Message = IsDialog(w) && !IsMessageDialog(w) && MessageOf(w) is { } message
+                            ? new { message.Id, message.Type } : null,
                         Progress = IsDialog(w) && !IsMessageDialog(w)
-                            ? ProgressModules(w).Select(m => ProgressState(m)).Select(s => (object)new { s.Message, s.CancelEnabled }).ToList()
+                            ? ProgressModules(w).Select(m => ProgressState(m))
+                                .Select(s => (object)new { s.Message, s.CancelEnabled }).ToList()
                             : null,
                     })
                     .ToList();
@@ -206,7 +224,9 @@ internal static partial class Studio
         var idType = Reflect.FindType("ServiceStudio.Presenter.PresenterMessageId", "ServiceStudio.Presenter");
         var id = idType.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? throw new BridgeException($"PresenterMessageId.{name} is missing");
-        var baseName = Reflect.TryGet(id, "ResourcesBaseName") as string ?? "ServiceStudio.Presenter.Generated.PresenterMessageIdResources.Generated";
+        var baseName =
+            Reflect.TryGet(id, "ResourcesBaseName") as string
+            ?? "ServiceStudio.Presenter.Generated.PresenterMessageIdResources.Generated";
         var key = Reflect.TryGet(id, "IdInResourceBaseName") as string ?? name;
         var entry = new ResourceManager(baseName, idType.Assembly).GetString(key, CultureInfo.CurrentUICulture)
             ?? throw new BridgeException($"Service Studio's message catalogue has no {key}");
@@ -219,12 +239,20 @@ internal static partial class Studio
     /// <summary>The members the dialog watch reads, for status to check without a dialog.</summary>
     private static void DialogMembers()
     {
-        _ = Reflect.FindType("Avalonia.Application", "Avalonia.Controls").GetProperty("Current", BindingFlags.Public | BindingFlags.Static)
+        _ =
+            Reflect.FindType("Avalonia.Application", "Avalonia.Controls")
+                .GetProperty("Current", BindingFlags.Public | BindingFlags.Static)
             ?? throw new BridgeException("Avalonia's Application.Current is missing");
-        _ = Reflect.FindType("Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime", "Avalonia.Controls").GetProperty("Windows")
+        _ =
+            Reflect.FindType(
+                "Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime",
+                "Avalonia.Controls").GetProperty("Windows")
             ?? throw new BridgeException("Avalonia's window list is missing");
         var dispatcher = Reflect.FindType("Avalonia.Threading.Dispatcher", "Avalonia.Base");
-        _ = (dispatcher.GetProperty("UIThread", BindingFlags.Public | BindingFlags.Static), dispatcher.GetMethod("InvokeAsync", [typeof(Action)])) is ({ }, { })
+        _ =
+            (
+                dispatcher.GetProperty("UIThread", BindingFlags.Public | BindingFlags.Static),
+                dispatcher.GetMethod("InvokeAsync", [typeof(Action)])) is ({ }, { })
             ? 0 : throw new BridgeException("Avalonia's UI dispatcher is missing");
         _ = Reflect.FindType("ServiceStudio.MessageDialog", "ServiceStudio");
         _ = MissingDependenciesPrompt();
@@ -235,20 +263,37 @@ internal static partial class Studio
         _ = ReferenceCheckMessageIds();
         var messages = Reflect.FindType(MessagesModuleType, "ServiceStudio.WebViewImplementation");
         _ = (messages.GetProperty("TelemetryData"), PrivateFieldInfo(messages, "GetInitialMessagesInfo")) is ({ }, { })
-            ? 0 : throw new BridgeException("a member oml studio reads to recognise Service Studio's messages is missing");
+            ? 0
+                : throw new BridgeException(
+                    "a member oml studio reads to recognise Service Studio's messages is missing");
         // ProgressView's public MainModule (its base's, typed IViewModule) returns its ProgressViewModule.
-        _ = Reflect.FindType("ServiceStudio.Presenter.ITopLevelPresenter", "ServiceStudio.Presenter").GetMethod("Activate", Type.EmptyTypes)
+        _ =
+            Reflect.FindType("ServiceStudio.Presenter.ITopLevelPresenter", "ServiceStudio.Presenter")
+                .GetMethod("Activate", Type.EmptyTypes)
             ?? throw new BridgeException("ITopLevelPresenter.Activate is missing");
-        var progress = Reflect.FindType("ServiceStudio.WebViewImplementation.ProgressView", "ServiceStudio.WebViewImplementation");
-        _ = progress.GetProperty("MainModule", BindingFlags.Public | BindingFlags.Instance) ?? throw new BridgeException("ProgressView.MainModule is missing");
-        var module = Reflect.FindType("ServiceStudio.WebViewImplementation.ProgressViewModule", "ServiceStudio.WebViewImplementation");
-        _ = (module.GetField("Cancel", BindingFlags.NonPublic | BindingFlags.Instance), module.GetField("GetProgressInfo", BindingFlags.NonPublic | BindingFlags.Instance),
-            module.GetProperty("IsCancelEnabled"), Reflect.FindType("Avalonia.LogicalTree.LogicalExtensions", "Avalonia.Base").GetMethod("GetLogicalDescendants"))
-            is ({ }, { }, { }, { }) ? 0 : throw new BridgeException("a member oml studio reads to cancel the reference check is missing");
+        var progress =
+            Reflect.FindType("ServiceStudio.WebViewImplementation.ProgressView", "ServiceStudio.WebViewImplementation");
+        _ =
+            progress.GetProperty("MainModule", BindingFlags.Public | BindingFlags.Instance)
+            ?? throw new BridgeException("ProgressView.MainModule is missing");
+        var module =
+            Reflect.FindType(
+                "ServiceStudio.WebViewImplementation.ProgressViewModule", "ServiceStudio.WebViewImplementation");
+        _ =
+            (module.GetField("Cancel", BindingFlags.NonPublic | BindingFlags.Instance), module.GetField(
+                "GetProgressInfo", BindingFlags.NonPublic | BindingFlags.Instance),
+            module.GetProperty("IsCancelEnabled"), Reflect.FindType(
+                "Avalonia.LogicalTree.LogicalExtensions", "Avalonia.Base").GetMethod("GetLogicalDescendants"))
+            is ({ }, { }, { }, { }) ? 0
+                : throw new BridgeException("a member oml studio reads to cancel the reference check is missing");
         // ITopLevelPresenter.ExecuteInContext(Action, executeWhenTopLevelIsIdle): how a tab is told busy.
-        _ = Reflect.FindType("ServiceStudio.Presenter.ITopLevelPresenter", "ServiceStudio.Presenter").GetMethod("ExecuteInContext", [typeof(Action), typeof(bool)]) is { ReturnType: var returns }
+        _ =
+            Reflect.FindType("ServiceStudio.Presenter.ITopLevelPresenter", "ServiceStudio.Presenter")
+                .GetMethod("ExecuteInContext", [typeof(Action), typeof(bool)]) is { ReturnType: var returns }
             && typeof(Task).IsAssignableFrom(returns)
-            ? 0 : throw new BridgeException("ITopLevelPresenter.ExecuteInContext(Action, bool), which tells a tab busy, is missing");
+            ? 0
+                : throw new BridgeException(
+                    "ITopLevelPresenter.ExecuteInContext(Action, bool), which tells a tab busy, is missing");
     }
 
     /// <summary>
@@ -275,7 +320,8 @@ internal static partial class Studio
 
     private static int probeFailed;
 
-    /// <summary>Whether these probes haven't run within BusyProbe, waiting for all of them at once; null where there's no probe.</summary>
+    /// <summary>Whether these probes haven't run within BusyProbe, waiting for all of them at once; null where there's
+    /// no probe.</summary>
     private static List<bool?> StillBusy(List<Task?> probes)
     {
         var deadline = DateTime.UtcNow + BusyProbe;
@@ -286,10 +332,9 @@ internal static partial class Studio
                 var left = deadline - DateTime.UtcNow;
                 probe?.Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
             }
-            catch (Exception)
-            {
-                // A probe that failed has run: the tab isn't busy.
-            }
+            catch (Exception ex) when (ex is AggregateException or OperationCanceledException
+                or ObjectDisposedException)
+            { } // A probe that failed has run: the tab isn't busy.
         }
 
         return probes.Select(p => p == null ? (bool?)null : !p.IsCompleted).ToList();
@@ -339,5 +384,10 @@ internal static partial class Studio
 
     /// <summary>Service Studio's module tabs, loading ones included (call on the UI thread).</summary>
     private static List<object> Aggregators() =>
-        Reflect.Enumerate(Reflect.TryGet(Reflect.Static(Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter"), "Instance"), "Aggregators"));
+        Reflect.Enumerate(
+            Reflect.TryGet(
+                Reflect.Static(
+                    Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter"),
+                    "Instance"),
+                "Aggregators"));
 }

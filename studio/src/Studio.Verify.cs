@@ -16,7 +16,14 @@ namespace ServiceStudioBridge;
 internal static partial class Studio
 {
     private sealed record VerifyApi(
-        Type ESpace, MethodInfo? VerifyWithTab, MethodInfo? Verify, MethodInfo Cached, Type Message, Type? Textual, PropertyInfo Signature, PropertyInfo Parent);
+        Type ESpace,
+            MethodInfo? VerifyWithTab,
+            MethodInfo? Verify,
+            MethodInfo Cached,
+            Type Message,
+            Type? Textual,
+            PropertyInfo Signature,
+            PropertyInfo Parent);
 
     private static VerifyApi? verifyApi;
 
@@ -29,15 +36,20 @@ internal static partial class Studio
         }
 
         var eSpace = Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework");
-        var verifies = eSpace.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == "Verify").ToList();
-        var withTab = verifies.FirstOrDefault(m => m.GetParameters() is { Length: 1 } p && p[0].ParameterType.Name == "IBaseAggregatorPresenter");
+        var verifies =
+            eSpace.GetMethods(BindingFlags.Public | BindingFlags.Instance).Where(m => m.Name == "Verify").ToList();
+        var withTab =
+            verifies.FirstOrDefault(
+                m => m.GetParameters() is { Length: 1 } p && p[0].ParameterType.Name == "IBaseAggregatorPresenter");
         var plain = verifies.FirstOrDefault(m => m.GetParameters().Length == 0);
         if (withTab == null && plain == null)
         {
             throw new BridgeException("ESpace.Verify() and ESpace.Verify(IBaseAggregatorPresenter) are missing");
         }
 
-        var cached = eSpace.GetMethod("GetOwnMessagesInVerifyCache", BindingFlags.Public | BindingFlags.Instance, Type.EmptyTypes)
+        var cached =
+            eSpace.GetMethod(
+                "GetOwnMessagesInVerifyCache", BindingFlags.Public | BindingFlags.Instance, Type.EmptyTypes)
             ?? throw new BridgeException("ESpace.GetOwnMessagesInVerifyCache() is missing");
         var message = Reflect.FindType("ServiceStudio.Verify.VerifyMessage", "ServiceStudio.Framework");
         foreach (var name in new[] { "Id", "Type", "IsError", "ObjectIdentifier" })
@@ -57,8 +69,23 @@ internal static partial class Studio
 
     /// <summary>One TrueChange message, read in Service Studio's context.</summary>
     private sealed record VerifyRow(
-        string? Id, string? Type, bool IsError, bool Hidden, string? Message, string? Detail, string? ExtraInfo, int? HelpRef, string? HelpUrl,
-        string? ElementKey, string? Element, string? ElementKind, string? Path, string[]? Properties, string[]? Parameters, int? Start, int? Length,
+        string? Id,
+            string? Type,
+            bool IsError,
+            bool Hidden,
+            string? Message,
+            string? Detail,
+            string? ExtraInfo,
+            int? HelpRef,
+            string? HelpUrl,
+        string? ElementKey,
+            string? Element,
+            string? ElementKind,
+            string? Path,
+            string[]? Properties,
+            string[]? Parameters,
+            int? Start,
+            int? Length,
         string[] Keys);
 
     /// <summary>
@@ -75,13 +102,18 @@ internal static partial class Studio
         }
 
         module = name;
-        var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+        var eSpace =
+            Reflect.Get(tab, "OwnerESpace")
+            ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
         if (!api.ESpace.IsInstanceOfType(eSpace))
         {
-            throw new BridgeException($"Service Studio's module object for {module} is a {eSpace.GetType().FullName}, not a ServiceStudio.Model.ESpace: this Service Studio build changed it.");
+            throw new BridgeException(
+                $"Service Studio's module object for {module} is a {eSpace.GetType().FullName}, not a ServiceStudio.Model.ESpace: this Service Studio build changed it.");
         }
 
-        var wanted = (keys ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(StringComparer.Ordinal);
+        var wanted =
+            (keys ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .ToHashSet(StringComparer.Ordinal);
         var rows = new List<VerifyRow>();
         var present = new HashSet<string>(StringComparer.Ordinal);
         string how = string.Empty;
@@ -92,7 +124,8 @@ internal static partial class Studio
             {
                 try
                 {
-                    if (api.VerifyWithTab != null && api.VerifyWithTab.GetParameters()[0].ParameterType.IsInstanceOfType(tab))
+                    if (api.VerifyWithTab != null
+                        && api.VerifyWithTab.GetParameters()[0].ParameterType.IsInstanceOfType(tab))
                     {
                         messages = Reflect.Enumerate(api.VerifyWithTab.Invoke(eSpace, [tab]));
                         how = "verified";
@@ -100,13 +133,15 @@ internal static partial class Studio
                     else if (api.Verify != null)
                     {
                         messages = Reflect.Enumerate(api.Verify.Invoke(eSpace, null));
-                        how = "verified (without the model feature messages: ESpace.Verify(IBaseAggregatorPresenter) does not take this tab)";
+                        how =
+                            "verified (without the model feature messages: ESpace.Verify(IBaseAggregatorPresenter) does not take this tab)";
                     }
                 }
                 catch (Exception ex)
                 {
                     // Service Studio verifies on its own schedule and can refuse now (caches it cannot refresh yet).
-                    how = $"cached: Service Studio could not verify now ({Reflect.Unwrap(ex).Message}); ask again shortly for a fresh list";
+                    how =
+                        $"cached: Service Studio could not verify now ({Reflect.Unwrap(ex).Message}); ask again shortly for a fresh list";
                     messages = null;
                 }
             }
@@ -116,7 +151,9 @@ internal static partial class Studio
                 messages = Reflect.Enumerate(api.Cached.Invoke(eSpace, null));
                 if (how.Length == 0)
                 {
-                    how = cachedOnly ? "cached" : "cached: this Service Studio build has no ESpace.Verify that takes this tab";
+                    how =
+                        cachedOnly ? "cached"
+                        : "cached: this Service Studio build has no ESpace.Verify that takes this tab";
                 }
             }
 
@@ -145,7 +182,8 @@ internal static partial class Studio
             Total = rows.Count,
             Returned = kept.Count,
             Errors = visible.Count(r => r.IsError),
-            Warnings = visible.Count(r => !r.IsError && string.Equals(r.Type, "Warning", StringComparison.OrdinalIgnoreCase)),
+            Warnings = visible.Count(
+                r => !r.IsError && string.Equals(r.Type, "Warning", StringComparison.OrdinalIgnoreCase)),
             Hidden = kept.Count(r => r.Hidden),
             KeysAsked = wanted.Count > 0 ? wanted.Count : (int?)null,
             KeysFound = wanted.Count > 0 ? wanted.Count - missing.Count : (int?)null,
@@ -178,13 +216,15 @@ internal static partial class Studio
 
     private static VerifyRow ReadVerifyMessage(VerifyApi api, object message)
     {
-        // Message, Detail, ExtraInfo and HelpRef are IMessageObject's, implemented explicitly: Reflect.Get finds them through the interface.
+        // Message, Detail, ExtraInfo and HelpRef are IMessageObject's, implemented explicitly: Reflect.Get finds them
+        // through the interface.
         string? Text(string member) => Reflect.TryGet(message, member)?.ToString();
         var helpRef = Reflect.TryGet(message, "HelpRef") is int h && h != 0 ? h : (int?)null;
         object? element = null;
         if (Reflect.TryGet(message, "ObjectIdentifier") is { } id)
         {
-            element = Reflect.TryCall(id, "TryGetAbstractObjectIfLoaded") ?? Reflect.TryCall(id, "TryGetAbstractObject");
+            element =
+                Reflect.TryCall(id, "TryGetAbstractObjectIfLoaded") ?? Reflect.TryCall(id, "TryGetAbstractObject");
         }
 
         var keys = new List<string>();
@@ -239,7 +279,8 @@ internal static partial class Studio
             keys.ToArray());
     }
 
-    /// <summary>The element that holds this one (IObjectSignature.Parent); null at the top or when it can't be read.</summary>
+    /// <summary>The element that holds this one (IObjectSignature.Parent); null at the top or when it can't be
+    /// read.</summary>
     private static object? ParentOf(VerifyApi api, object element)
     {
         if (!api.Parent.DeclaringType!.IsInstanceOfType(element))
@@ -275,11 +316,12 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// Which of the keys the open module has: every element is read once (IObjectSignature.GetAllDescendantsOfType), and
-    /// every key of the messages read when they are fresh (rows: the element of each message and the ones holding it, all
-    /// live in the module; the caller passes none for a cached list).
+    /// Which of the keys the open module has: every element is read once (IObjectSignature.GetAllDescendantsOfType),
+    /// and every key of the messages read when they are fresh (rows: the element of each message and the ones holding
+    /// it, all live in the module; the caller passes none for a cached list).
     /// </summary>
-    private static void FindKeys(VerifyApi api, object eSpace, HashSet<string> wanted, HashSet<string> present, IEnumerable<VerifyRow> rows)
+    private static void FindKeys(
+        VerifyApi api, object eSpace, HashSet<string> wanted, HashSet<string> present, IEnumerable<VerifyRow> rows)
     {
         foreach (var row in rows)
         {
@@ -316,16 +358,16 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// The messages that vouch for a key: only a fresh list (how starts with "verified"). A cached list can name elements the
-    /// open copy no longer has, and keysMissing is there to catch such a stale copy.
+    /// The messages that vouch for a key: only a fresh list (how starts with "verified"). A cached list can name
+    /// elements the open copy no longer has, and keysMissing is there to catch such a stale copy.
     /// </summary>
     private static IEnumerable<VerifyRow> FreshRows(string how, IEnumerable<VerifyRow> rows) =>
         how.StartsWith("verified", StringComparison.Ordinal) ? rows : [];
 
     /// <summary>
-    /// A key the module has: the one asked for, and a part of it asked for ("&lt;key&gt;.#StyleSheet", a theme's style sheet,
-    /// as a message's element key gives it): the descendants list leaves such parts out, so check's own key was called missing.
-    /// </summary>
+    /// A key the module has: the one asked for, and a part of it asked for ("&lt;key&gt;.#StyleSheet", a theme's style
+    /// sheet, as a message's element key gives it): the descendants list leaves such parts out, so check's own key was
+    /// called missing. </summary>
     private static void MarkPresent(HashSet<string> wanted, string key, HashSet<string> present)
     {
         if (wanted.Contains(key))
@@ -335,21 +377,23 @@ internal static partial class Studio
 
         foreach (var asked in wanted)
         {
-            if (asked.Length > key.Length + 2 && asked.StartsWith(key, StringComparison.Ordinal) && string.CompareOrdinal(asked, key.Length, ".#", 0, 2) == 0)
+            if (asked.Length > key.Length + 2 && asked.StartsWith(key, StringComparison.Ordinal)
+                && string.CompareOrdinal(asked, key.Length, ".#", 0, 2) == 0)
             {
                 present.Add(asked);
             }
         }
     }
 
-    private sealed record ScriptApi(PropertyInfo Hub, MethodInfo? Send, Type? Message, int? EsVersion, MethodInfo Es, MethodInfo Json);
+    private sealed record ScriptApi(
+        PropertyInfo Hub, MethodInfo? Send, Type? Message, int? EsVersion, MethodInfo Es, MethodInfo Json);
 
     private static ScriptApi? scriptApi;
 
     /// <summary>
     /// Studio's node checker: NodeHub.NodeAPI (the one JavaScriptValidator and JsonValidator call). Send, Message and
-    /// EsVersion are what NodeAPI.SyntaxCheckES itself does, with the reply read whole for the error's position; without
-    /// them (a later build) the public SyntaxCheckES and SyntaxCheckJSON still say valid or not.
+    /// EsVersion are what NodeAPI.SyntaxCheckES itself does, with the reply read whole for the error's position;
+    /// without them (a later build) the public SyntaxCheckES and SyntaxCheckJSON still say valid or not.
     /// </summary>
     private static ScriptApi ScriptMembers()
     {
@@ -362,19 +406,31 @@ internal static partial class Studio
         Reflect.FindType("ServiceStudio.Presenter.LanguageValidators.JavaScriptValidator", "ServiceStudio.Presenter");
         // Types only: NodeHub.NodeAPI starts Studio's node process when first read, so status never reads it.
         var hub = Reflect.FindType("ServiceStudio.NodeServices.NodeHub", "ServiceStudio.NodeServices")
-            .GetProperty("NodeAPI", BindingFlags.Public | BindingFlags.Static) ?? throw new BridgeException("NodeHub.NodeAPI is missing");
+            .GetProperty("NodeAPI", BindingFlags.Public | BindingFlags.Static)
+                ?? throw new BridgeException("NodeHub.NodeAPI is missing");
         var type = hub.PropertyType.Assembly.GetType("ServiceStudio.NodeServices.API.NodeAPI") ?? hub.PropertyType;
-        var es = type.GetMethod("SyntaxCheckES", [typeof(string)]) ?? throw new BridgeException("NodeAPI.SyntaxCheckES(string) is missing");
-        var json = type.GetMethod("SyntaxCheckJSON", [typeof(string)]) ?? throw new BridgeException("NodeAPI.SyntaxCheckJSON(string) is missing");
+        var es =
+            type.GetMethod("SyntaxCheckES", [typeof(string)])
+            ?? throw new BridgeException("NodeAPI.SyntaxCheckES(string) is missing");
+        var json =
+            type.GetMethod("SyntaxCheckJSON", [typeof(string)])
+            ?? throw new BridgeException("NodeAPI.SyntaxCheckJSON(string) is missing");
         const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         MethodInfo? send = null;
         for (var t = type; t != null && send == null; t = t.BaseType)
         {
-            send = t.GetMethods(Any | BindingFlags.DeclaredOnly).FirstOrDefault(m => m.Name == "SendMessageBlocking" && m.GetParameters().Length == 1 && m.ReturnType == typeof(string));
+            send =
+                t.GetMethods(Any | BindingFlags.DeclaredOnly)
+                    .FirstOrDefault(
+                        m =>
+                            m.Name == "SendMessageBlocking" && m.GetParameters().Length == 1
+                            && m.ReturnType == typeof(string));
         }
 
         var message = type.Assembly.GetType("ServiceStudio.NodeServices.Messages.SyntaxCheckMessage");
-        var version = type.GetField("EsVersion", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)?.GetValue(null) as int?;
+        var version =
+            type.GetField("EsVersion", BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Static)?.GetValue(
+                null) as int?;
         string[] writable = ["Code", "Type", "Version"];
         var full = send != null && message != null && version != null && message.GetConstructor(Type.EmptyTypes) != null
             && writable.All(p => message.GetProperty(p)?.CanWrite == true);
@@ -383,11 +439,14 @@ internal static partial class Studio
 
     private sealed record ScriptResult(int Index, string Kind, bool Valid, int? Line, int? Column, string? Error);
 
-    /// <summary>Checks each text with Service Studio's own checker. items: strings (JavaScript) or {code, json}.</summary>
+    /// <summary>Checks each text with Service Studio's own checker. items: strings (JavaScript) or {code,
+    /// json}.</summary>
     public static object CheckJavaScript(JsonArray items)
     {
         var api = ScriptMembers();
-        var node = OnUiThread(() => api.Hub.GetValue(null), timeoutMilliseconds: 30000) ?? throw new BridgeException("NodeHub.NodeAPI gave nothing.");
+        var node =
+            OnUiThread(() => api.Hub.GetValue(null), timeoutMilliseconds: 30000)
+            ?? throw new BridgeException("NodeHub.NodeAPI gave nothing.");
         var send = api.Send != null && api.Send.DeclaringType!.IsInstanceOfType(node) ? api.Send : null;
         var results = new List<ScriptResult>();
         for (var i = 0; i < items.Count; i++)
@@ -395,9 +454,11 @@ internal static partial class Studio
             var (code, isJson) = items[i] switch
             {
                 JsonValue v when v.TryGetValue<string>(out var s) => (s, false),
-                JsonObject o => (o["code"]?.GetValue<string>() ?? throw new ArgumentException($"items[{i}] has no code."),
+                JsonObject o => (o["code"]?.GetValue<string>()
+                    ?? throw new ArgumentException($"items[{i}] has no code."),
                     o["json"] is JsonValue j && j.TryGetValue<bool>(out var b) && b),
-                _ => throw new ArgumentException($"items[{i}] must be a text or {{\"code\": \"...\", \"json\": true|false}}."),
+                _ => throw new ArgumentException(
+                    $"items[{i}] must be a text or {{\"code\": \"...\", \"json\": true|false}}."),
             };
             var index = i;
             // Studio's node process answers one message at a time on one socket, and its editors ask it from the UI
@@ -408,8 +469,8 @@ internal static partial class Studio
         return new
         {
             Checker = "Service Studio's own JavaScript checker (JavaScriptValidator / JsonValidator: its node process)",
-            // The ECMAScript edition the checker parses JavaScript as (NodeAPI.EsVersion: 8 is ES2017), so a text it refuses
-            // can be told apart from one a newer edition allows; null when this build does not say.
+            // The ECMAScript edition the checker parses JavaScript as (NodeAPI.EsVersion: 8 is ES2017), so a text it
+            // refuses can be told apart from one a newer edition allows; null when this build does not say.
             EsVersion = api.EsVersion,
             EsEdition = EsEdition(api.EsVersion),
             Positions = send != null,
@@ -419,18 +480,20 @@ internal static partial class Studio
         };
     }
 
-    /// <summary>An ECMAScript version number as its edition's name: 6 to 2014 are numbers of a year (8 is ES2017), earlier ones
-    /// ES3, ES5, and a build that reports the year itself (2017) keeps it.</summary>
+    /// <summary>An ECMAScript version number as its edition's name: 6 to 2014 are numbers of a year (8 is ES2017),
+    /// earlier ones ES3, ES5, and a build that reports the year itself (2017) keeps it.</summary>
     private static string? EsEdition(int? version) =>
         version is not int v ? null : v >= 6 && v < 2015 ? $"ES{2009 + v}" : $"ES{v}";
 
-    private static ScriptResult CheckOne(ScriptApi api, object node, MethodInfo? send, int index, string code, bool json)
+    private static ScriptResult CheckOne(
+        ScriptApi api, object node, MethodInfo? send, int index, string code, bool json)
     {
         var kind = json ? "json" : "javascript";
         if (send == null)
         {
             var valid = (bool)(json ? api.Json : api.Es).Invoke(node, [code])!;
-            return new ScriptResult(index, kind, valid, null, null, valid ? null : "invalid (this Service Studio build gives no position)");
+            return new ScriptResult(
+                index, kind, valid, null, null, valid ? null : "invalid (this Service Studio build gives no position)");
         }
 
         var message = Activator.CreateInstance(api.Message!)!;
@@ -441,14 +504,16 @@ internal static partial class Studio
             api.Message.GetProperty("Version")!.SetValue(message, api.EsVersion!.Value);
         }
 
-        var reply = send.Invoke(node, [message]) as string ?? throw new BridgeException("Service Studio's node process gave no answer.");
+        var reply =
+            send.Invoke(node, [message]) as string
+            ?? throw new BridgeException("Service Studio's node process gave no answer.");
         return SyntaxReply(index, kind, reply);
     }
 
     /// <summary>
-    /// The node process's answer to a syntax check, read: {"Reply": {"isValid": ..., "syntaxError": {"lineNumber", "column",
-    /// "message"}}} (Service Studio's node bundle; its C# reply type calls the error ErrorDetails, read too). The bundle
-    /// sends -1 for a line or column the parser did not give, and "" for no message: those come back null.
+    /// The node process's answer to a syntax check, read: {"Reply": {"isValid": ..., "syntaxError": {"lineNumber",
+    /// "column", "message"}}} (Service Studio's node bundle; its C# reply type calls the error ErrorDetails, read too).
+    /// The bundle sends -1 for a line or column the parser did not give, and "" for no message: those come back null.
     /// </summary>
     private static ScriptResult SyntaxReply(int index, string kind, string reply)
     {
@@ -462,7 +527,9 @@ internal static partial class Studio
             throw new BridgeException($"Service Studio's node process answered something that is not JSON: {reply}");
         }
 
-        var report = Member(parsed, "Reply") ?? throw new BridgeException($"Service Studio's node process answered without a reply: {reply}");
+        var report =
+            Member(parsed, "Reply")
+            ?? throw new BridgeException($"Service Studio's node process answered without a reply: {reply}");
         var isValid = Member(report, "IsValid") is JsonValue ok && ok.TryGetValue<bool>(out var flag) && flag;
         if (isValid)
         {
@@ -470,12 +537,16 @@ internal static partial class Studio
         }
 
         var details = Member(report, "SyntaxError") ?? Member(report, "ErrorDetails");
-        int? Number(string name) => Member(details, name) is JsonValue n && n.TryGetValue<int>(out var x) && x >= 0 ? x : null;
+        int? Number(string name) =>
+            Member(details, name) is JsonValue n && n.TryGetValue<int>(out var x) && x >= 0 ? x : null;
         return new ScriptResult(index, kind, false, Number("LineNumber"), Number("Column"),
-            Member(details, "Message") is JsonValue m && m.TryGetValue<string>(out var text) && text.Length > 0 ? text : null);
+            Member(details, "Message") is JsonValue m && m.TryGetValue<string>(out var text) && text.Length > 0 ? text
+                : null);
     }
 
-    /// <summary>A member of a JSON object by name, ignoring case (Newtonsoft, which Studio reads it with, does).</summary>
+    /// <summary>A member of a JSON object by name, ignoring case (Newtonsoft, which Studio reads it with,
+    /// does).</summary>
     private static JsonNode? Member(JsonNode? node, string name) =>
-        node is JsonObject o ? o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value : null;
+        node is JsonObject o
+            ? o.FirstOrDefault(p => string.Equals(p.Key, name, StringComparison.OrdinalIgnoreCase)).Value : null;
 }

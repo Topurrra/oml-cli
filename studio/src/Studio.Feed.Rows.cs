@@ -23,9 +23,9 @@ internal static partial class Studio
     /// <summary>
     /// What names the rows of an application's API: each module's name by its key (the module list's Key, which an API
     /// module's UID is), each element's kind, producer module and description by the element's key. The server's API
-    /// answers carry none of them: an API module has only UID, Kind, PublicElements and ESpaceType, a consumed element's Kind
-    /// holds its producer module's kind (eSpace, Extension), not the element's, and the SOAP converter never fills a public
-    /// element's Description, ProducerName or ProducerKey.
+    /// answers carry none of them: an API module has only UID, Kind, PublicElements and ESpaceType, a consumed
+    /// element's Kind holds its producer module's kind (eSpace, Extension), not the element's, and the SOAP converter
+    /// never fills a public element's Description, ProducerName or ProducerKey.
     /// </summary>
     private sealed record ApiNames(
         IReadOnlyDictionary<string, string> Modules,
@@ -33,10 +33,16 @@ internal static partial class Studio
         IReadOnlyDictionary<string, string> Producers,
         IReadOnlyDictionary<string, string> Descriptions)
     {
-        public static readonly ApiNames None = new(new Dictionary<string, string>(), new Dictionary<string, string>(), new Dictionary<string, string>(), new Dictionary<string, string>());
+        public static readonly ApiNames None =
+            new(
+                new Dictionary<string, string>(),
+                new Dictionary<string, string>(),
+                new Dictionary<string, string>(),
+                new Dictionary<string, string>());
     }
 
-    /// <summary>A key as text to match keys across answers: a GUID (Guid, an ObjectKey's AsGuid or GUID text) as its "D" form, else KeyId; null for none.</summary>
+    /// <summary>A key as text to match keys across answers: a GUID (Guid, an ObjectKey's AsGuid or GUID text) as its
+    /// "D" form, else KeyId; null for none.</summary>
     private static string? IdOf(object? key)
     {
         switch (key)
@@ -67,7 +73,8 @@ internal static partial class Studio
         var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in modules)
         {
-            if (IdOf(Reflect.TryGet(module, "Key")) is { } id && Reflect.TryGet(module, "Name") is string { Length: > 0 } name)
+            if (IdOf(Reflect.TryGet(module, "Key")) is { } id
+                && Reflect.TryGet(module, "Name") is string { Length: > 0 } name)
             {
                 names.TryAdd(id, name);
             }
@@ -77,14 +84,15 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// Element key to kind, producer module and description, from the environment's public elements (GetPublicElements, what
-    /// searchPublicElements reads: Type is the kind, ApplicationName the producer module by its own name: ServiceCenter for the
-    /// platform's own elements, which searchPublicElements and Manage Dependencies call (System); Description the only
-    /// description any call gives) and, first, from an application's own API answer, whose Kind is the element kind in the same
-    /// words as Exposes. The api answer names a module by its own name in every direction (ServiceCenter, with ShownAs (System):
-    /// ApplicationApiRow), so a module reads the same whichever application is asked about.
-    /// </summary>
-    private static ApiNames ElementNames(IReadOnlyDictionary<string, string> modules, object? exposedApi, IEnumerable<object> publicElements)
+    /// Element key to kind, producer module and description, from the environment's public elements (GetPublicElements,
+    /// what searchPublicElements reads: Type is the kind, ApplicationName the producer module by its own name:
+    /// ServiceCenter for the platform's own elements, which searchPublicElements and Manage Dependencies call (System);
+    /// Description the only description any call gives) and, first, from an application's own API answer, whose Kind is
+    /// the element kind in the same words as Exposes. The api answer names a module by its own name in every direction
+    /// (ServiceCenter, with ShownAs (System): ApplicationApiRow), so a module reads the same whichever application is
+    /// asked about. </summary>
+    private static ApiNames ElementNames(
+        IReadOnlyDictionary<string, string> modules, object? exposedApi, IEnumerable<object> publicElements)
     {
         var kinds = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var producers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -111,7 +119,8 @@ internal static partial class Studio
                         producers.TryAdd(id, moduleName);
                     }
 
-                    if (Reflect.TryGet(element, "Description") is string { Length: > 0 } description && !string.IsNullOrWhiteSpace(description))
+                    if (Reflect.TryGet(element, "Description") is string { Length: > 0 } description
+                        && !string.IsNullOrWhiteSpace(description))
                     {
                         descriptions.TryAdd(id, description);
                     }
@@ -136,7 +145,8 @@ internal static partial class Studio
                 producers.TryAdd(id, producer);
             }
 
-            if (Reflect.TryGet(element, "Description") is string { Length: > 0 } description && !string.IsNullOrWhiteSpace(description))
+            if (Reflect.TryGet(element, "Description") is string { Length: > 0 } description
+                && !string.IsNullOrWhiteSpace(description))
             {
                 descriptions.TryAdd(id, description);
             }
@@ -146,13 +156,23 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// A public element of an API answer. consumed: the answer is a consumed one (GetApplicationConsumedAPI), whose Kind is
-    /// the producer module's kind: the element's kind comes from names instead, and is left out when names lack it (a module
-    /// kind is never given as an element kind).
+    /// A public element of an API answer. consumed: the answer is a consumed one (GetApplicationConsumedAPI), whose
+    /// Kind is the producer module's kind: the element's kind comes from names instead, and is left out when names lack
+    /// it (a module kind is never given as an element kind).
     /// </summary>
     private static Dictionary<string, object?> PublicElementRow(object element, ApiNames names, bool consumed)
     {
-        var row = Reflect.Pick(element, "Name", "Kind", "ProducerName", "ProducerKind", "ESpaceKind", "Description", "CompatibilitySignatureHash", "PublishedProdVersionId");
+        var row =
+            Reflect.Pick(
+                element,
+                "Name",
+                "Kind",
+                "ProducerName",
+                "ProducerKind",
+                "ESpaceKind",
+                "Description",
+                "CompatibilitySignatureHash",
+                "PublishedProdVersionId");
         foreach (var name in new[] { "ProducerKind", "ESpaceKind" })
         {
             if (row.TryGetValue(name, out var value) && value != null)
@@ -161,7 +181,8 @@ internal static partial class Studio
             }
         }
 
-        // A consumed answer fills nothing but the name, kind, key and hashes: the producer fields are defaults, not facts.
+        // A consumed answer fills nothing but the name, kind, key and hashes: the producer fields are defaults, not
+        // facts.
         if (consumed)
         {
             row.Remove("ProducerKind");
@@ -176,13 +197,15 @@ internal static partial class Studio
             row["Kind"] = known;
         }
 
-        if (row.GetValueOrDefault("ProducerName") is not string { Length: > 0 } && id != null && names.Producers.GetValueOrDefault(id) is { } producer)
+        if (row.GetValueOrDefault("ProducerName") is not string { Length: > 0 } && id != null
+            && names.Producers.GetValueOrDefault(id) is { } producer)
         {
             row["ProducerName"] = producer;
         }
 
         // The API answers leave Description empty: the environment's public elements give it, by key.
-        if (row.GetValueOrDefault("Description") is not string { Length: > 0 } || string.IsNullOrWhiteSpace(row["Description"] as string))
+        if (row.GetValueOrDefault("Description") is not string { Length: > 0 }
+            || string.IsNullOrWhiteSpace(row["Description"] as string))
         {
             row["Description"] = id != null ? names.Descriptions.GetValueOrDefault(id) : null;
         }
@@ -191,29 +214,33 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// An application's API as the server describes it: its modules and, per module, the public elements, whole. Each module
-    /// is named by its UID (the module's key) from names, else by its elements' producer; Key is the UID, so a module that
-    /// can't be named can still be told apart. The platform's own module is ServiceCenter in every direction, with ShownAs
-    /// (System), the name Manage Dependencies and searchPublicElements give it (it was (System) where the environment's module
-    /// list, which lacks it, could not name it, and ServiceCenter where the application's details could). consumed: see
-    /// PublicElementRow; a consumed answer (GetApplicationConsumedAPI: SolutionPack_ApplicationDependency.ReferencedModules)
-    /// repeats a producer module once per module of the consumer that references it and names that consuming module nowhere
-    /// (a referenced module has only UID, Kind, ReferencedAPI and ESpaceType), so its rows are merged by UID, in the order each
-    /// first appears: the elements are the union (each once, by key, else name and kind), and ConsumingModules says how many of
-    /// the server's rows were merged (how many of the consumer's modules reference it).
-    /// </summary>
+    /// An application's API as the server describes it: its modules and, per module, the public elements, whole. Each
+    /// module is named by its UID (the module's key) from names, else by its elements' producer; Key is the UID, so a
+    /// module that can't be named can still be told apart. The platform's own module is ServiceCenter in every
+    /// direction, with ShownAs (System), the name Manage Dependencies and searchPublicElements give it (it was (System)
+    /// where the environment's module list, which lacks it, could not name it, and ServiceCenter where the
+    /// application's details could). consumed: see PublicElementRow; a consumed answer (GetApplicationConsumedAPI:
+    /// SolutionPack_ApplicationDependency.ReferencedModules) repeats a producer module once per module of the consumer
+    /// that references it and names that consuming module nowhere (a referenced module has only UID, Kind,
+    /// ReferencedAPI and ESpaceType), so its rows are merged by UID, in the order each first appears: the elements are
+    /// the union (each once, by key, else name and kind), and ConsumingModules says how many of the server's rows were
+    /// merged (how many of the consumer's modules reference it). </summary>
     private static Dictionary<string, object?> ApplicationApiRow(object api, ApiNames names, bool consumed)
     {
-        var row = Reflect.Pick(api, "Name", "Key", "ApplicationKind", "ForgeBaseVersion", "HasLocalChanges", "APIHash", "ContentHash");
+        var row =
+            Reflect.Pick(
+                api, "Name", "Key", "ApplicationKind", "ForgeBaseVersion", "HasLocalChanges", "APIHash", "ContentHash");
         var modules = new List<Dictionary<string, object?>>();
-        var merged = new Dictionary<string, (Dictionary<string, object?> Row, List<Dictionary<string, object?>> Elements, HashSet<string> Seen)>(StringComparer.OrdinalIgnoreCase);
+        var merged =
+            new Dictionary<string, (Dictionary<string, object?> Row, List<Dictionary<string, object?>> Elements, HashSet<string> Seen)>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in Reflect.Enumerate(Reflect.TryGet(api, "Modules")))
         {
             var uid = IdOf(Reflect.TryGet(module, "UID"));
             var rawElements = Reflect.Enumerate(Reflect.TryGet(module, "PublicElements"));
             var elements = rawElements.Select(e => PublicElementRow(e, names, consumed)).ToList();
             var name = (uid != null ? names.Modules.GetValueOrDefault(uid) : null)
-                ?? elements.Select(e => e.GetValueOrDefault("ProducerName") as string).FirstOrDefault(n => !string.IsNullOrEmpty(n));
+                ?? elements.Select(e => e.GetValueOrDefault("ProducerName") as string)
+                    .FirstOrDefault(n => !string.IsNullOrEmpty(n));
             if (consumed && (uid ?? name) is { } group && merged.TryGetValue(group, out var known))
             {
                 for (var i = 0; i < rawElements.Count; i++)
@@ -288,17 +315,22 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// The application's address as Service Studio's Open in Browser builds it (GetPageUri): GetApplicationUrl answers the
-    /// application's own address prefix, empty when it has none (not "not deployed": empty is Service Studio's normal answer
-    /// then); with a prefix the address is base/prefix/frontOffice, without one base/frontOffice/. An absolute answer is kept
-    /// as it is. The details' ApplicationUrl stands in for an empty GetApplicationUrl. Null when there is no front-office
-    /// module and no address of the application's own, or no base address to build on.
+    /// The application's address as Service Studio's Open in Browser builds it (GetPageUri): GetApplicationUrl answers
+    /// the application's own address prefix, empty when it has none (not "not deployed": empty is Service Studio's
+    /// normal answer then); with a prefix the address is base/prefix/frontOffice, without one base/frontOffice/. An
+    /// absolute answer is kept as it is. The details' ApplicationUrl stands in for an empty GetApplicationUrl. Null
+    /// when there is no front-office module and no address of the application's own, or no base address to build on.
     /// </summary>
-    private static (string? Url, string? Source) ApplicationAddress(string? answered, string? detailsUrl, string? frontOffice, string? baseUri)
+    private static (string? Url, string? Source) ApplicationAddress(
+        string? answered, string? detailsUrl, string? frontOffice, string? baseUri)
     {
         var root = string.IsNullOrWhiteSpace(baseUri) ? null : baseUri.Trim().TrimEnd('/');
         var module = string.IsNullOrWhiteSpace(frontOffice) ? null : frontOffice.Trim();
-        foreach (var (candidate, source) in new[] { (answered, "GetApplicationUrl"), (detailsUrl, "the details' ApplicationUrl") })
+        foreach (var (candidate, source) in new[]
+        {
+            (answered, "GetApplicationUrl"),
+            (detailsUrl, "the details' ApplicationUrl")
+        })
         {
             if (string.IsNullOrWhiteSpace(candidate))
             {
@@ -306,7 +338,8 @@ internal static partial class Studio
             }
 
             var text = candidate.Trim();
-            if (Uri.TryCreate(text, UriKind.Absolute, out var absolute) && (absolute.Scheme == Uri.UriSchemeHttps || absolute.Scheme == Uri.UriSchemeHttp))
+            if (Uri.TryCreate(text, UriKind.Absolute, out var absolute)
+                && (absolute.Scheme == Uri.UriSchemeHttps || absolute.Scheme == Uri.UriSchemeHttp))
             {
                 return (text, source);
             }
@@ -315,20 +348,25 @@ internal static partial class Studio
             {
                 var prefix = text.Trim('/');
                 return (module != null ? $"{root}/{prefix}/{module}" : $"{root}/{prefix}/",
-                    $"{source} (the application's address prefix \"{prefix}\") on the environment's address" + (module != null ? $", then the front-office module {module}, as Service Studio's Open in Browser builds it" : ""));
+                    $"{source} (the application's address prefix \"{prefix}\") on the environment's address"
+                        + (module != null
+                        ? $", then the front-office module {module}, as Service Studio's Open in Browser builds it"
+                        : ""));
             }
         }
 
         if (module != null && root != null)
         {
-            return ($"{root}/{module}/", $"the front-office module's address ({root}/{module}/): GetApplicationUrl answered no address of the application's own, "
+            return ($"{root}/{module}/",
+                $"the front-office module's address ({root}/{module}/): GetApplicationUrl answered no address of the application's own, "
                 + "and Service Studio's Open in Browser then builds the address from the module's name");
         }
 
         return (null, null);
     }
 
-    /// <summary>The environment's address Service Studio builds page addresses on (the provider's BaseHostUri), else https://host.</summary>
+    /// <summary>The environment's address Service Studio builds page addresses on (the provider's BaseHostUri), else
+    /// https://host.</summary>
     private static string? BaseAddress(Connection connection) =>
         Reflect.TryGet(connection.Provider, "BaseHostUri") is Uri { IsAbsoluteUri: true } uri ? uri.AbsoluteUri
         : string.IsNullOrEmpty(connection.Host) ? null : "https://" + connection.Host;

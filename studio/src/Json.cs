@@ -18,7 +18,8 @@ internal static partial class Json
 {
     private const int MaxDepth = 4;
 
-    public static JsonNode? ToNode(object? value) => ToNode(value, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
+    public static JsonNode? ToNode(object? value) =>
+        ToNode(value, 0, new HashSet<object>(ReferenceEqualityComparer.Instance));
 
     public static string Write(JsonNode? node)
     {
@@ -28,7 +29,8 @@ internal static partial class Json
         }
 
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        using (var writer =
+            new Utf8JsonWriter(stream, new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
         {
             node.WriteTo(writer);
         }
@@ -39,9 +41,11 @@ internal static partial class Json
     [GeneratedRegex("secret|password|token|credential|cookie", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex SensitiveName();
 
-    /// <summary>Types oml studio builds its results from: its own (anonymous types included) and standard collections.</summary>
+    /// <summary>Types oml studio builds its results from: its own (anonymous types included) and standard
+    /// collections.</summary>
     private static bool IsOwn(Type type) =>
-        type.Assembly == typeof(Json).Assembly || (type.Namespace?.StartsWith("System.Collections", StringComparison.Ordinal) ?? false);
+        type.Assembly == typeof(Json).Assembly
+            || (type.Namespace?.StartsWith("System.Collections", StringComparison.Ordinal) ?? false);
 
     /// <summary>Service Studio's ObjectKey (or a subclass of it), or anything shaped like one.</summary>
     private static bool IsObjectKey(Type type)
@@ -96,9 +100,11 @@ internal static partial class Json
             case decimal m:
                 return JsonValue.Create(m);
             case double d:
-                return double.IsFinite(d) ? JsonValue.Create(d) : JsonValue.Create(d.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return double.IsFinite(d) ? JsonValue.Create(d)
+                    : JsonValue.Create(d.ToString(System.Globalization.CultureInfo.InvariantCulture));
             case float f:
-                return float.IsFinite(f) ? JsonValue.Create(f) : JsonValue.Create(f.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return float.IsFinite(f) ? JsonValue.Create(f)
+                    : JsonValue.Create(f.ToString(System.Globalization.CultureInfo.InvariantCulture));
             case char c:
                 return JsonValue.Create(c.ToString());
             case DateTime dt:
@@ -147,7 +153,8 @@ internal static partial class Json
         }
     }
 
-    /// <summary>A dictionary, a sequence or an object's public properties and fields, one level below the caller's.</summary>
+    /// <summary>A dictionary, a sequence or an object's public properties and fields, one level below the
+    /// caller's.</summary>
     private static JsonNode GraphNode(object value, Type type, int next, HashSet<object> path)
     {
         if (value is IDictionary dictionary)
@@ -179,7 +186,8 @@ internal static partial class Json
         var result = new JsonObject();
         foreach (var property in type.GetProperties(BindingFlags.Public | BindingFlags.Instance))
         {
-            if (!property.CanRead || property.GetIndexParameters().Length > 0 || SensitiveName().IsMatch(property.Name) || result.ContainsKey(property.Name))
+            if (!property.CanRead || property.GetIndexParameters().Length > 0 || SensitiveName().IsMatch(property.Name)
+                || result.ContainsKey(property.Name))
             {
                 continue;
             }

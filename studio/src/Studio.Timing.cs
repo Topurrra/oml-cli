@@ -41,6 +41,8 @@ internal static class Timing
     /// <summary>The last calls, newest first, for status.</summary>
     public static object Status() => new
     {
-        Calls = calls.Reverse().Select(c => (object)new { c.What, c.Ms, AgeSeconds = (int)(DateTime.UtcNow - c.At).TotalSeconds }).ToList(),
+        Calls = calls.Reverse()
+            .Select(c => (object)new { c.What, c.Ms, AgeSeconds = (int)(DateTime.UtcNow - c.At).TotalSeconds })
+            .ToList(),
     };
 }

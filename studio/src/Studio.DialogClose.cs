@@ -18,12 +18,17 @@ internal static partial class Studio
     private static Dictionary<string, object>? messageCatalogue;
     private static Dictionary<string, object>? messageCatalogueById;
 
-    /// <summary>The MessageDefinition fields closeDialog reads, and the message catalogues, for status to check without a dialog.</summary>
+    /// <summary>The MessageDefinition fields closeDialog reads, and the message catalogues, for status to check without
+    /// a dialog.</summary>
     private static void CloseDialogMembers()
     {
         DialogMembers();
         var definition = Reflect.FindType("OutSystems.RuntimeCommon.MessageDefinition", "OutSystems.RuntimeCommon");
-        _ = (definition.GetField("Buttons"), definition.GetField("CancelButton"), definition.GetField("Type")) is ({ }, { }, { })
+        _ =
+            (
+                definition.GetField("Buttons"),
+                definition.GetField("CancelButton"),
+                definition.GetField("Type")) is ({ }, { }, { })
             ? 0 : throw new BridgeException("MessageDefinition.Buttons, CancelButton or Type is missing");
         _ = MessageCatalogue();
     }
@@ -43,7 +48,8 @@ internal static partial class Studio
         var entries = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic
                      && (a.GetName().Name ?? string.Empty) is var name
-                     && (name.StartsWith("ServiceStudio", StringComparison.Ordinal) || name.StartsWith("OutSystems", StringComparison.Ordinal))))
+                     && (name.StartsWith("ServiceStudio", StringComparison.Ordinal)
+                         || name.StartsWith("OutSystems", StringComparison.Ordinal))))
         {
             Type[] types;
             try
@@ -57,11 +63,13 @@ internal static partial class Studio
 
             foreach (var catalogue in types.Where(t => t.IsClass && messageId.IsAssignableFrom(t)))
             {
-                foreach (var field in catalogue.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => messageId.IsAssignableFrom(f.FieldType)))
+                foreach (var field in catalogue.GetFields(BindingFlags.Public | BindingFlags.Static)
+                    .Where(f => messageId.IsAssignableFrom(f.FieldType)))
                 {
                     try
                     {
-                        if (field.GetValue(null) is { } id && Reflect.TryGet(id, "IdInResourceBaseName") is string { Length: > 0 } key)
+                        if (field.GetValue(null) is { } id
+                            && Reflect.TryGet(id, "IdInResourceBaseName") is string { Length: > 0 } key)
                         {
                             entries.TryAdd(key, id);
                         }
@@ -74,7 +82,8 @@ internal static partial class Studio
             }
         }
 
-        return entries.Count > 0 ? messageCatalogue = entries : throw new BridgeException("Service Studio's message catalogues gave no entries");
+        return entries.Count > 0 ? messageCatalogue =
+            entries : throw new BridgeException("Service Studio's message catalogues gave no entries");
     }
 
     /// <summary>
@@ -102,10 +111,7 @@ internal static partial class Studio
                         byId.TryAdd(otherId, other);
                     }
                 }
-                catch (Exception)
-                {
-                    // An entry Service Studio can't build is one no dialog shows.
-                }
+                catch (Exception) { } // An entry Service Studio can't build is one no dialog shows.
             }
 
             messageCatalogueById = byId;
@@ -119,15 +125,23 @@ internal static partial class Studio
     {
         var type = definition.GetType();
         var buttons = Reflect.Enumerate(type.GetField("Buttons")?.GetValue(definition))
-            .Select(b => (Type: Reflect.TryGet(b, "Type")?.ToString() ?? "None", Caption: (Reflect.TryGet(b, "Caption") as string)?.Replace("_", string.Empty)))
+            .Select(
+                b =>
+                    (
+                        Type: Reflect.TryGet(b, "Type")?.ToString() ?? "None",
+                        Caption: (Reflect.TryGet(b, "Caption") as string)?.Replace("_", string.Empty)))
             .ToList();
         var cancel = type.GetField("CancelButton")?.GetValue(definition)?.ToString() ?? "None";
         var kind = type.GetField("Type")?.GetValue(definition)?.ToString() ?? "Unknown";
-        string Caption(string button) => buttons.FirstOrDefault(b => b.Type == button).Caption is { Length: > 0 } caption ? caption : button;
+        string Caption(string button) =>
+            buttons.FirstOrDefault(b => b.Type == button).Caption is { Length: > 0 } caption ? caption : button;
         string[] information = ["Ok", "Close", "Help", "SubmitFeedback"];
         if (buttons.All(b => information.Contains(b.Type)))
         {
-            return new CloseVerdict(cancel == "None" ? "its close button (information only)" : $"{Caption(cancel)} (information only)", kind, null);
+            return new CloseVerdict(
+                cancel == "None" ? "its close button (information only)" : $"{Caption(cancel)} (information only)",
+                kind,
+                null);
         }
 
         return cancel is "Cancel" or "Close"
@@ -147,7 +161,8 @@ internal static partial class Studio
     {
         if (string.IsNullOrWhiteSpace(module) && string.IsNullOrWhiteSpace(title))
         {
-            throw new BridgeException("Name the module whose tab has the dialog, or the dialog's title, as status lists them (Tabs, Windows).");
+            throw new BridgeException(
+                "Name the module whose tab has the dialog, or the dialog's title, as status lists them (Tabs, Windows).");
         }
 
         Connection? connection = null;
@@ -171,7 +186,10 @@ internal static partial class Studio
             return windows
                 .Where(w => Reflect.TryGet(w, "IsVisible") is true)
                 .Select(w => (Window: w, Title: WindowTitle(w)))
-                .Where(w => string.IsNullOrWhiteSpace(title) || string.Equals(Squash(w.Title), Squash(title), StringComparison.OrdinalIgnoreCase))
+                .Where(
+                    w =>
+                        string.IsNullOrWhiteSpace(title)
+                        || string.Equals(Squash(w.Title), Squash(title), StringComparison.OrdinalIgnoreCase))
                 .Select(w =>
                 {
                     var owner = tab != null ? module : owners.GetValueOrDefault(w.Window);
@@ -198,7 +216,8 @@ internal static partial class Studio
         if (candidates.Count == 0)
         {
             var where = tab != null ? $"in {module}'s tab" : "in Service Studio";
-            throw new BridgeException($"No dialog {(string.IsNullOrWhiteSpace(title) ? string.Empty : $"titled \"{title}\" ")}is open {where}: status lists the open ones (Tabs, Windows). "
+            throw new BridgeException(
+                $"No dialog {(string.IsNullOrWhiteSpace(title) ? string.Empty : $"titled \"{title}\" ")}is open {where}: status lists the open ones (Tabs, Windows). "
                 + "A tab busy with no dialog listed is one Service Studio holds a prompt for until it's in front: openModule on its module brings it forward.");
         }
 
@@ -233,10 +252,12 @@ internal static partial class Studio
         var results = candidates.Select((c, i) =>
         {
             var text = c.Message?.Text;
-            var left = closed[i] ? null : verdicts[i].Left ?? (verdicts[i].Answer != null ? "it had closed already" : null);
+            var left =
+                closed[i] ? null : verdicts[i].Left ?? (verdicts[i].Answer != null ? "it had closed already" : null);
             if (closed[i])
             {
-                Log.Info($"closeDialog closed \"{c.Title}\" ({c.Message?.Id}, {verdicts[i].Type}) in {c.Module ?? "no tab"}'s tab, answering {verdicts[i].Answer}: {c.Message?.Text}");
+                Log.Info(
+                    $"closeDialog closed \"{c.Title}\" ({c.Message?.Id}, {verdicts[i].Type}) in {c.Module ?? "no tab"}'s tab, answering {verdicts[i].Answer}: {c.Message?.Text}");
                 Remember(c.Title, c.Module != null ? [c.Module] : [],
                     $"Closed by closeDialog as its close button does, answering {verdicts[i].Answer}. {verdicts[i].Type}: {text}");
             }
@@ -256,7 +277,10 @@ internal static partial class Studio
 
         if (!closed.Any(c => c))
         {
-            throw new BridgeException("No dialog closed: " + string.Join("; ", candidates.Select((c, i) => $"\"{c.Title}\" is {verdicts[i].Left ?? "already closed"}")) + ".");
+            throw new BridgeException(
+                "No dialog closed: " + string.Join(
+                    "; ",
+                    candidates.Select((c, i) => $"\"{c.Title}\" is {verdicts[i].Left ?? "already closed"}")) + ".");
         }
 
         var result = new

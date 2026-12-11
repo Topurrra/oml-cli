@@ -5,15 +5,22 @@ namespace ServiceStudioBridge;
 
 internal static partial class Studio
 {
-    private sealed record CloneModuleApi(MethodInfo CloneESpace, Type Tab, MethodInfo SetName, MethodInfo Execute, Type Runtime, PropertyInfo AutoClose);
+    private sealed record CloneModuleApi(
+        MethodInfo CloneESpace, Type Tab, MethodInfo SetName, MethodInfo Execute, Type Runtime, PropertyInfo AutoClose);
 
     /// <summary>
     /// Where the application a module publishes into is recorded: the tab's publish details
     /// (IPublishInfoProvider), and, for a module not on the server yet, the application page's
     /// pending modules, which set ESpace.PendingApplicationKey, the key its first upload sends.
     /// </summary>
-    private sealed record PublishTargetApi(PropertyInfo PublishInfo, PropertyInfo OwnerApplicationName, PropertyInfo OwnerApplicationKey,
-        PropertyInfo PendingApplicationKey, MethodInfo HandleNewModule, MethodInfo IsPendingModule, MethodInfo MovePendingModule);
+    private sealed record PublishTargetApi(
+        PropertyInfo PublishInfo,
+        PropertyInfo OwnerApplicationName,
+        PropertyInfo OwnerApplicationKey,
+        PropertyInfo PendingApplicationKey,
+            MethodInfo HandleNewModule,
+            MethodInfo IsPendingModule,
+            MethodInfo MovePendingModule);
 
     private static PublishTargetApi? publishTargetApi;
 
@@ -31,23 +38,31 @@ internal static partial class Studio
         }
 
         var tab = Reflect.FindType("ServiceStudio.Presenter.AggregatorPresenter", "ServiceStudio.Presenter");
-        var publishInfo = tab.GetInterfaces().Select(i => i.GetProperty("PublishInfoProvider")).FirstOrDefault(p => p != null)
+        var publishInfo =
+            tab.GetInterfaces().Select(i => i.GetProperty("PublishInfoProvider")).FirstOrDefault(p => p != null)
             ?? throw new BridgeException("A tab's PublishInfoProvider is missing");
         PropertyInfo Writable(string name) => publishInfo.PropertyType.GetProperty(name) is { CanWrite: true } p
             ? p
             : throw new BridgeException($"IPublishInfoProvider.{name} is missing or read-only");
-        var pendingKey = Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework").GetProperty("PendingApplicationKey") is { CanRead: true, CanWrite: true } k
+        var pendingKey =
+            Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework")
+                .GetProperty("PendingApplicationKey") is { CanRead: true, CanWrite: true } k
             ? k
             : throw new BridgeException("ESpace.PendingApplicationKey is missing or read-only");
         var page = Reflect.FindType("ServiceStudio.Presenter.IServerPagePresenter", "ServiceStudio.Presenter");
-        MethodInfo Method(string name, int parameters) => page.GetMethods().SingleOrDefault(m => m.Name == name && m.GetParameters().Length == parameters)
+        MethodInfo Method(string name, int parameters) =>
+            page.GetMethods().SingleOrDefault(m => m.Name == name && m.GetParameters().Length == parameters)
             ?? throw new BridgeException($"IServerPagePresenter.{name} is missing");
-        return publishTargetApi = new PublishTargetApi(publishInfo, Writable("OwnerApplicationName"), Writable("OwnerApplicationKey"),
-            pendingKey, Method("HandleNewApplicationModule", 3), Method("IsPendingModule", 2), Method("MovePendingModule", 4));
+        return publishTargetApi =
+            new PublishTargetApi(publishInfo, Writable("OwnerApplicationName"), Writable("OwnerApplicationKey"),
+            pendingKey, Method("HandleNewApplicationModule", 3), Method("IsPendingModule", 2), Method(
+                "MovePendingModule", 4));
     }
 
-    /// <summary>The application key a module not on the server yet sends with its first upload (ESpace.PendingApplicationKey).</summary>
-    private static object? PendingApplication(object eSpace) => PublishTargetMembers().PendingApplicationKey.GetValue(eSpace);
+    /// <summary>The application key a module not on the server yet sends with its first upload
+    /// (ESpace.PendingApplicationKey).</summary>
+    private static object? PendingApplication(object eSpace) =>
+        PublishTargetMembers().PendingApplicationKey.GetValue(eSpace);
 
     /// <summary>
     /// Records, for a module not on the server yet, the application its first upload creates it in,
@@ -58,8 +73,12 @@ internal static partial class Studio
     private static bool SetPendingApplication(object tab, object eSpace, string name, object? key)
     {
         var api = PublishTargetMembers();
-        var window = Reflect.Call(tab, "GetOwnerAggregatorWindow") ?? throw new BridgeException("Service Studio's window isn't there.");
-        var page = Reflect.Get(window, "ServerPagePresenter") ?? throw new BridgeException("Service Studio's window has no application page.");
+        var window =
+            Reflect.Call(tab, "GetOwnerAggregatorWindow")
+            ?? throw new BridgeException("Service Studio's window isn't there.");
+        var page =
+            Reflect.Get(window, "ServerPagePresenter")
+            ?? throw new BridgeException("Service Studio's window has no application page.");
         var moduleKey = Reflect.Get(eSpace, "Key");
         var pending = PendingApplication(eSpace);
         InContext(page, "Recording the application a new module publishes into", () =>
@@ -104,8 +123,10 @@ internal static partial class Studio
             return modules.FirstOrDefault(m => KeyGuid(Reflect.TryGet(m, "Key")) == openKey);
         }
 
-        return (Guid.TryParse(module.Trim(), out var key) ? modules.FirstOrDefault(m => KeyGuid(Reflect.TryGet(m, "Key")) == key) : null)
-            ?? modules.FirstOrDefault(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
+        return (Guid.TryParse(module.Trim(), out var key)
+            ? modules.FirstOrDefault(m => KeyGuid(Reflect.TryGet(m, "Key")) == key) : null)
+            ?? modules.FirstOrDefault(
+                m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
     }
 
     private static CloneModuleApi? cloneModuleApi;
@@ -125,17 +146,27 @@ internal static partial class Studio
 
         var eSpace = Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework");
         var aggregator = Reflect.FindType("ServiceStudio.Presenter.IAggregatorPresenter", "ServiceStudio.Presenter");
-        var clone = aggregator.GetMethods().SingleOrDefault(m => m.Name == "CloneESpace" && m.GetParameters() is { Length: 4 } p
-                && p[0].ParameterType == eSpace && p[1].ParameterType == typeof(bool) && p[2].ParameterType == typeof(bool) && p[3].ParameterType == eSpace.MakeByRefType())
+        var clone =
+            aggregator.GetMethods().SingleOrDefault(m => m.Name == "CloneESpace" && m.GetParameters() is { Length: 4 } p
+                && p[0].ParameterType == eSpace && p[1].ParameterType == typeof(bool)
+                    && p[2].ParameterType == typeof(bool) && p[3].ParameterType == eSpace.MakeByRefType())
             ?? throw new BridgeException("IAggregatorPresenter.CloneESpace(ESpace, bool, bool, out ESpace) is missing");
         var setName = eSpace.GetMethod("SetName", BindingFlags.Public | BindingFlags.Instance, [typeof(string)])
             ?? throw new BridgeException("ESpace.SetName(string) is missing");
-        var execute = Reflect.FindType("ServiceStudio.Commands.Command", "ServiceStudio.Framework").GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .SingleOrDefault(m => m.Name == "Execute" && m.GetParameters() is { Length: 3 } p && p[1].ParameterType == typeof(string) && p[2].ParameterType == typeof(System.Action))
+        var execute =
+            Reflect.FindType("ServiceStudio.Commands.Command", "ServiceStudio.Framework")
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .SingleOrDefault(
+                    m =>
+                        m.Name == "Execute" && m.GetParameters() is { Length: 3 } p
+                        && p[1].ParameterType == typeof(string) && p[2].ParameterType == typeof(System.Action))
             ?? throw new BridgeException("Command.Execute(context, string, Action) is missing");
         var runtimeType = Reflect.FindType("ServiceStudio.Runtime", "ServiceStudio.Framework");
-        _ = runtimeType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static) ?? throw new BridgeException("Runtime.Instance is missing");
-        var autoClose = runtimeType.GetProperty("ShouldAutoCloseNextDialog") is { CanRead: true, CanWrite: true } property
+        _ =
+            runtimeType.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)
+            ?? throw new BridgeException("Runtime.Instance is missing");
+        var autoClose =
+            runtimeType.GetProperty("ShouldAutoCloseNextDialog") is { CanRead: true, CanWrite: true } property
             ? property
             : throw new BridgeException("Runtime.ShouldAutoCloseNextDialog is missing");
 
@@ -143,15 +174,21 @@ internal static partial class Studio
         // Cancel: "Module cloned" has to be one it closes.
         foreach (var message in new[] { "Clone", "CloneToIndependentModules" })
         {
-            var buttons = Reflect.Enumerate(Reflect.TryGet(MessageDefinitionOf(PresenterMessage(message)), "Buttons")).Select(b => Reflect.TryGet(b, "Type")?.ToString()).ToList();
+            var buttons =
+                Reflect.Enumerate(Reflect.TryGet(MessageDefinitionOf(PresenterMessage(message)), "Buttons"))
+                    .Select(b => Reflect.TryGet(b, "Type")?.ToString()).ToList();
             if (buttons.Count > 0 && !buttons.Contains("Close") && !buttons.Contains("Ok"))
             {
-                throw new BridgeException("Service Studio's \"Module cloned\" message has buttons oml studio can't close in this build");
+                throw new BridgeException(
+                    "Service Studio's \"Module cloned\" message has buttons oml studio can't close in this build");
             }
         }
 
         _ = PublishTargetMembers();
-        return cloneModuleApi = new CloneModuleApi(clone, Reflect.FindType("ServiceStudio.Presenter.AggregatorPresenter", "ServiceStudio.Presenter"),
+        return cloneModuleApi =
+            new CloneModuleApi(
+                clone,
+                Reflect.FindType("ServiceStudio.Presenter.AggregatorPresenter", "ServiceStudio.Presenter"),
             setName, execute, runtimeType, autoClose);
     }
 
@@ -195,17 +232,20 @@ internal static partial class Studio
         }
 
         appName ??= Reflect.TryGet(published, "ApplicationName") as string
-            ?? throw new BridgeException($"{module} isn't in an application on the server: pass application, the one the clone publishes into.");
+            ?? throw new BridgeException(
+                $"{module} isn't in an application on the server: pass application, the one the clone publishes into.");
         var app = FindApplication(connection, appName);
         appName = Reflect.TryGet(app, "Name") as string ?? appName;
         var appKey = Reflect.Get(app, "Key");
-        var appKind = KindName(Reflect.TryGet(ApplicationRecord(connection, ServerPage(connection), app), "ApplicationKind"));
+        var appKind =
+            KindName(Reflect.TryGet(ApplicationRecord(connection, ServerPage(connection), app), "ApplicationKind"));
 
         // Module › Clone runs on the module's tab; a module loaded in memory has none, so any tab of
         // the window runs it, and Service Studio opens the clone in a new tab either way. Checked
         // before the download, which can take a while.
         var runner = tab ?? OpenTabs(connection).FirstOrDefault(api.Tab.IsInstanceOfType)
-            ?? throw new BridgeException($"Service Studio clones from a module's tab, and none is open on {connection.Host}: open {module} (openModule) "
+            ?? throw new BridgeException(
+                $"Service Studio clones from a module's tab, and none is open on {connection.Host}: open {module} (openModule) "
                 + "or any other module, then try again.");
 
         object? loaded = null;
@@ -214,21 +254,26 @@ internal static partial class Studio
         string? warning = null;
         if (tab != null)
         {
-            source = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+            source =
+                Reflect.Get(tab, "OwnerESpace")
+                ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
             readFrom = "open in Service Studio, as its tab has it (unsaved changes included)";
             switch (EditSessionOn(source, out var sessionProblem))
             {
                 case true:
-                    warning = $"Service Studio's MCP server has an edit session (or unmerged changes) on {module}: what it hasn't merged isn't in the clone.";
+                    warning =
+                        $"Service Studio's MCP server has an edit session (or unmerged changes) on {module}: what it hasn't merged isn't in the clone.";
                     break;
                 case null:
-                    warning = $"oml studio couldn't check for an edit session on {module} ({sessionProblem}): changes one holds unmerged aren't in the clone.";
+                    warning =
+                        $"oml studio couldn't check for an edit session on {module} ({sessionProblem}): changes one holds unmerged aren't in the clone.";
                     break;
             }
         }
         else
         {
-            var key = Reflect.Get(published!, "Key") ?? throw new BridgeException($"The server gave no key for {module}.");
+            var key =
+                Reflect.Get(published!, "Key") ?? throw new BridgeException($"The server gave no key for {module}.");
             var (_, bytes) = Run(() => Download(connection, 0, key), timeoutSeconds: 300);
             loaded = Run(() => ElementConsumersMembers().Load.Invoke(null, [bytes, null, null, null, null, null, null]))
                 ?? throw new BridgeException($"Service Studio loaded nothing from {module}'s OML.");
@@ -240,11 +285,14 @@ internal static partial class Studio
         if (!AllowedModuleKinds(appKind).Contains(kind))
         {
             (loaded as IDisposable)?.Dispose();
-            throw new BridgeException($"{appName} is a {appKind} application: it takes {KindList(AllowedModuleKinds(appKind))} modules, not {kind}. "
+            throw new BridgeException(
+                $"{appName} is a {appKind} application: it takes {KindList(AllowedModuleKinds(appKind))} modules, not {kind}. "
                 + "Pass application: one the clone fits.");
         }
 
-        var runtime = Reflect.Static(api.Runtime, "Instance") ?? throw new BridgeException("Service Studio hasn't finished starting.");
+        var runtime =
+            Reflect.Static(api.Runtime, "Instance")
+            ?? throw new BridgeException("Service Studio hasn't finished starting.");
         object? clone = null;
         var unanswered = false;
         using var lease = TabChange($"Cloning {module}");
@@ -279,7 +327,8 @@ internal static partial class Studio
         object? cloneTab = null;
         for (var i = 0; i < 120 && cloneTab == null; i++)
         {
-            cloneTab = OpenTabs(connection).FirstOrDefault(a => ReferenceEquals(Reflect.TryGet(a, "OwnerESpace"), clone));
+            cloneTab =
+                OpenTabs(connection).FirstOrDefault(a => ReferenceEquals(Reflect.TryGet(a, "OwnerESpace"), clone));
             if (cloneTab == null)
             {
                 Thread.Sleep(250);
@@ -289,7 +338,8 @@ internal static partial class Studio
         var defaultName = Reflect.TryGet(clone, "Name") as string;
         if (cloneTab == null)
         {
-            throw new BridgeException($"Service Studio cloned {module} as {defaultName}, but its tab didn't show within 30 s: look in Service Studio. "
+            throw new BridgeException(
+                $"Service Studio cloned {module} as {defaultName}, but its tab didn't show within 30 s: look in Service Studio. "
                 + $"Rename it {name} in its properties.");
         }
 
@@ -303,14 +353,18 @@ internal static partial class Studio
         }, wait: true);
         if (!string.Equals(named, name, StringComparison.Ordinal))
         {
-            warning = (warning == null ? string.Empty : warning + " ") + $"Service Studio named the clone {named}, not {name}: rename it in its properties.";
+            warning =
+                (warning == null ? string.Empty : warning + " ")
+                + $"Service Studio named the clone {named}, not {name}: rename it in its properties.";
         }
 
         // The first upload creates a module in the application its PendingApplicationKey names; the
         // tab's publish details alone leave it in Independent Modules.
         if (!SetPendingApplication(cloneTab, clone, appName, appKey))
         {
-            warning = (warning == null ? string.Empty : warning + " ") + $"Service Studio didn't record {appName} as the application the clone's first publish "
+            warning =
+                (warning == null ? string.Empty : warning + " ")
+                + $"Service Studio didn't record {appName} as the application the clone's first publish "
                 + "creates it in: after that publish, check its application (listModules) and moveModule it there.";
         }
 

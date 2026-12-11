@@ -38,9 +38,14 @@ internal static partial class Studio
         "IsCloudComponent",
     ];
 
-    private sealed record OwnershipApi(Type KeyType, MethodInfo Parse, (string Name, MethodInfo Method)[] Application, (string Name, MethodInfo Method)[] Module);
+    private sealed record OwnershipApi(
+        Type KeyType,
+        MethodInfo Parse,
+        (string Name, MethodInfo Method)[] Application,
+        (string Name, MethodInfo Method)[] Module);
 
-    private static readonly Lazy<OwnershipApi?> ownership = new(FindOwnership, LazyThreadSafetyMode.ExecutionAndPublication);
+    private static readonly Lazy<OwnershipApi?> ownership =
+        new(FindOwnership, LazyThreadSafetyMode.ExecutionAndPublication);
 
     private static OwnershipApi? FindOwnership()
     {

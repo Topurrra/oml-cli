@@ -33,7 +33,8 @@ internal static partial class Studio
     {
         private int released;
 
-        /// <summary>Whether a tab changed under the lease: only then does the next change wait for the windows to settle.</summary>
+        /// <summary>Whether a tab changed under the lease: only then does the next change wait for the windows to
+        /// settle.</summary>
         public bool Changed { get; set; } = true;
 
         public void Dispose()
@@ -58,7 +59,8 @@ internal static partial class Studio
     {
         if (!TabGate.Wait(wait ?? TabGateWait))
         {
-            throw new BridgeException($"{what}: oml studio is still opening, closing or bringing forward another module's tab, which it does one at a time "
+            throw new BridgeException(
+                $"{what}: oml studio is still opening, closing or bringing forward another module's tab, which it does one at a time "
                 + "so Service Studio isn't swapping two tabs' views at once. Try again in a few seconds.");
         }
 

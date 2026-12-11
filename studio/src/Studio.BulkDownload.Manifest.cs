@@ -20,7 +20,8 @@ internal static partial class Studio
 
         try
         {
-            var node = JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new BridgeException("not a JSON object");
+            var node =
+                JsonNode.Parse(File.ReadAllText(path)) as JsonObject ?? throw new BridgeException("not a JSON object");
             manifest.Host = node["environment"]?.GetValue<string>();
             foreach (var (application, folder) in node["applications"] as JsonObject ?? new JsonObject())
             {
@@ -55,7 +56,13 @@ internal static partial class Studio
                 extra.Remove("key");
                 var published = extra["published"]?.GetValue<bool>() ?? false;
                 extra.Remove("published");
-                var pulledAt = extra["pulledAt"]?.GetValue<string>() is { } at && DateTime.TryParse(at, CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out var when) ? when : default;
+                var pulledAt =
+                    extra["pulledAt"]?.GetValue<string>() is { } at
+                    && DateTime.TryParse(
+                        at,
+                        CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.RoundtripKind,
+                        out var when) ? when : default;
                 extra.Remove("pulledAt");
                 var latestSeen = extra["latestSeen"] is { } seen ? (int?)seen.GetValue<long>() : null;
                 extra.Remove("latestSeen");
@@ -78,7 +85,8 @@ internal static partial class Studio
         }
         catch (Exception ex)
         {
-            throw new BridgeException($"Can't read the manifest at {path} ({Reflect.Unwrap(ex).Message}): move it aside, or pass another outputDir. "
+            throw new BridgeException(
+                $"Can't read the manifest at {path} ({Reflect.Unwrap(ex).Message}): move it aside, or pass another outputDir. "
                 + "Without it every module downloads again.");
         }
 
@@ -90,7 +98,8 @@ internal static partial class Studio
         var applications = new JsonObject();
         lock (manifest.Folders)
         {
-            foreach (var (application, folder) in manifest.Folders.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var (application, folder) in manifest.Folders.OrderBy(
+                p => p.Key, StringComparer.OrdinalIgnoreCase))
             {
                 applications[application] = folder;
             }

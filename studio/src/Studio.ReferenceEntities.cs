@@ -10,7 +10,13 @@ namespace ServiceStudioBridge;
 /// </summary>
 internal static partial class Studio
 {
-    private sealed record ReferenceEntityApi(PropertyInfo References, PropertyInfo Entities, PropertyInfo Hidden, PropertyInfo MultiTenant, PropertyInfo ShowTenantIdentifier, MethodInfo Execute);
+    private sealed record ReferenceEntityApi(
+        PropertyInfo References,
+        PropertyInfo Entities,
+        PropertyInfo Hidden,
+        PropertyInfo MultiTenant,
+        PropertyInfo ShowTenantIdentifier,
+        MethodInfo Execute);
 
     private static ReferenceEntityApi? referenceEntityApi;
 
@@ -24,10 +30,13 @@ internal static partial class Studio
 
         PropertyInfo Property(string type, string name, bool write = false)
         {
-            var property = Reflect.FindType(type, "ServiceStudio.Framework").GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            var property =
+                Reflect.FindType(type, "ServiceStudio.Framework")
+                    .GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
             return property != null && property.CanRead && (!write || property.CanWrite)
                 ? property
-                : throw new BridgeException($"{type[(type.LastIndexOf('.') + 1)..]}.{name} is missing{(write ? " or read-only" : string.Empty)}");
+                : throw new BridgeException(
+                    $"{type[(type.LastIndexOf('.') + 1)..]}.{name} is missing{(write ? " or read-only" : string.Empty)}");
         }
 
         var command = Reflect.FindType("ServiceStudio.Commands.Command", "ServiceStudio.Framework");
@@ -38,7 +47,10 @@ internal static partial class Studio
             Property("ServiceStudio.Model.ReferenceEntity", "EffectiveIsMultitenant"),
             Property("ServiceStudio.Model.ReferenceEntity", "ShowTenantIdentifier", write: true),
             command.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.Name == "Execute" && m.GetParameters() is { Length: 3 } p && p[1].ParameterType == typeof(string) && p[2].ParameterType == typeof(System.Action)));
+                .Single(
+                    m =>
+                        m.Name == "Execute" && m.GetParameters() is { Length: 3 } p
+                        && p[1].ParameterType == typeof(string) && p[2].ParameterType == typeof(System.Action)));
     }
 
     /// <summary>
@@ -46,7 +58,8 @@ internal static partial class Studio
     /// properties panel does: one undoable step, unsaved. Service Studio allows it only for a
     /// multi-tenant entity, and the setting belongs to the consumer: the producer is untouched.
     /// </summary>
-    public static object SetReferenceTenantIdentifier(string? host, string module, string producer, string entity, bool value)
+    public static object SetReferenceTenantIdentifier(
+        string? host, string module, string producer, string entity, bool value)
     {
         var (connection, tab, name) = ResolveOpenModule(host, module);
         if (tab == null)
@@ -55,7 +68,9 @@ internal static partial class Studio
         }
 
         module = name;
-        var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+        var eSpace =
+            Reflect.Get(tab, "OwnerESpace")
+            ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
 
         // A change to the live module while Service Studio's MCP server has a working copy checked
         // out would be put back by its next omlMerge, which keeps the working copy's side.
@@ -63,11 +78,13 @@ internal static partial class Studio
         switch (EditSessionOn(eSpace, out var sessionProblem))
         {
             case true:
-                throw new BridgeException($"Service Studio's MCP server has an edit session (or unmerged changes) on {module}, and its next omlMerge would put "
+                throw new BridgeException(
+                    $"Service Studio's MCP server has an edit session (or unmerged changes) on {module}, and its next omlMerge would put "
                     + "Show Tenant Identifier back. Merge what the session holds (omlMerge), end it (endOmlEditSession), call this again, then start a new "
                     + "session: its snapshot includes the change.");
             case null:
-                warning = $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one is open, its next omlMerge puts the old value back.";
+                warning =
+                    $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one is open, its next omlMerge puts the old value back.";
                 break;
         }
 
@@ -77,30 +94,52 @@ internal static partial class Studio
         InContext(tab, $"Reading {module}'s reference to {entity}", () =>
         {
             var references = Reflect.Enumerate(api.References.GetValue(eSpace));
-            var reference = references.FirstOrDefault(r => string.Equals(Reflect.TryGet(r, "Name") as string, producer, StringComparison.OrdinalIgnoreCase));
+            var reference =
+                references.FirstOrDefault(
+                    r =>
+                        string.Equals(
+                            Reflect.TryGet(r, "Name") as string, producer, StringComparison.OrdinalIgnoreCase));
             if (reference == null)
             {
                 var holders = references
-                    .Where(r => Reflect.Enumerate(api.Entities.GetValue(r)).Any(e => string.Equals(Reflect.TryGet(e, "Name") as string, entity, StringComparison.OrdinalIgnoreCase)))
+                    .Where(
+                        r =>
+                            Reflect.Enumerate(api.Entities.GetValue(r))
+                                .Any(
+                                    e =>
+                                        string.Equals(
+                                            Reflect.TryGet(e, "Name") as string,
+                                            entity,
+                                            StringComparison.OrdinalIgnoreCase)))
                     .Select(r => Reflect.TryGet(r, "Name") as string)
                     .ToList();
                 throw new BridgeException($"{module} doesn't reference {producer}."
-                    + (holders.Count > 0 ? $" It references an entity named {entity} from: {string.Join(", ", holders)}." : string.Empty));
+                    + (holders.Count > 0
+                        ? $" It references an entity named {entity} from: {string.Join(", ", holders)}."
+                        : string.Empty));
             }
 
             var entities = Reflect.Enumerate(api.Entities.GetValue(reference));
-            target = entities.FirstOrDefault(e => string.Equals(Reflect.TryGet(e, "Name") as string, entity, StringComparison.OrdinalIgnoreCase))
-                ?? throw new BridgeException($"{module} references no entity named {entity} from {producer}. It references: "
-                    + string.Join(", ", entities.Select(e => Reflect.TryGet(e, "Name") as string).Where(n => n != null).Order(StringComparer.OrdinalIgnoreCase)) + ".");
+            target =
+                entities.FirstOrDefault(
+                    e => string.Equals(Reflect.TryGet(e, "Name") as string, entity, StringComparison.OrdinalIgnoreCase))
+                ?? throw new BridgeException(
+                    $"{module} references no entity named {entity} from {producer}. It references: "
+                    + string.Join(
+                        ", ",
+                        entities.Select(e => Reflect.TryGet(e, "Name") as string).Where(n => n != null)
+                            .Order(StringComparer.OrdinalIgnoreCase)) + ".");
             if (api.Hidden.GetValue(target) is true)
             {
-                throw new BridgeException($"{module} holds {entity} only as a hidden stub (it came in as the type of something it uses), not as a dependency: "
+                throw new BridgeException(
+                    $"{module} holds {entity} only as a hidden stub (it came in as the type of something it uses), not as a dependency: "
                     + "add the dependency first (addDependency).");
             }
 
             if (api.MultiTenant.GetValue(target) is not true)
             {
-                throw new BridgeException($"{entity} isn't a multi-tenant entity, so Service Studio doesn't let a consumer set Show Tenant Identifier on it.");
+                throw new BridgeException(
+                    $"{entity} isn't a multi-tenant entity, so Service Studio doesn't let a consumer set Show Tenant Identifier on it.");
             }
 
             before = api.ShowTenantIdentifier.GetValue(target) is true;
@@ -128,7 +167,8 @@ internal static partial class Studio
         }, wait: true);
         if (after != value)
         {
-            throw new BridgeException($"Service Studio took the change, but {entity}'s Show Tenant Identifier in {module} still reads {after}: set it in its properties.");
+            throw new BridgeException(
+                $"Service Studio took the change, but {entity}'s Show Tenant Identifier in {module} still reads {after}: set it in its properties.");
         }
 
         return Scoped(connection, new

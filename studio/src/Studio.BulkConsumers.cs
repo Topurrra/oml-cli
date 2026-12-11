@@ -42,7 +42,8 @@ internal static partial class Studio
             consumersJobs.TryRemove(old.Id, out _);
         }
 
-        return consumersJobs.TryGetValue(job.Trim(), out var running) ? CollectConsumers(running, CallBudgetSeconds, limit) : null;
+        return consumersJobs.TryGetValue(job.Trim(), out var running)
+            ? CollectConsumers(running, CallBudgetSeconds, limit) : null;
     }
 
     /// <summary>
@@ -54,7 +55,8 @@ internal static partial class Studio
         if (!string.IsNullOrWhiteSpace(job))
         {
             return CollectConsumersJob(job, limit)
-                ?? throw new BridgeException($"No consumers job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since.");
+                ?? throw new BridgeException(
+                    $"No consumers job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since.");
         }
 
         var names = Split(modules);
@@ -82,7 +84,14 @@ internal static partial class Studio
                 try
                 {
                     // One server call per module, a few at a time as the usage search downloads consumers.
-                    Parallel.ForEach(wanted, new ParallelOptions { MaxDegreeOfParallelism = DownloadWorkers, CancellationToken = cancel.Token }, module =>
+                    Parallel.ForEach(
+                        wanted,
+                        new ParallelOptions
+                        {
+                            MaxDegreeOfParallelism = DownloadWorkers,
+                            CancellationToken = cancel.Token
+                        },
+                        module =>
                     {
                         var row = new Dictionary<string, object?>
                         {
@@ -95,18 +104,31 @@ internal static partial class Studio
                             var key = Reflect.Get(module, "Key");
                             var id = KeyId(key);
                             var kept = refresh ? null : TryKeptModuleConsumers(connection, id);
-                            var consumers = kept ?? Timing.Measure("GetConsumers", () => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetConsumers", key)));
+                            var consumers =
+                                kept
+                                ?? Timing.Measure(
+                                    "GetConsumers",
+                                    () =>
+                                        Reflect.Enumerate(
+                                            Reflect.Call(ApplicationService(connection), "GetConsumers", key)));
                             if (kept == null)
                             {
                                 KeepModuleConsumers(connection, id, consumers);
                             }
 
-                            row["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: Oldest(listAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id)));
+                            row["Consumers"] =
+                                Page(
+                                    ConsumerRows(consumers, list),
+                                    limit,
+                                    null,
+                                    cacheAge: Oldest(
+                                        listAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id)));
                         }
                         catch (Exception ex)
                         {
                             var error = Reflect.Unwrap(ex);
-                            Log.Info($"getConsumers: {Reflect.TryGet(module, "Name")} failed ({error.GetType().Name}: {error.Message})");
+                            Log.Info(
+                                $"getConsumers: {Reflect.TryGet(module, "Name")} failed ({error.GetType().Name}: {error.Message})");
                             row["Status"] = "failed";
                             row["Reason"] = error.Message;
                         }
@@ -115,10 +137,7 @@ internal static partial class Studio
                         Interlocked.Increment(ref work.Done);
                     });
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the modules without a row weren't reached in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the modules without a row weren't reached in time.
 
                 return ConsumersOutcome(work, "Modules", ModuleBulkNote);
             }
@@ -137,18 +156,26 @@ internal static partial class Studio
     /// getElementConsumers gives it for one (no usage counts). Elements of one producer are read
     /// together, so the producer is loaded once for all of them.
     /// </summary>
-    public static object GetElementConsumersBulk(string? host, string elements, string? producer, string? kind, string? part, bool? countUsages,
+    public static object GetElementConsumersBulk(
+        string? host,
+        string elements,
+        string? producer,
+        string? kind,
+        string? part,
+        bool? countUsages,
         bool refresh, string? job, int? limit)
     {
         if (!string.IsNullOrWhiteSpace(job))
         {
             return CollectConsumersJob(job, limit)
-                ?? throw new BridgeException($"No consumers job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since.");
+                ?? throw new BridgeException(
+                    $"No consumers job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since.");
         }
 
         if (part != null || countUsages == true)
         {
-            throw new ArgumentException("elements lists consumers only: a usage count (countUsages or part) searches one element's consumers, so ask for one element.");
+            throw new ArgumentException(
+                "elements lists consumers only: a usage count (countUsages or part) searches one element's consumers, so ask for one element.");
         }
 
         var names = Split(elements);
@@ -165,8 +192,10 @@ internal static partial class Studio
 
         // Each name resolved to one element, or a row saying why it couldn't be.
         var rows = new List<Dictionary<string, object?>>();
-        var byProducer = new Dictionary<string, List<(string ElementId, object Match)>>(StringComparer.OrdinalIgnoreCase);
-        var producerKeys = new Dictionary<string, (object Key, string? Id, string Module)>(StringComparer.OrdinalIgnoreCase);
+        var byProducer =
+            new Dictionary<string, List<(string ElementId, object Match)>>(StringComparer.OrdinalIgnoreCase);
+        var producerKeys =
+            new Dictionary<string, (object Key, string? Id, string Module)>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in names)
         {
             // An entry may name its own producer ("Producer:Element"), so elements of several
@@ -175,26 +204,56 @@ internal static partial class Studio
             var name = colon < 0 ? entry : entry[(colon + 1)..].Trim();
             var wantedProducer = colon < 0 ? producer : entry[..colon].Trim();
             var matches = publicElements
-                .Where(e => string.Equals(Reflect.TryGet(e, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
-                .Where(e => wantedKind == null || string.Equals(ElementKind(Reflect.TryGet(e, "Type")?.ToString()), wantedKind, StringComparison.OrdinalIgnoreCase))
+                .Where(
+                    e => string.Equals(Reflect.TryGet(e, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
+                .Where(
+                    e =>
+                        wantedKind == null
+                        || string.Equals(
+                            ElementKind(Reflect.TryGet(e, "Type")?.ToString()),
+                            wantedKind,
+                            StringComparison.OrdinalIgnoreCase))
                 .Where(e => FromProducer(e, wantedProducer))
                 .ToList();
             if (matches.Count == 0)
             {
-                rows.Add(new Dictionary<string, object?> { ["Element"] = name, ["Status"] = "failed", ["Reason"] = $"No module exposes a public element named {name}" + (wantedProducer != null ? $" in {wantedProducer}" : string.Empty) + ". searchPublicElements finds names that are close." });
+                rows.Add(
+                    new Dictionary<string, object?>
+                    {
+                        ["Element"] = name,
+                        ["Status"] = "failed",
+                        ["Reason"] =
+                            $"No module exposes a public element named {name}"
+                            + (wantedProducer != null ? $" in {wantedProducer}" : string.Empty)
+                            + ". searchPublicElements finds names that are close."
+                    });
                 continue;
             }
 
             if (matches.Count > 1)
             {
-                rows.Add(new Dictionary<string, object?> { ["Element"] = name, ["Status"] = "ambiguous", ["Reason"] = $"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. Pass producer (and kind) to pick one." });
+                rows.Add(
+                    new Dictionary<string, object?>
+                    {
+                        ["Element"] = name,
+                        ["Status"] = "ambiguous",
+                        ["Reason"] =
+                            $"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. Pass producer (and kind) to pick one."
+                    });
                 continue;
             }
 
             var match = matches[0];
             if (Reflect.TryGet(match, "IsExtension") is true)
             {
-                rows.Add(new Dictionary<string, object?> { ["Element"] = name, ["Status"] = "failed", ["Reason"] = $"{DescribeElement(match)} comes from an extension, which has no OML to read the element from." });
+                rows.Add(
+                    new Dictionary<string, object?>
+                    {
+                        ["Element"] = name,
+                        ["Status"] = "failed",
+                        ["Reason"] =
+                            $"{DescribeElement(match)} comes from an extension, which has no OML to read the element from."
+                    });
                 continue;
             }
 
@@ -203,21 +262,35 @@ internal static partial class Studio
             var producerId = KeyId(producerKey);
             if (elementId == null || producerKey == null || producerId == null)
             {
-                rows.Add(new Dictionary<string, object?> { ["Element"] = name, ["Status"] = "failed", ["Reason"] = "The element or its producer has no key." });
+                rows.Add(
+                    new Dictionary<string, object?>
+                    {
+                        ["Element"] = name,
+                        ["Status"] = "failed",
+                        ["Reason"] = "The element or its producer has no key."
+                    });
                 continue;
             }
 
             // Already kept from an earlier call: answered without loading the producer again.
             if (!refresh && TryKeptElementConsumers(connection, producerId, elementId) is { } kept)
             {
-                rows.Add(ElementRow(match, kept.Consumers, kept.ReadFrom, list, limit, Oldest(listAge, CacheAge(connection, ElementConsumersKind(producerId, elementId)))));
+                rows.Add(
+                    ElementRow(
+                        match,
+                        kept.Consumers,
+                        kept.ReadFrom,
+                        list,
+                        limit,
+                        Oldest(listAge, CacheAge(connection, ElementConsumersKind(producerId, elementId)))));
                 continue;
             }
 
             if (!byProducer.TryGetValue(producerId, out var group))
             {
                 byProducer[producerId] = group = [];
-                producerKeys[producerId] = (producerKey, producerId, Reflect.TryGet(match, "ApplicationName") as string ?? string.Empty);
+                producerKeys[producerId] =
+                    (producerKey, producerId, Reflect.TryGet(match, "ApplicationName") as string ?? string.Empty);
             }
 
             group.Add((elementId, match));
@@ -248,54 +321,18 @@ internal static partial class Studio
                 try
                 {
                     // Two producers loaded at a time, as Service Studio loads modules for Find Usages.
-                    Parallel.ForEach(byProducer, new ParallelOptions { MaxDegreeOfParallelism = ProducerLoads, CancellationToken = cancel.Token }, group =>
-                    {
-                        var (key, id, module) = producerKeys[group.Key];
-                        Dictionary<string, List<object>> found;
-                        string readFrom;
-                        try
+                    Parallel.ForEach(
+                        byProducer,
+                        new ParallelOptions
                         {
-                            (found, readFrom) = ProducerConsumers(connection, api, module, id, key, group.Value.Select(e => e.ElementId).ToList());
-                        }
-                        catch (Exception ex)
-                        {
-                            var error = Reflect.Unwrap(ex);
-                            Log.Info($"getElementConsumers: reading {module} failed ({error.GetType().Name}: {error.Message})");
-                            foreach (var (_, match) in group.Value)
-                            {
-                                work.Rows.Enqueue(new Dictionary<string, object?> { ["Element"] = DescribeElement(match), ["Status"] = "failed", ["Reason"] = error.Message });
-                                Interlocked.Increment(ref work.Done);
-                            }
-
-                            return;
-                        }
-
-                        foreach (var (elementId, match) in group.Value)
-                        {
-                            if (found.TryGetValue(elementId, out var consumers))
-                            {
-                                KeepElementConsumers(connection, id, elementId, consumers, readFrom);
-                                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit, listAge));
-                            }
-                            else
-                            {
-                                work.Rows.Enqueue(new Dictionary<string, object?>
-                                {
-                                    ["Element"] = DescribeElement(match),
-                                    ["Status"] = "failed",
-                                    ["Reason"] = $"{module}'s published version has no {DescribeElement(match)}: it may be in a version not published yet. "
-                                        + "Open the module in Service Studio, or publish it, then ask again.",
-                                });
-                            }
-
-                            Interlocked.Increment(ref work.Done);
-                        }
-                    });
+                            MaxDegreeOfParallelism = ProducerLoads,
+                            CancellationToken = cancel.Token
+                        },
+                        group =>
+                        SearchProducerGroup(
+                            connection, api, list, listAge, limit, producerKeys[group.Key], group.Value, work));
                 }
-                catch (OperationCanceledException)
-                {
-                    // Reported in the result: the elements without a row weren't reached in time.
-                }
+                catch (OperationCanceledException) { } // Reported in the result: the elements without a row weren't reached in time.
 
                 return ConsumersOutcome(work, "Elements", ElementBulkNote);
             }
@@ -309,22 +346,86 @@ internal static partial class Studio
         return CollectConsumers(work, CallBudgetSeconds, limit);
     }
 
-    /// <summary>One element's row; cacheAge: the oldest of its kept consumer list and the module list that names the consumers, null when both were fetched now.</summary>
-    private static Dictionary<string, object?> ElementRow(object match, List<object> consumers, string readFrom, List<object> list, int? limit, int? cacheAge) => new()
+    private static void SearchProducerGroup(
+        Connection connection,
+        ElementConsumersApi api,
+        List<object> list,
+        int? listAge,
+        int? limit,
+        (object Key, string? Id, string Module) producer,
+        List<(string ElementId, object Match)> elements,
+        ConsumersJob work)
     {
-        ["Element"] = DescribeElement(match),
-        ["Producer"] = ProducerName(match),
-        ["Kind"] = ElementKind(Reflect.TryGet(match, "Type")?.ToString()),
-        ["ReadFrom"] = readFrom,
-        ["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: cacheAge),
-    };
+        var (key, id, module) = producer;
+        Dictionary<string, List<object>> found;
+        string readFrom;
+        try
+        {
+            (found, readFrom) =
+                ProducerConsumers(connection, api, module, id, key, elements.Select(e => e.ElementId).ToList());
+        }
+        catch (Exception ex)
+        {
+            var error = Reflect.Unwrap(ex);
+            Log.Info($"getElementConsumers: reading {module} failed ({error.GetType().Name}: {error.Message})");
+            foreach (var (_, match) in elements)
+            {
+                work.Rows.Enqueue(
+                    new Dictionary<string, object?>
+                    {
+                        ["Element"] = DescribeElement(match),
+                        ["Status"] = "failed",
+                        ["Reason"] = error.Message
+                    });
+                Interlocked.Increment(ref work.Done);
+            }
+
+            return;
+        }
+
+        foreach (var (elementId, match) in elements)
+        {
+            if (found.TryGetValue(elementId, out var consumers))
+            {
+                KeepElementConsumers(connection, id, elementId, consumers, readFrom);
+                work.Rows.Enqueue(ElementRow(match, consumers, readFrom, list, limit, listAge));
+            }
+            else
+            {
+                work.Rows.Enqueue(new Dictionary<string, object?>
+                {
+                    ["Element"] = DescribeElement(match),
+                    ["Status"] = "failed",
+                    ["Reason"] =
+                        $"{module}'s published version has no {DescribeElement(match)}: it may be in a version not published yet. "
+                        + "Open the module in Service Studio, or publish it, then ask again.",
+                });
+            }
+
+            Interlocked.Increment(ref work.Done);
+        }
+    }
+
+    /// <summary>One element's row; cacheAge: the oldest of its kept consumer list and the module list that names the
+    /// consumers, null when both were fetched now.</summary>
+    private static Dictionary<string, object?> ElementRow(
+        object match, List<object> consumers, string readFrom, List<object> list, int? limit, int? cacheAge) => new()
+        {
+            ["Element"] = DescribeElement(match),
+            ["Producer"] = ProducerName(match),
+            ["Kind"] = ElementKind(Reflect.TryGet(match, "Type")?.ToString()),
+            ["ReadFrom"] = readFrom,
+            ["Consumers"] = Page(ConsumerRows(consumers, list), limit, null, cacheAge: cacheAge),
+        };
 
     /// <summary>
     /// Several elements' consumer lists from one producer, read once: as open in Service Studio when
     /// it is, else its published version downloaded and loaded in memory. An element the open module
     /// doesn't have (not published yet) is looked for in the published version too.
     /// </summary>
-    private static (Dictionary<string, List<object>> Found, string ReadFrom) ProducerConsumers(Connection connection, ElementConsumersApi api,
+    private static (Dictionary<string, List<object>> Found, string ReadFrom) ProducerConsumers(
+        Connection connection,
+        ElementConsumersApi api,
         string producerModule, string? producerId, object producerKey, List<string> elementIds)
     {
         var found = new Dictionary<string, List<object>>(StringComparer.OrdinalIgnoreCase);
@@ -347,7 +448,8 @@ internal static partial class Studio
                     }
                     catch (Exception ex)
                     {
-                        Log.Info($"getElementConsumers: reading {producerModule} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
+                        Log.Info(
+                            $"getElementConsumers: reading {producerModule} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
                     }
                 }
 
@@ -376,7 +478,10 @@ internal static partial class Studio
                 {
                     if (FindReferenceable(api, eSpace, id) is { } element)
                     {
-                        found[id] = Timing.Measure("GetConsumers(element)", () => Reflect.Enumerate(api.GetConsumers.Invoke(service, [element])));
+                        found[id] =
+                            Timing.Measure(
+                                "GetConsumers(element)",
+                                () => Reflect.Enumerate(api.GetConsumers.Invoke(service, [element])));
                     }
                 }
             }
@@ -419,7 +524,8 @@ internal static partial class Studio
             Of = job.Total,
             Seconds = elapsed,
             Job = job.Id,
-            Note = (job.Waiting ? "Waiting for another consumers run to finish first. " : $"Read {job.Done} of {job.Total} in {elapsed} s. ")
+            Note = (job.Waiting ? "Waiting for another consumers run to finish first. "
+                : $"Read {job.Done} of {job.Total} in {elapsed} s. ")
                 + $"It goes on in the background: call with job \"{job.Id}\" (nothing else) for the result; each call waits up to {CallBudgetSeconds} s for it. "
                 + "Other oml studio calls can run meanwhile.",
         });
@@ -432,12 +538,15 @@ internal static partial class Studio
         return limit => ConsumersResult(job.Total, rows, seconds, itemsName, note, limit);
     }
 
-    private const string ModuleBulkNote = "Each module's consumers are the server's list, as getConsumers gives them for one module.";
+    private const string ModuleBulkNote =
+        "Each module's consumers are the server's list, as getConsumers gives them for one module.";
 
-    private const string ElementBulkNote = "Each element's consumers are the server's list, as getElementConsumers gives them for one element "
+    private const string ElementBulkNote =
+        "Each element's consumers are the server's list, as getElementConsumers gives them for one element "
         + "(no usage counts: countUsages and part take one element).";
 
-    private static Dictionary<string, object?> ConsumersResult(int total, List<Dictionary<string, object?>> rows, int seconds, string itemsName, string note, int? limit)
+    private static Dictionary<string, object?> ConsumersResult(
+        int total, List<Dictionary<string, object?>> rows, int seconds, string itemsName, string note, int? limit)
     {
         var failed = rows.Count(r => r.ContainsKey("Status"));
         return new Dictionary<string, object?>
@@ -446,7 +555,10 @@ internal static partial class Studio
             ["Reached"] = rows.Count,
             ["Failed"] = failed,
             ["Seconds"] = seconds,
-            ["Note"] = note + (failed > 0 ? " A row with a Status says why it has no consumers: failed, or ambiguous (several producers expose that name)." : string.Empty),
+            ["Note"] =
+                note
+                + (failed > 0
+                ? " A row with a Status says why it has no consumers: failed, or ambiguous (several producers expose that name)." : string.Empty),
             ["Unreached"] = rows.Count < total ? total - rows.Count : null,
             [itemsName] = Page(rows, limit, null),
         };

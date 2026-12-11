@@ -11,19 +11,36 @@ internal static class Tools
     /// it changes the environment, so what oml studio keeps of it is stale afterwards.
     /// Guard: refuses the call first when it would change an OutSystems application (Studio.RefuseOutSystems).
     /// </summary>
-    private sealed record Tool(string Name, string Description, Parameter[] Parameters, Func<JsonObject, object?> Run, bool ReadOnly = true, bool ChangesServer = false,
+    private sealed record Tool(
+        string Name,
+        string Description,
+        Parameter[] Parameters,
+        Func<JsonObject, object?> Run,
+        bool ReadOnly = true,
+        bool ChangesServer = false,
         Action<JsonObject>? Guard = null);
 
-    private static readonly Parameter Host = new("host", "string", "Environment host name. Only needed when Service Studio is signed in to several environments; by default oml studio uses the one it's signed in to.");
+    private static readonly Parameter Host =
+        new(
+            "host",
+            "string",
+            "Environment host name. Only needed when Service Studio is signed in to several environments; by default oml studio uses the one it's signed in to.");
 
     private static readonly Parameter Module = new("module", "string", "The module's name.", Required: true);
 
-    /// <summary>What a tool acting on an open module says of the module, as Service Studio's own server says of eSpaceName.</summary>
-    private const string OpenModuleForms = "its tabId, key or name, as Service Studio's listOpenModules gives them; when several open tabs match a name or key, pass the tabId. A name or key the environment has no module by is refused as \"No module named\", not as not open.";
+    /// <summary>What a tool acting on an open module says of the module, as Service Studio's own server says of
+    /// eSpaceName.</summary>
+    private const string OpenModuleForms =
+        "its tabId, key or name, as Service Studio's listOpenModules gives them; when several open tabs match a name or key, pass the tabId. A name or key the environment has no module by is refused as \"No module named\", not as not open.";
 
-    private static readonly Parameter Limit = new("limit", "integer", "How many items to return at most (1 to 2000). Without it a list returns every item; with it, the result says the total and how many were left out.");
+    private static readonly Parameter Limit =
+        new(
+            "limit",
+            "integer",
+            "How many items to return at most (1 to 2000). Without it a list returns every item; with it, the result says the total and how many were left out.");
 
-    private static readonly Parameter Details = new("details", "boolean", "Also return descriptions and keys (longer results).");
+    private static readonly Parameter Details =
+        new("details", "boolean", "Also return descriptions and keys (longer results).");
 
     private static readonly Parameter Refresh = new("refresh", "boolean",
         "Fetch the environment's lists again now, instead of using what oml studio keeps from an earlier call (up to 5 minutes old; a result says its age in CacheAgeSeconds, and status lists what is kept).");
@@ -57,28 +74,55 @@ internal static class Tools
             "An empty array is a module of the user's own; null means Studio's predicates couldn't be read (status, Capabilities.Ownership). " +
             "Service Studio's own list (GetModules, passed on unfiltered) comes from the server without Service Center's ServiceCenter module (the platform's (System) producer), " +
             "so it isn't listed here: getApplicationApi of Service Center shows it.",
-            [Host, new("filter", "string", "Case-insensitive part of the module name."), new("application", "string", "Only this application's modules (exact name)."), Details, Limit, Refresh],
-            a => Studio.ListModules(Text(a, "host"), Text(a, "filter"), Text(a, "application"), Flag(a, "details"), Number(a, "limit"), Flag(a, "refresh"))),
+            [
+                Host,
+                new("filter", "string", "Case-insensitive part of the module name."),
+                new("application", "string", "Only this application's modules (exact name)."),
+                Details,
+                Limit,
+                Refresh],
+            a =>
+                Studio.ListModules(
+                    Text(a, "host"),
+                    Text(a, "filter"),
+                    Text(a, "application"),
+                    Flag(a, "details"),
+                    Number(a, "limit"),
+                    Flag(a, "refresh"))),
         new("getModuleVersions",
             "A module's full version history, newest first: version number, uploader (user name and display name), upload time, " +
             "comment, and which version is published (none if the module was never published). Use it to pick a version for downloadModule, " +
             "such as someone's last upload after the published one.",
             [Host, Module, Limit, Refresh],
-            a => Studio.GetModuleVersions(Text(a, "host"), Required(a, "module"), Number(a, "limit"), Flag(a, "refresh"))),
+            a =>
+                Studio.GetModuleVersions(
+                    Text(a, "host"), Required(a, "module"), Number(a, "limit"), Flag(a, "refresh"))),
         new("getConsumers",
             "The modules that reference (consume) a module, sorted by name, each with its application. modules (comma-separated names or keys) answers for several " +
             "in one call, each module with its own consumer list; a run still going after about 45 s returns Status Searching with a job id to collect with job.",
             [Host,
                 new("module", "string", "The module's name."),
-                new("modules", "string", "Several modules, comma-separated, each by name or key: one call answers for all of them."),
-                new("job", "string", "The job id a run of several modules still going returned: collects its result, or its progress. Pass nothing else."),
+                new(
+                    "modules",
+                    "string",
+                    "Several modules, comma-separated, each by name or key: one call answers for all of them."),
+                new(
+                    "job",
+                    "string",
+                    "The job id a run of several modules still going returned: collects its result, or its progress. Pass nothing else."),
                 Limit, Refresh],
             a =>
             {
                 Exclusive(a, "module", "modules");
                 return Text(a, "modules") != null || Text(a, "job") != null
-                    ? Studio.GetConsumersBulk(Text(a, "host"), Text(a, "modules") ?? string.Empty, Flag(a, "refresh"), Text(a, "job"), Number(a, "limit"))
-                    : Studio.GetConsumers(Text(a, "host"), Required(a, "module"), Number(a, "limit"), Flag(a, "refresh"));
+                    ? Studio.GetConsumersBulk(
+                        Text(a, "host"),
+                        Text(a, "modules") ?? string.Empty,
+                        Flag(a, "refresh"),
+                        Text(a, "job"),
+                        Number(a, "limit"))
+                    : Studio.GetConsumers(
+                        Text(a, "host"), Required(a, "module"), Number(a, "limit"), Flag(a, "refresh"));
             }),
         new("getElementConsumers",
             "The modules that reference one public element (an action, entity, structure, block…), sorted by name, each with its application: the list " +
@@ -92,24 +136,56 @@ internal static class Tools
             "that name, it lists them instead: pass the producer (and kind). elements (comma-separated exact names) lists several elements' consumers in one call, " +
             "loading each producer once for all of them; it lists only, without counts. An extension's elements aren't covered.",
             [Host,
-                new("element", "string", "The public element's exact name: for a static record, an attribute or an entity action, its entity. Required unless elements or job is given."),
-                new("elements", "string", "Several public elements, comma-separated (exact names): one call lists each one's consumers, loading a producer once for all the elements asked of it. " +
+                new(
+                    "element",
+                    "string",
+                    "The public element's exact name: for a static record, an attribute or an entity action, its entity. Required unless elements or job is given."),
+                new(
+                    "elements",
+                    "string",
+                    "Several public elements, comma-separated (exact names): one call lists each one's consumers, loading a producer once for all the elements asked of it. " +
                     "An entry may name its own producer, \"Producer:Element\", for elements of several producers in one call; producer applies to the entries without one. Lists only: no countUsages or part."),
                 new("producer", "string", "The module that exposes it (exact name), when several do."),
-                new("kind", "string", "The element's kind, as searchPublicElements reports it (Action, Entity, Structure, WebBlock…), when one name has several kinds."),
-                new("part", "string", "A part of the element to find usages of instead: a static record's identifier, an attribute's name, or an entity or role action " +
+                new(
+                    "kind",
+                    "string",
+                    "The element's kind, as searchPublicElements reports it (Action, Entity, Structure, WebBlock…), when one name has several kinds."),
+                new(
+                    "part",
+                    "string",
+                    "A part of the element to find usages of instead: a static record's identifier, an attribute's name, or an entity or role action " +
                     "(CreateOrUpdate or CreateOrUpdateCustomer, CheckManagerRole). Counts usages in each of the element's consumers."),
-                new("partKind", "string", "Record, Attribute or Action, when the part's name is ambiguous (a record and an attribute with one name)."),
-                new("countUsages", "boolean", "Search each consumer and count its usages of the element (slower: it loads every consumer). Implied by part."),
-                new("job", "string", "The job id a search still running returned (Status Searching): collects its result, or its progress. Pass nothing else."),
+                new(
+                    "partKind",
+                    "string",
+                    "Record, Attribute or Action, when the part's name is ambiguous (a record and an attribute with one name)."),
+                new(
+                    "countUsages",
+                    "boolean",
+                    "Search each consumer and count its usages of the element (slower: it loads every consumer). Implied by part."),
+                new(
+                    "job",
+                    "string",
+                    "The job id a search still running returned (Status Searching): collects its result, or its progress. Pass nothing else."),
                 Limit, Refresh],
             a =>
             {
                 Exclusive(a, "element", "elements");
                 return Text(a, "elements") != null
-                    ? Studio.GetElementConsumersBulk(Text(a, "host"), Required(a, "elements"), Text(a, "producer"), Text(a, "kind"), Text(a, "part"),
+                    ? Studio.GetElementConsumersBulk(
+                        Text(a, "host"),
+                        Required(a, "elements"),
+                        Text(a, "producer"),
+                        Text(a, "kind"),
+                        Text(a, "part"),
                         OptionalFlag(a, "countUsages"), Flag(a, "refresh"), Text(a, "job"), Number(a, "limit"))
-                    : Studio.GetElementConsumers(Text(a, "host"), Text(a, "element"), Text(a, "producer"), Text(a, "kind"), Text(a, "part"), Text(a, "partKind"),
+                    : Studio.GetElementConsumers(
+                        Text(a, "host"),
+                        Text(a, "element"),
+                        Text(a, "producer"),
+                        Text(a, "kind"),
+                        Text(a, "part"),
+                        Text(a, "partKind"),
                         OptionalFlag(a, "countUsages"), Text(a, "job"), Number(a, "limit"), Flag(a, "refresh"));
             }),
         new("searchPublicElements",
@@ -117,10 +193,23 @@ internal static class Tools
             "The platform's own elements (ListAppend, Site_Property, User…) come under (System), as in Manage Dependencies.",
             [Host,
                 new("text", "string", "Case-insensitive part of the element name."),
-                new("kind", "string", "Only this kind, such as Action, ServiceAPIMethod, Entity, StaticEntity, Structure, WebBlock or Theme (a \"Reference\" prefix is optional)."),
-                new("producer", "string", "Only elements of this producer module (exact name; (System) for the platform's own elements)."),
+                new(
+                    "kind",
+                    "string",
+                    "Only this kind, such as Action, ServiceAPIMethod, Entity, StaticEntity, Structure, WebBlock or Theme (a \"Reference\" prefix is optional)."),
+                new(
+                    "producer",
+                    "string",
+                    "Only elements of this producer module (exact name; (System) for the platform's own elements)."),
                 Limit, Refresh],
-            a => Studio.SearchPublicElements(Text(a, "host"), Text(a, "text"), Text(a, "kind"), Text(a, "producer"), Number(a, "limit"), Flag(a, "refresh"))),
+            a =>
+                Studio.SearchPublicElements(
+                    Text(a, "host"),
+                    Text(a, "text"),
+                    Text(a, "kind"),
+                    Text(a, "producer"),
+                    Number(a, "limit"),
+                    Flag(a, "refresh"))),
         new("getApplicationDependencies",
             "An application's dependencies on other applications.",
             [Host, new("application", "string", "The application's name.", Required: true), Refresh],
@@ -149,26 +238,64 @@ internal static class Tools
             "answer that, each module's latest upload from the module list stands in, and Source says so. UnknownApplication names the modules whose application " +
             "the module list doesn't know; ApplicationsNote says why rows have none when the module list could not be read (the changes are still whole). DeveloperOperations lists the developer, module and application of the operations Service Studio reports since that date. " +
             "Team data: it stays on this machine. Read only.",
-            [Host, new("since", "string", "Only changes from this date on, such as 2026-12-01 or 2026-12-01T08:00 (the environment's time).", Required: true), Limit, Refresh],
+            [
+                Host,
+                new(
+                    "since",
+                    "string",
+                    "Only changes from this date on, such as 2026-12-01 or 2026-12-01T08:00 (the environment's time).",
+                    Required: true),
+                Limit,
+                Refresh],
             a => Studio.ListChanges(Text(a, "host"), Required(a, "since"), Number(a, "limit"), Flag(a, "refresh"))),
         new("forgetKept",
             "Drops what oml studio keeps of the environments (the lists the read tools answer from, see refresh) that was fetched before a time, " +
             "as after a publish or deploy made outside oml studio (Service Studio's own server), which it cannot see: the next read " +
             "fetches those lists again, and what was fetched after that time stays kept. Changes nothing on the server or in Service Studio.",
-            [new("before", "string", "A time, ISO 8601 (UTC unless it says otherwise), such as 2026-12-04T10:00:00Z: what was fetched before it is dropped.", Required: true)],
+            [
+                new(
+                    "before",
+                    "string",
+                    "A time, ISO 8601 (UTC unless it says otherwise), such as 2026-12-04T10:00:00Z: what was fetched before it is dropped.",
+                    Required: true)],
             a => Studio.ForgetKept(Required(a, "before"))),
         new("listReferenceable",
             "The producers a module can reference (Manage Dependencies' list): name, kind, runtime kind and signature hash.",
-            [Host, Module, new("filter", "string", "Case-insensitive part of the producer name."), Details, Limit, Refresh],
-            a => Studio.ListReferenceable(Text(a, "host"), Required(a, "module"), Text(a, "filter"), Flag(a, "details"), Number(a, "limit"), Flag(a, "refresh"))),
+            [
+                Host,
+                Module,
+                new("filter", "string", "Case-insensitive part of the producer name."),
+                Details,
+                Limit,
+                Refresh],
+            a =>
+                Studio.ListReferenceable(
+                    Text(a, "host"),
+                    Required(a, "module"),
+                    Text(a, "filter"),
+                    Flag(a, "details"),
+                    Number(a, "limit"),
+                    Flag(a, "refresh"))),
         new("downloadModule",
             "Downloads a module's OML file and returns its path: the published version, the latest upload, or any version number from getModuleVersions. " +
             "For several modules or whole applications at once, keeping what hasn't changed, use downloadModules.",
             [Host, Module,
-                new("version", "string", "\"published\" (default), \"latest\", or a version number from getModuleVersions."),
-                new("outputDir", "string", "Absolute folder to save the file in. Defaults to oml studio's downloads folder."),
+                new(
+                    "version",
+                    "string",
+                    "\"published\" (default), \"latest\", or a version number from getModuleVersions."),
+                new(
+                    "outputDir",
+                    "string",
+                    "Absolute folder to save the file in. Defaults to oml studio's downloads folder."),
                 Refresh],
-            a => Studio.DownloadModule(Text(a, "host"), Required(a, "module"), Text(a, "version"), Text(a, "outputDir"), Flag(a, "refresh")),
+            a =>
+                Studio.DownloadModule(
+                    Text(a, "host"),
+                    Required(a, "module"),
+                    Text(a, "version"),
+                    Text(a, "outputDir"),
+                    Flag(a, "refresh")),
             ReadOnly: false),
         new("downloadModules",
             "Downloads many modules' OML files in one call: one application's, several applications', or the whole environment's, into a folder with a subfolder " +
@@ -179,17 +306,43 @@ internal static class Tools
             "run is never missed. A run still going after about 45 s returns Status Downloading with a job id: call again with just job to collect it. " +
             "Each module's row says downloaded, unchanged, moved (its application changed since the last run, so its file moved), skipped or failed, with the reason.",
             [Host,
-                new("applications", "string", "Applications to download, comma-separated (exact names, as listApplications gives them)."),
-                new("modules", "string", "Modules to download, comma-separated, each by name or key. Added to the applications' modules."),
+                new(
+                    "applications",
+                    "string",
+                    "Applications to download, comma-separated (exact names, as listApplications gives them)."),
+                new(
+                    "modules",
+                    "string",
+                    "Modules to download, comma-separated, each by name or key. Added to the applications' modules."),
                 new("all", "boolean", "Download every module in the environment."),
-                new("version", "string", "\"published\" (default) or \"latest\": the newest upload, published or not. downloadModule takes a version number for one module."),
-                new("outputDir", "string", "Absolute folder to save in, with a subfolder per application. Defaults to oml studio's downloads folder."),
-                new("changedOnly", "boolean", "Skip a module the manifest already has at the version asked for, with its file there (true by default). false downloads every module again."),
+                new(
+                    "version",
+                    "string",
+                    "\"published\" (default) or \"latest\": the newest upload, published or not. downloadModule takes a version number for one module."),
+                new(
+                    "outputDir",
+                    "string",
+                    "Absolute folder to save in, with a subfolder per application. Defaults to oml studio's downloads folder."),
+                new(
+                    "changedOnly",
+                    "boolean",
+                    "Skip a module the manifest already has at the version asked for, with its file there (true by default). false downloads every module again."),
                 new("workers", "integer", "How many modules to download at once (default 4, up to 8)."),
-                new("job", "string", "The job id a run still going returned (Status Downloading): collects its result, or its progress. Pass nothing else."),
+                new(
+                    "job",
+                    "string",
+                    "The job id a run still going returned (Status Downloading): collects its result, or its progress. Pass nothing else."),
                 Refresh, Limit],
-            a => Studio.DownloadModules(Text(a, "host"), Text(a, "applications"), Text(a, "modules"), Flag(a, "all"), Text(a, "version"), Text(a, "outputDir"),
-                OptionalFlag(a, "changedOnly") ?? true, Flag(a, "refresh"), Number(a, "workers"), Text(a, "job"), Number(a, "limit")),
+            a =>
+                Studio.DownloadModules(
+                    Text(a, "host"),
+                    Text(a, "applications"),
+                    Text(a, "modules"),
+                    Flag(a, "all"),
+                    Text(a, "version"),
+                    Text(a, "outputDir"),
+                OptionalFlag(a, "changedOnly")
+                    ?? true, Flag(a, "refresh"), Number(a, "workers"), Text(a, "job"), Number(a, "limit")),
             ReadOnly: false),
         new("openModule",
             "Opens a module in Service Studio as Open from environment does: Service Studio downloads it into a new tab itself, so no file is written. " +
@@ -202,7 +355,10 @@ internal static class Tools
             "cancelled check can leave; \"not logged in\") as its close button does; status lists each under AnsweredPrompts, and the references stay unchecked. " +
             "It returns once Service Studio starts opening the module: wait until Service Studio's own server lists it before working on it.",
             [Host, Module,
-                new("version", "string", "\"published\" (the default), \"latest\" for the newest upload even if unpublished, or a version number from getModuleVersions.")],
+                new(
+                    "version",
+                    "string",
+                    "\"published\" (the default), \"latest\" for the newest upload even if unpublished, or a version number from getModuleVersions.")],
             a => Studio.OpenModule(Text(a, "host"), Required(a, "module"), Text(a, "version")),
             ReadOnly: false),
         new("closeModule",
@@ -216,7 +372,10 @@ internal static class Tools
             "Returns the tab closed and whether changes were discarded.",
             [Host,
                 new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
-                new("discardChanges", "boolean", "Close even with unsaved changes, which are lost (a module never published is lost whole). Only when the user says to drop them.")],
+                new(
+                    "discardChanges",
+                    "boolean",
+                    "Close even with unsaved changes, which are lost (a module never published is lost whole). Only when the user says to drop them.")],
             a => Studio.CloseModule(Text(a, "host"), Required(a, "module"), Flag(a, "discardChanges")),
             ReadOnly: false),
         new("closeDialog",
@@ -228,8 +387,14 @@ internal static class Tools
             "stops your own work, such as an error your call raised; one the user is answering is theirs. Each one closed goes under status's AnsweredPrompts; " +
             "another message can follow it.",
             [Host,
-                new("module", "string", "The module whose tab has the dialog: " + OpenModuleForms + " Name it, the title, or both."),
-                new("title", "string", "The dialog's title, as status lists it under Tabs or Windows: only dialogs with this title close.")],
+                new(
+                    "module",
+                    "string",
+                    "The module whose tab has the dialog: " + OpenModuleForms + " Name it, the title, or both."),
+                new(
+                    "title",
+                    "string",
+                    "The dialog's title, as status lists it under Tabs or Windows: only dialogs with this title close.")],
             a => Studio.CloseDialog(Text(a, "host"), Text(a, "module"), Text(a, "title")),
             ReadOnly: false),
         new("addDependency",
@@ -242,11 +407,27 @@ internal static class Tools
             "came in only as a parameter's or attribute's type, isn't a reference: it gets ticked), and one the module can't use " +
             "(a client action in a Service module, for one) fails instead of reporting success.",
             [Host,
-                new("module", "string", "The module open in Service Studio that gets the dependency: " + OpenModuleForms, Required: true),
+                new(
+                    "module",
+                    "string",
+                    "The module open in Service Studio that gets the dependency: " + OpenModuleForms,
+                    Required: true),
                 new("element", "string", "The public element's exact name.", Required: true),
-                new("producer", "string", "The producer module that exposes it (exact name; (System) for the platform's own elements), when several do."),
-                new("kind", "string", "The element's kind, as searchPublicElements reports it (Action, Entity, Structure, WebBlock…), when one name has several kinds.")],
-            a => Studio.AddDependency(Text(a, "host"), Required(a, "module"), Required(a, "element"), Text(a, "producer"), Text(a, "kind")),
+                new(
+                    "producer",
+                    "string",
+                    "The producer module that exposes it (exact name; (System) for the platform's own elements), when several do."),
+                new(
+                    "kind",
+                    "string",
+                    "The element's kind, as searchPublicElements reports it (Action, Entity, Structure, WebBlock…), when one name has several kinds.")],
+            a =>
+                Studio.AddDependency(
+                    Text(a, "host"),
+                    Required(a, "module"),
+                    Required(a, "element"),
+                    Text(a, "producer"),
+                    Text(a, "kind")),
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), [Text(a, "module")], [])),
         new("uploadModules",
             "Uploads open modules to the environment without publishing them, as Service Studio's Upload command does: each gets a new version on the server " +
@@ -255,21 +436,42 @@ internal static class Tools
             "It uploads the module as open in Service Studio: changes an edit session of Service Studio's own server hasn't merged aren't in it (the result warns). " +
             "When the server already has a module's version, Service Studio says Upload Skipped: oml studio closes that message and reports the module unchanged. " +
             "Service Studio may ask something else while uploading (a newer version on the server to merge, say): the result names that dialog for the user to answer.",
-            [Host, new("modules", "string", "Modules to upload, comma-separated, each by " + OpenModuleForms + " Empty: every module open in Service Studio on the environment.")],
+            [
+                Host,
+                new(
+                    "modules",
+                    "string",
+                    "Modules to upload, comma-separated, each by " + OpenModuleForms
+                        + " Empty: every module open in Service Studio on the environment.")],
             a => Studio.UploadModules(Text(a, "host"), Text(a, "modules")),
             ReadOnly: false, ChangesServer: true,
-            Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Text(a, "modules") is { } m ? m.Split(',') : Studio.OpenModuleNames(Text(a, "host")), [])),
+            Guard: a =>
+                Studio.RefuseOutSystems(
+                    Text(a, "host"),
+                    Text(a, "modules") is { } m ? m.Split(',') : Studio.OpenModuleNames(Text(a, "host")),
+                    [])),
         new("createApplication",
             "Creates an empty application on the server, as Service Studio's application page does: name, kind, and optionally description, primary colour " +
             "and icon. It has no modules: createModule adds them. A server change: call it only when the user asks for the application. A Service application " +
             "gets Service Studio's default Service template; the others none, so modules created in them are built plain.",
             [Host,
                 new("name", "string", "The application's name; no other application may have it.", Required: true),
-                new("kind", "string", "Reactive, Mobile (Phone), Traditional, Service or ReactiveLibrary. A module's kind has to fit its application's (createModule).", Required: true),
+                new(
+                    "kind",
+                    "string",
+                    "Reactive, Mobile (Phone), Traditional, Service or ReactiveLibrary. A module's kind has to fit its application's (createModule).",
+                    Required: true),
                 new("description", "string", "The application's description."),
                 new("primaryColor", "string", "The primary colour, #RRGGBB."),
                 new("icon", "string", "Absolute path to a PNG or JPEG file, up to 1 MB.")],
-            a => Studio.CreateApplication(Text(a, "host"), Required(a, "name"), Required(a, "kind"), Text(a, "description"), Text(a, "primaryColor"), Text(a, "icon")),
+            a =>
+                Studio.CreateApplication(
+                    Text(a, "host"),
+                    Required(a, "name"),
+                    Required(a, "kind"),
+                    Text(a, "description"),
+                    Text(a, "primaryColor"),
+                    Text(a, "icon")),
             ReadOnly: false, ChangesServer: true),
         new("updateApplication",
             "Changes an application on the server, as Service Studio's Edit Application does: its name, description, primary colour or icon, and its kind. " +
@@ -281,9 +483,21 @@ internal static class Tools
                 new("description", "string", "A new description."),
                 new("primaryColor", "string", "A new primary colour, #RRGGBB."),
                 new("icon", "string", "Absolute path to a PNG or JPEG file, up to 1 MB."),
-                new("kind", "string", "Service: converts the application to a Service application. No other kind is supported.")],
-            a => Studio.UpdateApplication(Text(a, "host"), Required(a, "application"), Text(a, "name"), Text(a, "description"), Text(a, "primaryColor"), Text(a, "icon"), Text(a, "kind")),
-            ReadOnly: false, ChangesServer: true, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), [], [Text(a, "application")])),
+                new(
+                    "kind",
+                    "string",
+                    "Service: converts the application to a Service application. No other kind is supported.")],
+            a =>
+                Studio.UpdateApplication(
+                    Text(a, "host"),
+                    Required(a, "application"),
+                    Text(a, "name"),
+                    Text(a, "description"),
+                    Text(a, "primaryColor"),
+                    Text(a, "icon"),
+                    Text(a, "kind")),
+            ReadOnly: false, ChangesServer: true, Guard: a =>
+                Studio.RefuseOutSystems(Text(a, "host"), [], [Text(a, "application")])),
         new("createModule",
             "Creates a module in an application, as Service Studio's Create Module dialog does, and opens it in a new Service Studio tab, unsaved: it reaches the " +
             "server once published (omlPublish, when the user asks). The application's page comes to the front while it does. A module's kind has to fit its " +
@@ -292,9 +506,21 @@ internal static class Tools
             [Host,
                 new("application", "string", "The application to create it in (exact name).", Required: true),
                 new("name", "string", "The module's name.", Required: true),
-                new("kind", "string", "Reactive, Mobile (Phone), Traditional, Service or ReactiveLibrary. Default: the application's kind."),
-                new("template", "boolean", "Build it from the application's template (screens, theme) instead of blank; only for the application's own kind.")],
-            a => Studio.CreateModule(Text(a, "host"), Required(a, "application"), Required(a, "name"), Text(a, "kind"), Flag(a, "template")),
+                new(
+                    "kind",
+                    "string",
+                    "Reactive, Mobile (Phone), Traditional, Service or ReactiveLibrary. Default: the application's kind."),
+                new(
+                    "template",
+                    "boolean",
+                    "Build it from the application's template (screens, theme) instead of blank; only for the application's own kind.")],
+            a =>
+                Studio.CreateModule(
+                    Text(a, "host"),
+                    Required(a, "application"),
+                    Required(a, "name"),
+                    Text(a, "kind"),
+                    Flag(a, "template")),
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), [], [Text(a, "application")])),
         new("cloneModule",
             "Clones a module as Service Studio's Module › Clone does: a copy with a new module key, under the name given, opened in a new Service Studio tab, " +
@@ -302,13 +528,26 @@ internal static class Tools
             "The source is the module open in Service Studio, as its tab has it, or else its published version. The clone publishes into the application " +
             "given, or the source's; a module's kind has to fit its application's (createModule). Module names are unique in the environment.",
             [Host,
-                new("module", "string", "The module to clone: open in Service Studio (" + OpenModuleForms.TrimEnd('.') + "), or else published (its name or key).", Required: true),
+                new(
+                    "module",
+                    "string",
+                    "The module to clone: open in Service Studio (" + OpenModuleForms.TrimEnd(
+                        '.') + "), or else published (its name or key).",
+                    Required: true),
                 new("name", "string", "The clone's name.", Required: true),
-                new("application", "string", "The application the clone publishes into (exact name). Default: the source's.")],
-            a => Studio.CloneModule(Text(a, "host"), Required(a, "module"), Required(a, "name"), Text(a, "application")),
+                new(
+                    "application",
+                    "string",
+                    "The application the clone publishes into (exact name). Default: the source's.")],
+            a =>
+                Studio.CloneModule(Text(a, "host"), Required(a, "module"), Required(a, "name"), Text(a, "application")),
             // A copy of an OutSystems module into an application of the user's is what oml's refusal suggests: only the
             // application the clone goes into is checked (the source's own, when none is given).
-            ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Text(a, "application") == null ? [Text(a, "module")] : [], [Text(a, "application")])),
+            ReadOnly: false, Guard: a =>
+                Studio.RefuseOutSystems(
+                    Text(a, "host"),
+                    Text(a, "application") == null ? [Text(a, "module")] : [],
+                    [Text(a, "application")])),
         new("moveModule",
             "Moves a module into another application, as the module's Move on Service Studio's application page does: a server change, at once (the module " +
             "itself doesn't change, and nothing is published). Call it only when the user asks for that move. Service Studio's limits apply: not into Independent " +
@@ -316,10 +555,16 @@ internal static class Tools
             "Phone or Library one, any other module in one of its own kind; and not an application's last module, whose move would delete the application. A module " +
             "open but never published isn't on the server: for it, only the application its first publish creates it in changes. Returns the application before and after.",
             [Host,
-                new("module", "string", "The module to move: open in Service Studio (" + OpenModuleForms.TrimEnd('.') + "), or else on the server (its name or key).", Required: true),
+                new(
+                    "module",
+                    "string",
+                    "The module to move: open in Service Studio (" + OpenModuleForms.TrimEnd(
+                        '.') + "), or else on the server (its name or key).",
+                    Required: true),
                 new("application", "string", "The application to move it into (exact name).", Required: true)],
             a => Studio.MoveModule(Text(a, "host"), Required(a, "module"), Required(a, "application")),
-            ReadOnly: false, ChangesServer: true, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), [Text(a, "module")], [Text(a, "application")])),
+            ReadOnly: false, ChangesServer: true, Guard: a =>
+                Studio.RefuseOutSystems(Text(a, "host"), [Text(a, "module")], [Text(a, "application")])),
         new("convertModule",
             "Converts a module open in Service Studio to another kind, as Module › Convert does: Traditional, Reactive or Phone to Service, or to ReactiveLibrary " +
             "(which conversions apply comes from Service Studio). Service Studio closes the module's tab and reopens it converted, unsaved; oml studio confirms the " +
@@ -336,11 +581,25 @@ internal static class Tools
             "unsaved, undoable change; nothing is saved or published. It refuses while Service Studio's own server has an edit session or unmerged changes " +
             "on the module, whose next omlMerge would put the old value back: set it before startOmlEditSession. Returns the value before and after.",
             [Host,
-                new("module", "string", "The module open in Service Studio that holds the reference: " + OpenModuleForms, Required: true),
-                new("producer", "string", "The referenced module, as the module's dependencies name it.", Required: true),
+                new(
+                    "module",
+                    "string",
+                    "The module open in Service Studio that holds the reference: " + OpenModuleForms,
+                    Required: true),
+                new(
+                    "producer",
+                    "string",
+                    "The referenced module, as the module's dependencies name it.",
+                    Required: true),
                 new("entity", "string", "The referenced entity's name.", Required: true),
                 new("value", "boolean", "true to show the tenant identifier, false to hide it.", Required: true)],
-            a => Studio.SetReferenceTenantIdentifier(Text(a, "host"), Required(a, "module"), Required(a, "producer"), Required(a, "entity"), RequiredFlag(a, "value")),
+            a =>
+                Studio.SetReferenceTenantIdentifier(
+                    Text(a, "host"),
+                    Required(a, "module"),
+                    Required(a, "producer"),
+                    Required(a, "entity"),
+                    RequiredFlag(a, "value")),
             ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), [Text(a, "module")], [])),
         new("layoutFlows",
             "Lays out the logic flows of a module open in Service Studio: every node on Service Studio's grid, and comment notes wrapped and placed. " +
@@ -349,10 +608,14 @@ internal static class Tools
             "or unmerged changes on the module, whose next omlMerge would put the old positions back: run it after the session's last merge and " +
             "endOmlEditSession. dryRun says what would move and changes nothing.",
             [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
-                new("flows", "string", "Flows to lay out, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow."),
+                new(
+                    "flows",
+                    "string",
+                    "Flows to lay out, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow."),
                 new("dryRun", "boolean", "Say what would move and change nothing.")],
             a => Studio.LayoutFlows(Text(a, "host"), Required(a, "module"), Text(a, "flows"), Flag(a, "dryRun")),
-            ReadOnly: false, Guard: a => Studio.RefuseOutSystems(Text(a, "host"), Flag(a, "dryRun") ? [] : [Text(a, "module")], [])),
+            ReadOnly: false, Guard: a =>
+                Studio.RefuseOutSystems(Text(a, "host"), Flag(a, "dryRun") ? [] : [Text(a, "module")], [])),
         new("getFlowLayout",
             "Where every node and comment note of a module's logic flows sits in Service Studio, as the open module holds it (read only, nothing is changed). " +
             "Logic flows are actions (server, client, service), screen and block actions, data actions, a UI flow's exception handler (/Common/OnException), " +
@@ -363,7 +626,10 @@ internal static class Tools
             "The model holds no width or height, so Width and Height are null; a note's EstimatedWidth and EstimatedHeight come from its text, the way layoutFlows " +
             "places notes. It is what layoutFlows with dryRun compares against, whole: every flow and every node is returned.",
             [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
-                new("flows", "string", "Flows to read, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow. A name that matches no flow is refused, with the module's flows listed.")],
+                new(
+                    "flows",
+                    "string",
+                    "Flows to read, by path or name, comma-separated (\"/Customer_CreateOrUpdate\" or \"Customer_CreateOrUpdate\"). Empty: every logic flow. A name that matches no flow is refused, with the module's flows listed.")],
             a => Studio.GetFlowLayout(Text(a, "host"), Required(a, "module"), Text(a, "flows"))),
         new("getTrueChange",
             "Service Studio's own TrueChange (Verify) messages of a module open in Service Studio, every one, as its TrueChange tab lists them: " +
@@ -374,7 +640,10 @@ internal static class Tools
             "them as they are. keys keeps the messages on those elements or inside them, and says which keys the open module lacks (then the open copy " +
             "is not the version the keys come from). Read only.",
             [Host, new("module", "string", "The module open in Service Studio: " + OpenModuleForms, Required: true),
-                new("keys", "string", "Element keys (GlobalKey texts, as oml apply and describe report them), comma-separated: only messages on these elements or inside them."),
+                new(
+                    "keys",
+                    "string",
+                    "Element keys (GlobalKey texts, as oml apply and describe report them), comma-separated: only messages on these elements or inside them."),
                 new("cachedOnly", "boolean", "Read the verify caches as they are, without bringing them up to date.")],
             a => Studio.GetTrueChange(Text(a, "host"), Required(a, "module"), Text(a, "keys"), Flag(a, "cachedOnly"))),
         new("checkJavaScript",
@@ -383,8 +652,15 @@ internal static class Tools
             "may still be valid for node and the platform. Each result: Index, Kind, Valid, and for an invalid text the Line, Column and Error the checker reports " +
             "(null where it gives none). " +
             "Nothing runs: the texts are only parsed. Read only.",
-            [new("items", "array", "The texts, in order: each a JavaScript text, or {\"code\": \"...\", \"json\": true} for JSON.", Required: true)],
-            a => Studio.CheckJavaScript(a["items"] as JsonArray ?? throw new ArgumentException("items must be an array of texts."))),
+            [
+                new(
+                    "items",
+                    "array",
+                    "The texts, in order: each a JavaScript text, or {\"code\": \"...\", \"json\": true} for JSON.",
+                    Required: true)],
+            a =>
+                Studio.CheckJavaScript(
+                    a["items"] as JsonArray ?? throw new ArgumentException("items must be an array of texts."))),
     ];
 
     public static JsonArray Definitions() => new(All.Select(t => (JsonNode?)new JsonObject
@@ -447,7 +723,12 @@ internal static class Tools
             properties[p.Name] = new JsonObject { ["type"] = p.Type, ["description"] = p.Description };
         }
 
-        var schema = new JsonObject { ["type"] = "object", ["properties"] = properties, ["additionalProperties"] = false };
+        var schema = new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = properties,
+            ["additionalProperties"] = false
+        };
         var required = parameters.Where(p => p.Required).Select(p => (JsonNode?)JsonValue.Create(p.Name)).ToArray();
         if (required.Length > 0)
         {

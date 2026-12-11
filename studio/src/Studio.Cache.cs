@@ -31,7 +31,8 @@ internal static partial class Studio
 
     /// <summary>How old a kept entry is, null when there is none.</summary>
     private static int? CacheAge(Connection connection, string kind) =>
-        cache.TryGetValue(CacheKey(connection, kind), out var entry) ? (int)(DateTime.UtcNow - entry.Fetched).TotalSeconds : null;
+        cache.TryGetValue(CacheKey(connection, kind), out var entry)
+            ? (int)(DateTime.UtcNow - entry.Fetched).TotalSeconds : null;
 
     private static TimeSpan CacheTtl => TimeSpan.FromSeconds(Math.Max(0, Config.Current.CacheSeconds));
 
@@ -39,7 +40,8 @@ internal static partial class Studio
     /// The entry for this connection and kind, fetched when there is none, when it is older than the
     /// TTL or when refresh is asked. Age is null when this call fetched it, else its age in seconds.
     /// </summary>
-    private static (T Data, int? Age) Cached<T>(Connection connection, string kind, bool refresh, Func<Connection, T> fetch) where T : class
+    private static (T Data, int? Age) Cached<T>(
+        Connection connection, string kind, bool refresh, Func<Connection, T> fetch) where T : class
     {
         var key = CacheKey(connection, kind);
         if (!refresh && CacheTtl > TimeSpan.Zero && cache.TryGetValue(key, out var entry))
@@ -73,16 +75,21 @@ internal static partial class Studio
         }
     }
 
-    /// <summary>A oml studio tool changed the server (an upload, an application created, changed or moved): what was kept is stale.</summary>
+    /// <summary>A oml studio tool changed the server (an upload, an application created, changed or moved): what was
+    /// kept is stale.</summary>
     public static void ServerChanged() => InvalidateCache();
 
     /// <summary>
-    /// forgetKept: drops every kept entry (any environment) fetched before the time, an ISO 8601 text (UTC unless it says
-    /// otherwise). An entry fetched again meanwhile stays.
+    /// forgetKept: drops every kept entry (any environment) fetched before the time, an ISO 8601 text (UTC unless it
+    /// says otherwise). An entry fetched again meanwhile stays.
     /// </summary>
     public static object ForgetKept(string before)
     {
-        if (!DateTime.TryParse(before, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var time))
+        if (!DateTime.TryParse(
+            before,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+            out var time))
         {
             throw new ArgumentException($"before is a time such as 2026-12-04T10:00:00Z, not \"{before}\".");
         }
@@ -102,59 +109,89 @@ internal static partial class Studio
     private static List<object> FetchModules(Connection connection) =>
         Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetModules")), what: "GetModules");
 
-    private static (List<object> Data, int? Age) ModulesCached(Connection connection, bool refresh) => Cached(connection, "modules", refresh, FetchModules);
+    private static (List<object> Data, int? Age) ModulesCached(Connection connection, bool refresh) =>
+        Cached(connection, "modules", refresh, FetchModules);
 
-    private static List<object> Modules(Connection connection, bool refresh = false) => ModulesCached(connection, refresh).Data;
+    private static List<object> Modules(Connection connection, bool refresh = false) =>
+        ModulesCached(connection, refresh).Data;
 
     private static List<object> FetchApplications(Connection connection) =>
-        Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "ListApplications")), what: "ListApplications");
+        Run(
+            () => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "ListApplications")),
+            what: "ListApplications");
 
-    private static (List<object> Data, int? Age) ApplicationsCached(Connection connection, bool refresh) => Cached(connection, "applications", refresh, FetchApplications);
+    private static (List<object> Data, int? Age) ApplicationsCached(Connection connection, bool refresh) =>
+        Cached(connection, "applications", refresh, FetchApplications);
 
-    private static List<object> Applications(Connection connection, bool refresh = false) => ApplicationsCached(connection, refresh).Data;
+    private static List<object> Applications(Connection connection, bool refresh = false) =>
+        ApplicationsCached(connection, refresh).Data;
 
     private static List<object> FetchPublicElements(Connection connection) =>
-        Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetPublicElements", null, null, null)), what: "GetPublicElements");
+        Run(
+            () =>
+                Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetPublicElements", null, null, null)),
+            what: "GetPublicElements");
 
-    private static (List<object> Data, int? Age) PublicElementsCached(Connection connection, bool refresh) => Cached(connection, "publicElements", refresh, FetchPublicElements);
+    private static (List<object> Data, int? Age) PublicElementsCached(Connection connection, bool refresh) =>
+        Cached(connection, "publicElements", refresh, FetchPublicElements);
 
-    private static List<object> PublicElements(Connection connection, bool refresh = false) => PublicElementsCached(connection, refresh).Data;
+    private static List<object> PublicElements(Connection connection, bool refresh = false) =>
+        PublicElementsCached(connection, refresh).Data;
 
     private static List<object> FetchApplicationDependencies(Connection connection, object key) =>
-        Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetApplicationDependenciesDetails", key)), what: "GetApplicationDependenciesDetails");
+        Run(
+            () =>
+                Reflect.Enumerate(
+                    Reflect.Call(ApplicationService(connection), "GetApplicationDependenciesDetails", key)),
+            what: "GetApplicationDependenciesDetails");
 
     private static List<object> ApplicationDependencies(Connection connection, object key, bool refresh) =>
-        Cached(connection, "applicationDependencies:" + KeyId(key), refresh, c => FetchApplicationDependencies(c, key)).Data;
+        Cached(connection, "applicationDependencies:" + KeyId(key), refresh, c => FetchApplicationDependencies(c, key))
+            .Data;
 
     private static List<VersionEntry> FetchVersions(Connection connection, object module, bool gated)
     {
         var key = Reflect.Get(module, "Key");
-        List<object> Raw() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetModuleVersions", key, default(DateTime)));
+        List<object> Raw() =>
+            Reflect.Enumerate(
+                Reflect.Call(ApplicationService(connection), "GetModuleVersions", key, default(DateTime)));
         // Bulk work runs several of these at once, outside the one-at-a-time gate, as the usage
         // search's downloads do; a single tool call takes the gate.
         var raw = gated ? Run(Raw, what: "GetModuleVersions") : Timing.Measure("GetModuleVersions", Raw);
         return raw
-            .Select(v => new VersionEntry(v, ToInt(Reflect.TryGet(v, "Version")), ToInt(Reflect.TryGet(v, "VersionId"))))
+            .Select(
+                v => new VersionEntry(v, ToInt(Reflect.TryGet(v, "Version")), ToInt(Reflect.TryGet(v, "VersionId"))))
             .OrderByDescending(v => v.Version)
             .ToList();
     }
 
-    private static (List<VersionEntry> Data, int? Age) VersionsCached(Connection connection, object module, bool refresh, bool gated) =>
-        Cached(connection, "versions:" + KeyId(Reflect.Get(module, "Key")), refresh, c => FetchVersions(c, module, gated));
+    private static (List<VersionEntry> Data, int? Age) VersionsCached(
+        Connection connection, object module, bool refresh, bool gated) =>
+        Cached(
+            connection, "versions:" + KeyId(Reflect.Get(module, "Key")), refresh, c => FetchVersions(c, module, gated));
 
-    private static List<VersionEntry> Versions(Connection connection, object module, bool refresh = false, bool gated = true) =>
+    private static List<VersionEntry> Versions(
+        Connection connection, object module, bool refresh = false, bool gated = true) =>
         VersionsCached(connection, module, refresh, gated).Data;
 
-    /// <summary>An element's server consumer list, kept with where it was read from (the producer as open, or its published version).</summary>
+    /// <summary>An element's server consumer list, kept with where it was read from (the producer as open, or its
+    /// published version).</summary>
     private sealed record ElementConsumers(List<object> Consumers, string ReadFrom);
 
-    private static string ElementConsumersKind(string? producerId, string elementId) => $"elementConsumers:{producerId}:{elementId}";
+    private static string ElementConsumersKind(string? producerId, string elementId) =>
+        $"elementConsumers:{producerId}:{elementId}";
 
-    private static void KeepElementConsumers(Connection connection, string? producerId, string elementId, List<object> consumers, string readFrom) =>
-        cache[CacheKey(connection, ElementConsumersKind(producerId, elementId))] = new CacheEntry { Data = new ElementConsumers(consumers, readFrom) };
+    private static void KeepElementConsumers(
+        Connection connection, string? producerId, string elementId, List<object> consumers, string readFrom) =>
+        cache[CacheKey(connection, ElementConsumersKind(producerId, elementId))] = new CacheEntry
+        {
+            Data = new ElementConsumers(consumers, readFrom)
+        };
 
-    private static ElementConsumers? TryKeptElementConsumers(Connection connection, string? producerId, string elementId) =>
-        CacheTtl > TimeSpan.Zero && cache.TryGetValue(CacheKey(connection, ElementConsumersKind(producerId, elementId)), out var entry)
+    private static ElementConsumers? TryKeptElementConsumers(
+        Connection connection, string? producerId, string elementId) =>
+        CacheTtl > TimeSpan.Zero
+            && cache.TryGetValue(CacheKey(connection, ElementConsumersKind(producerId, elementId)), out var entry)
             && DateTime.UtcNow - entry.Fetched < CacheTtl
             ? entry.Data as ElementConsumers
             : null;
@@ -169,7 +206,8 @@ internal static partial class Studio
     }
 
     private static List<object>? TryKeptModuleConsumers(Connection connection, string? moduleId) =>
-        moduleId != null && CacheTtl > TimeSpan.Zero && cache.TryGetValue(CacheKey(connection, "moduleConsumers:" + moduleId), out var entry)
+        moduleId != null && CacheTtl > TimeSpan.Zero
+            && cache.TryGetValue(CacheKey(connection, "moduleConsumers:" + moduleId), out var entry)
             && DateTime.UtcNow - entry.Fetched < CacheTtl
             ? entry.Data as List<object>
             : null;

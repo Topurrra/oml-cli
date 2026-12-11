@@ -22,7 +22,8 @@ internal static partial class Studio
     /// A Service Studio window's server connection. Ready: logged in, with its services, as a window
     /// can keep a login it has dropped ("Login needed") or not have its services yet.
     /// </summary>
-    private sealed record Connection(object Provider, string? Host, string? DisplayName, string? User, string? Module, object Presenter, bool Ready);
+    private sealed record Connection(
+        object Provider, string? Host, string? DisplayName, string? User, string? Module, object Presenter, bool Ready);
 
     private sealed record VersionEntry(object Raw, int Version, int VersionId);
 
@@ -66,30 +67,62 @@ internal static partial class Studio
 
         // ListApplications leaves each application's module list empty: take them from the module list.
         var modulesByApplication = modules
-            .GroupBy(m => Reflect.TryGet(m, "ApplicationName") as string ?? string.Empty, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Select(m => Reflect.TryGet(m, "Name") as string).Order(StringComparer.OrdinalIgnoreCase).ToList(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(
+                m => Reflect.TryGet(m, "ApplicationName") as string ?? string.Empty, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(
+                g => g.Key,
+                g =>
+                    g.Select(m => Reflect.TryGet(m, "Name") as string).Order(StringComparer.OrdinalIgnoreCase).ToList(),
+                StringComparer.OrdinalIgnoreCase);
 
         return Scoped(connection, Page(filtered
             .Select(a =>
             {
                 var picked = Reflect.Pick(a, "Name", "Description", "ApplicationKind", "IsIsolated", "Key");
-                picked["Modules"] = modulesByApplication.GetValueOrDefault(Reflect.TryGet(a, "Name") as string ?? string.Empty) ?? [];
+                picked["Modules"] =
+                    modulesByApplication.GetValueOrDefault(Reflect.TryGet(a, "Name") as string ?? string.Empty) ?? [];
                 picked["StudioFlags"] = StudioFlags(Reflect.TryGet(a, "Key"), application: true);
                 return picked;
             })
             .ToList(), limit, "narrow it with filter", cacheAge: Oldest(applicationsAge, modulesAge)));
     }
 
-    public static object ListModules(string? host, string? filter, string? application, bool details, int? limit, bool refresh)
+    public static object ListModules(
+        string? host, string? filter, string? application, bool details, int? limit, bool refresh)
     {
         var connection = Pick(host);
         string[] fields = details
-            ? ["Name", "Kind", "ESpaceKind", "ApplicationName", "Version", "IsActive", "UploadDate", "UploaderUsername", "Description", "Key", "ApplicationKey"]
-            : ["Name", "Kind", "ESpaceKind", "ApplicationName", "Version", "IsActive", "UploadDate", "UploaderUsername"];
+            ? [
+                "Name",
+                "Kind",
+                "ESpaceKind",
+                "ApplicationName",
+                "Version",
+                "IsActive",
+                "UploadDate",
+                "UploaderUsername",
+                "Description",
+                "Key",
+                "ApplicationKey"]
+            : [
+                "Name",
+                "Kind",
+                "ESpaceKind",
+                "ApplicationName",
+                "Version",
+                "IsActive",
+                "UploadDate",
+                "UploaderUsername"];
         var (modules, age) = ModulesCached(connection, refresh);
         var rows = modules
             .Where(m => Matches(Reflect.TryGet(m, "Name") as string, filter))
-            .Where(m => application == null || string.Equals(Reflect.TryGet(m, "ApplicationName") as string, application, StringComparison.OrdinalIgnoreCase))
+            .Where(
+                m =>
+                    application == null
+                    || string.Equals(
+                        Reflect.TryGet(m, "ApplicationName") as string,
+                        application,
+                        StringComparison.OrdinalIgnoreCase))
             .Select(m =>
             {
                 var picked = Reflect.Pick(m, fields);
@@ -113,7 +146,8 @@ internal static partial class Studio
             CacheAgeSeconds = age,
             Versions = Page(versions.Select(v =>
             {
-                var picked = Reflect.Pick(v.Raw, "Version", "UploadDate", "UploaderUsername", "UploaderName", "CommitMessage");
+                var picked =
+                    Reflect.Pick(v.Raw, "Version", "UploadDate", "UploaderUsername", "UploaderName", "CommitMessage");
                 picked["Published"] = ReferenceEquals(v, published);
                 return picked;
             }).ToList(), limit, null, newest: true),
@@ -127,14 +161,24 @@ internal static partial class Studio
         var key = Reflect.Get(FindModule(connection, module, modules), "Key");
         var id = KeyId(key);
         var kept = refresh ? null : TryKeptModuleConsumers(connection, id);
-        var consumers = kept ?? Run(() => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetConsumers", key)), what: "GetConsumers");
+        var consumers =
+            kept
+            ?? Run(
+                () => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetConsumers", key)),
+                what: "GetConsumers");
         if (kept == null)
         {
             KeepModuleConsumers(connection, id, consumers);
         }
 
         // The age: the older of the consumer list and the module list that names the consumers and their applications.
-        return Scoped(connection, Page(ConsumerRows(consumers, modules), limit, null, cacheAge: Oldest(modulesAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id))));
+        return Scoped(
+            connection,
+            Page(
+                ConsumerRows(consumers, modules),
+                limit,
+                null,
+                cacheAge: Oldest(modulesAge, kept == null ? null : CacheAge(connection, "moduleConsumers:" + id))));
     }
 
     /// <summary>The older of two cache ages, null when both were fetched by this call.</summary>
@@ -161,14 +205,16 @@ internal static partial class Studio
             .Select(c =>
             {
                 var picked = Reflect.Pick(c, "Name", "Key");
-                picked["Application"] = applicationByKey.GetValueOrDefault(KeyId(Reflect.TryGet(c, "Key")) ?? string.Empty);
+                picked["Application"] =
+                    applicationByKey.GetValueOrDefault(KeyId(Reflect.TryGet(c, "Key")) ?? string.Empty);
                 return picked;
             })
             .OrderBy(c => c.GetValueOrDefault("Name") as string, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
 
-    public static object SearchPublicElements(string? host, string? text, string? kind, string? producer, int? limit, bool refresh)
+    public static object SearchPublicElements(
+        string? host, string? text, string? kind, string? producer, int? limit, bool refresh)
     {
         var connection = Pick(host);
 
@@ -177,7 +223,13 @@ internal static partial class Studio
         var (elements, age) = PublicElementsCached(connection, refresh);
         return Scoped(connection, Page(elements
             .Where(e => Matches(Reflect.TryGet(e, "Name") as string, text))
-            .Where(e => wantedKind == null || string.Equals(ElementKind(Reflect.TryGet(e, "Type")?.ToString()), wantedKind, StringComparison.OrdinalIgnoreCase))
+            .Where(
+                e =>
+                    wantedKind == null
+                    || string.Equals(
+                        ElementKind(Reflect.TryGet(e, "Type")?.ToString()),
+                        wantedKind,
+                        StringComparison.OrdinalIgnoreCase))
             .Where(e => FromProducer(e, producer))
             .Select(e => (object)new Dictionary<string, object?>
             {
@@ -196,7 +248,12 @@ internal static partial class Studio
     public static object GetApplicationDependencies(string? host, string application, bool refresh)
     {
         var connection = Pick(host);
-        var app = Applications(connection, refresh).FirstOrDefault(a => string.Equals(Reflect.TryGet(a, "Name") as string, application, StringComparison.OrdinalIgnoreCase))
+        var app =
+            Applications(connection, refresh)
+                .FirstOrDefault(
+                    a =>
+                        string.Equals(
+                            Reflect.TryGet(a, "Name") as string, application, StringComparison.OrdinalIgnoreCase))
             ?? throw new BridgeException($"No application named {application}.");
         var key = Reflect.Get(app, "Key") ?? throw new BridgeException("The application has no key.");
         return Scoped(connection, ApplicationDependencies(connection, key, refresh)
@@ -204,7 +261,8 @@ internal static partial class Studio
             .ToList());
     }
 
-    public static object ListReferenceable(string? host, string module, string? filter, bool details, int? limit, bool refresh)
+    public static object ListReferenceable(
+        string? host, string module, string? filter, bool details, int? limit, bool refresh)
     {
         var connection = Pick(host);
         var found = FindModule(connection, module, Modules(connection, refresh));
@@ -213,9 +271,25 @@ internal static partial class Studio
         var references = Reflect.Get(connection.Provider, "ReferencesService")
             ?? throw new BridgeException("Service Studio has no references service for this connection.");
         string[] fields = details
-            ? ["Name", "Kind", "RuntimeKind", "SignatureHash", "Description", "IsSystemExtension", "IsMobilePlugin", "Key", "AppKey"]
+            ? [
+                "Name",
+                "Kind",
+                "RuntimeKind",
+                "SignatureHash",
+                "Description",
+                "IsSystemExtension",
+                "IsMobilePlugin",
+                "Key",
+                "AppKey"]
             : ["Name", "Kind", "RuntimeKind", "SignatureHash"];
-        return Scoped(connection, Page(Run(() => Reflect.Enumerate(Reflect.Call(references, "ListReferenceable", key, applicationKey, CancellationToken.None)), what: "ListReferenceable")
+        return Scoped(
+            connection,
+            Page(
+                Run(
+                    () =>
+                        Reflect.Enumerate(
+                            Reflect.Call(references, "ListReferenceable", key, applicationKey, CancellationToken.None)),
+                    what: "ListReferenceable")
             .Where(r => Matches(Reflect.TryGet(r, "Name") as string, filter))
             .Select(r => Reflect.Pick(r, fields))
             .ToList(), limit, "narrow it with filter"));
@@ -234,7 +308,8 @@ internal static partial class Studio
         var name = Reflect.TryGet(found, "Name") as string ?? module;
         var key = Reflect.Get(found, "Key");
         var (selected, versionId, versions) = Select(connection, found, version, refresh);
-        var (data, bytes) = Run(() => Download(connection, versionId, key!), timeoutSeconds: 300, what: "DownloadESpace");
+        var (data, bytes) =
+            Run(() => Download(connection, versionId, key!), timeoutSeconds: 300, what: "DownloadESpace");
 
         // The answer's Version echoes the id that was asked for: 0 for "published".
         var entry = selected ?? versions.FirstOrDefault(v => v.VersionId == ToInt(Reflect.TryGet(data, "Version")));
@@ -242,7 +317,9 @@ internal static partial class Studio
         {
             // The kept versions didn't have the id the server sent (a publish since they were fetched):
             // ask again rather than name the file after a version that isn't the one downloaded.
-            entry = Versions(connection, found, refresh: true).FirstOrDefault(v => v.VersionId == ToInt(Reflect.TryGet(data, "Version")));
+            entry =
+                Versions(connection, found, refresh: true)
+                    .FirstOrDefault(v => v.VersionId == ToInt(Reflect.TryGet(data, "Version")));
         }
 
         Directory.CreateDirectory(directory);
@@ -276,7 +353,8 @@ internal static partial class Studio
             ?? throw new BridgeException("The server returned no answer to the download.");
         if (Reflect.TryGet(data, "Success") is false)
         {
-            throw new BridgeException("The server refused the download: " + MessageText(Reflect.TryGet(data, "Message")));
+            throw new BridgeException(
+                "The server refused the download: " + MessageText(Reflect.TryGet(data, "Message")));
         }
 
         if (Reflect.TryGet(data, "Data") is not byte[] { Length: > 0 } bytes)
@@ -287,11 +365,14 @@ internal static partial class Studio
         return (data, bytes);
     }
 
-    /// <summary>The environment Service Studio is signed in to; when it's signed in to several, the one named by host.</summary>
+    /// <summary>The environment Service Studio is signed in to; when it's signed in to several, the one named by
+    /// host.</summary>
     private static Connection Pick(string? host)
     {
         // Ready ones first: a window that dropped its login, or has no services yet, fails the call.
-        var signedIn = Connections().Where(c => !string.IsNullOrEmpty(c.Host) && !string.IsNullOrEmpty(c.User)).OrderByDescending(c => c.Ready).ToList();
+        var signedIn =
+            Connections().Where(c => !string.IsNullOrEmpty(c.Host) && !string.IsNullOrEmpty(c.User))
+                .OrderByDescending(c => c.Ready).ToList();
         if (signedIn.Count == 0)
         {
             throw new BridgeException("Service Studio isn't signed in to any environment: sign in there first.");
@@ -301,12 +382,14 @@ internal static partial class Studio
         if (host != null)
         {
             return signedIn.FirstOrDefault(c => string.Equals(c.Host, host, StringComparison.OrdinalIgnoreCase))
-                ?? throw new BridgeException($"Service Studio isn't signed in to {host}; it's signed in to {string.Join(", ", hosts)}.");
+                ?? throw new BridgeException(
+                    $"Service Studio isn't signed in to {host}; it's signed in to {string.Join(", ", hosts)}.");
         }
 
         if (hosts.Count > 1)
         {
-            throw new BridgeException($"Service Studio is signed in to several environments ({string.Join(", ", hosts)}): pass host to pick one.");
+            throw new BridgeException(
+                $"Service Studio is signed in to several environments ({string.Join(", ", hosts)}): pass host to pick one.");
         }
 
         return signedIn[0];
@@ -326,7 +409,10 @@ internal static partial class Studio
     private static object FindModule(Connection connection, string name, List<object>? modules = null)
     {
         modules ??= Modules(connection);
-        var exact = modules.Where(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var exact =
+            modules.Where(
+                m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
         if (exact.Count == 1)
         {
             return exact[0];
@@ -335,21 +421,30 @@ internal static partial class Studio
         if (exact.Count > 1)
         {
             var which = exact.Select(m => $"{Reflect.TryGet(m, "Kind")} in {Reflect.TryGet(m, "ApplicationName")}");
-            throw new BridgeException($"More than one module is named {name} ({string.Join("; ", which)}); oml studio can't tell them apart yet.");
+            throw new BridgeException(
+                $"More than one module is named {name} ({string.Join("; ", which)}); oml studio can't tell them apart yet.");
         }
 
         var close = modules
             .Select(m => Reflect.TryGet(m, "Name") as string)
             .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        throw new BridgeException($"No module named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : string.Empty));
+        throw new BridgeException(
+            $"No module named {name}."
+                + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : string.Empty));
     }
 
     /// <summary>A module of a bulk selection, by name or by key (the form the download manifest records).</summary>
     private static object FindModuleOrKey(string name, List<object> modules)
     {
-        var byKey = Guid.TryParse(name, out var key) ? modules.Where(m => KeyGuid(Reflect.TryGet(m, "Key")) == key).ToList() : [];
-        var found = byKey.Count > 0 ? byKey : modules.Where(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase)).ToList();
+        var byKey =
+            Guid.TryParse(name, out var key) ? modules.Where(m => KeyGuid(Reflect.TryGet(m, "Key")) == key).ToList()
+            : [];
+        var found =
+            byKey.Count > 0 ? byKey
+            : modules.Where(
+                m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
         if (found.Count == 1)
         {
             return found[0];
@@ -358,14 +453,17 @@ internal static partial class Studio
         if (found.Count > 1)
         {
             var which = found.Select(m => $"{Reflect.TryGet(m, "Kind")} in {Reflect.TryGet(m, "ApplicationName")}");
-            throw new BridgeException($"More than one module is named {name} ({string.Join("; ", which)}); pass its key instead.");
+            throw new BridgeException(
+                $"More than one module is named {name} ({string.Join("; ", which)}); pass its key instead.");
         }
 
         var close = modules
             .Select(m => Reflect.TryGet(m, "Name") as string)
             .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase))
             .ToList();
-        throw new BridgeException($"No module named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listModules lists them."));
+        throw new BridgeException(
+            $"No module named {name}."
+                + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listModules lists them."));
     }
 
     /// <summary>
@@ -383,7 +481,8 @@ internal static partial class Studio
     /// Resolves "published", "latest" or a version number. Choices such as "someone's last upload
     /// after the published version" are the agent's to make from getModuleVersions' list.
     /// </summary>
-    private static (VersionEntry? Entry, int VersionId, List<VersionEntry> Versions) Select(Connection connection, object module, string? selector, bool refresh = false)
+    private static (VersionEntry? Entry, int VersionId, List<VersionEntry> Versions) Select(
+        Connection connection, object module, string? selector, bool refresh = false)
     {
         var choice = string.IsNullOrWhiteSpace(selector) ? "published" : selector.Trim().ToLowerInvariant();
         var versions = Versions(connection, module, refresh);
@@ -393,7 +492,8 @@ internal static partial class Studio
                 // 0 lets the server pick the published version itself. With nothing published it
                 // would quietly send the latest upload instead, so refuse.
                 var published = Published(versions)
-                    ?? throw new BridgeException($"{Reflect.TryGet(module, "Name")} has no published version: pass version \"latest\" or a number from getModuleVersions.");
+                    ?? throw new BridgeException(
+                        $"{Reflect.TryGet(module, "Name")} has no published version: pass version \"latest\" or a number from getModuleVersions.");
                 return (published, 0, versions);
 
             case "latest":
@@ -403,7 +503,8 @@ internal static partial class Studio
             default:
                 if (!int.TryParse(choice, CultureInfo.InvariantCulture, out var number))
                 {
-                    throw new ArgumentException("version must be \"published\", \"latest\" or a version number from getModuleVersions.");
+                    throw new ArgumentException(
+                        "version must be \"published\", \"latest\" or a version number from getModuleVersions.");
                 }
 
                 var entry = versions.FirstOrDefault(v => v.Version == number)
@@ -416,7 +517,8 @@ internal static partial class Studio
     /// Runs one server call at a time, with a timeout, and surfaces the real exception. What is
     /// recorded is the call's whole cost, the wait for the gate included, for status to show.
     /// </summary>
-    private static T Run<T>(Func<T> body, int timeoutSeconds = 120, string? what = null) => Timing.Measure(what ?? "server call", () =>
+    private static T Run<T>(Func<T> body, int timeoutSeconds = 120, string? what = null) =>
+        Timing.Measure(what ?? "server call", () =>
     {
         if (!Monitor.TryEnter(CallGate, TimeSpan.FromSeconds(timeoutSeconds)))
         {
@@ -452,7 +554,9 @@ internal static partial class Studio
     {
         var max = limit is { } asked ? Math.Clamp(asked, 1, MaxLimit) : Math.Max(items.Count, 1);
         var shown = newest ? $"The {max} newest of {items.Count}" : $"The first {max} of {items.Count}";
-        var more = narrow == null ? $"raise limit (up to {MaxLimit}) for more" : $"{narrow}, or raise limit (up to {MaxLimit}) for more";
+        var more =
+            narrow == null ? $"raise limit (up to {MaxLimit}) for more"
+            : $"{narrow}, or raise limit (up to {MaxLimit}) for more";
         return new
         {
             Total = items.Count,
@@ -475,32 +579,44 @@ internal static partial class Studio
     private const string SystemProducer = "(System)";
     private const string SystemModule = "ServiceCenter";
 
-    /// <summary>The environment's public elements with this exact name, of the kind and producer asked for (any, when null).</summary>
-    private static List<object> PublicElementsNamed(Connection connection, string element, string? producer, string? kind, bool refresh = false)
+    /// <summary>The environment's public elements with this exact name, of the kind and producer asked for (any, when
+    /// null).</summary>
+    private static List<object> PublicElementsNamed(
+        Connection connection, string element, string? producer, string? kind, bool refresh = false)
     {
         var wantedKind = kind == null ? null : ElementKind(kind);
         return PublicElements(connection, refresh)
             .Where(e => string.Equals(Reflect.TryGet(e, "Name") as string, element, StringComparison.OrdinalIgnoreCase))
-            .Where(e => wantedKind == null || string.Equals(ElementKind(Reflect.TryGet(e, "Type")?.ToString()), wantedKind, StringComparison.OrdinalIgnoreCase))
+            .Where(
+                e =>
+                    wantedKind == null
+                    || string.Equals(
+                        ElementKind(Reflect.TryGet(e, "Type")?.ToString()),
+                        wantedKind,
+                        StringComparison.OrdinalIgnoreCase))
             .Where(e => FromProducer(e, producer))
             .ToList();
     }
 
     /// <summary>A public element as results name it: "Name (Kind) in Producer".</summary>
-    private static string DescribeElement(object e) => $"{Reflect.TryGet(e, "Name")} ({ElementKind(Reflect.TryGet(e, "Type")?.ToString())}) in {ProducerName(e)}";
+    private static string DescribeElement(object e) =>
+        $"{Reflect.TryGet(e, "Name")} ({ElementKind(Reflect.TryGet(e, "Type")?.ToString())}) in {ProducerName(e)}";
 
-    /// <summary>A public element's producer as Manage Dependencies names it: (System) for ServiceCenter's elements.</summary>
+    /// <summary>A public element's producer as Manage Dependencies names it: (System) for ServiceCenter's
+    /// elements.</summary>
     private static string? ProducerName(object element)
     {
         var name = Reflect.TryGet(element, "ApplicationName") as string;
         return string.Equals(name, SystemModule, StringComparison.OrdinalIgnoreCase) ? SystemProducer : name;
     }
 
-    /// <summary>Whether a public element comes from the producer asked for (any, when null); (System) and ServiceCenter name the same one.</summary>
+    /// <summary>Whether a public element comes from the producer asked for (any, when null); (System) and ServiceCenter
+    /// name the same one.</summary>
     private static bool FromProducer(object element, string? producer) =>
         producer == null
         || string.Equals(ProducerName(element), producer, StringComparison.OrdinalIgnoreCase)
-        || string.Equals(Reflect.TryGet(element, "ApplicationName") as string, producer, StringComparison.OrdinalIgnoreCase);
+        || string.Equals(
+            Reflect.TryGet(element, "ApplicationName") as string, producer, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Sets a public field or property, on a class or a boxed struct.</summary>
     private static void SetMember(object target, string name, object? value, bool required = true)
@@ -522,7 +638,8 @@ internal static partial class Studio
 
     /// <summary>"ReferenceAction" and "Action" are the same kind; results use the short form.</summary>
     private static string? ElementKind(string? kind) =>
-        kind != null && kind.StartsWith("Reference", StringComparison.Ordinal) && kind.Length > "Reference".Length ? kind["Reference".Length..] : kind;
+        kind != null && kind.StartsWith("Reference", StringComparison.Ordinal) && kind.Length > "Reference".Length
+            ? kind["Reference".Length..] : kind;
 
     private static bool Matches(string? value, string? filter) =>
         filter == null || (value != null && value.Contains(filter, StringComparison.OrdinalIgnoreCase));
@@ -542,14 +659,15 @@ internal static partial class Studio
     private static readonly string[] MessageTextProperties = ["Text", "Message", "Description"];
 
     private static string MessageText(object? message) =>
-        MessageTextProperties.Select(n => Reflect.TryGet(message, n) as string).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
+        MessageTextProperties.Select(n => Reflect.TryGet(message, n) as string)
+            .FirstOrDefault(t => !string.IsNullOrWhiteSpace(t))
         ?? message?.ToString()
         ?? "no reason given";
 
     /// <summary>
-    /// A name as a folder or file name, the same every run and the same as oml studio pull's (oml-cli src/StudioBridge.cs,
-    /// Safe): characters Windows refuses become _, a trailing dot or space becomes _, a reserved device name (CON, NUL,
-    /// COM1, ...) gets a _ after it, and an empty name is _.
+    /// A name as a folder or file name, the same every run and the same as oml studio pull's (oml-cli
+    /// src/StudioBridge.cs, Safe): characters Windows refuses become _, a trailing dot or space becomes _, a reserved
+    /// device name (CON, NUL, COM1, ...) gets a _ after it, and an empty name is _.
     /// </summary>
     private static string Safe(string name)
     {
@@ -574,7 +692,10 @@ internal static partial class Studio
         }
 
         var stem = text.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" || (stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '0' and <= '9'))
+        if (stem is "CON" or "PRN" or "AUX" or "NUL"
+            || (stem.Length == 4
+            && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && stem[3] is >= '0' and <= '9'))
         {
             text = text.Insert(text.Split('.')[0].Length, "_");
         }

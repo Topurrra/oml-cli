@@ -10,9 +10,14 @@ internal static partial class Studio
     private static IEnumerable<object> OpenTabs(Connection connection)
     {
         var runtimeType = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
-        var runtime = Reflect.Static(runtimeType, "Instance") ?? throw new BridgeException("Service Studio hasn't finished starting.");
+        var runtime =
+            Reflect.Static(runtimeType, "Instance")
+            ?? throw new BridgeException("Service Studio hasn't finished starting.");
         return Reflect.Enumerate(Reflect.TryGet(runtime, "Aggregators")).Where(a => string.Equals(
-            Reflect.TryGet(Reflect.TryGet(Reflect.TryGet(Reflect.TryGet(a, "ServerCommunicationsProvider"), "LoginInfo"), "HostInfo"), "HostName") as string,
+            Reflect.TryGet(
+                Reflect.TryGet(
+                    Reflect.TryGet(Reflect.TryGet(a, "ServerCommunicationsProvider"), "LoginInfo"), "HostInfo"),
+                "HostName") as string,
             connection.Host,
             StringComparison.OrdinalIgnoreCase));
     }
@@ -21,7 +26,8 @@ internal static partial class Studio
     /// One consumer's usages: as open, when it is and can be read, else its published version loaded
     /// in memory, as Find Usages in all Modules downloads it.
     /// </summary>
-    private static UsageResult SearchConsumer(Connection connection, UsageApi usage, ConsumerToSearch consumer, object elementKey, PartTarget? part)
+    private static UsageResult SearchConsumer(
+        Connection connection, UsageApi usage, ConsumerToSearch consumer, object elementKey, PartTarget? part)
     {
         if (consumer.Open != null)
         {
@@ -32,7 +38,8 @@ internal static partial class Studio
             catch (Exception ex)
             {
                 // An edit under way can change the module while it's read: the published version is read instead.
-                Log.Info($"getElementConsumers: reading {consumer.Name} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
+                Log.Info(
+                    $"getElementConsumers: reading {consumer.Name} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
             }
         }
 
@@ -111,7 +118,9 @@ internal static partial class Studio
             }
 
             // An expression typed by the element (not mentioning it) isn't a usage.
-            var typedOnly = usage.ObjectExpression?.IsInstanceOfType(referer) == true && ReferenceEquals(Reflect.TryGet(referer, "ExpressionType"), target);
+            var typedOnly =
+                usage.ObjectExpression?.IsInstanceOfType(referer) == true
+                && ReferenceEquals(Reflect.TryGet(referer, "ExpressionType"), target);
             search.Visit(referer, typedOnly, target, 0);
         }
 
@@ -131,7 +140,8 @@ internal static partial class Studio
                     foreach (var referer in search.ReferersOf(identifier))
                     {
                         var parent = usage.GetParent.Invoke(referer, null);
-                        if (usage.AnonymousAttribute.IsInstanceOfType(referer) || parent == null || usage.UserVisible.GetValue(parent) is true)
+                        if (usage.AnonymousAttribute.IsInstanceOfType(referer) || parent == null
+                            || usage.UserVisible.GetValue(parent) is true)
                         {
                             search.Visit(referer, true, identifier, 0);
                         }
@@ -148,7 +158,8 @@ internal static partial class Studio
             }
         }
 
-        foreach (var action in Reflect.Enumerate(usage.DirectChildren.GetValue(target)).Where(usage.ElementAction.IsInstanceOfType))
+        foreach (var action in Reflect.Enumerate(usage.DirectChildren.GetValue(target))
+            .Where(usage.ElementAction.IsInstanceOfType))
         {
             search.VisitReferers(action);
         }
@@ -175,7 +186,8 @@ internal static partial class Studio
             }
 
             // Folders hold elements; nothing nests deeper than a few folders.
-            if (depth < 16 && api.Container.IsInstanceOfType(child) && FindReferenceable(api, child, elementId, depth + 1) is { } nested)
+            if (depth < 16 && api.Container.IsInstanceOfType(child)
+                && FindReferenceable(api, child, elementId, depth + 1) is { } nested)
             {
                 return nested;
             }
@@ -200,24 +212,32 @@ internal static partial class Studio
 
         var eSpace = Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework");
         var load = eSpace.GetMethods(BindingFlags.Public | BindingFlags.Static).SingleOrDefault(m =>
-                m.Name == "LoadUnregisteredAndReadOnly" && m.GetParameters() is { Length: 7 } p && p[0].ParameterType == typeof(byte[]))
+                m.Name == "LoadUnregisteredAndReadOnly" && m.GetParameters() is { Length: 7 } p
+                    && p[0].ParameterType == typeof(byte[]))
             ?? throw new BridgeException("ESpace.LoadUnregisteredAndReadOnly(byte[], …) is missing");
-        var children = Reflect.FindType("ServiceStudio.Model.AbstractObject", "ServiceStudio.Framework").GetProperty("DirectChildren")
+        var children =
+            Reflect.FindType("ServiceStudio.Model.AbstractObject", "ServiceStudio.Framework")
+                .GetProperty("DirectChildren")
             ?? throw new BridgeException("AbstractObject.DirectChildren is missing");
-        var getConsumers = Reflect.FindType("ServiceStudio.ServerCommunications.API.IApplicationManagementService", "ServiceStudio.ServerCommunications.API")
+        var getConsumers =
+            Reflect.FindType(
+                "ServiceStudio.ServerCommunications.API.IApplicationManagementService",
+                "ServiceStudio.ServerCommunications.API")
                 .GetMethod("GetConsumers", [typeof(object)])
             ?? throw new BridgeException("IApplicationManagementService.GetConsumers(object) is missing");
         return elementConsumers = new ElementConsumersApi(
             load,
             Reflect.FindType("ServiceStudio.Model.Interfaces.ITopLevelReferenceableElement", "ServiceStudio.Framework"),
-            Reflect.FindType("ServiceStudio.Model.Interfaces.ITopLevelReferenceableElementParent", "ServiceStudio.Framework"),
+            Reflect.FindType(
+                "ServiceStudio.Model.Interfaces.ITopLevelReferenceableElementParent", "ServiceStudio.Framework"),
             children,
             getConsumers);
     }
 
     private static UsageApi? usageApi;
 
-    /// <summary>The public Service Studio members the usage count reads (getElementConsumers with countUsages or part).</summary>
+    /// <summary>The public Service Studio members the usage count reads (getElementConsumers with countUsages or
+    /// part).</summary>
     private static UsageApi UsageMembers()
     {
         if (usageApi != null)
@@ -234,12 +254,17 @@ internal static partial class Studio
         MethodInfo Method(Type type, string name, params Type[] parameters) =>
             type.GetMethod(name, Instance, parameters) ?? throw new BridgeException($"{type.Name}.{name} is missing");
         object Descriptor(Type type, string name) =>
-            type.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null) ?? throw new BridgeException($"{type.Name}.{name} is missing");
+            type.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? throw new BridgeException($"{type.Name}.{name} is missing");
 
         var abstractObject = T("ServiceStudio.Model.AbstractObject");
-        var isBeingUsed = T("ServiceStudio.Model.ModelExtensions").GetMethods(BindingFlags.Public | BindingFlags.Static).SingleOrDefault(m =>
-                m.Name == "IsBeingUsed" && m.GetParameters() is { Length: 3 } p && p.All(x => x.ParameterType == abstractObject))
-            ?? throw new BridgeException("ModelExtensions.IsBeingUsed(AbstractObject, AbstractObject, AbstractObject) is missing");
+        var isBeingUsed =
+            T("ServiceStudio.Model.ModelExtensions").GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .SingleOrDefault(m =>
+                m.Name == "IsBeingUsed" && m.GetParameters() is { Length: 3 } p
+                    && p.All(x => x.ParameterType == abstractObject))
+            ?? throw new BridgeException(
+                "ModelExtensions.IsBeingUsed(AbstractObject, AbstractObject, AbstractObject) is missing");
         var modelObject = T("ServiceStudio.Model.Interfaces.IObject");
         var descriptor = T("ServiceStudio.Model.PropertyDescriptors.PropertyDescriptor");
         var typeRecordDefinition = T("ServiceStudio.Model.PropertyDescriptors.ITypeRecordDefinitionPropertyDescriptor");
@@ -266,7 +291,9 @@ internal static partial class Studio
             Property(typeRecordDefinition, "TypePropertyDescriptor"),
             propertyObject,
             Property(propertyObject, "AssociatedProperty"),
-            Property(T("ServiceStudio.Model.PropertyDescriptors.IPropertyModelObjectPropertyDescriptor"), "AsPropertyDescriptor"),
+            Property(
+                T("ServiceStudio.Model.PropertyDescriptors.IPropertyModelObjectPropertyDescriptor"),
+                "AsPropertyDescriptor"),
             Method(propertyObject, "GetReferedObjectLocations", abstractObject),
             T("ServiceStudio.Model.ListType"),
             anonymousAttribute,
