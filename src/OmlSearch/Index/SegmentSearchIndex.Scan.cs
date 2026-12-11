@@ -207,7 +207,9 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>The non-WAND lexical scan (kept out of the main search method so its locals and cleanup stay here).</summary>
+    /// <summary>
+    /// The non-WAND lexical scan (kept out of the main search method so its locals and cleanup stay here).
+    /// </summary>
     private (double StrictlyBelow, double AtMost) RunExactPath(
         ReadOnlySpan<byte> span,
         ParsedQuery parsed,
@@ -227,7 +229,9 @@ public sealed partial class SegmentSearchIndex
         double[]? dense = null,
         bool[]? primaryByOrder = null)
     {
-        using var required = parsed.PositivePhrases.Count > 0 ? RequiredMatcher.Create(this, span, parsed.PositivePhrases, cursors) : null;
+        using var required = parsed.PositivePhrases.Count > 0
+            ? RequiredMatcher.Create(this, span, parsed.PositivePhrases, cursors)
+            : null;
         if (required is { Impossible: true })
         {
             return (double.NaN, double.NaN);

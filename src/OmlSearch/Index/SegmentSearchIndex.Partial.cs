@@ -8,7 +8,8 @@ public sealed partial class SegmentSearchIndex
 {
     /// <summary>
     /// Runs a query up to the lexical candidates (and, for hybrid, the semantic hits) without materialising hits, so a
-    /// store can merge the candidates of several sources and fuse them once. Does what the first half of the search does.
+    /// store can merge the candidates of several sources and fuse them once. Does what the first half of the search
+    /// does.
     /// </summary>
     internal SourcePartial CollectPartialCore(
         string query,
@@ -27,7 +28,20 @@ public sealed partial class SegmentSearchIndex
         ObjectDisposedException.ThrowIf(_disposed, this);
         top = Math.Max(1, top);
         var parsed = ApplyScope(QueryMemo.Parse(query, _options.ParseOperators), scope);
-        return CollectPartial(_buffer.Span, parsed, query, top, filter, globalStats, scope, facetSink, MakeIdGate(idFilter, maskVersion, scope), forceExhaustive, mode, shared, shownTop);
+        return CollectPartial(
+            _buffer.Span,
+            parsed,
+            query,
+            top,
+            filter,
+            globalStats,
+            scope,
+            facetSink,
+            MakeIdGate(idFilter, maskVersion, scope),
+            forceExhaustive,
+            mode,
+            shared,
+            shownTop);
     }
 
     private SourcePartial CollectPartial(
@@ -103,7 +117,8 @@ public sealed partial class SegmentSearchIndex
         // A large segment starts its semantic scan now, beside the lexical scan: it reads no filter (the filters run on
         // this thread once both are done), so the hits are the same.
         var semEarlyLimit = Math.Max(top * 6, 48);
-        var semEarly = StartEarlySemantic(span, parsed, semEarlyLimit, excludedDocs is not null || hasPosPhrases || hasFilters);
+        var semEarly = StartEarlySemantic(
+            span, parsed, semEarlyLimit, excludedDocs is not null || hasPosPhrases || hasFilters);
 
         var cursorList = new List<TermCursor>(weights.Count);
         var idfByTerm = new Dictionary<int, double>(weights.Count);
@@ -123,7 +138,9 @@ public sealed partial class SegmentSearchIndex
             {
                 // Stored maxima use this segment's idf and average lengths; scale them into bounds for the global ones.
                 var localIdf = Math.Log(1.0 + (_header.DocCount - meta.Df + 0.5) / (meta.Df + 0.5));
-                cursor.BoundScale = localIdf > 0 ? idf / localIdf * GlobalLengthFactor(globalStats) : double.PositiveInfinity;
+                cursor.BoundScale = localIdf > 0
+                    ? idf / localIdf * GlobalLengthFactor(globalStats)
+                    : double.PositiveInfinity;
             }
 
             cursorList.Add(cursor);
@@ -148,11 +165,13 @@ public sealed partial class SegmentSearchIndex
                           _header.HasVectors;
         var candidateLimit = Math.Max(top * (scoreFusion ? Math.Max(1, _options.FusionDepthFactor) : 8), 64);
 
-        // A store fusing hybrid results across sources keeps, like the WAND path of one segment, the best candidateLimit
-        // lexical candidates (by score before the proximity bonus) when the query has no filters, phrases or exclusions,
-        // and every match otherwise. Global statistics switch the WAND path off, so the exact scan with a heap does it.
+        // A store fusing hybrid results across sources keeps, like the WAND path of one segment, the best
+        // candidateLimit lexical candidates (by score before the proximity bonus) when the query has no filters,
+        // phrases or exclusions, and every match otherwise. Global statistics switch the WAND path off, so the exact
+        // scan with a heap does it.
         var globalWandLike = globalHybrid && parsed.Filters.Count == 0 && filter is null && scope?.IdFilter is null &&
-                             parsed.PositivePhrases.Count == 0 && parsed.NegativeTerms.Count == 0 && parsed.NegativePhrases.Count == 0 &&
+                             parsed.PositivePhrases.Count == 0 && parsed.NegativeTerms.Count == 0 &&
+                             parsed.NegativePhrases.Count == 0 &&
                              ParametersMatchBuild();
         var exactHeap = globalHybrid
             ? (globalWandLike ? candidateLimit : 0)
@@ -181,7 +200,10 @@ public sealed partial class SegmentSearchIndex
 
         // Most sources keep a few candidates; the list grows when more are kept (a 320-entry list per source and
         // query was most of a search's allocation).
-        var candidateDocs = new List<CandidateDoc>(LegacyCapacity ? Math.Min(candidateLimit, _header.DocCount) : Math.Min(Math.Min(candidateLimit, _header.DocCount), 16));
+        var candidateDocs = new List<CandidateDoc>(
+            LegacyCapacity
+                ? Math.Min(candidateLimit, _header.DocCount)
+                : Math.Min(Math.Min(candidateLimit, _header.DocCount), 16));
         var seenExact = new HashSet<int>();
 
         // Exact-match candidates are scored directly: their +25/+6/+tier bonus puts them outside the term upper bounds.
@@ -228,9 +250,9 @@ public sealed partial class SegmentSearchIndex
             }
         }
 
-        // A lexical search of one segment with at most two cursors (whose sum cannot depend on the order) keeps the same
-        // top candidateLimit list but prunes against the shown count's k-th best, like the store's sources; a document
-        // left out that way sends the search back here with forceExhaustive (the plain WAND scan below).
+        // A lexical search of one segment with at most two cursors (whose sum cannot depend on the order) keeps the
+        // same top candidateLimit list but prunes against the shown count's k-th best, like the store's sources; a
+        // document left out that way sends the search back here with forceExhaustive (the plain WAND scan below).
         var tightWand = canUseWand && cursors.Length is > 0 and <= 2 && mode == PartialMode.Local && !forceExhaustive &&
                         !ForceExhaustiveScan && !LegacyWandScan &&
                         !(_options.Hybrid && _options.Embedder is not null && _header.HasVectors);
@@ -284,7 +306,18 @@ public sealed partial class SegmentSearchIndex
             {
                 // A store's source (whose filters are already called from several sources at once) splits the scan
                 // into document ranges: every document's score is computed alone, so the array is the same.
-                RunDenseScanParallel(cursors, denseParts, seenExact, excludedDocs?.Materialize(), parsed.Filters.Count > 0 ? parsed.Filters : null, filter, idFilter, avgT, avgK, avgB, dense);
+                RunDenseScanParallel(
+                    cursors,
+                    denseParts,
+                    seenExact,
+                    excludedDocs?.Materialize(),
+                    parsed.Filters.Count > 0 ? parsed.Filters : null,
+                    filter,
+                    idFilter,
+                    avgT,
+                    avgK,
+                    avgB,
+                    dense);
             }
             else
             {
@@ -374,18 +407,30 @@ public sealed partial class SegmentSearchIndex
             foreach (var c in candidateDocs) preScores[c.DocId] = c.Score;
         }
 
-        // Soft multi-term proximity tie-breaker on the top candidates (also a single candidate under global statistics).
+        // Soft multi-term proximity tie-breaker on the top candidates (also a single candidate under global
+        // statistics).
         if (proxSlack > 0 &&
             (candidateDocs.Count > 1 || (globalStats is not null && candidateDocs.Count > 0)) &&
             positivePrimaryTerms.Count >= 2)
         {
             // On the pruned path (which checks bounds when showing hits) candidates that cannot reach the shown ranks
             // even with the full bonus need no positions.
-            var skipRank = (exactHeap > 0 || tightWand) && !globalHybrid ? Math.Max(2, _options.Reranker is not null ? Math.Max(shownCap * 3, 24) : shownCap) : 0;
-            var unboostedBelow = ApplyProximityBoost(span, candidateDocs, positivePrimaryTerms, top, skipRank, mode != PartialMode.Local ? globalStats : null, shared);
+            var skipRank = (exactHeap > 0 || tightWand) && !globalHybrid
+                ? Math.Max(2, _options.Reranker is not null ? Math.Max(shownCap * 3, 24) : shownCap)
+                : 0;
+            var unboostedBelow = ApplyProximityBoost(
+                span,
+                candidateDocs,
+                positivePrimaryTerms,
+                top,
+                skipRank,
+                mode != PartialMode.Local ? globalStats : null,
+                shared);
             if (!double.IsNaN(unboostedBelow))
             {
-                leftOut.StrictlyBelow = double.IsNaN(leftOut.StrictlyBelow) ? unboostedBelow : Math.Max(leftOut.StrictlyBelow, unboostedBelow);
+                leftOut.StrictlyBelow = double.IsNaN(leftOut.StrictlyBelow)
+                    ? unboostedBelow
+                    : Math.Max(leftOut.StrictlyBelow, unboostedBelow);
             }
         }
 

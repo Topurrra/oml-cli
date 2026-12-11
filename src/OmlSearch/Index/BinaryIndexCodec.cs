@@ -87,12 +87,15 @@ public static class BinaryIndexCodec
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort temp cleanup; the original error is rethrown */ }
+                BestEffortFile.Delete(temp);
             }
         }
     }
 
-    public static BaselineSearchIndex? Load(string path, SearchOptions? options = null, string? expectedSignatureKey = null)
+    public static BaselineSearchIndex? Load(
+        string path,
+        SearchOptions? options = null,
+        string? expectedSignatureKey = null)
     {
         try
         {

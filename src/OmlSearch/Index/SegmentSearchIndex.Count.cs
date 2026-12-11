@@ -56,7 +56,12 @@ public sealed partial class SegmentSearchIndex
         return true;
     }
 
-    internal int CountMatchesCore(string query, SearchScope? scope, Func<SearchDocument, bool>? filter, Func<string, bool>? idFilter, GlobalSearchStats? globalStats)
+    internal int CountMatchesCore(
+        string query,
+        SearchScope? scope,
+        Func<SearchDocument, bool>? filter,
+        Func<string, bool>? idFilter,
+        GlobalSearchStats? globalStats)
     {
         if (_header.DocCount == 0 || string.IsNullOrWhiteSpace(query))
         {
@@ -69,7 +74,8 @@ public sealed partial class SegmentSearchIndex
         var parsed = ApplyScope(QueryMemo.Parse(query, _options.ParseOperators), scope);
         if (_options.Substring)
         {
-            var sub = SearchWithGlobalStatsCore(query, _header.DocCount, filter, globalStats, out _, scope, null, idFilter);
+            var sub = SearchWithGlobalStatsCore(
+                query, _header.DocCount, filter, globalStats, out _, scope, null, idFilter);
             return sub.Hits.Count;
         }
 
@@ -116,7 +122,9 @@ public sealed partial class SegmentSearchIndex
 
         var cursors = cursorList.ToArray();
         var exact = exactMap is { Count: > 0 } ? exactMap.Keys.Order().ToArray() : [];
-        using var required = parsed.PositivePhrases.Count > 0 ? RequiredMatcher.Create(this, span, parsed.PositivePhrases, cursors) : null;
+        using var required = parsed.PositivePhrases.Count > 0
+            ? RequiredMatcher.Create(this, span, parsed.PositivePhrases, cursors)
+            : null;
         var count = 0;
         try
         {
@@ -131,9 +139,12 @@ public sealed partial class SegmentSearchIndex
             {
                 var noExclusion = excludedDocs is null || excludedDocs.Count == 0;
                 var single = noExclusion ? null : excludedDocs!.SingleUnmovedTerm;
-                if (required is { Cursors.Length: 1, HasPhrases: false } && Array.IndexOf(cursors, required.Cursors[0]) >= 0 && (noExclusion || single is not null))
+                if (required is { Cursors.Length: 1, HasPhrases: false }
+                    && Array.IndexOf(cursors, required.Cursors[0]) >= 0
+                    && (noExclusion || single is not null))
                 {
-                    // Every match holds the one required term, which is also in the union: its documents, less the excluded ones.
+                    // Every match holds the one required term, which is also in the union: its documents, less the
+                    // excluded ones.
                     var r = required.Cursors[0];
                     return r.Df - (single is null ? 0 : CountCommon(r, single));
                 }
@@ -205,7 +216,9 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>Documents in both posting lists (both cursors at their start; the rarer one drives, the other skips).</summary>
+    /// <summary>
+    /// Documents in both posting lists (both cursors at their start; the rarer one drives, the other skips).
+    /// </summary>
     private static int CountCommon(TermCursor a, TermCursor b)
     {
         if (a.Df > b.Df)

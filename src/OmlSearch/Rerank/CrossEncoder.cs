@@ -7,10 +7,10 @@ using System.Text.Json;
 namespace OmlSearch.Rerank;
 
 /// <summary>
-/// Pure managed BERT cross-encoder (embeddings, N encoder layers with multi-head attention, GELU, LayerNorm, pooler and a
-/// one-logit classifier). Weights are read straight from a memory-mapped <c>model.safetensors</c> (F32) and nothing is
-/// loaded until the first <see cref="Score"/> call. Scoring is single-threaded and allocation-light; call it from several
-/// threads for parallelism (each call has its own scratch memory).
+/// Pure managed BERT cross-encoder (embeddings, N encoder layers with multi-head attention, GELU, LayerNorm, pooler
+/// and a one-logit classifier). Weights are read straight from a memory-mapped <c>model.safetensors</c> (F32) and
+/// nothing is loaded until the first <see cref="Score"/> call. Scoring is single-threaded and allocation-light; call
+/// it from several threads for parallelism (each call has its own scratch memory).
 /// </summary>
 public sealed unsafe class CrossEncoder : IDisposable
 {
@@ -21,7 +21,8 @@ public sealed unsafe class CrossEncoder : IDisposable
 
     private CrossEncoder(string dir) => _dir = dir;
 
-    /// <summary>Remembers the folder; <c>config.json</c>, <c>vocab.txt</c> and <c>model.safetensors</c> are read on first use.</summary>
+    /// <summary>Remembers the folder; <c>config.json</c>, <c>vocab.txt</c> and <c>model.safetensors</c> are read on
+    /// first use.</summary>
     public static CrossEncoder Open(string modelDir)
     {
         ArgumentNullException.ThrowIfNull(modelDir);
@@ -111,7 +112,8 @@ public sealed unsafe class CrossEncoder : IDisposable
             MemoryMappedFile mmf;
             try
             {
-                mmf = MemoryMappedFile.CreateFromFile(fs, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
+                mmf = MemoryMappedFile.CreateFromFile(
+                    fs, null, 0, MemoryMappedFileAccess.Read, HandleInheritability.None, leaveOpen: false);
             }
             catch
             {
@@ -129,7 +131,8 @@ public sealed unsafe class CrossEncoder : IDisposable
                 model.Init(cfg, view.Capacity, Path.Combine(dir, "vocab.txt"));
                 return model;
             }
-            catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException or OverflowException or ArgumentException or KeyNotFoundException)
+            catch (Exception ex) when (ex is JsonException or FormatException or InvalidOperationException
+                or OverflowException or ArgumentException or KeyNotFoundException)
             {
                 model.Dispose();
                 throw new InvalidDataException($"Corrupted reranker model in '{dir}': {ex.Message}", ex);
@@ -163,7 +166,8 @@ public sealed unsafe class CrossEncoder : IDisposable
                     r.GetProperty("max_position_embeddings").GetInt32(),
                     r.GetProperty("vocab_size").GetInt32(),
                     r.TryGetProperty("layer_norm_eps", out var e) ? (float)e.GetDouble() : 1e-12f);
-                if (cfg.Hidden <= 0 || cfg.Layers <= 0 || cfg.Layers > 64 || cfg.Heads <= 0 || cfg.Hidden % cfg.Heads != 0 ||
+                if (cfg.Hidden <= 0 || cfg.Layers <= 0 || cfg.Layers > 64 || cfg.Heads <= 0
+                    || cfg.Hidden % cfg.Heads != 0 ||
                     cfg.Inter <= 0 || cfg.MaxPos <= 0 || cfg.Vocab <= 0 || cfg.Hidden > 8192 || cfg.Inter > 65536)
                 {
                     throw new InvalidDataException("config.json has invalid model dimensions.");
@@ -171,7 +175,8 @@ public sealed unsafe class CrossEncoder : IDisposable
 
                 return cfg;
             }
-            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
+            catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException
+                or FormatException)
             {
                 throw new InvalidDataException($"Invalid reranker config.json: {ex.Message}", ex);
             }
@@ -179,7 +184,8 @@ public sealed unsafe class CrossEncoder : IDisposable
 
         private void Init(Config cfg, long fileLength, string vocabFile)
         {
-            Hidden = cfg.Hidden; Heads = cfg.Heads; Inter = cfg.Inter; Vocab = cfg.Vocab; MaxPositions = cfg.MaxPos; Eps = cfg.Eps;
+            Hidden = cfg.Hidden; Heads = cfg.Heads; Inter = cfg.Inter; Vocab = cfg.Vocab;
+            MaxPositions = cfg.MaxPos; Eps = cfg.Eps;
             if (fileLength < 8)
             {
                 throw new InvalidDataException("model.safetensors is truncated.");
@@ -195,7 +201,8 @@ public sealed unsafe class CrossEncoder : IDisposable
             using var doc = JsonDocument.Parse(new ReadOnlySpan<byte>(_base + 8, (int)headerLen).ToArray());
             var root = doc.RootElement;
 
-            // Names are "bert.embeddings...." in HuggingFace BertForSequenceClassification checkpoints; accept a bare prefix too.
+            // Names are "bert.embeddings...." in HuggingFace BertForSequenceClassification checkpoints; accept a bare
+            // prefix too.
             var prefix = root.TryGetProperty("bert.embeddings.word_embeddings.weight", out _) ? "bert." : "";
             float* T(string name, params long[] shape)
             {
@@ -261,7 +268,8 @@ public sealed unsafe class CrossEncoder : IDisposable
             Tokenizer = BertWordPiece.LoadVocabFile(vocabFile);
             if (Tokenizer.VocabSize != cfg.Vocab)
             {
-                throw new InvalidDataException($"vocab.txt has {Tokenizer.VocabSize} entries, config.json says {cfg.Vocab}.");
+                throw new InvalidDataException(
+                    $"vocab.txt has {Tokenizer.VocabSize} entries, config.json says {cfg.Vocab}.");
             }
         }
 
@@ -381,7 +389,9 @@ public sealed unsafe class CrossEncoder : IDisposable
         }
     }
 
-    /// <summary>a * b + c. Not Vector.FusedMultiplyAdd: a NativeAOT build targets baseline x64 without FMA, where that call is emulated in software (measured: 1.3 s instead of tens of ms for a four-pair query).</summary>
+    /// <summary>a * b + c. Not Vector.FusedMultiplyAdd: a NativeAOT build targets baseline x64 without FMA, where
+    /// that call is emulated in software (measured: 1.3 s instead of tens of ms for a four-pair
+    /// query).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector<float> Mad(Vector<float> a, Vector<float> b, Vector<float> c) => a * b + c;
 
@@ -403,8 +413,10 @@ public sealed unsafe class CrossEncoder : IDisposable
             {
                 var wa = w + (long)o * inDim;
                 var wb = wa + inDim;
-                var a0 = Vector<float>.Zero; var a1 = Vector<float>.Zero; var a2 = Vector<float>.Zero; var a3 = Vector<float>.Zero;
-                var b0 = Vector<float>.Zero; var b1 = Vector<float>.Zero; var b2 = Vector<float>.Zero; var b3 = Vector<float>.Zero;
+                var a0 = Vector<float>.Zero; var a1 = Vector<float>.Zero;
+                var a2 = Vector<float>.Zero; var a3 = Vector<float>.Zero;
+                var b0 = Vector<float>.Zero; var b1 = Vector<float>.Zero;
+                var b2 = Vector<float>.Zero; var b3 = Vector<float>.Zero;
                 var i = 0;
                 for (; i < vend; i += vc)
                 {
@@ -520,7 +532,8 @@ public sealed unsafe class CrossEncoder : IDisposable
         for (var i = 0; i < n; i++) { dest[i] = (src[i] - mean) * inv * gamma[i] + beta[i]; }
     }
 
-    /// <summary>exp(x) for a whole vector (Cephes expf: range reduction by ln 2, degree-5 polynomial, 2^n from the exponent bits). Relative error about 2e-7.</summary>
+    /// <summary>exp(x) for a whole vector (Cephes expf: range reduction by ln 2, degree-5 polynomial, 2^n from the
+    /// exponent bits). Relative error about 2e-7.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector<float> VExp(Vector<float> x)
     {

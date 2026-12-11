@@ -23,7 +23,8 @@ public static partial class ParallelSegmentBuilder
 
     /// <summary>
     /// The doc/frequency part of a full bitpacked block (after its count byte): widths of the delta, title, keys and
-    /// body groups, then the four groups (<see cref="BitPack"/>). Deltas are doc - previous doc - 1, as in the varint blocks.
+    /// body groups, then the four groups (<see cref="BitPack"/>). Deltas are doc - previous doc - 1, as in the varint
+    /// blocks.
     /// </summary>
     private static void WritePackedBlock(ArrayBufferWriter<byte> w, List<ShardPosting> ordered, int startIdx)
     {
@@ -46,7 +47,8 @@ public static partial class ParallelSegmentBuilder
         var bt = BitPack.BitsNeeded(tfT);
         var bk = BitPack.BitsNeeded(tfK);
         var bb = BitPack.BitsNeeded(tfB);
-        var total = 4 + BitPack.PackedBytes(bd) + BitPack.PackedBytes(bt) + BitPack.PackedBytes(bk) + BitPack.PackedBytes(bb);
+        var total = 4 + BitPack.PackedBytes(bd) + BitPack.PackedBytes(bt) + BitPack.PackedBytes(bk)
+            + BitPack.PackedBytes(bb);
         var span = w.GetSpan(total);
         span[0] = (byte)bd;
         span[1] = (byte)bt;
@@ -132,7 +134,8 @@ public static partial class ParallelSegmentBuilder
 
     /// <summary>
     /// <see cref="BuildToFile"/> that refuses, before writing anything, a segment whose file would be larger than
-    /// <paramref name="maxBytes"/> (a file over 2 GB cannot be opened as one span): throws <see cref="SegmentTooLargeException"/>.
+    /// <paramref name="maxBytes"/> (a file over 2 GB cannot be opened as one span): throws
+    /// <see cref="SegmentTooLargeException"/>.
     /// </summary>
     public static void BuildToFileLimited(
         IReadOnlyList<SearchDocument> docs,
@@ -170,13 +173,14 @@ public static partial class ParallelSegmentBuilder
         {
             if (File.Exists(temp))
             {
-                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* best-effort temp cleanup; the original error is rethrown */ }
+                BestEffortFile.Delete(temp);
             }
         }
     }
 
     /// <summary>A built segment would be larger than the file size the caller allows.</summary>
-    public sealed class SegmentTooLargeException(long totalBytes) : Exception($"Segment file would be {totalBytes} bytes")
+    public sealed class SegmentTooLargeException(long totalBytes)
+        : Exception($"Segment file would be {totalBytes} bytes")
     {
         public long TotalBytes { get; } = totalBytes;
     }
@@ -189,9 +193,10 @@ public static partial class ParallelSegmentBuilder
         BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.PositionTableVersion);
 
     /// <summary>
-    /// Internal: <paramref name="formatVersion"/> is the highest version to write (compatibility tests): 2 writes the legacy
-    /// SymSpell layout, 3 and 4 exactly those versions, 5 v5 when <see cref="SearchOptions.BitpackPostings"/> is on and v4
-    /// when it is off, 6 (the public default) also v6 when <see cref="SearchOptions.PositionTable"/> is on.
+    /// Internal: <paramref name="formatVersion"/> is the highest version to write (compatibility tests):
+    /// 2 writes the legacy SymSpell layout, 3 and 4 exactly those versions, 5 v5 when
+    /// <see cref="SearchOptions.BitpackPostings"/> is on and v4 when it is off, 6 (the public default) also v6 when
+    /// <see cref="SearchOptions.PositionTable"/> is on.
     /// </summary>
     internal static byte[] BuildBytes(
         IReadOnlyList<SearchDocument> docs,

@@ -6,7 +6,8 @@ namespace OmlSearch.Rerank;
 
 /// <summary>
 /// BERT "uncased" tokenizer from a vocab.txt: clean, split CJK, lower-case, strip accents, split on punctuation, then
-/// greedy longest-match WordPiece. Same behaviour as HuggingFace BertTokenizer with do_lower_case (the models used here).
+/// greedy longest-match WordPiece. Same behaviour as HuggingFace BertTokenizer with do_lower_case (the models used
+/// here).
 /// </summary>
 internal sealed class BertWordPiece
 {
@@ -62,7 +63,8 @@ internal sealed class BertWordPiece
     }
 
     /// <summary>
-    /// [CLS] a [SEP] b [SEP] with segment ids 0/1, cut to <paramref name="maxTokens"/> by removing from the longer side first.
+    /// [CLS] a [SEP] b [SEP] with segment ids 0/1, cut to <paramref name="maxTokens"/> by removing from the longer side
+    /// first.
     /// </summary>
     public (int[] Ids, int[] Types) EncodePair(string a, string b, int maxTokens)
     {
@@ -88,7 +90,9 @@ internal sealed class BertWordPiece
         return (ids, types);
     }
 
-    /// <summary>Drops control characters, maps all whitespace to a space, lower-cases, strips accents, spaces out CJK.</summary>
+    /// <summary>
+    /// Drops control characters, maps all whitespace to a space, lower-cases, strips accents, spaces out CJK.
+    /// </summary>
     private static string Clean(string text)
     {
         var sb = new StringBuilder(text.Length + 8);
@@ -107,8 +111,8 @@ internal sealed class BertWordPiece
                 continue;
             }
 
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned
-                or UnicodeCategory.PrivateUse or UnicodeCategory.Surrogate)
+            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format
+                or UnicodeCategory.OtherNotAssigned or UnicodeCategory.PrivateUse or UnicodeCategory.Surrogate)
             {
                 continue;
             }
@@ -207,7 +211,8 @@ internal sealed class BertWordPiece
     }
 
     private static bool IsWhitespace(int cp) =>
-        cp is ' ' or '\t' or '\n' or '\r' || (cp > 127 && Rune.GetUnicodeCategory(new Rune(cp)) == UnicodeCategory.SpaceSeparator);
+        cp is ' ' or '\t' or '\n' or '\r'
+        || (cp > 127 && Rune.GetUnicodeCategory(new Rune(cp)) == UnicodeCategory.SpaceSeparator);
 
     private static bool IsPunctuation(Rune r)
     {
@@ -218,8 +223,9 @@ internal sealed class BertWordPiece
         }
 
         return Rune.GetUnicodeCategory(r) is UnicodeCategory.ConnectorPunctuation or UnicodeCategory.DashPunctuation
-            or UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
-            or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation;
+            or UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation
+            or UnicodeCategory.InitialQuotePunctuation or UnicodeCategory.FinalQuotePunctuation
+            or UnicodeCategory.OtherPunctuation;
     }
 
     private static bool IsCjk(int cp) =>

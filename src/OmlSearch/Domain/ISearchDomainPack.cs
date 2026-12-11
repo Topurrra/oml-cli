@@ -37,7 +37,8 @@ public sealed class EmptyDomainPack : ISearchDomainPack
     public IReadOnlyList<string[]> SynonymGroups => [];
     public IReadOnlyList<ConceptRule> Concepts => [];
     public int GetKindRank(string kind) => 1;
-    public IReadOnlyList<SearchDocument> BuildGlossaryDocuments(IReadOnlyDictionary<string, SearchDocument> targets) => [];
+    public IReadOnlyList<SearchDocument> BuildGlossaryDocuments(IReadOnlyDictionary<string, SearchDocument> targets) =>
+        [];
 }
 
 /// <summary>

@@ -37,7 +37,10 @@ internal static class SymLayout
 
     /// <summary>About one bucket per directory slot, at most 2^16 slots (256 KB).</summary>
     public static int DirBitsFor(int bucketCount) =>
-        bucketCount <= 1 ? 0 : Math.Min(MaxDirBits, 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)(bucketCount - 1)));
+        bucketCount <= 1
+            ? 0
+            : Math.Min(
+                MaxDirBits, 32 - System.Numerics.BitOperations.LeadingZeroCount((uint)(bucketCount - 1)));
 
     public static int Prefix(ulong hash, int dirBits) => dirBits == 0 ? 0 : (int)(hash >> (64 - dirBits));
 
@@ -58,14 +61,16 @@ internal readonly struct SegmentHeader
     public const int MinReadableVersion = 2;
 
     /// <summary>
-    /// v5 (S16b, opt-in with <see cref="Models.SearchOptions.BitpackPostings"/>): v4 plus <see cref="FlagBitpackedPostings"/>.
+    /// v5 (S16b, opt-in with <see cref="Models.SearchOptions.BitpackPostings"/>): v4 plus
+    /// <see cref="FlagBitpackedPostings"/>.
     /// Written only when asked for, so builds that read up to v4 refuse such a file with their version message instead
     /// of misreading its postings. Default writes stay v4.
     /// </summary>
     public const int BitpackVersion = 5;
 
     /// <summary>
-    /// v6 (S18b, opt-in with <see cref="Models.SearchOptions.PositionTable"/>): v4 or v5 plus <see cref="FlagPositionTable"/>.
+    /// v6 (S18b, opt-in with <see cref="Models.SearchOptions.PositionTable"/>): v4 or v5 plus
+    /// <see cref="FlagPositionTable"/>.
     /// Written only when asked for, so builds that read up to v5 refuse such a file with their version message.
     /// </summary>
     public const int PositionTableVersion = 6;
@@ -73,7 +78,8 @@ internal readonly struct SegmentHeader
     /// <summary>Newest version this build reads.</summary>
     public const int MaxReadableVersion = PositionTableVersion;
 
-    /// <summary>v6: blocks with fewer postings than this carry no position table (their positions are walked).</summary>
+    /// <summary>v6: blocks with fewer postings than this carry no position table (their positions are
+    /// walked).</summary>
     public const int PositionTableMinDocs = 16;
     public const int HeaderBytes = 512;
     public const int SectionCount = 15;
@@ -85,7 +91,8 @@ internal readonly struct SegmentHeader
     public const int FlagGlossaryExpanded = 1 << 3;
     public const int FlagHasVectors = 1 << 4;
 
-    /// <summary>v4: terms were produced with <see cref="Text.AnalyzerMode.Scripts"/> (CJK bigrams, Georgian stemmer).</summary>
+    /// <summary>v4: terms were produced with <see cref="Text.AnalyzerMode.Scripts"/> (CJK bigrams, Georgian
+    /// stemmer).</summary>
     public const int FlagScripts = 1 << 5;
 
     /// <summary>v4: stems were produced with <see cref="Text.AnalyzerMode.FoldDiacritics"/>.</summary>
@@ -94,7 +101,8 @@ internal readonly struct SegmentHeader
     /// <summary>v4: at least one stored document carries metadata fields (a trailer in its blob).</summary>
     public const int FlagHasMetadata = 1 << 7;
 
-    /// <summary>How terms in this segment were analyzed; queries must use the same mode. v2/v3 files: always None.</summary>
+    /// <summary>How terms in this segment were analyzed; queries must use the same mode. v2/v3 files: always
+    /// None.</summary>
     public Text.AnalyzerMode AnalyzerMode =>
         ((Flags & FlagScripts) != 0 ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
         ((Flags & FlagFoldDiacritics) != 0 ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
@@ -105,36 +113,39 @@ internal readonly struct SegmentHeader
     /// </summary>
     public const int FlagHasLexicalKeys = 1 << 8;
 
-    /// <summary>The segment was written without its SymSpell table (<see cref="Models.SearchOptions.BuildSymSpellTable"/> false).</summary>
+    /// <summary>The segment was written without its SymSpell table
+    /// (<see cref="Models.SearchOptions.BuildSymSpellTable"/> false).</summary>
     public const int FlagNoSymTable = 1 << 9;
 
-    /// <summary>Each stored body is a raw Deflate stream (<see cref="Models.SearchOptions.CompressStoredText"/>).</summary>
+    /// <summary>Each stored body is a raw Deflate stream
+    /// (<see cref="Models.SearchOptions.CompressStoredText"/>).</summary>
     public const int FlagCompressedBody = 1 << 10;
 
     /// <summary>
     /// v5: every full posting block (128 postings) stores its document-id deltas and the three term frequencies
-    /// bit-packed (<see cref="BitPack"/>): count byte 128, four width bytes (delta, title, keys, body), the four packed
-    /// groups, then the positions exactly as before. Shorter blocks keep the varint layout.
+    /// bit-packed (<see cref="BitPack"/>): count byte 128, four width bytes (delta, title, keys, body), the four
+    /// packed groups, then the positions exactly as before. Shorter blocks keep the varint layout.
     /// </summary>
     public const int FlagBitpackedPostings = 1 << 11;
 
     public bool BitpackedPostings => (Flags & FlagBitpackedPostings) != 0;
 
     /// <summary>
-    /// v6: every posting block of at least <see cref="PositionTableMinDocs"/> postings stores, between its doc/frequency
-    /// part (varint or bitpacked) and its positions, a table of where groups of postings' positions end: one width byte
-    /// <c>w</c> (0..32), one shift byte <c>s</c> (0..7), then for each group of <c>2^s</c> postings (the last may be
-    /// shorter) the end offset of its last posting's positions as a <c>w</c>-bit value, packed LSB first one after another
-    /// (entry <c>j</c> at bits <c>[j * w, j * w + w)</c>), padded to whole bytes. Offsets count from the first byte after
-    /// the table; the last one equals the length of the positions, which run to the end of the block. The positions
-    /// themselves are stored exactly as before, so a cursor jumps to a posting's group and walks at most <c>2^s - 1</c>
-    /// postings' positions instead of all before it.
+    /// v6: every posting block of at least <see cref="PositionTableMinDocs"/> postings stores, between its
+    /// doc/frequency part (varint or bitpacked) and its positions, a table of where groups of postings' positions
+    /// end: one width byte <c>w</c> (0..32), one shift byte <c>s</c> (0..7), then for each group of <c>2^s</c>
+    /// postings (the last may be shorter) the end offset of its last posting's positions as a <c>w</c>-bit value,
+    /// packed LSB first one after another (entry <c>j</c> at bits <c>[j * w, j * w + w)</c>), padded to whole bytes.
+    /// Offsets count from the first byte after the table; the last one equals the length of the positions, which
+    /// run to the end of the block. The positions themselves are stored exactly as before, so a cursor jumps to a
+    /// posting's group and walks at most <c>2^s - 1</c> postings' positions instead of all before it.
     /// </summary>
     public const int FlagPositionTable = 1 << 12;
 
     /// <summary>
-    /// The shift v6 writers use (postings per table entry = 2^shift). S18b, 300k game, kcycles/query: shift 0, 1 and 2 cost
-    /// TOP_10 854 / 841 / 854 and COUNT 427 / 422 / 435 (v5: 925 / 476) for +15.3% / +7.8% / +4.0% postings bytes.
+    /// The shift v6 writers use (postings per table entry = 2^shift). S18b, 300k game, kcycles/query: shift 0, 1 and
+    /// 2 cost TOP_10 854 / 841 / 854 and COUNT 427 / 422 / 435 (v5: 925 / 476) for +15.3% / +7.8% / +4.0% postings
+    /// bytes.
     /// </summary>
     public const int DefaultPositionTableShift = 1;
 
@@ -254,12 +265,14 @@ internal readonly struct SegmentHeader
         var flags = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[8..]);
         if ((flags & FlagBitpackedPostings) != 0 && version < BitpackVersion)
         {
-            throw new InvalidDataException($"Corrupted OML2 header: bitpacked postings flag in a version {version} index.");
+            throw new InvalidDataException(
+                $"Corrupted OML2 header: bitpacked postings flag in a version {version} index.");
         }
 
         if ((flags & FlagPositionTable) != 0 && version < PositionTableVersion)
         {
-            throw new InvalidDataException($"Corrupted OML2 header: position table flag in a version {version} index.");
+            throw new InvalidDataException(
+                $"Corrupted OML2 header: position table flag in a version {version} index.");
         }
         var docCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[12..]);
         var termCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[16..]);
@@ -336,9 +349,11 @@ internal readonly struct SegmentHeader
 
         if (vectorDim < 0)
             throw new InvalidDataException("Negative VectorDim in OML2 header.");
-        if (vecDataLen > 0 && (vecDataOff < HeaderBytes || vecDataOff > fileLength || vecDataLen > fileLength - vecDataOff))
+        if (vecDataLen > 0
+            && (vecDataOff < HeaderBytes || vecDataOff > fileLength || vecDataLen > fileLength - vecDataOff))
             throw new InvalidDataException("Corrupted VectorData section bounds.");
-        if (vecModelLen > 0 && (vecModelOff < HeaderBytes || vecModelOff > fileLength || vecModelLen > fileLength - vecModelOff))
+        if (vecModelLen > 0
+            && (vecModelOff < HeaderBytes || vecModelOff > fileLength || vecModelLen > fileLength - vecModelOff))
             throw new InvalidDataException("Corrupted VectorModelId section bounds.");
         if (vectorDim > 0 && vecDataLen != (long)docCount * (4 + vectorDim))
             throw new InvalidDataException("Corrupted VectorData size for DocCount and VectorDim.");

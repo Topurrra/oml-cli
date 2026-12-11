@@ -17,11 +17,16 @@ public enum MetadataOp
 }
 
 /// <summary>
-/// A filter on one metadata key of <see cref="SearchDocument.Metadata"/> (or the built-in kind, tag, id), applied before
-/// scoring. Build one with <see cref="TryParse"/> from text like <c>lang=ka</c>, <c>year&gt;=2020</c>,
+/// A filter on one metadata key of <see cref="SearchDocument.Metadata"/> (or the built-in kind, tag, id), applied
+/// before scoring. Build one with <see cref="TryParse"/> from text like <c>lang=ka</c>, <c>year&gt;=2020</c>,
 /// <c>price=10..20</c>, <c>published=2024-01-01..2024-12-31</c>, <c>status!=draft</c>.
 /// </summary>
-public sealed record MetadataFilter(string Field, MetadataOp Op, string Value, string? Upper = null, bool Negated = false)
+public sealed record MetadataFilter(
+    string Field,
+    MetadataOp Op,
+    string Value,
+    string? Upper = null,
+    bool Negated = false)
 {
     /// <summary>
     /// Parses one filter. Never throws: on bad input returns false and sets <paramref name="error"/> to a message that
@@ -112,7 +117,8 @@ public sealed record MetadataFilter(string Field, MetadataOp Op, string Value, s
         return true;
     }
 
-    /// <summary>Does <paramref name="doc"/> satisfy this filter? A missing key never matches (so <c>!=</c> keeps such documents).</summary>
+    /// <summary>Does <paramref name="doc"/> satisfy this filter? A missing key never matches (so <c>!=</c> keeps
+    /// such documents).</summary>
     public bool Matches(SearchDocument doc)
     {
         string? v = Field switch
@@ -208,8 +214,9 @@ public sealed record MetadataFilter(string Field, MetadataOp Op, string Value, s
     }
 
     /// <summary>
-    /// ISO 8601 dates and date-times: <c>yyyy-M-d</c>, optionally followed by <c>T</c> or a space and <c>HH:mm[:ss]</c>, then
-    /// <c>Z</c> or <c>+hh:mm</c> (no zone means UTC). Hand-written (no culture data) to keep the native binary small.
+    /// ISO 8601 dates and date-times: <c>yyyy-M-d</c>, optionally followed by <c>T</c> or a space and
+    /// <c>HH:mm[:ss]</c>, then <c>Z</c> or <c>+hh:mm</c> (no zone means UTC). Hand-written (no culture data) to keep
+    /// the native binary small.
     /// </summary>
     internal static bool TryDate(string s, out long ticks)
     {
@@ -245,7 +252,8 @@ public sealed record MetadataFilter(string Field, MetadataOp Op, string Value, s
             dayLen++;
         }
 
-        if (dayLen == 0 || !TryInt(rest[..dayLen], out var day) || year < 1 || month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+        if (dayLen == 0 || !TryInt(rest[..dayLen], out var day) || year < 1 || month is < 1 or > 12 || day < 1
+            || day > DateTime.DaysInMonth(year, month))
         {
             return false;
         }
@@ -284,7 +292,8 @@ public sealed record MetadataFilter(string Field, MetadataOp Op, string Value, s
             }
         }
 
-        ticks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc).Ticks - offsetMinutes * TimeSpan.TicksPerMinute;
+        ticks = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc).Ticks
+            - offsetMinutes * TimeSpan.TicksPerMinute;
         return true;
     }
 
@@ -322,22 +331,24 @@ public sealed record SearchScope
     /// <summary>Fields to count: a metadata key, or the built-ins <c>kind</c> and <c>tag</c>.</summary>
     public IReadOnlyList<string> Facets { get; init; } = [];
 
-    /// <summary>At most this many values are returned per facet (the most frequent first); the rest are counted in DistinctValues.</summary>
+    /// <summary>At most this many values are returned per facet (the most frequent first); the rest are counted in
+    /// DistinctValues.</summary>
     public int MaxFacetValues { get; init; } = 20;
 
     /// <summary>
-    /// Optional filter on the document id alone, applied before scoring like <see cref="Filters"/>. Only the id is read
-    /// (the stored document is not decoded), so it is much cheaper than a document callback that only looks at
+    /// Optional filter on the document id alone, applied before scoring like <see cref="Filters"/>. Only the id is
+    /// read (the stored document is not decoded), so it is much cheaper than a document callback that only looks at
     /// <see cref="SearchDocument.Id"/>, and gives the same hits. Null (default): no id filter.
     /// </summary>
     public Func<string, bool>? IdFilter { get; init; }
 
     /// <summary>
-    /// Optional promise about <see cref="IdFilter"/>: searches whose scopes carry equal keys (<see cref="object.Equals(object)"/>)
-    /// have filters that accept exactly the same ids. The engine then remembers, per segment, the answer for each document
-    /// it has asked about and reuses it in later searches with an equal key, so a repeated search reads one bit instead of
-    /// decoding the id and calling the filter. Use a new key whenever the accepted set may change (for example a counter
-    /// bumped on every write). Results are the same as without a key. Null (default): the filter is called every time.
+    /// Optional promise about <see cref="IdFilter"/>: searches whose scopes carry equal keys
+    /// (<see cref="object.Equals(object)"/>) have filters that accept exactly the same ids. The engine then
+    /// remembers, per segment, the answer for each document it has asked about and reuses it in later searches with
+    /// an equal key, so a repeated search reads one bit instead of decoding the id and calling the filter. Use a new
+    /// key whenever the accepted set may change (for example a counter bumped on every write). Results are the same
+    /// as without a key. Null (default): the filter is called every time.
     /// </summary>
     public object? IdFilterKey { get; init; }
 }
@@ -345,9 +356,15 @@ public sealed record SearchScope
 /// <summary>One facet value and the number of matching documents that have it.</summary>
 public sealed record FacetValue(string Value, int Count);
 
-/// <summary>Counts for one facet field over the full match set, most frequent value first (ties: value order).</summary>
+/// <summary>Counts for one facet field over the full match set, most frequent value first (ties: value
+/// order).</summary>
 /// <param name="Field">The field.</param>
 /// <param name="Values">The top values, at most <see cref="SearchScope.MaxFacetValues"/>.</param>
-/// <param name="DistinctValues">How many different values exist in the match set (may exceed <c>Values.Count</c>).</param>
+/// <param name="DistinctValues">How many different values exist in the match set (may exceed
+/// <c>Values.Count</c>).</param>
 /// <param name="DocsWithoutValue">Matching documents that have no value for the field.</param>
-public sealed record FacetResult(string Field, IReadOnlyList<FacetValue> Values, int DistinctValues, int DocsWithoutValue);
+public sealed record FacetResult(
+    string Field,
+    IReadOnlyList<FacetValue> Values,
+    int DistinctValues,
+    int DocsWithoutValue);

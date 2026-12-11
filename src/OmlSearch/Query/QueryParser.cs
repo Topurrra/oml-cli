@@ -11,7 +11,8 @@ namespace OmlSearch.Query;
 /// <c>word</c> optional (scored), <c>+word</c> required, <c>-word</c> excluded, <c>"a phrase"</c> / <c>+"a phrase"</c>
 /// required phrase, <c>-"a phrase"</c> excluded phrase, <c>prefix*</c> prefix wildcard (at least 2 letters),
 /// <c>title:word</c> / <c>keys:word</c> / <c>body:word</c> (also with a quoted value, and with a leading <c>-</c>)
-/// the word must occur in that field, <c>kind:x</c> / <c>tag:x</c> / <c>id:x</c> built-in filters (also with a leading <c>-</c>).
+/// the word must occur in that field, <c>kind:x</c> / <c>tag:x</c> / <c>id:x</c> built-in filters (also with a
+/// leading <c>-</c>).
 /// </remarks>
 internal static class QueryParser
 {
@@ -48,7 +49,16 @@ internal static class QueryParser
                 free.Add(tok);
             }
 
-            return new ParsedQuery(raw, string.Join(' ', plainTokens), free, posPhrases, negPhrases, negTerms, prefixes, filters, warnings);
+            return new ParsedQuery(
+                raw,
+                string.Join(' ', plainTokens),
+                free,
+                posPhrases,
+                negPhrases,
+                negTerms,
+                prefixes,
+                filters,
+                warnings);
         }
 
         var positiveBuilder = new StringBuilder(raw.Length);
@@ -69,7 +79,8 @@ internal static class QueryParser
             }
             else if (raw[i] == '+' && i + 1 < n && (char.IsLetter(raw[i + 1]) || raw[i + 1] == '"'))
             {
-                // Only before a letter or a quote: a sign in front of a number ("+1 nucleosomes", "+5%") stays plain text.
+                // Only before a letter or a quote: a sign in front of a number ("+1 nucleosomes", "+5%") stays plain
+                // text.
                 required = true;
                 i++;
             }

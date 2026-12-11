@@ -83,7 +83,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
             Link(d);
             if (_options.Substring)
             {
-                _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names)).ToLowerInvariant();
+                _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names))
+                    .ToLowerInvariant();
             }
         }
 
@@ -117,7 +118,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
             if (_options.Substring)
             {
                 var doc = _docs[d];
-                _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names)).ToLowerInvariant();
+                _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names))
+                    .ToLowerInvariant();
             }
         }
 
@@ -147,7 +149,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
                 if (_lowered[d] is null)
                 {
                     var doc = _docs[d];
-                    _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names)).ToLowerInvariant();
+                    _lowered[d] = (doc.Title + "\n" + doc.Keys + "\n" + doc.Body + "\n" + string.Join(" ", doc.Names))
+                        .ToLowerInvariant();
                 }
             }
         }
@@ -195,7 +198,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
     private List<(string Term, string[] Matches)> Own(string query)
     {
         var own = new List<(string, string[])>();
-        foreach (var (raw, term) in TextAnalyzer.Tokens(query, _options.Normalize).DistinctBy(static t => t.Term).Take(64))
+        foreach (var (raw, term) in TextAnalyzer.Tokens(query, _options.Normalize)
+                     .DistinctBy(static t => t.Term).Take(64))
         {
             var typo = _options.Typos
                        && !_postings.ContainsKey(term)
@@ -211,7 +215,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
     public Dictionary<string, double> QueryTerms(string query) =>
         QueryTermsWithConcepts(query).Weights;
 
-    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights, List<string> ConceptAdditions) QueryTermsWithConcepts(string query)
+    private (List<(string Term, string[] Matches)> Own, Dictionary<string, double> Weights,
+        List<string> ConceptAdditions) QueryTermsWithConcepts(string query)
     {
         var weights = new Dictionary<string, double>(StringComparer.Ordinal);
         var conceptAdditions = new List<string>();
@@ -360,7 +365,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
         foreach (var hit in ranked)
         {
             if (shown.Any(s => string.Equals(s.doc.Parent, hit.doc.Id, StringComparison.Ordinal)
-                               || (hit.doc.Open.Length > 0 && string.Equals(s.doc.Open, hit.doc.Open, StringComparison.OrdinalIgnoreCase))))
+                               || (hit.doc.Open.Length > 0
+                                   && string.Equals(s.doc.Open, hit.doc.Open, StringComparison.OrdinalIgnoreCase))))
             {
                 continue;
             }
@@ -401,7 +407,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query) =>
-        hits.Count == 0 || (hits[0].Score < _options.WeakScore && Coverage(hits[0].Document, query) < _options.WeakCoverage);
+        hits.Count == 0
+        || (hits[0].Score < _options.WeakScore && Coverage(hits[0].Document, query) < _options.WeakCoverage);
 
     private void AddExact(string query, Dictionary<int, double> scores, Dictionary<int, int> tier)
     {
@@ -484,7 +491,8 @@ public sealed class BaselineSearchIndex : ISearchEngine
             .GroupBy(static w => w.Value, StringComparer.Ordinal)
             .Where(static g => g.Count() > 1)
             .OrderBy(static g => g.Key, StringComparer.Ordinal)
-            .Select(g => (g.Key, g.Select(w => $"{w.Key} {_wordCounts[w.Key]}").Order(StringComparer.Ordinal).ToArray()));
+            .Select(g => (
+                g.Key, g.Select(w => $"{w.Key} {_wordCounts[w.Key]}").Order(StringComparer.Ordinal).ToArray()));
 
     private int IndexOf(SearchDocument doc)
     {

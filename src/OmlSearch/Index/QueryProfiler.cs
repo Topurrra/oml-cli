@@ -24,7 +24,10 @@ internal static class QueryProfiler
     public const int PhaseCount = 13;
 
     public static readonly string[] Names =
-        ["expand", "exact", "lexical", "proximity", "semantic", "fusion", "materialize", "store-stats", "store-collect-wall", "store-merge", "store-finish", "sem-embed", "sem-scan"];
+        [
+            "expand", "exact", "lexical", "proximity", "semantic", "fusion", "materialize", "store-stats",
+            "store-collect-wall", "store-merge", "store-finish", "sem-embed", "sem-scan"
+        ];
 
     public static bool Enabled { get; set; }
     public static readonly long[] Ticks = new long[PhaseCount];

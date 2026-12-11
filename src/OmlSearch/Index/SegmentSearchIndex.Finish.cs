@@ -8,7 +8,9 @@ namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
 {
-    /// <summary>Second half of a single-segment search: local fusion, then the top documents decoded, deduplicated and shown.</summary>
+    /// <summary>
+    /// Second half of a single-segment search: local fusion, then the top documents decoded, deduplicated and shown.
+    /// </summary>
     private SearchResult FinishLocal(
         SourcePartial p,
         ReadOnlySpan<byte> span,
@@ -94,7 +96,9 @@ public sealed partial class SegmentSearchIndex
                     var lexPart = hasLex ? lexW / (rrfK + lexInfo.Rank + 1.0) : 0.0;
                     var semPart = hasSem ? (semW * Math.Max(0.0, semInfo.Cos)) / (rrfK + semInfo.Rank + 1.0) : 0.0;
                     var exactBoost = exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Boost : 0.0;
-                    var tier = hasLex ? lexInfo.Tier : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
+                    var tier = hasLex
+                        ? lexInfo.Tier
+                        : (exactMap is not null && exactMap.TryGetValue(docId, out var ex2) ? ex2.Tier : 0);
 
                     var score = 100.0 * (lexPart + semPart) + exactBoost;
                     fused.Add(new CandidateDoc(docId, tier, score));
@@ -128,7 +132,9 @@ public sealed partial class SegmentSearchIndex
             {
                 // Documents the top list left out score at most the threshold: from here on they could interleave.
                 Interlocked.Increment(ref s_exactScanFallbacks);
-                return SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg, forceExhaustive: true);
+                return SearchWithGlobalStatsCore(
+                    query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg,
+                    forceExhaustive: true);
             }
 
             var runEnd = idx + 1;
@@ -173,7 +179,8 @@ public sealed partial class SegmentSearchIndex
         if (truncated && shown.Count < rerankCap)
         {
             Interlocked.Increment(ref s_exactScanFallbacks);
-            return SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg, forceExhaustive: true);
+            return SearchWithGlobalStatsCore(
+                query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg, forceExhaustive: true);
         }
 
         if (_options.Reranker is { } reranker && shown.Count > 1)
@@ -183,7 +190,8 @@ public sealed partial class SegmentSearchIndex
                 .Where(r => (uint)r.CandidateIndex < (uint)shown.Count)
                 .OrderByDescending(static r => r.Score)
                 .Take(top)
-                .Select(r => (shown[r.CandidateIndex].Doc, shown[r.CandidateIndex].DocId, r.Score, shown[r.CandidateIndex].Tier))
+                .Select(r => (
+                    shown[r.CandidateIndex].Doc, shown[r.CandidateIndex].DocId, r.Score, shown[r.CandidateIndex].Tier))
                 .ToList();
         }
         else if (shown.Count > top)
@@ -204,7 +212,9 @@ public sealed partial class SegmentSearchIndex
                 doc,
                 Math.Round(score, 2),
                 tier,
-                () => PassageSnippet.Extract(doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms, normalize, int.MaxValue, mode),
+                () => PassageSnippet.Extract(
+                    doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys,
+                    matchedTerms, normalize, int.MaxValue, mode),
                 () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
             hits.Add(hit);
             rawScoredHits.Add((hit, score));
@@ -224,7 +234,8 @@ public sealed partial class SegmentSearchIndex
             else
             {
                 var bestLexDoc = bestLexDocId >= 0 ? DecodeDoc(span, bestLexDocId, lazyBody: true) : hits[0].Document;
-                var lexWeak = bestLexScore < _options.WeakScore && CoverageWithOwn(bestLexDoc, own) < _options.WeakCoverage;
+                var lexWeak = bestLexScore < _options.WeakScore
+                    && CoverageWithOwn(bestLexDoc, own) < _options.WeakCoverage;
                 var semWeak = bestSemCos < _options.SemanticStrongThreshold;
                 weak = lexWeak && semWeak;
             }
@@ -232,7 +243,9 @@ public sealed partial class SegmentSearchIndex
 
         QueryProfiler.Stop(QueryProfiler.Materialize, tPhase);
         sw.Stop();
-        return new SearchResult(query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed, null, WarningsOf(parsed));
+        return new SearchResult(
+            query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed, null,
+            WarningsOf(parsed));
     }
 
     /// <summary>
@@ -307,7 +320,8 @@ public sealed partial class SegmentSearchIndex
             foreach (var (docId, cos) in semHits)
             {
                 if (inLex.Contains(docId)) continue;
-                items.Add(new FuseItem(docId, exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Tier : 0, 0.0, cos));
+                items.Add(new FuseItem(
+                    docId, exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Tier : 0, 0.0, cos));
             }
         }
 

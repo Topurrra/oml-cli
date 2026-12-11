@@ -15,7 +15,10 @@ internal static class RankedRrf
 {
     private readonly record struct Item(int Tier, double Score, int Src, int Doc);
 
-    /// <summary>True when <paramref name="a"/> ranks before <paramref name="b"/> (tier, score descending; then source and id ascending).</summary>
+    /// <summary>
+    /// True when <paramref name="a"/> ranks before <paramref name="b"/> (tier, score descending;
+    /// then source and id ascending).
+    /// </summary>
     private static bool Before(in Item a, in Item b)
     {
         if (a.Tier != b.Tier) return a.Tier > b.Tier;
@@ -33,15 +36,21 @@ internal static class RankedRrf
     /// <summary>Number of fusions that left plain matches out (diagnostics for tests and benchmarks).</summary>
     public static long Pruned => Interlocked.Read(ref s_pruned);
 
-    /// <summary>Number of ranked fusions that had to be redone on the full lists (diagnostics for tests and benchmarks).</summary>
+    /// <summary>
+    /// Number of ranked fusions that had to be redone on the full lists (diagnostics for tests and benchmarks).
+    /// </summary>
     public static long Fallbacks => Interlocked.Read(ref s_fallbacks);
 
     public static void CountFallback() => Interlocked.Increment(ref s_fallbacks);
 
     private static long Key(int src, int doc) => ((long)src << 32) | (uint)doc;
 
-    /// <param name="sem">Semantic hits of all sources, best first, already cut to the semantic limit (as the exhaustive fusion has them).</param>
-    /// <param name="truncated">True when plain matches that are not in the result exist; they all score at most <paramref name="atMost"/>.</param>
+    /// <param name="sem">
+    /// Semantic hits of all sources, best first, already cut to the semantic limit (as the exhaustive fusion has them).
+    /// </param>
+    /// <param name="truncated">
+    /// True when plain matches that are not in the result exist; they all score at most <paramref name="atMost"/>.
+    /// </param>
     public static List<FusedDoc> Fuse(
         SearchOptions options,
         SourcePartial[] ps,
@@ -86,7 +95,8 @@ internal static class RankedRrf
             while (q < es.Count && Before(es[q].Key, lbMax)) q++;
         }
 
-        // Documents whose rank is counted: candidates behind the exact prefix and matched semantic hits that are no candidates.
+        // Documents whose rank is counted: candidates behind the exact prefix and matched semantic hits that are no
+        // candidates.
         var pos = new Dictionary<long, int>(es.Count);
         for (var j = 0; j < es.Count; j++) pos[Key(es[j].Key.Src, es[j].Key.Doc)] = j;
         var counted = new List<Item>();
@@ -108,8 +118,9 @@ internal static class RankedRrf
             Array.Sort(hk, static (a, b) => Before(a, b) ? -1 : Before(b, a) ? 1 : 0);
             var better = CountBetter(ps, hk);
 
-            // Candidates are counted once, as plain matches by their score before the proximity bonus (when their source has a
-            // dense array) or not at all; put each at its real key. A key ranks before the sorted keys from its insertion
+            // Candidates are counted once, as plain matches by their score before the proximity bonus (when their
+            // source has a dense array) or not at all; put each at its real key. A key ranks before the sorted keys
+            // from its insertion
             // point on, so each adds (or takes away) one from a suffix: a difference array, summed once.
             var delta = new long[hk.Length + 1];
             foreach (var (key, pre, plain) in es)
@@ -167,7 +178,9 @@ internal static class RankedRrf
         return fused;
     }
 
-    /// <summary>The first index of the sorted keys that <paramref name="x"/> ranks before (<c>hk.Length</c> when none).</summary>
+    /// <summary>
+    /// The first index of the sorted keys that <paramref name="x"/> ranks before (<c>hk.Length</c> when none).
+    /// </summary>
     private static int FirstAfter(Item[] hk, in Item x)
     {
         var lo = 0;

@@ -27,7 +27,9 @@ public sealed partial class SegmentSearchIndex
         return span.Slice((int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff, blobLen);
     }
 
-    /// <summary>A hit for a document this segment found, with the lazy snippet and matched fields of a search result.</summary>
+    /// <summary>
+    /// A hit for a document this segment found, with the lazy snippet and matched fields of a search result.
+    /// </summary>
     internal SearchHit MakeHit(SearchDocument doc, double score, int tier, HashSet<string> matchedTerms)
     {
         var normalize = _options.Normalize;
@@ -37,12 +39,15 @@ public sealed partial class SegmentSearchIndex
             doc,
             Math.Round(score, 2),
             tier,
-            () => PassageSnippet.Extract(doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms, normalize, int.MaxValue, mode),
+            () => PassageSnippet.Extract(
+                doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys,
+                matchedTerms, normalize, int.MaxValue, mode),
             () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsDuplicateShown(List<(SearchDocument Doc, int DocId, double Score, int Tier)> shown, SearchDocument candDoc)
+    private static bool IsDuplicateShown(
+        List<(SearchDocument Doc, int DocId, double Score, int Tier)> shown, SearchDocument candDoc)
     {
         for (var i = 0; i < shown.Count; i++)
         {
@@ -57,24 +62,31 @@ public sealed partial class SegmentSearchIndex
         return false;
     }
 
-    /// <summary>Like <see cref="DecodeDoc"/> but with an empty Body: for readers of kind, tags, ids and metadata only.</summary>
+    /// <summary>
+    /// Like <see cref="DecodeDoc"/> but with an empty Body: for readers of kind, tags, ids and metadata only.
+    /// </summary>
     private SearchDocument DecodeDocLight(ReadOnlySpan<byte> span, int docId)
     {
         var metaOff = (int)_header.Section(SegmentSection.DocMeta).Offset + docId * 24;
         var blobOff = BinaryPrimitives.ReadInt64LittleEndian(span[metaOff..]);
         var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
-        return ParallelSegmentBuilder.DecodeDocBlob(span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody, skipBody: true);
+        return ParallelSegmentBuilder.DecodeDocBlob(
+            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody, skipBody: true);
     }
 
-    /// <param name="lazyBody">Hits to show: a long body is decoded on first read (see <see cref="SearchDocument.PendingBody"/>).</param>
+    /// <param name="lazyBody">
+    /// Hits to show: a long body is decoded on first read (see <see cref="SearchDocument.PendingBody"/>).
+    /// </param>
     private SearchDocument DecodeDoc(ReadOnlySpan<byte> span, int docId, bool lazyBody = false)
     {
         var metaOff = (int)_header.Section(SegmentSection.DocMeta).Offset + docId * 24;
         var blobOff = BinaryPrimitives.ReadInt64LittleEndian(span[metaOff..]);
         var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
-        return ParallelSegmentBuilder.DecodeDocBlob(span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody, lazyBody: lazyBody && !EagerBodies);
+        return ParallelSegmentBuilder.DecodeDocBlob(
+            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody,
+            lazyBody: lazyBody && !EagerBodies);
     }
 
     internal string DecodeDocIdInternal(ReadOnlySpan<byte> span, int docId) => DecodeDocId(span, docId);
@@ -117,7 +129,9 @@ public sealed partial class SegmentSearchIndex
         return DecodeDoc(_buffer.Span, docId);
     }
 
-    /// <summary>A document to show as a hit: like <see cref="GetDocument"/>, with a long body decoded on first read.</summary>
+    /// <summary>
+    /// A document to show as a hit: like <see cref="GetDocument"/>, with a long body decoded on first read.
+    /// </summary>
     internal SearchDocument GetHitDocument(int docId)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);

@@ -38,8 +38,11 @@ public sealed partial class IncrementalSearchStore
         return FinishGlobalStats(sources, terms, dfs, query);
     }
 
-    /// <summary>One source's part of the store statistics: the terms it expands the query to and their document counts.</summary>
-    private static void ExpandForStats(SegmentSearchIndex source, string query, out HashSet<string> terms, out Dictionary<string, int> dfs)
+    /// <summary>
+    /// One source's part of the store statistics: the terms it expands the query to and their document counts.
+    /// </summary>
+    private static void ExpandForStats(
+        SegmentSearchIndex source, string query, out HashSet<string> terms, out Dictionary<string, int> dfs)
     {
         terms = new HashSet<string>(StringComparer.Ordinal);
         source.CollectQueryTerms(query, terms);
@@ -48,7 +51,8 @@ public sealed partial class IncrementalSearchStore
     }
 
     /// <summary>The store statistics from every source's part (<see cref="ExpandForStats"/>).</summary>
-    private GlobalSearchStats FinishGlobalStats(SegmentSearchIndex[] sources, HashSet<string>[] terms, Dictionary<string, int>[] dfs, string query)
+    private GlobalSearchStats FinishGlobalStats(
+        SegmentSearchIndex[] sources, HashSet<string>[] terms, Dictionary<string, int>[] dfs, string query)
     {
         var n = sources.Length;
         var totalDocs = 0;
@@ -155,10 +159,15 @@ public sealed partial class IncrementalSearchStore
     /// <summary>Tests: every segment picks its own typo corrections (before S12).</summary>
     internal static bool LocalTypoChoice { get; set; }
 
-    /// <summary>Tests and benchmarks: CountMatches builds store statistics even when they cannot change the count (before S15a).</summary>
+    /// <summary>
+    /// Tests and benchmarks: CountMatches builds store statistics even when they cannot change the count (before S15a).
+    /// </summary>
     internal static bool LegacyCountStats { get; set; }
 
-    /// <summary>Tests and benchmarks: lexical sources prune against the k-th best of perSegTop, not of the shown count (before S13).</summary>
+    /// <summary>
+    /// Tests and benchmarks: lexical sources prune against the k-th best of perSegTop, not of the shown count
+    /// (before S13).
+    /// </summary>
     internal static bool LegacyPerSegTopBound { get; set; }
 
     /// <summary>
@@ -169,7 +178,8 @@ public sealed partial class IncrementalSearchStore
     private static void PickGlobalTypos(SegmentSearchIndex[] sources, string query, GlobalSearchStats stats)
     {
         var byRaw = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-        if (sources.Length >= 4) Parallel.For(0, sources.Length, i => sources[i].GatherTypoCandidates(query, stats, byRaw));
+        if (sources.Length >= 4)
+            Parallel.For(0, sources.Length, i => sources[i].GatherTypoCandidates(query, stats, byRaw));
         else foreach (var s in sources) s.GatherTypoCandidates(query, stats, byRaw);
         if (byRaw.Count == 0) return;
 
@@ -230,8 +240,11 @@ public sealed partial class IncrementalSearchStore
         return MergeAnalyses(query, parsed.PositiveText, rawTerms, stems, parts);
     }
 
-    /// <summary>One analysis from the analyses of every source: the largest weight of each term, the concepts once.</summary>
-    private static AnalyzedQuery MergeAnalyses(string query, string positiveText, string[] rawTerms, string[] stems, IReadOnlyList<AnalyzedQuery> parts)
+    /// <summary>
+    /// One analysis from the analyses of every source: the largest weight of each term, the concepts once.
+    /// </summary>
+    private static AnalyzedQuery MergeAnalyses(
+        string query, string positiveText, string[] rawTerms, string[] stems, IReadOnlyList<AnalyzedQuery> parts)
     {
         var mergedWeights = new Dictionary<string, double>(StringComparer.Ordinal);
         var mergedConcepts = new List<string>();
