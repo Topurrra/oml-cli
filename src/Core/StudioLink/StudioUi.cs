@@ -173,13 +173,13 @@ static class StudioUi
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(Script));
         var start =
             new ProcessStartInfo(shell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = System.Text.Encoding.UTF8,
-        };
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                StandardOutputEncoding = System.Text.Encoding.UTF8,
+            };
         start.Environment[InternalEnv.UiRequest] = JsonSerializer.Serialize(request);
         using var process = Process.Start(start) ?? throw new CliError("Windows PowerShell did not start.", 2);
         var error = process.StandardError.ReadToEndAsync();

@@ -121,8 +121,12 @@ public static partial class Cli
             {
                 failed = true;
                 results.Add(
-                    new { path = Path.GetFullPath(
-                        file), error = $"{Model.PackageKind(file)}, not a module. {Model.PackageNext(file)}" });
+                    new
+                    {
+                        path = Path.GetFullPath(
+                        file),
+                        error = $"{Model.PackageKind(file)}, not a module. {Model.PackageNext(file)}"
+                    });
                 continue;
             }
             var info = ModuleHeader.Read(file);
@@ -130,13 +134,22 @@ public static partial class Cli
             {
                 failed = true;
                 results.Add(
-                    new { path = Path.GetFullPath(
-                        file), error = "not a readable module (old ZIP modules are not decoded)" });
+                    new
+                    {
+                        path = Path.GetFullPath(
+                        file),
+                        error = "not a readable module (old ZIP modules are not decoded)"
+                    });
             }
             else
                 results.Add(
-                    new { path = Path.GetFullPath(file), info, ui = info.ESpaceType is { Length: > 0 } t
-                        ? WebUi.UiType(t) : null });
+                    new
+                    {
+                        path = Path.GetFullPath(file),
+                        info,
+                        ui = info.ESpaceType is { Length: > 0 } t
+                        ? WebUi.UiType(t) : null
+                    });
         }
         Emit(results.Count == 1 ? results[0] : results);
         return failed ? 1 : 0;
@@ -204,7 +217,8 @@ public static partial class Cli
                     text = prop.GetValue(o) is OutSystems.Model.IExpression { Root: not null } e ? e.Text : null;
                 }
                 catch (Exception e) when (e is System.Reflection.TargetInvocationException or InvalidOperationException
-                    or NotSupportedException) { continue; }
+                    or NotSupportedException)
+                { continue; }
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 count++;
                 var parsed = Expressions.TryParse(text);

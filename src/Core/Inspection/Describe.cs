@@ -208,10 +208,10 @@ static partial class Describe
         if (Expr(o, "Prompt") is { Length: > 0 } prompt) Add("prompt", prompt, "prompt=" + prompt);
         if (Expr(o, "Mandatory") is { Length: > 0 } mandatory
             && !mandatory.Equals("False", StringComparison.OrdinalIgnoreCase))
-                Add("mandatory", mandatory, "mandatory=" + mandatory);
+            Add("mandatory", mandatory, "mandatory=" + mandatory);
         if (Expr(o, "Enabled") is { Length: > 0 } enabled
             && !enabled.Equals("True", StringComparison.OrdinalIgnoreCase))
-                Add("enabled", enabled, "enabled=" + enabled);
+            Add("enabled", enabled, "enabled=" + enabled);
         if (Reflect.Get(o, "IsDefault") is true) Add("isDefault", "True", "[default button]");
         // Reactive keeps the confirmation on the widget, Traditional Web on its On Click event.
         if ((Expr(o, "ConfirmationMessage") is { Length: > 0 } c1 ? c1 : Reflect.Get(o, "OnClick") is { } onClick
@@ -409,8 +409,13 @@ static partial class Describe
                 writer.Buffer.ToString().TrimEnd(),
                 changes,
                 writer.Calls.Keys.ToArray(), writer.Raises.ToArray(),
-                new { entities = writer.Entities.ToArray(), structures = writer.Structures.ToArray(
-                    ), screens = writer.Screens.ToArray() }, unreadable.Items());
+                new
+                {
+                    entities = writer.Entities.ToArray(),
+                    structures = writer.Structures.ToArray(
+                    ),
+                    screens = writer.Screens.ToArray()
+                }, unreadable.Items());
         }
         catch (System.Reflection.TargetInvocationException e)
         { throw new ModelError($"describe '{path}': {(e.InnerException ?? e).Message}"); }

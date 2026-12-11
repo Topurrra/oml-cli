@@ -63,7 +63,7 @@ static class ModelTypes
         {
             foreach (var p in SafeProperties(i)
                 .Where(p => p.CanWrite && p.SetMethod?.IsPublic == true && !History.IsField(p.Name)))
-                    keys.TryAdd(p.Name, p.PropertyType);
+                keys.TryAdd(p.Name, p.PropertyType);
             foreach (var m in SafeMethods(i)
                 .Where(
                     m =>

@@ -140,6 +140,7 @@ static class FlowGraph
             return null;
         }
         catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
-            or InvalidCastException or InvalidOperationException) { return null; }
+            or InvalidCastException or InvalidOperationException)
+        { return null; }
     }
 }

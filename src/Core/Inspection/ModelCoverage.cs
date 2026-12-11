@@ -292,7 +292,7 @@ static partial class ModelCoverage
         if (m.change && outOfScope is null && names.TryGetValue(m.name, out var uses))
             foreach (var u in uses.Where(
                 u => Means(u, t, m.kind == "property", isElement) && (m.kind == "method" || u.writesProperty)))
-                    keys.Add(u.keys + " (by name)");
+                keys.Add(u.keys + " (by name)");
         // The generic set (Reflect.Plan): any element a path reaches.
         string? setGap = null;
         if (m.change && isElement && outOfScope is null)
@@ -445,14 +445,22 @@ static partial class ModelCoverage
         BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
     // Reflection over a type whose dependencies do not load throws TypeLoadException, FileNotFoundException and others:
     // such a type has no members here.
-    static PropertyInfo[] SafeProperties(Type t) { try { return t.GetProperties(Declared); } catch (Exception)
+    static PropertyInfo[] SafeProperties(Type t)
     {
-        return [];
-    } }
-    static MethodInfo[] SafeMethods(Type t) { try
+        try { return t.GetProperties(Declared); }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+    static MethodInfo[] SafeMethods(Type t)
     {
-        return t.GetMethods(Declared).Where(m => !m.IsSpecialName).ToArray();
-    } catch (Exception) { return []; } }
+        try
+        {
+            return t.GetMethods(Declared).Where(m => !m.IsSpecialName).ToArray();
+        }
+        catch (Exception) { return []; }
+    }
 
     static IEnumerable<Member> Members(Type t)
     {

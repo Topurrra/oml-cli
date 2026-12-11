@@ -314,26 +314,26 @@ static partial class Review
         Dictionary<string, int> kinds,
         int newFindings,
         int resolvedFindings) => new()
-    {
-        ["added"] = changes.Count(c => c.What == "added"),
-        ["removed"] = changes.Count(c => c.What == "removed"),
-        ["recreated"] = changes.Count(c => c.What == "recreated"),
-        ["renamed"] = changes.Count(c => c.What == "renamed"),
-        ["changed"] = changes.Count(c => c.What == "changed"),
-        ["risks"] = risks.Count(r => !r.Info),
-        ["info"] = risks.Count(r => r.Info),
-        ["newFindings"] = newFindings,
-        ["resolvedFindings"] = resolvedFindings,
-        ["changes"] = changes.Count,
-        ["byArea"] =
+        {
+            ["added"] = changes.Count(c => c.What == "added"),
+            ["removed"] = changes.Count(c => c.What == "removed"),
+            ["recreated"] = changes.Count(c => c.What == "recreated"),
+            ["renamed"] = changes.Count(c => c.What == "renamed"),
+            ["changed"] = changes.Count(c => c.What == "changed"),
+            ["risks"] = risks.Count(r => !r.Info),
+            ["info"] = risks.Count(r => r.Info),
+            ["newFindings"] = newFindings,
+            ["resolvedFindings"] = resolvedFindings,
+            ["changes"] = changes.Count,
+            ["byArea"] =
             new JsonObject(
                 Areas.Where(x => changes.Any(c => c.Area == x.id))
                     .Select(x => KeyValuePair.Create(x.id, (JsonNode?)changes.Count(c => c.Area == x.id)))),
-        ["changeKinds"] =
+            ["changeKinds"] =
             new JsonObject(
                 kinds.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal)
                     .Select(k => KeyValuePair.Create(k.Key, (JsonNode?)k.Value))),
-    };
+        };
 
     // A risk in the report. `info` only when it is one: worth a look, not a broken rule.
     static JsonObject Risk(ProductionRules.Risk r)

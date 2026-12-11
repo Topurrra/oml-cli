@@ -479,13 +479,23 @@ static class Content
         resources = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Resources"))
             .Select(
                 x =>
-                    new { name = Model.NameOf(x), isPublic = Reflect.Get(
-                        x, "Public"), bytes = (Reflect.Get(x, "ResourceContent") as byte[])?.Length }),
+                    new
+                    {
+                        name = Model.NameOf(x),
+                        isPublic = Reflect.Get(
+                        x, "Public"),
+                        bytes = (Reflect.Get(x, "ResourceContent") as byte[])?.Length
+                    }),
         themes = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "MobileThemes").Concat(Items(m, "WebThemes")))
             .Select(
                 x =>
-                    new { name = Model.NameOf(x), styleSheet = Reflect.Get(x, "StyleSheet"), baseTheme = Reflect.Get(
-                        x, "BaseTheme") is { } b ? Model.NameOf(b) : null }),
+                    new
+                    {
+                        name = Model.NameOf(x),
+                        styleSheet = Reflect.Get(x, "StyleSheet"),
+                        baseTheme = Reflect.Get(
+                        x, "BaseTheme") is { } b ? Model.NameOf(b) : null
+                    }),
         locales = Items(m, "Locales").Select(x => Reflect.Get(x, "Culture")?.ToString()?.Replace('_', '-'))
             .Order(StringComparer.Ordinal),
         translations = m.TextResources.OrderBy(x => x.Id, StringComparer.Ordinal).Select(x => new
@@ -498,8 +508,13 @@ static class Content
         folders = OmlCli.Core.Inspection.Inspect.ByName(m.Folders)
             .Select(
                 f =>
-                    new { name = Model.NameOf(f), area = Reflect.Get(f, "ParentFolder")?.ToString(
-                        ), elements = OmlCli.Core.Inspection.Inspect.ByName(Items(f, "Entries"))
-                            .Select(Model.NameOf) }),
+                    new
+                    {
+                        name = Model.NameOf(f),
+                        area = Reflect.Get(f, "ParentFolder")?.ToString(
+                        ),
+                        elements = OmlCli.Core.Inspection.Inspect.ByName(Items(f, "Entries"))
+                            .Select(Model.NameOf)
+                    }),
     };
 }

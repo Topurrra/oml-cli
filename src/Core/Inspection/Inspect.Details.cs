@@ -221,7 +221,8 @@ static partial class Inspect
     {
         try { return Reflect.Property(o, property)?.GetValue(o); }
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidCastException
-            || Reflect.ProxyLacks(o, e)) { return null; }
+            || Reflect.ProxyLacks(o, e))
+        { return null; }
         catch (System.Reflection.TargetInvocationException e)
         {
             Unreadable.Add(() => Unreadable.Where(o) + " property " + property, e);
@@ -292,8 +293,12 @@ static partial class Inspect
         }
         var census =
             JsonSerializer.SerializeToNode(
-                new { total = counts.Values.Sum(), byType = counts.OrderByDescending(kv => kv.Value)
-                    .ThenBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary() })!.AsObject();
+                new
+                {
+                    total = counts.Values.Sum(),
+                    byType = counts.OrderByDescending(kv => kv.Value)
+                    .ThenBy(kv => kv.Key, StringComparer.Ordinal).ToDictionary()
+                })!.AsObject();
         if (unreadable.Items() is { } items) census["unreadable"] = JsonSerializer.SerializeToNode(items); // absent, not null, also with --pretty
         return census;
     }

@@ -51,7 +51,8 @@ static partial class MapBuild
                     if (timers.Contains(o))
                     {
                         if (TimerAction(o) is { } run && (ReferenceEquals(run, action) || run.Equals(action)))
-                            skip = true; else underTimer = true;
+                            skip = true;
+                        else underTimer = true;
                         break;
                     }
                     if (node is null && o is IExpression) inExpression = true;

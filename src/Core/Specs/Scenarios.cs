@@ -390,7 +390,7 @@ static class Scenarios
             if (Message(node) is { } m) outcomes = [.. outcomes, m];
             else if (node.GetType().Name.Contains("Destination")
                 && Reflect.Get(node, "Destination") is IObjectSignature to)
-                    outcomes = [.. outcomes, new Outcome("screen", Model.NameOf(to), null)];
+                outcomes = [.. outcomes, new Outcome("screen", Model.NameOf(to), null)];
             var edges = FlowLayout.Edges(node).ToList();
             if (edges.Count == 0) { result.Add((conditions, outcomes)); return; }
             if (node is IIfNode)

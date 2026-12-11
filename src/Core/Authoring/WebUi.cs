@@ -295,14 +295,14 @@ partial class Builder
             "row" => Reflect.Call(parent, "CreateRow", name, services.NewKey())!,
             _ => OtherWebWidget(parent, type, name) is { } made ? Other(made)
                 : PublicWebWidget(parent, WebWidgetType(type.ToLowerInvariant() switch
-            {
-                "form" => "EditRecord",
-                "upload" => "InputFilename",
-                "dropdown" => "ComboBox",
-                "textarea" => throw new ModelError(
-                    "Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"),
-                _ => type
-            }), name),
+                {
+                    "form" => "EditRecord",
+                    "upload" => "InputFilename",
+                    "dropdown" => "ComboBox",
+                    "textarea" => throw new ModelError(
+                        "Traditional Web has no TextArea widget: use an Input with \"textLines\" above 1 (Service Studio: Text Area)"),
+                    _ => type
+                }), name),
         };
         return (widget, other);
     }

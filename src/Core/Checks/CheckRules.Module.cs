@@ -210,7 +210,8 @@ static partial class CheckRules
                 }
                 catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
                     or InvalidCastException or NotSupportedException or InvalidOperationException
-                    or KeyNotFoundException) { } // flow is left out of the comparison
+                    or KeyNotFoundException)
+                { } // flow is left out of the comparison
             }
         });
     }
@@ -372,7 +373,7 @@ static partial class CheckRules
             foreach (var entity in m.Entities.OfType<IEntity>())
                 if (entity.Public && !entity.ExposeReadOnly
                     && Reflect.Get(entity, "EntityKind")?.ToString() is not ("Static" or "Client"))
-                        s.Add("public-entity-writable", entity);
+                    s.Add("public-entity-writable", entity);
         });
     }
 

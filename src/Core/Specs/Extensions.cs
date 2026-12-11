@@ -41,19 +41,32 @@ static class Extensions
             function = a.Function,
             parameters = a.Parameters.Select(
                 p =>
-                    new { name = p.Name, type = Type(extension, p.DataType), direction = p is E.IInputParameter
-                    ? "input" : "output" })
+                    new
+                    {
+                        name = p.Name,
+                        type = Type(extension, p.DataType),
+                        direction = p is E.IInputParameter
+                    ? "input" : "output"
+                    })
         }).ToArray(),
         entities = extension.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
             .Select(
                 e =>
-                    new { name = e.Name, attributes = e.Attributes.Select(
-                        a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray(),
+                    new
+                    {
+                        name = e.Name,
+                        attributes = e.Attributes.Select(
+                        a => new { name = a.Name, type = Type(extension, a.DataType) })
+                    }).ToArray(),
         structures = extension.Structures.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .Select(
                 s =>
-                    new { name = s.Name, attributes = s.Attributes.Select(
-                        a => new { name = a.Name, type = Type(extension, a.DataType) }) }).ToArray()
+                    new
+                    {
+                        name = s.Name,
+                        attributes = s.Attributes.Select(
+                        a => new { name = a.Name, type = Type(extension, a.DataType) })
+                    }).ToArray()
     };
     static void Set(object o, string name, object? value) =>
         (Reflect.Property(o, name, true) ?? throw new ModelError($"{name} is not writable on this build"))

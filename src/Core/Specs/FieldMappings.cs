@@ -81,7 +81,8 @@ static class FieldMappings
                 object? value;
                 try { value = p.GetValue(o); text = value is IExpression { Root: not null } x ? x.Text : null; }
                 catch (Exception ex) when (ex is TargetInvocationException or InvalidOperationException
-                    or NotSupportedException) { continue; }
+                    or NotSupportedException)
+                { continue; }
                 if (!string.IsNullOrWhiteSpace(text) && done.Add(value!))
                     yield return (value as IObjectSignature ?? o, text!);
             }

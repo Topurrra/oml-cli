@@ -73,15 +73,15 @@ static class Api
                 + "Use '*' as a wildcard, for example 'oml spec model-types \"*ServerAction*\"', or run 'oml spec model-types' for the useful types.")), 2);
         return all.Where(x => patterns.Any(p => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!)))
             .Select(x => (object)new
-        {
-            type = x.type.FullName,
-            assembly = x.assembly,
-            implements = x.type.GetInterfaces().Select(i => i.Name),
-            members = x.type.GetMembers(
+            {
+                type = x.type.FullName,
+                assembly = x.assembly,
+                implements = x.type.GetInterfaces().Select(i => i.Name),
+                members = x.type.GetMembers(
                 BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(m => m is not MethodInfo { IsSpecialName: true })
                 .Select(Describe),
-        }).ToList();
+            }).ToList();
     }
 
     static IEnumerable<(Type type, string assembly)> AllTypes()
@@ -136,8 +136,12 @@ static class Api
         return PluginProvider.Implementations
             .Select(
                 d =>
-                    new { name = d.GetType().Name.Replace("Descriptor", ""), plugin = d.GetType().Assembly.GetName()
-                        .Name })
+                    new
+                    {
+                        name = d.GetType().Name.Replace("Descriptor", ""),
+                        plugin = d.GetType().Assembly.GetName()
+                        .Name
+                    })
             .OrderBy(d => d.name, StringComparer.OrdinalIgnoreCase);
     }
 }

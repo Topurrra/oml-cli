@@ -152,8 +152,12 @@ partial class Builder
                 EditOne(
                     JsonElement.Parse(
                         JsonSerializer.Serialize(
-                            new { op = "delete", element = ElementPaths.PathTo(m, target)
-                                ?? Required(edit, "element") })),
+                            new
+                            {
+                                op = "delete",
+                                element = ElementPaths.PathTo(m, target)
+                                ?? Required(edit, "element")
+                            })),
                     label);
                 Flow(owner, [node.Clone()], label, condition, "Target", successor);
             }
@@ -169,8 +173,12 @@ partial class Builder
                 EditOne(
                     JsonElement.Parse(
                         JsonSerializer.Serialize(
-                            new { op = "delete", element = ElementPaths.PathTo(m, target)
-                                ?? Required(edit, "element") })),
+                            new
+                            {
+                                op = "delete",
+                                element = ElementPaths.PathTo(m, target)
+                                ?? Required(edit, "element")
+                            })),
                     label);
                 using var insert =
                     JsonDocument.Parse(
@@ -209,8 +217,8 @@ partial class Builder
                 "connect is for process nodes; an action flow node is moved with insertNodes, replaceNode or delete");
         if (!edit.TryGetProperty("to", out var toValue)
             || toValue.ValueKind is not (JsonValueKind.String or JsonValueKind.Array))
-                throw new ModelError(
-                    "'to' is required: a node name, or a list of names for branches that run at the same time");
+            throw new ModelError(
+                "'to' is required: a node name, or a list of names for branches that run at the same time");
         var tos = Names(toValue).Select(t => ProcessNode(from.Parent!, t)).ToList();
         var cn =
             edit.TryGetProperty("connector", out var cc) && cc.ValueKind == JsonValueKind.String ? cc.GetString()
@@ -249,7 +257,8 @@ partial class Builder
             target,
             (
                 $"{label}.rewrite",
-                () => { foreach (var e in hits) e.Text = ExpressionText.ReplacePath(TextOf(e), from, to); }));
+                () => { foreach (var e in hits) e.Text = ExpressionText.ReplacePath(TextOf(e), from, to); }
+        ));
         Change($"{Required(edit, "element")}: {from} -> {to} in {hits.Count} expression(s)");
         return true;
     }

@@ -253,7 +253,8 @@ static partial class MapBuild
     {
         try { return Reflect.Get(owner, property); }
         catch (Exception e) when ((e as System.Reflection.TargetInvocationException)?.InnerException
-            is NotImplementedException || e is NotImplementedException) { return null; }
+            is NotImplementedException || e is NotImplementedException)
+        { return null; }
     }
 
     static string Text(object? expression) => expression is IExpression e ? (e.Text ?? "").Trim() : "";
@@ -322,7 +323,8 @@ static partial class MapBuild
         }
         catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
             or InvalidCastException or InvalidOperationException
-            or NotImplementedException) { } // unreadable node uses: skip node
+            or NotImplementedException)
+        { } // unreadable node uses: skip node
     }
 
     static void AddCall(
@@ -440,7 +442,8 @@ static partial class MapBuild
             }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
                 or InvalidCastException or InvalidOperationException
-                or NotImplementedException) { } // unreadable flow node: skip node
+                or NotImplementedException)
+            { } // unreadable flow node: skip node
         }
         foreach (var use in uses.OrderBy(u => u["node"]!.GetValue<string>(), StringComparer.Ordinal)
             .ThenBy(u => u["type"]!.GetValue<string>(), StringComparer.Ordinal)

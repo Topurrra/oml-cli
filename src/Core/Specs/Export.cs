@@ -93,22 +93,22 @@ static partial class Export
     // name. A flag key is a boolean in the spec. `missing` is a part that cannot be read this way.
     static readonly Dictionary<string, (string spec, (string key, bool flag)[] keys, string? missing)> GenericKinds =
         new()
-    {
-        ["AttachFileNode"] =
+        {
+            ["AttachFileNode"] =
             ("attachFile", new[] { ("fileContent", false), ("fileName", false), ("mimeType", false) }, null),
-        ["DownloadNode"] =
+            ["DownloadNode"] =
             (
                 "download",
                 new[] { ("fileContent", false), ("fileName", false), ("mimeType", false), ("saveToDisk", true) },
                 null),
-        ["ExcelToRecordListNode"] =
+            ["ExcelToRecordListNode"] =
             ("excelToRecordList", new[] { ("fileContent", false), ("sheetName", false), ("dataType", false) }, null),
-        ["RecordListToExcelNode"] =
+            ["RecordListToExcelNode"] =
             (
                 "recordListToExcel",
                 new[] { ("recordList", false) },
                 "its attributeSelection is a list that the reader does not read"),
-    };
+        };
 
     sealed partial class Reader
     {
@@ -273,11 +273,11 @@ static partial class Export
                         new JsonArray(
                             Describe.List(root, "Events").OrderBy(Describe.Name, StringComparer.Ordinal)
                                 .Select(e => (JsonNode?)new JsonObject
-                {
-                    ["name"] = Describe.Name(e),
-                    ["mandatory"] = Reflect.Get(e, "IsMandatory") is true,
-                    ["inputs"] = Variables(e, "InputParameters", withDefault: false),
-                }).ToArray()));
+                                {
+                                    ["name"] = Describe.Name(e),
+                                    ["mandatory"] = Reflect.Get(e, "IsMandatory") is true,
+                                    ["inputs"] = Variables(e, "InputParameters", withDefault: false),
+                                }).ToArray()));
             Part("widgets", () => Widgets(root, path));
             return o;
         }

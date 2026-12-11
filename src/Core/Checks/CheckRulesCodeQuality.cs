@@ -155,8 +155,8 @@ static partial class CheckRules
             foreach (var n in s.All.OfType<ISwitchNode>().Cast<IObjectSignature>())
                 if (List(n, "Conditions").Select(c => Text(Reflect.Get(c, "Value")))
                     .FirstOrDefault(TrueOrFalse.IsMatch) is { } c)
-                        s.Add(
-                            "constant-condition", n, $"{NodeLabel(n)} has a condition that is the literal {c.Trim()}.");
+                    s.Add(
+                        "constant-condition", n, $"{NodeLabel(n)} has a condition that is the literal {c.Trim()}.");
         });
         s.Try("public-action-transaction", () =>
         {

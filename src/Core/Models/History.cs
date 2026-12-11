@@ -49,7 +49,8 @@ static class History
         // System elements ((System) structures such as Attachment, the Anonymous and Registered roles) declare the
         // fields but keep no history: their getters throw InvalidOperationException or NotImplementedException.
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException
-            or NotImplementedException) { return null; }
+            or NotImplementedException)
+        { return null; }
     }
 
     // "Changed by <x> on <date>; created by <y>", or null when the model holds none of it.

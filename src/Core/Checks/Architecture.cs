@@ -448,8 +448,15 @@ static partial class Architecture
                 var layer = Layer(producer, producerKinds.GetValueOrDefault(producer, "Unknown"), 0, 0, 0, overrides);
                 modules[producer] =
                     Obj(
-                        new { name = producer, application = "(external)", external = true, layer = layer
-                            .layer, layerReason = layer.reason });
+                        new
+                        {
+                            name = producer,
+                            application = "(external)",
+                            external = true,
+                            layer = layer
+                            .layer,
+                            layerReason = layer.reason
+                        });
             }
     }
 
@@ -492,8 +499,12 @@ static partial class Architecture
                 .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase)
                     .Select(
                         g =>
-                            new { name = g.Key, modules = g.Select(s => Text(s.data, "name"))
-                                .Order(StringComparer.OrdinalIgnoreCase).ToArray() }),
+                            new
+                            {
+                                name = g.Key,
+                                modules = g.Select(s => Text(s.data, "name"))
+                                .Order(StringComparer.OrdinalIgnoreCase).ToArray()
+                            }),
             modules = modules.Values.OrderBy(m => Text(m, "name"), StringComparer.OrdinalIgnoreCase).ToArray(),
             edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(),

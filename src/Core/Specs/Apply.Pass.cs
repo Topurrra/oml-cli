@@ -161,8 +161,15 @@ static partial class Apply
                 if (problems.Count > 0 || dataErrors.Length > 0)
                     return (
                         1,
-                        new { saved = false, phase = "data model", problems, newErrors = Model.Grouped(
-                            dataErrors), existing });
+                        new
+                        {
+                            saved = false,
+                            phase = "data model",
+                            problems,
+                            newErrors = Model.Grouped(
+                            dataErrors),
+                            existing
+                        });
                 BuildLogic();
             }
 
@@ -181,20 +188,28 @@ static partial class Apply
                         baselineWarnings);
                 return (
                     0,
-                    new { saved = false, dryRun = true, newWarnings = dryWarnings.Length > 0
-                        ? Model.Grouped(dryWarnings) : null });
+                    new
+                    {
+                        saved = false,
+                        dryRun = true,
+                        newWarnings = dryWarnings.Length > 0
+                        ? Model.Grouped(dryWarnings) : null
+                    });
             }
             if (pending.Count > 0)
                 return (
                     1,
-                    new { saved = false,
+                    new
+                    {
+                        saved = false,
                         needsApproval = pending,
                         breaking,
                         warnings,
                         changed,
                         created,
                         existing,
-                        next = inPlace ? ApprovalNextInPlace : ApprovalNext });
+                        next = inPlace ? ApprovalNextInPlace : ApprovalNext
+                    });
             StampAuthor();
             return SaveAndReport();
         }
@@ -478,8 +493,14 @@ static partial class Apply
             approved = rules.NeedsApproval.Where(a => ApprovedBy(a.Kind, userApproved) is not null)
                 .Select(
                     a =>
-                        (object)new { kind = a.Kind, element = a.Element, what = a.What, by = ApprovedBy(
-                            a.Kind, userApproved) }).ToList();
+                        (object)new
+                        {
+                            kind = a.Kind,
+                            element = a.Element,
+                            what = a.What,
+                            by = ApprovedBy(
+                            a.Kind, userApproved)
+                        }).ToList();
             pending = rules.NeedsApproval.Where(a => ApprovedBy(a.Kind, userApproved) is null)
                 .Select(a => (object)new { kind = a.Kind, element = a.Element, what = a.What }).ToList();
             breaking = rules.Breaking.Count > 0 ? rules.Breaking.Distinct().ToList() : null;
@@ -542,7 +563,7 @@ static partial class Apply
             using var open =
                 deferred ? new Borrowed(m) : inPlace ? new Borrowed(Model.Load(bytes!, "reopen", source))
                 : Model.Borrow(output, "reopen");
-                var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
+            var reopened = open.Module; // an `oml batch` keeps a staged one for the next command
             var reopenedAll = Model.All(reopened, "validate reopened");
             var reopenNew = Subtract(reopenedAll.Where(e => e.Type == ValidationMessageType.Error).ToArray(), baseline);
             // Warnings do not block a save, but a type mismatch warning can still mean a wrong model: report them.

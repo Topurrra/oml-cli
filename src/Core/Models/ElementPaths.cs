@@ -57,10 +57,12 @@ static partial class ElementPaths
         [ThreadStatic] internal static Dictionary<object, List<(string owner, object element)>>? Refs;
         // Groups' indexes (IndexedGroups): per scope its breadth levels by name and by Kind[i]; per parent each child's
         // Kind[i] place; per module its own top-level and referenced elements by name.
-        [ThreadStatic] internal static Dictionary<IObjectSignature,
+        [ThreadStatic]
+        internal static Dictionary<IObjectSignature,
             Dictionary<string, List<(int level, int pos, IObjectSignature o)>>>? ByName, ByIndex;
         [ThreadStatic] internal static Dictionary<IObjectSignature, Dictionary<IObjectSignature, int>>? Places;
-        [ThreadStatic] internal static Dictionary<IESpace,
+        [ThreadStatic]
+        internal static Dictionary<IESpace,
             (Dictionary<string, List<(int pos, IObjectSignature o)>> own,
             Dictionary<string, List<(int pos, IObjectSignature o)>> refs)>? Tops;
     }
@@ -183,7 +185,7 @@ static partial class ElementPaths
             if (Get(c, "Parameter") is IObjectSignature { Parent: { } owner } parameter
                 && Get(owner, "InputParameters") is System.Collections.IEnumerable inputs
                 && inputs.Cast<object>().ToList().IndexOf(parameter) is var position && position >= 0)
-                    return (lists.Count, position);
+                return (lists.Count, position);
             return (int.MaxValue, 0);
         }
         return items.OrderBy(Rank)

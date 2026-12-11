@@ -306,8 +306,11 @@ static class TestScaffold
             var record = type switch
             {
                 IIdentifierType id => id.Entity as IObjectSignature,
-                IListType { ElementType: IEntitySignature
-                    or IStructureSignature } list => (IObjectSignature)list.ElementType,
+                IListType
+                {
+                    ElementType: IEntitySignature
+                    or IStructureSignature
+                } list => (IObjectSignature)list.ElementType,
                 IEntitySignature or IStructureSignature => (IObjectSignature)type,
                 _ => null
             };
@@ -448,8 +451,13 @@ static class TestScaffold
             };
             if (t.Outputs.Count > 0)
                 when.Add(
-                    new { kind = "assign", name = "KeepResults", assign = t.Outputs.ToDictionary(
-                        o => $"{happy}_{o.Name}", o => $"Call{t.Name}.{o.Name}") });
+                    new
+                    {
+                        kind = "assign",
+                        name = "KeepResults",
+                        assign = t.Outputs.ToDictionary(
+                        o => $"{happy}_{o.Name}", o => $"Call{t.Name}.{o.Name}")
+                    });
             var checks =
                 t.Outputs.Select(
                     o =>

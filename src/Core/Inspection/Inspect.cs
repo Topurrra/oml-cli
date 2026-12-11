@@ -169,8 +169,15 @@ static partial class Inspect
                     "structures",
                     h.Keep(m.Structures),
                     s =>
-                        new { name = s.Name, @public = s.Public, attributes = s.Attributes.Select(
-                            Attr), lastModifiedBy = h.By(s), lastModifiedDate = h.On(s) }),
+                        new
+                        {
+                            name = s.Name,
+                            @public = s.Public,
+                            attributes = s.Attributes.Select(
+                            Attr),
+                            lastModifiedBy = h.By(s),
+                            lastModifiedDate = h.On(s)
+                        }),
             serverActions = !want("serverActions") ? null : Rows("serverActions", h.Keep(m.ServerActions), Params),
             serviceActions = !want("serviceActions") ? null : Rows("serviceActions", h.Keep(m.ServiceActions), Params),
             clientActions = !want("clientActions") ? null : Rows("clientActions", h.Keep(m.ClientActions), Params),
@@ -213,13 +220,13 @@ static partial class Inspect
             }),
             sessionVariables = !want("sessionVariables") ? null
                 : Rows("sessionVariables", h.Keep(Describe.List(m, "SessionVariables")), v => new
-            {
-                name = Model.NameOf(v),
-                type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
-                @default = (Reflect.Get(v, "DefaultValue") as IExpression)?.Text,
-                lastModifiedBy = h.By(v),
-                lastModifiedDate = h.On(v)
-            }, v => v),
+                {
+                    name = Model.NameOf(v),
+                    type = Model.Describe(m, Reflect.Get(v, "DataType") as ITypeSignature),
+                    @default = (Reflect.Get(v, "DefaultValue") as IExpression)?.Text,
+                    lastModifiedBy = h.By(v),
+                    lastModifiedDate = h.On(v)
+                }, v => v),
             roles = !want("roles") ? null : Rows("roles", h.Keep(m.Roles), r => new
             {
                 name = Model.NameOf(r),
@@ -250,8 +257,14 @@ static partial class Inspect
                     "exceptions",
                     h.Keep(m.UserExceptions),
                     e =>
-                        new { name = e.Name, @public = Reflect.Get(e, "Public") as bool?, lastModifiedBy = h.By(
-                            e), lastModifiedDate = h.On(e) }),
+                        new
+                        {
+                            name = e.Name,
+                            @public = Reflect.Get(e, "Public") as bool?,
+                            lastModifiedBy = h.By(
+                            e),
+                            lastModifiedDate = h.On(e)
+                        }),
             // Each UI flow and its OnException action (a property of the flow, not a node), so a migration knows which
             // flows handle exceptions.
             uiFlows = !want("uiFlows") ? null
@@ -259,8 +272,12 @@ static partial class Inspect
                     "uiFlows",
                     m.WebFlows.Cast<object>().Concat(m.MobileFlows),
                     f =>
-                        new { name = Model.NameOf(f), onException = Reflect.Get(f, "OnExceptionHandler") is { } x
-                        ? Model.NameOf(x) : null }),
+                        new
+                        {
+                            name = Model.NameOf(f),
+                            onException = Reflect.Get(f, "OnExceptionHandler") is { } x
+                        ? Model.NameOf(x) : null
+                        }),
             references = !want("references") ? null : Rows("references", m.References, r => new
             {
                 module = r.Name,
@@ -380,7 +397,7 @@ static partial class Inspect
         }
         if (ShortDescription(
             o["description"]?.GetValue<string>() ?? Reflect.Get(element, "Description") as string) is { } description)
-                result["description"] = description;
+            result["description"] = description;
         return result;
     }
 

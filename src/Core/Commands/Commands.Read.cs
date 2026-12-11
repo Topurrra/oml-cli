@@ -129,7 +129,8 @@ public static partial class Cli
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException
-            or System.Security.SecurityException) { } // invalid or unreadable start path: treat as outside a project
+            or System.Security.SecurityException)
+        { } // invalid or unreadable start path: treat as outside a project
         return null;
     }
 
@@ -335,8 +336,13 @@ public static partial class Cli
                 2);
         if (packages.Count > 0)
             Emit(
-                new { modules, packages = packages.Select(p => Path.GetRelativePath(folder, p))
-                    .ToList(), next = "The packages were not read. " + Model.PackageNext(packages[0]) });
+                new
+                {
+                    modules,
+                    packages = packages.Select(p => Path.GetRelativePath(folder, p))
+                    .ToList(),
+                    next = "The packages were not read. " + Model.PackageNext(packages[0])
+                });
         else Emit(new { modules });
         return failed ? 1 : 0;
     }
@@ -362,10 +368,10 @@ public static partial class Cli
             if (args[i] == "--js") { js = true; continue; }
             if (args[i] == "--depth" && i + 1 < args.Count
                 && int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out depth) && depth >= 0)
-                {
-                    depthGiven = true;
-                    continue;
-                }
+            {
+                depthGiven = true;
+                continue;
+            }
             if (args[i] == "--in" && i + 1 < args.Count) { searchIn.Add(args[++i]); continue; }
             if (args[i] == "--history") { history = true; continue; }
             if (args[i] == "--css") { css = true; continue; }
@@ -442,8 +448,14 @@ public static partial class Cli
         {
             File.WriteAllText(outFile, bodies[0].javaScript, new System.Text.UTF8Encoding(false));
             return Emit(
-                new { bodies[0].element, bodies[0].kind, @out = Path.GetFullPath(outFile), chars = bodies[
-                    0].javaScript.Length });
+                new
+                {
+                    bodies[0].element,
+                    bodies[0].kind,
+                    @out = Path.GetFullPath(outFile),
+                    chars = bodies[
+                    0].javaScript.Length
+                });
         }
         return Emit(bodies.Count == 1 ? bodies[0] : bodies);
     }
@@ -493,9 +505,16 @@ public static partial class Cli
         if (outFile is null) { Console.Out.Write(text); return 0; }
         File.WriteAllText(outFile, text, new System.Text.UTF8Encoding(false));
         return Emit(
-            new { file = Path.GetFullPath(
-                outFile), statements = parts.Count, characters = text.Length, lines = text.Count(
-                    c => c == '\n'), paths = parts.Select(p => p.path).ToArray() });
+            new
+            {
+                file = Path.GetFullPath(
+                outFile),
+                statements = parts.Count,
+                characters = text.Length,
+                lines = text.Count(
+                    c => c == '\n'),
+                paths = parts.Select(p => p.path).ToArray()
+            });
     }
 
 }

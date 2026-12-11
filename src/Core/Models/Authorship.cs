@@ -86,7 +86,8 @@ static class Authorship
             if (Reflect.Property(o, field, writable: true) is not { } property) return false;
             try { property.SetValue(o, value); return true; }
             catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException
-                or NotImplementedException or NotSupportedException) { return false; }
+                or NotImplementedException or NotSupportedException)
+            { return false; }
         }
         foreach (var o in ProductionRules.Walk(m))
         {
@@ -109,6 +110,7 @@ static class Authorship
             return false;
         try { _ = by.GetValue(o); return true; }
         catch (System.Reflection.TargetInvocationException e) when (e.InnerException is InvalidOperationException
-            or NotImplementedException) { return false; }
+            or NotImplementedException)
+        { return false; }
     }
 }

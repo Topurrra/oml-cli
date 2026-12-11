@@ -288,7 +288,7 @@ partial class Builder
             ));
         foreach (var p in node.EnumerateObject()
             .Where(p => !FlowKeys.Contains(p.Name) && !(ajax && p.Name == "widget")))
-                Queue(where, m, target, p.Name, p.Value);
+            Queue(where, m, target, p.Name, p.Value);
         foreach (var (key, property) in new[]
         {
             ("next", "Target"),
@@ -516,7 +516,7 @@ partial class Builder
             {
                 if (!nodes.OfType<IRefreshDataNode>()
                     .Any(x => Reflect.Get(x, "DataSource") is { } ds && Model.NameOf(ds) == source.GetString()))
-                        return false;
+                    return false;
                 any = true;
             }
             else return false; // a node it cannot recognize: insert it

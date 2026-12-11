@@ -68,7 +68,7 @@ partial class Builder(
             if (now.Count > 0 && now.All(w => !w.WasDeleted) && ReviewModel.Fingerprint(m, now) == before
                 && !widgetMissing.Contains(index)
                     && !problems.Any(p => p.StartsWith($"edit[{index}]/", StringComparison.Ordinal)))
-                        Unchanged.Add(index);
+                Unchanged.Add(index);
         }
     }
 

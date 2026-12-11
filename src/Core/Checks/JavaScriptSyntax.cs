@@ -111,7 +111,8 @@ static class JavaScriptSyntax
                     : o.Children.ToList();
             }
             catch (Exception e) when (e is NotSupportedException or NullReferenceException or InvalidCastException
-                or System.Reflection.TargetInvocationException) { continue; }
+                or System.Reflection.TargetInvocationException)
+            { continue; }
             foreach (var child in children) pending.Push(child);
         }
         return list;

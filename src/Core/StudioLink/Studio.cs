@@ -77,9 +77,19 @@ static partial class Studio
     {
         var r = PublishOne(target, close);
         Cli.Emit(
-            new { module = r.module, published = r.published, warning = r.warning, fileUpdated = r
-                .fileUpdated, backup = r.backup, consumers = r.consumers, result = r.result, manualStep = r.published
-                ? null : ManualPublish });
+            new
+            {
+                module = r.module,
+                published = r.published,
+                warning = r.warning,
+                fileUpdated = r
+                .fileUpdated,
+                backup = r.backup,
+                consumers = r.consumers,
+                result = r.result,
+                manualStep = r.published
+                ? null : ManualPublish
+            });
         return r.published ? 0 : 1;
     }
 
@@ -143,8 +153,15 @@ static partial class Studio
         if (row["isOpen"]?.GetValue<bool>() == true)
         {
             Cli.Emit(
-                new { module = name, application = appName, environment = env, status = "alreadyOpen", tabIds = row[
-                    "tabIds"] });
+                new
+                {
+                    module = name,
+                    application = appName,
+                    environment = env,
+                    status = "alreadyOpen",
+                    tabIds = row[
+                    "tabIds"]
+                });
             return 0;
         }
         var open = new JsonObject { ["moduleKey"] = row["key"]!.GetValue<string>() };

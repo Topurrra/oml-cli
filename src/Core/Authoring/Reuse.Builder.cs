@@ -414,10 +414,10 @@ partial class Builder
         {
             if (p.Name.Equals("public", StringComparison.OrdinalIgnoreCase)
                 && p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                {
-                    SetPublic(element, p.Value.GetBoolean());
-                    continue;
-                }
+            {
+                SetPublic(element, p.Value.GetBoolean());
+                continue;
+            }
             var property = p.Name switch
             {
                 "persistent" => "IsPersistent",
@@ -508,7 +508,7 @@ partial class Builder
                 StringComparison.OrdinalIgnoreCase)) changed.Add("authentication");
         if (s.InternalAccessOnly is { } only
             && (Reflect.Get(integration, "InternalAccess")?.ToString() == "Yes") != only)
-                changed.Add("internalAccessOnly");
+            changed.Add("internalAccessOnly");
         if (changed.Count > 0)
             problems.Add(
                 Reuse.Changed(
@@ -529,7 +529,7 @@ partial class Builder
             changed.Add("type");
         if (s.Default is not null
             && Reuse.Norm(s.Default) != Reuse.Norm(ModelText.Of(Reflect.Get(variable, "DefaultValue"))))
-                changed.Add("default");
+            changed.Add("default");
         if (s.IsSecure is { } secure && Reflect.Get(variable, "IsSecure") is bool isSecure && isSecure != secure)
             changed.Add("isSecure");
         if (changed.Count > 0)

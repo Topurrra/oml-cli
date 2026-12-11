@@ -67,7 +67,7 @@ static class QueryShapes
         if (!aggregate.TryGetProperty("groupBy", out var groups) || groups.ValueKind != JsonValueKind.Array
             || groups.GetArrayLength() == 0
             || !aggregate.TryGetProperty("sorts", out var sorts) || sorts.ValueKind != JsonValueKind.Array)
-                return (moves, problems);
+            return (moves, problems);
         static string Squash(string s) =>
             System.Text.RegularExpressions.Regex.Replace(s, @"\s+", "").ToLowerInvariant();
         var columns = new List<string>();

@@ -218,10 +218,15 @@ static partial class Apply
             if (JsonOutput.UnpairedSurrogatePath(node) is { } bad)
                 return (
                     1,
-                    new { saved = false, phase = "spec", problems = new[]
+                    new
+                    {
+                        saved = false,
+                        phase = "spec",
+                        problems = new[]
                     {
                         $"{(many ? Path.GetFileName(file) + ": " : "")}{bad}: {JsonOutput.UnpairedSurrogate}"
-                    } });
+                    }
+                    });
         // Per spec file: comments go from inline code first, then {"file": ...} values are read relative to that
         // file, so file text is stored as written.
         var keep =

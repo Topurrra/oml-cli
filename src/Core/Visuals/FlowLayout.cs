@@ -265,11 +265,15 @@ static partial class FlowLayout
             foreach (var word0 in para.Split(' '))
             {
                 var word = word0;
-                while (word.Length > 34) { if (line.Length > 0)
+                while (word.Length > 34)
                 {
-                    lines.Add(line);
-                    line = "";
-                } lines.Add(word[..34]); word = word[34..]; }
+                    if (line.Length > 0)
+                    {
+                        lines.Add(line);
+                        line = "";
+                    }
+                    lines.Add(word[..34]); word = word[34..];
+                }
                 if (line.Length + word.Length + (line.Length > 0 ? 1 : 0) > 34) { lines.Add(line); line = word; }
                 else line = line.Length > 0 ? line + " " + word : word;
             }

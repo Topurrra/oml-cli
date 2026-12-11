@@ -375,8 +375,11 @@ public static class ImageAssets
                     new XAttribute("height", outHeight),
                     new XAttribute("href", "data:image/png;base64," + System.Convert.ToBase64String(png)))));
             var extra =
-                new { mode = "embed",
-                note = "A PNG inside an SVG file, not a vector: it does not stay sharp when scaled up. Meant for photos." };
+                new
+                {
+                    mode = "embed",
+                    note = "A PNG inside an SVG file, not a vector: it does not stay sharp when scaled up. Meant for photos."
+                };
             return new(Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(doc)), width, height, outWidth, outHeight, extra);
         }
         if (outputFormat == "svg")
@@ -388,8 +391,16 @@ public static class ImageAssets
             var decimals = settings.Precision ?? (Math.Max(outWidth, outHeight) <= 64 ? 2 : 1);
             SvgOptimizer.Optimize(traced.Svg, decimals, false);
             var extra =
-                new { mode = "trace", colors = traced.Colors, paths = traced.Paths, decimals, removedBackground = traced
-                    .RemovedBackground, note = traced.Note };
+                new
+                {
+                    mode = "trace",
+                    colors = traced.Colors,
+                    paths = traced.Paths,
+                    decimals,
+                    removedBackground = traced
+                    .RemovedBackground,
+                    note = traced.Note
+                };
             return new(
                 Encoding.UTF8.GetBytes(SvgOptimizer.Serialize(traced.Svg)), width, height, outWidth, outHeight, extra);
         }

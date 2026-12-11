@@ -131,8 +131,15 @@ static class PublishBatch
                     continue;
                 }
                 results.Add(
-                    new { module = item.module, file = item.file, published = false, warning = r.warning, result = r
-                        .result });
+                    new
+                    {
+                        module = item.module,
+                        file = item.file,
+                        published = false,
+                        warning = r.warning,
+                        result = r
+                        .result
+                    });
                 code = 1;
             }
             catch (Exception thrown)
@@ -149,8 +156,15 @@ static class PublishBatch
                     _ => Cli.CrashExit,
                 };
                 results.Add(code == Cli.CrashExit
-                    ? (object)new { module = item.module, file = item
-                        .file, published = false, error = $"{e.GetType().Name}: {e.Message}", hint = BugHint }
+                    ? (object)new
+                    {
+                        module = item.module,
+                        file = item
+                        .file,
+                        published = false,
+                        error = $"{e.GetType().Name}: {e.Message}",
+                        hint = BugHint
+                    }
                     : new { module = item.module, file = item.file, published = false, error = e.Message });
             }
             stoppedAt = item.module;
@@ -160,8 +174,16 @@ static class PublishBatch
         var notRun = plan.Skip(results.Count).Select(i => i.module).ToArray();
         return (
             code,
-            new { total = plan.Count, published = done, stoppedAt, results, notRun, manualStep = stoppedAt is null
-                ? null : Manual });
+            new
+            {
+                total = plan.Count,
+                published = done,
+                stoppedAt,
+                results,
+                notRun,
+                manualStep = stoppedAt is null
+                ? null : Manual
+            });
     }
 
     public static int Execute(string folder, string orderFile)

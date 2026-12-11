@@ -307,14 +307,19 @@ static class Finder
             if (!nested) return Reflect.Get(element, property);
             try { return Reflect.Property(element, property)?.GetValue(element); }
             catch (System.Reflection.TargetInvocationException e) when (e.InnerException is NotImplementedException
-                or NotSupportedException) { return null; }
+                or NotSupportedException)
+            { return null; }
         }
         object? Params(string property) => Read(property) is System.Collections.IEnumerable list
             ? list.Cast<object>()
                 .Select(
                     p =>
-                        new { name = Model.NameOf(p), type = Model.Describe(
-                            m, Reflect.Get(p, "DataType") as OutSystems.Model.Types.ITypeSignature) }).ToArray()
+                        new
+                        {
+                            name = Model.NameOf(p),
+                            type = Model.Describe(
+                            m, Reflect.Get(p, "DataType") as OutSystems.Model.Types.ITypeSignature)
+                        }).ToArray()
             : null;
         return new
         {

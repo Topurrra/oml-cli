@@ -145,7 +145,8 @@ static class StudioPush
                 if (m.References.Any(r => r.Name == module)) found.Add(((OutSystems.Model.Applications.IModule)m).Name);
             }
             catch (Exception e) when (e is CliError or InvalidOperationException or InvalidDataException
-                or IOException) { }   // an unreadable module cannot be a consumer
+                or IOException)
+            { }   // an unreadable module cannot be a consumer
         return found;
     }
 

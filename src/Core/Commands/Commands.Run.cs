@@ -133,7 +133,8 @@ public static partial class Cli
                 Model.FlushPending();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException
-                or InvalidOperationException) { } // an exception outside a step: write what no step took
+                or InvalidOperationException)
+            { } // an exception outside a step: write what no step took
             Model.EndSharing();
         }
 
@@ -165,7 +166,8 @@ public static partial class Cli
         try
         {
             return Path.GetFullPath(path);
-        } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return null;
         }
@@ -284,18 +286,25 @@ public static partial class Cli
             if (e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase))
             {
                 Emit(
-                    new { error = e
+                    new
+                    {
+                        error = e
                         .Message,
-                        hint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio." });
+                        hint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio."
+                    });
                 code = 2;
             }
             else
             {
                 var path = CliUsage.PathProblem(e);
                 Emit(
-                    new { error = $"{e.GetType().Name}: {e.Message}", hint = path
+                    new
+                    {
+                        error = $"{e.GetType().Name}: {e.Message}",
+                        hint = path
                         ? "Check the path and the arguments of the step (oml <command> --help)."
-                        : "This is a bug in oml (the step crashed). Report the step and this message." });
+                        : "This is a bug in oml (the step crashed). Report the step and this message."
+                    });
                 code = path ? 2 : CrashExit;
             }
         }

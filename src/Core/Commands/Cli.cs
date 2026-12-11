@@ -112,10 +112,15 @@ public static partial class Cli
                         || typed.StartsWith(x.n, StringComparison.Ordinal))
             .OrderBy(x => x.d).Take(3).Select(x => x.n).ToList();
         Emit(
-            new { error = $"Unknown command '{args[0]}'.", closest = closest.Count > 0 ? closest
-                : null, next = closest.Count > 0
+            new
+            {
+                error = $"Unknown command '{args[0]}'.",
+                closest = closest.Count > 0 ? closest
+                : null,
+                next = closest.Count > 0
                 ? $"oml {closest[0]} --help shows its usage; oml --help lists every command."
-                : "oml --help lists every command." });
+                : "oml --help lists every command."
+            });
         return 2;
     }
 
@@ -180,10 +185,10 @@ public static partial class Cli
             // themselves.
             if (command is "new" or "validate" or "openapi" or "selftest" or "batch" or "publish" or "pull"
                 or "references" && CliUsage.UnknownOptionIn(args.ToArray()) is { } early)
-                {
-                    Emit(new { error = CliUsage.UnknownOption(args.ToArray(), early) });
-                    return 2;
-                }
+            {
+                Emit(new { error = CliUsage.UnknownOption(args.ToArray(), early) });
+                return 2;
+            }
             if (handler(args) is { } code) return code;
             // An unknown option: the closest real one and its usage line, so the next call is right.
             if (CliUsage.UnknownOptionIn(args.ToArray()) is { } unknown)

@@ -102,7 +102,7 @@ static partial class CheckRules
                         {
                             if (!ReferenceEquals(n, del) && !looped.Contains(n)
                                 && EntityCall(n, "Create", false) is { } c && ReferenceEquals(c.entity, entity))
-                                    create = n;
+                                create = n;
                             else foreach (var next in f.Successors(n)) pending.Push(next);
                         }
                     if (create is not null)

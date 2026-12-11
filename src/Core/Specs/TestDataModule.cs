@@ -87,8 +87,15 @@ static class TestDataModule
             module = name,
             entities = entities.Select(
                 e =>
-                    new { entity = e.Entity, create = e.Create ?? e.CreateOrUpdate, get = e.Get
-                    ?? "(aggregate on the public entity)", update = e.Update ?? e.CreateOrUpdate, delete = e.Delete })
+                    new
+                    {
+                        entity = e.Entity,
+                        create = e.Create ?? e.CreateOrUpdate,
+                        get = e.Get
+                    ?? "(aggregate on the public entity)",
+                        update = e.Update ?? e.CreateOrUpdate,
+                        delete = e.Delete
+                    })
                         .ToArray(),
             next = new[]
             {

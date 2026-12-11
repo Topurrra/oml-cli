@@ -25,8 +25,11 @@ static class ListLambdas
     // The list argument's expression on this node, once it is set; null when the node has none.
     internal static string? ListText(IEnumerable<object> arguments) =>
         arguments.FirstOrDefault(a => !IsLambda(a) && Reflect.Get(a, "Parameter") is { } p
-                && ListParameters.Contains(Model.NameOf(p), StringComparer.OrdinalIgnoreCase)) is IArgument { Value
-                    .Text: { Length: > 0 } text }
+                && ListParameters.Contains(Model.NameOf(p), StringComparer.OrdinalIgnoreCase)) is IArgument
+        {
+            Value
+                    .Text: { Length: > 0 } text
+        }
             ? text.Trim() : null;
 
     // The lambda form of a condition or sort key written against `<list>.Current`. String literals stay as written.

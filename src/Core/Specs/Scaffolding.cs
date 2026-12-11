@@ -85,12 +85,19 @@ static class Scaffolding
                 : new { type = "Expression", value = record + "." + a.Name };
             if (detail is not null && a == columns[0])
                 value =
-                    new { type = "Link",
-                    onClick = new { destination = detail.Name, args = new Dictionary<string, string>
+                    new
                     {
-                        [name + "Id"] = record + "." + id
-                    } },
-                    children = new[] { value } };
+                        type = "Link",
+                        onClick = new
+                        {
+                            destination = detail.Name,
+                            args = new Dictionary<string, string>
+                            {
+                                [name + "Id"] = record + "." + id
+                            }
+                        },
+                        children = new[] { value }
+                    };
             return new { type = "RowCell", children = new[] { value } };
         }
         g.Widgets.Add(J(new
@@ -112,10 +119,16 @@ static class Scaffolding
         g.Inputs.Add(new(name + "Id", name + " Identifier", Mandatory: false)); // optional: no Id opens the form for a new record
         g.Fetch =
             J(
-                new { name = aggregate, sources = new[] { name }, filters = new[]
+                new
+                {
+                    name = aggregate,
+                    sources = new[] { name },
+                    filters = new[]
                 {
                     name + "." + id + " = " + name + "Id"
-                }, maxRecords = 1 });
+                },
+                    maxRecords = 1
+                });
         var fields = new List<object>();
         foreach (var a in attrs.Where(a => a.Name != id))
         {
@@ -159,10 +172,16 @@ static class Scaffolding
                 });
         }
         fields.Add(
-            new { type = "Button", onClick = "Save", style = themed ? "\"btn btn-primary\"" : "\"\"", children = new[]
+            new
+            {
+                type = "Button",
+                onClick = "Save",
+                style = themed ? "\"btn btn-primary\"" : "\"\"",
+                children = new[]
             {
                 Text("Save")
-            } });
+            }
+            });
         g.Widgets.Add(
             J(new { type = "Form", name = name + "Form", style = themed ? "\"card\"" : "\"\"", children = fields }));
         var flow = new List<JsonElement>

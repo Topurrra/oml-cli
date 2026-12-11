@@ -197,7 +197,8 @@ static class SelfTest
         finally
         {
             running = false;
-            try { Directory.SetCurrentDirectory(folder); } catch (IOException)
+            try { Directory.SetCurrentDirectory(folder); }
+            catch (IOException)
             {
                 Directory.SetCurrentDirectory(Path.GetTempPath());
             }

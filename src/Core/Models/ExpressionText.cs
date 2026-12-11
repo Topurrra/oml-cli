@@ -26,11 +26,19 @@ public static class ExpressionText
             if (c == '"')
             {
                 j = i + 1;
-                while (j < n) { if (text[j] == '"') { if (j + 1 < n && text[j + 1] == '"')
+                while (j < n)
                 {
-                    j += 2;
-                    continue;
-                } break; } j++; }
+                    if (text[j] == '"')
+                    {
+                        if (j + 1 < n && text[j + 1] == '"')
+                        {
+                            j += 2;
+                            continue;
+                        }
+                        break;
+                    }
+                    j++;
+                }
                 j = Math.Min(j + 1, n);
             }
             else if (c == '#') { j = text.IndexOf('#', i + 1); j = j < 0 ? n : j + 1; }

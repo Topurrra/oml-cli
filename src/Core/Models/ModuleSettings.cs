@@ -79,7 +79,7 @@ static class ModuleSettings
                     var bytes = File.ReadAllBytes(p.Value.GetString()!);
                     if (bytes.Length < 8
                         || !bytes.Take(8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }))
-                            throw new ModelError("icon must be a PNG");
+                        throw new ModelError("icon must be a PNG");
                     (Reflect.Property(m, "Icon", true) ?? throw new ModelError("Icon is not writable"))
                         .SetValue(m, bytes);
                 }

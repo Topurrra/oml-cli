@@ -276,10 +276,10 @@ static class Check
                 i =>
                     (i.Rule == "*" || i.Rule == hit.Rule)
                     && (i.Match.IsMatch(hit.Element) || i.Match.IsMatch(hit.Module + "/" + hit.Element))))
-                    {
-                        ignored++;
-                        continue;
-                    }
+            {
+                ignored++;
+                continue;
+            }
             findings.Add(new JsonObject
             {
                 ["rule"] = rule.Id,

@@ -387,7 +387,7 @@ static class OpenApi
             if ((string?)schema["type"] == "boolean" && bool.TryParse(text, out var b)) return JsonValue.Create(b);
             if ((string?)schema["type"] == "integer"
                 && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i))
-                    return JsonValue.Create(i);
+                return JsonValue.Create(i);
             if ((string?)schema["type"] == "number"
                 && decimal.TryParse(
                     text,

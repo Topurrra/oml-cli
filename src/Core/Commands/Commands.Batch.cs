@@ -231,8 +231,14 @@ public static partial class Cli
         Emit(new
         {
             items = results,
-            summary = new { items = plans.Count, installed, failed = failure ? 1
-                : 0, skipped = results.Count(r => r!["skipped"] is not null) },
+            summary = new
+            {
+                items = plans.Count,
+                installed,
+                failed = failure ? 1
+                : 0,
+                skipped = results.Count(r => r!["skipped"] is not null)
+            },
             next = installed > 0 ? ProfileSteps.Publish("<each installed target>") : null
         });
         return failure ? 1 : 0;

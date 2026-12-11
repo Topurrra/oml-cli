@@ -150,11 +150,14 @@ static partial class ImageTrace
                 }
         }
 
-        IEnumerable<(double X, double Y)> Window(int from, int to) { for (var j = from; ; j = (j + 1) % n)
+        IEnumerable<(double X, double Y)> Window(int from, int to)
         {
-            yield return p[j];
-            if (j == to) yield break;
-        } }
+            for (var j = from; ; j = (j + 1) % n)
+            {
+                yield return p[j];
+                if (j == to) yield break;
+            }
+        }
 
         // Tangents come from a least-squares line through about 3 pixels of outline, which averages out the
         // sub-pixel noise of single points.
@@ -257,10 +260,10 @@ static partial class ImageTrace
         // its neighbours at a visible kink.
         if (last - first < 2
             || (Straight(q, first, last, Math.Min(tolerance, 0.08)) && Along(t1, a, b) && Along((-t2.X, -t2.Y), a, b)))
-            {
-                segs.Add(new('L', [b.X, b.Y]));
-                return;
-            }
+        {
+            segs.Add(new('L', [b.X, b.Y]));
+            return;
+        }
         var u = Parameterize(q, first, last);
         var bez = Generate(q, first, last, u, t1, t2);
         var (error, split) = MaxError(q, first, last, bez, u);

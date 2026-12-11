@@ -34,11 +34,14 @@ static class Templates
             try
             {
                 if (Path.GetExtension(path).ToLowerInvariant() is ".oap" or ".osp")
-                    return (object)new { name = Path.GetFileNameWithoutExtension(
+                    return (object)new
+                    {
+                        name = Path.GetFileNameWithoutExtension(
                         path),
-                            path,
-                            available = false,
-                            problem = "Application/solution bundle; export its Reactive module as .oml first." };
+                        path,
+                        available = false,
+                        problem = "Application/solution bundle; export its Reactive module as .oml first."
+                    };
                 using var m = Model.Load(copy);
                 return new
                 {
@@ -58,8 +61,14 @@ static class Templates
             catch (Exception e) when (e is InvalidOperationException or ArgumentException or ModelError
                 or NotSupportedException or NotImplementedException)
             {
-                return new { name = Path.GetFileNameWithoutExtension(
-                    path), path, available = false, problem = e.Message };
+                return new
+                {
+                    name = Path.GetFileNameWithoutExtension(
+                    path),
+                    path,
+                    available = false,
+                    problem = e.Message
+                };
             }
         })).ToArray();
     }
@@ -98,9 +107,17 @@ static class Templates
                 var reopenErrors = Apply.Subtract(Model.Errors(reopened), baseline);
                 if (reopenErrors.Length > 0) File.Delete(output);
                 Cli.Emit(
-                    new { saved = reopenErrors.Length == 0, created = output, name = Model.NameOf(
-                        module), template = matches[
-                            0], baselineErrors = baseline.Length, reopenNewErrors = Model.Grouped(reopenErrors) });
+                    new
+                    {
+                        saved = reopenErrors.Length == 0,
+                        created = output,
+                        name = Model.NameOf(
+                        module),
+                        template = matches[
+                            0],
+                        baselineErrors = baseline.Length,
+                        reopenNewErrors = Model.Grouped(reopenErrors)
+                    });
                 return reopenErrors.Length == 0 ? 0 : 1;
             });
         }

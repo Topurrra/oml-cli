@@ -126,7 +126,8 @@ partial class Builder
                     () =>
                     {
                         if (WebUi.IsTraditional(m)) DefaultEntry(screen, label); else Set(m, "DefaultScreen", screen);
-                    }));
+                    }
+            ));
         if (s.Access is { } access) references.Add(($"{label}.access", () => SetAccess(screen, access)));
         if (WebUi.IsTraditional(m)) { WebScreenParts(screen, s, label); return; }
         if (s.Title is { ValueKind: JsonValueKind.String } title)

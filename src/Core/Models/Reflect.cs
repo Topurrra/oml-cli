@@ -154,7 +154,8 @@ static class Reflect
                 return null;
             // "" for an element (an Image's image): none.
             case JsonValueKind.String when value.GetString() == "" && target.IsInterface
-                && !typeof(OutSystems.Model.IExpression).IsAssignableFrom(target): return null;
+                && !typeof(OutSystems.Model.IExpression).IsAssignableFrom(target):
+                return null;
             case JsonValueKind.String when target == typeof(string): return value.GetString();
             case JsonValueKind.String when target == typeof(DateTime):
                 return DateTime.TryParse(

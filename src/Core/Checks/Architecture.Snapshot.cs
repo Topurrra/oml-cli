@@ -73,8 +73,14 @@ static partial class Architecture
             },
             entities = extension.Entities.Select(
                 e =>
-                    new { name = e.Name, @public = true, attributes = e.Attributes.Count(
-                        ), references = Array.Empty<string>() }).ToArray(),
+                    new
+                    {
+                        name = e.Name,
+                        @public = true,
+                        attributes = e.Attributes.Count(
+                        ),
+                        references = Array.Empty<string>()
+                    }).ToArray(),
             screens = Array.Empty<string>(),
             restExposed = Array.Empty<object>(),
             restConsumed = Array.Empty<object>(),
@@ -145,34 +151,46 @@ static partial class Architecture
                 siteProperties = m.SiteProperties.Count(),
                 roles = m.Roles.Count()
             },
-            @public = new { entities = Public("Entity"), actions = Public(
+            @public = new
+            {
+                entities = Public("Entity"),
+                actions = Public(
                 "ServerAction",
                 "ServiceAction",
-                "ClientAction"), blocks = Public("Block"), structures = Public("Structure"), staticEntities = Public(
-                    "StaticEntity") },
+                "ClientAction"),
+                blocks = Public("Block"),
+                structures = Public("Structure"),
+                staticEntities = Public(
+                    "StaticEntity")
+            },
             // Lists by name: the model's collections (entities, integrations, timers, processes) are not in the same
             // order from one run to the next, and the same module must give the same output.
             entities = m.Entities.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(e => e.Name, StringComparer.Ordinal).Select(e => new
-            {
-                name = e.Name,
-                @public = e.Public,
-                attributes = e.Attributes.Count(),
-                references = e.Attributes.Where(
+                {
+                    name = e.Name,
+                    @public = e.Public,
+                    attributes = e.Attributes.Count(),
+                    references = e.Attributes.Where(
                     a =>
                         !ReferenceEquals(a, e.IdentifierAttribute) && a.DataType is IIdentifierType id
                         && id.Entity is not null)
                     .Select(a => ((IIdentifierType)a.DataType).Entity!.Name).Distinct()
                         .Order(StringComparer.OrdinalIgnoreCase).ToArray()
-            }).ToArray(),
+                }).ToArray(),
             screens = screens.Select(Name).Order(StringComparer.OrdinalIgnoreCase).ToArray(),
             restExposed = restExposed.OrderBy(i => Name(i), StringComparer.Ordinal)
                 .Select(i => new { name = Name(i), methods = RestModel.Actions(i).Count() }).ToArray(),
             restConsumed = restConsumed.OrderBy(i => Name(i), StringComparer.Ordinal)
                 .Select(
                     i =>
-                        new { name = Name(i), methods = RestModel.Actions(i)
-                            .Count(), baseUrl = Reflect.Get(i, "BaseURL") as string ?? "" }).ToArray(),
+                        new
+                        {
+                            name = Name(i),
+                            methods = RestModel.Actions(i)
+                            .Count(),
+                            baseUrl = Reflect.Get(i, "BaseURL") as string ?? ""
+                        }).ToArray(),
             timers = m.Timers.Select(Name).Order(StringComparer.Ordinal).ToArray(),
             processes = m.Processes.Select(Name).Order(StringComparer.Ordinal).ToArray()
         });
@@ -205,7 +223,7 @@ static partial class Architecture
         })
             if (Has(kind)
                 || interfaces.Any(i => i == "IMobile" + kind + "Signature" || i == "IWeb" + kind + "Signature"))
-                    return kind;
+                return kind;
         return "Other";
     }
 

@@ -116,7 +116,7 @@ static class ReviewRowExclusion
         var text = Squash(statement);
         if (Regex.Count(text, @"\bSELECT\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) != 1
             || Regex.IsMatch(text, @"\bUNION\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
-                return result;
+            return result;
         var entities =
             LeftJoin.Matches(text).Select(m => m.Groups["e"].Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
@@ -128,7 +128,7 @@ static class ReviewRowExclusion
             clause,
             @"\b(GROUP\s+BY|ORDER\s+BY|HAVING|LIMIT|OFFSET|FETCH|FOR)\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) is { Success: true } end)
-                clause = clause[..end.Index];
+            clause = clause[..end.Index];
         foreach (var entity in entities)
         {
             var attribute =
@@ -233,7 +233,7 @@ static class ReviewRowExclusion
             if (attribute.IsMatch(part)) return part;
             if (Comparison.Match(part) is { Success: true } m
                 && (attribute.IsMatch(m.Groups["l"].Value.Trim()) || attribute.IsMatch(m.Groups["r"].Value.Trim())))
-                    return part;
+                return part;
         }
         return null;
     }

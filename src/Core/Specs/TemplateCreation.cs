@@ -42,9 +42,17 @@ static class TemplateCreation
         errors = Apply.Subtract(Model.Errors(reopened), baseline);
         if (errors.Length > 0) File.Delete(output);
         Cli.Emit(
-            new { saved = errors.Length == 0, created = Path.GetFullPath(output), name = Model.NameOf(
-                reopened), key = ((IModule)reopened).Key.ToString(), kind = reopened.Kind.ToString(
-                    ), reopenNewErrors = Model.Grouped(errors) });
+            new
+            {
+                saved = errors.Length == 0,
+                created = Path.GetFullPath(output),
+                name = Model.NameOf(
+                reopened),
+                key = ((IModule)reopened).Key.ToString(),
+                kind = reopened.Kind.ToString(
+                    ),
+                reopenNewErrors = Model.Grouped(errors)
+            });
         return errors.Length == 0 ? 0 : 1;
     });
 }

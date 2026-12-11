@@ -205,7 +205,8 @@ static class ReviewPacket
             try
             {
                 part = ElementPaths.Segment(o, owner);
-            } catch (Exception e) when (e is ModelError or System.Reflection.TargetInvocationException)
+            }
+            catch (Exception e) when (e is ModelError or System.Reflection.TargetInvocationException)
             {
                 part = item.Label;
             }
@@ -220,14 +221,16 @@ static class ReviewPacket
     {
         try { return f(); }
         catch (Exception e) when (e is ModelError or System.Reflection.TargetInvocationException
-            or InvalidOperationException) { return null; }
+            or InvalidOperationException)
+        { return null; }
     }
 
     static string Text(IESpace m, string path)
     {
         try { return Describe.Text(m, path); }
         catch (Exception e) when (e is ModelError or System.Reflection.TargetInvocationException
-            or InvalidOperationException or NullReferenceException) { return ""; }
+            or InvalidOperationException or NullReferenceException)
+        { return ""; }
     }
 
     static string Squash(string text) => Regex.Replace(text, @"\s+", " ").Trim();

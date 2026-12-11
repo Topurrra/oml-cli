@@ -414,7 +414,8 @@ static partial class CheckRules
     {
         try { return Reflect.Get(o, key); }
         catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
-            or InvalidCastException or NotSupportedException or InvalidOperationException) { return null; }
+            or InvalidCastException or NotSupportedException or InvalidOperationException)
+        { return null; }
     }
 
     // Structure hash: node kinds, the elements each node points at (called actions, aggregate sources, refreshed data,
@@ -440,7 +441,8 @@ static partial class CheckRules
             try { parts.AddRange(ModuleReferences.Descendants(n)); }
             catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
                 or InvalidCastException
-                or NotSupportedException) { } // model cannot read node parts: fingerprint uses node alone
+                or NotSupportedException)
+            { } // model cannot read node parts: fingerprint uses node alone
             var references =
                 parts.Where(p => p is not IExpression).SelectMany(p => ReferenceKeys.Select(k => Read(p, k)))
                 .OfType<IObjectSignature>().Where(r => !parts.Contains(r))

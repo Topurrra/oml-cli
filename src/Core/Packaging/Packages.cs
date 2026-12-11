@@ -178,8 +178,16 @@ static class Packages
                                     "key and module type only: the producer is inside a package, so its elements were not compared";
                         }
                         checks.Add(
-                            new { application = app.Name, dependency = dep.Name, module = rm.UID, producer = producer
-                                ?.Name, status = kind, detail });
+                            new
+                            {
+                                application = app.Name,
+                                dependency = dep.Name,
+                                module = rm.UID,
+                                producer = producer
+                                ?.Name,
+                                status = kind,
+                                detail
+                            });
                     }
         }
         finally
@@ -188,13 +196,22 @@ static class Packages
         }
         return new
         {
-            package = new { schema = pack.Schema, isApplicationPack = pack.IsApplicationPack, applications = pack.Apps
-                .Count(), modules = pack.AllModules.Select(mm => mm.Name + "\u0000" + mm.Kind).Distinct().Count() },
+            package = new
+            {
+                schema = pack.Schema,
+                isApplicationPack = pack.IsApplicationPack,
+                applications = pack.Apps
+                .Count(),
+                modules = pack.AllModules.Select(mm => mm.Name + "\u0000" + mm.Kind).Distinct().Count()
+            },
             checks,
-            summary = new { missingProducers = missing,
+            summary = new
+            {
+                missingProducers = missing,
                 typeMismatches = typeChanged,
                 incompatibleElements = incompatible,
-                ok },
+                ok
+            },
             note = checks.Count == 0 ? "The package references no other application, so there is nothing to check."
                 : null,
         };

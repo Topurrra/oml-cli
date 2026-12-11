@@ -252,10 +252,14 @@ static partial class MapBuild
     // the referers of the action keep it as a use outside the flows, see ActionUsesOf).
     static JsonObject TimerFact(object t)
     {
-        static string? Read(Func<string?> read) { try { return read(); } catch (Exception e) when (CannotRead(e))
+        static string? Read(Func<string?> read)
         {
-            return null;
-        } }
+            try { return read(); }
+            catch (Exception e) when (CannotRead(e))
+            {
+                return null;
+            }
+        }
         var run = TimerAction(t);
         return new JsonObject
         {

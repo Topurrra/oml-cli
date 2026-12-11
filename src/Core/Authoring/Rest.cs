@@ -54,17 +54,22 @@ static class RestModel
 
     public static IEnumerable<object> Inspect(IESpace m, bool service, History.View h) =>
         OmlCli.Core.Inspection.Inspect.ByName(h.Keep(Integrations(m, service))).Select(i => new
-    {
-        name = Model.NameOf(i),
-        baseUrl = Reflect.Get(i, "BaseURL"),
-        methods = OmlCli.Core.Inspection.Inspect.ByName(Actions(i))
+        {
+            name = Model.NameOf(i),
+            baseUrl = Reflect.Get(i, "BaseURL"),
+            methods = OmlCli.Core.Inspection.Inspect.ByName(Actions(i))
             .Select(
                 a =>
-                    new { name = Model.NameOf(a), method = Reflect.Get(a, "HTTPMethod")?.ToString(), url = Reflect.Get(
-                        a, "URLPath") }),
-        lastModifiedBy = h.By(i),
-        lastModifiedDate = h.On(i),
-    });
+                    new
+                    {
+                        name = Model.NameOf(a),
+                        method = Reflect.Get(a, "HTTPMethod")?.ToString(),
+                        url = Reflect.Get(
+                        a, "URLPath")
+                    }),
+            lastModifiedBy = h.By(i),
+            lastModifiedDate = h.On(i),
+        });
 }
 
 partial class Builder

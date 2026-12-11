@@ -255,7 +255,7 @@ static class ModelQuery
         {
             if (value is not JsonArray { Count: > 1 } list
                 || !list.All(i => i is JsonObject o && o["Name"] is JsonValue v && v.TryGetValue<string>(out _)))
-                    continue;
+                continue;
             var sorted = list.Select(i => (Node: i!.DeepClone(), Name: (string)i["Name"]!, Text: i.ToJsonString()))
                 .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal)
                     .ThenBy(p => p.Text, StringComparer.Ordinal)

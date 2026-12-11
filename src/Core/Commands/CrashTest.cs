@@ -69,7 +69,8 @@ static class CrashTest
                 new Thread(
                     () =>
                         throw new InvalidOperationException(
-                            "oml crash-test: unhandled exception on a background thread")) { IsBackground = true };
+                            "oml crash-test: unhandled exception on a background thread"))
+                { IsBackground = true };
             thrower.Start();
             Thread.Sleep(TimeSpan.FromSeconds(30)); // the handler ends the process long before this
             Console.Error.WriteLine("oml crash-test: the unhandled exception did not end the process.");

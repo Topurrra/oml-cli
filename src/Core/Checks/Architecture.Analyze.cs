@@ -39,7 +39,8 @@ static partial class Architecture
             }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
-            or InvalidOperationException) { } // applications file is only a hint
+            or InvalidOperationException)
+        { } // applications file is only a hint
         return (null, false);
     }
 
