@@ -22,7 +22,7 @@
 #   3. the oml version of the build (whole word) -> <OML-VERSION>, so a version bump alone changes no golden;
 #   4. a Service Studio build number 11.x.y.z -> <SS-VERSION> (it is in the modules oml makes and in `oml version`);
 #   5. "runtime":"..." -> "runtime":"<RUNTIME>" (the .NET patch version of the machine);
-#   6. a date with a time (2026-12-10T12:57:42.42+00:00) -> <TIME>;
+#   6. a date with a time (2026-12-10T12:57:42.42+00:00) -> <TIME>, and the day of the run on its own -> <TODAY>;
 #   7. the timing numbers "ms", "seconds" and "elapsedSeconds" -> <N> (the value only);
 #   8. "size":<digits> -> "size":<N> and "sha256":"<64 hex>" -> "sha256":"<SHA256>" (a module saved twice differs by a few bytes);
 #   9. a stamp in a file name or id (20261210-170503, 20261210T130502Z) -> <STAMP>;

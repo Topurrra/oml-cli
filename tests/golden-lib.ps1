@@ -145,6 +145,9 @@ function New-GoldenRules {
   $rules.Add(@([regex]::new('(?<![\d.])11\.\d+\.\d+\.\d+(?![\d.])'), '<SS-VERSION>'))
   $rules.Add(@([regex]::new('("runtime":")[^"]*(")'), '${1}<RUNTIME>${2}'))
   $rules.Add(@([regex]::new('\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?'), '<TIME>'))
+  # The day of the run on its own (a memory record's "date"), local or UTC; other dates stay, they come from the fixtures.
+  $today = @([DateTime]::Now.ToString('yyyy-MM-dd'), [DateTime]::UtcNow.ToString('yyyy-MM-dd')) | Sort-Object -Unique | ForEach-Object { [regex]::Escape($_) }
+  $rules.Add(@([regex]::new('(?<![\d-])(?:' + ($today -join '|') + ')(?![\d:T])'), '<TODAY>'))
   $rules.Add(@([regex]::new('("(?:ms|seconds|elapsedSeconds)":)\d+(?:\.\d+)?'), '${1}<N>'))
   $rules.Add(@([regex]::new('("size":)\d+'), '${1}<N>'))
   $rules.Add(@([regex]::new('("sha256":")[0-9A-Fa-f]{64}(")'), '${1}<SHA256>${2}'))
