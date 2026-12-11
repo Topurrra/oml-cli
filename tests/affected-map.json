@@ -128,6 +128,8 @@
     { "id": "codemode", "paths": ["codemode/**"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "prompts-check", "dashboard-check"] },
 
     { "id": "docs-site", "paths": ["docs/*.html", "docs/*.js", "docs/*.css", "docs/*.svg", "docs/*.png", "docs/.nojekyll"], "units": ["doc-check", "search-check"], "why": "the site pages" },
+    { "id": "docs-guides", "paths": ["docs/*.md"], "units": ["prompts-check", "doc-check"], "why": "human-facing user guides" },
+    { "id": "tech-docs", "paths": ["tech-docs/**"], "units": ["prompts-check", "doc-check"], "why": "maintainer and agent engineering docs" },
     { "id": "docs-config-example", "paths": ["docs/oml-config.example.jsonc"], "units": ["config-check", "doc-check", "hooks-check"] },
     { "id": "root-readme", "paths": ["README.md"], "units": ["doc-check", "create-check", "library-check", "migrate-check", "prompts-check"] },
     { "id": "root-prose", "paths": ["ARCHITECTURE.md", "CHANGELOG.md", "BENCHMARKS.md", "CONTRIBUTING.md", "INSTRUCTION.md", "oml-full.md", "SECURITY.md"], "units": ["prompts-check", "doc-check"] },

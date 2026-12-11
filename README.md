@@ -4,7 +4,7 @@
 
 `oml` reads, changes, checks and reviews OutSystems 11 modules through the typed Model API of your installed Service Studio, and moves Traditional Web modules to Reactive (`oml migrate`). It never edits OML XML. Inside Service Studio (`oml studio`), it downloads every application of an environment with one command and reads versions and consumers across it, with Studio's own sign-in. You use it yourself, or give its skill to any AI agent.
 
-Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [Everything oml does](oml-full.md) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
+Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/README.md) · [Tech Docs](tech-docs/README.md) · [Everything oml does](oml-full.md) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
 
 ## Why oml
 
@@ -129,6 +129,11 @@ Newer in short:
 What leaves your PC, command by command: [SECURITY.md](SECURITY.md).
 
 Every feature and use case in short: [oml-full.md](oml-full.md). Every command with its options: [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
+
+## Documentation
+
+- **For Users & Teams ([`docs/`](docs/README.md)):** Step-by-step guides in plain technical English (Confluence-ready) covering [how `oml` works](docs/how-oml-works.md), [saving AI tokens](docs/saving-tokens.md), [`oml dashboard` & `oml menu`](docs/dashboard-and-menu.md), [CLI vs. MCP vs. Code Mode](docs/mcp-vs-cli.md), [offline search & document parser](docs/search-and-parser.md), [project memory](docs/memory.md), [Code Mode](docs/code-mode.md), and [Studio, safety & migration](docs/studio-safety-and-migration.md).
+- **For Maintainers & AI Agents ([`tech-docs/`](tech-docs/README.md)):** Engineering documentation covering [architecture & load contexts](tech-docs/architecture.md), [adding & modifying features](tech-docs/adding-features.md), [safety gates & crash handling](tech-docs/safety-and-gates.md), [testing & debugging](tech-docs/testing-and-debugging.md), and [fork maintenance & releases](tech-docs/fork-and-release.md). See also the single-page [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC).
 

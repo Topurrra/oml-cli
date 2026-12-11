@@ -1,8 +1,8 @@
 # Architecture
 
 The code map for a new maintainer: the assemblies, where things live, how a command runs, and how to change it
-safely. The detailed how-tos (regression units, dashboard pages, spec keys, releases) are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+safely. Detailed playbooks for adding features, debugging, and fork maintenance are in [tech-docs/README.md](tech-docs/README.md),
+and the release/test mechanics are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Assemblies and load contexts
 
@@ -150,7 +150,7 @@ dotnet build studio/src/ServiceStudioBridge.csproj -c Release
 | `tests/format-check.ps1` | `dotnet format` whitespace and style find nothing to change (`.editorconfig`). |
 | `tests/structure-check.ps1` | Assembly references, no file in two projects, namespace = folder, a Core command runs through ICoreEntry. |
 | `tests/affected-map-check.ps1` | Every tracked file mapped, every named unit real, no dead rule. |
-| `tests/regress.ps1` | The full suite (about 12 minutes). Run it in a clean clone: a project profile above the work folder stops it. A passing default run records the commit `release.ps1` requires. |
+| `tests/regress.ps1` | The full suite (about 15–17 minutes). Run it in a clean clone: a project profile above the work folder stops it. A passing default run records the commit `release.ps1` requires. |
 
 `tests/affected.ps1 -Run` picks the regress units that cover your change from `affected-map.json`.
 `scripts/ci-check.ps1` runs the fast PR checks in order.
