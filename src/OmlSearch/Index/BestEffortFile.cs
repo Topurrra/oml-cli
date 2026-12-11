@@ -2,7 +2,7 @@ namespace OmlSearch.Index;
 
 internal static class BestEffortFile
 {
-    /// <summary>Deletes a temp or superseded file; a locked or protected one stays for the next open to clean.</summary>
+    /// <summary>Deletes a leftover temp or superseded file; a locked one stays for the next open.</summary>
     public static void Delete(string path)
     {
         try
