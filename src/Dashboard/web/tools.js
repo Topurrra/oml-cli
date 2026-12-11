@@ -237,7 +237,7 @@ const url = {
 const jwt = {
   id: 'jwt', name: 'JWT decoder', desc: 'Read the header and claims of a JSON Web Token. It does not check the signature.',
   render(el) {
-    const input = area('Token', { rows: 5, placeholder: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl' });
+    const input = area('Token', { rows: 5, placeholder: 'header.payload.signature (paste a JWT)' });
     const out = h('div');
     const part = s => {
       let b = s.replace(/-/g, '+').replace(/_/g, '/');
