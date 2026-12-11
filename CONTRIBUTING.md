@@ -1,5 +1,7 @@
 # Contributing
 
+The code map (assemblies, folders, command flow, gates): [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Build
 
 Use Windows, Service Studio 11, and the .NET 10 SDK.

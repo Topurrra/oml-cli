@@ -142,4 +142,4 @@ In progress, and released only when it beats 2.7.0 on quality, tokens and time o
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `oml` uses your installed Service Studio assemblies and does not ship them; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with OutSystems. Build, tests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
+MIT, see [LICENSE](LICENSE). `oml` uses your installed Service Studio assemblies and does not ship them; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with OutSystems. Code map: [ARCHITECTURE.md](ARCHITECTURE.md). Build, tests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
