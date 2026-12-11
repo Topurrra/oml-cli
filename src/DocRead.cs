@@ -197,7 +197,7 @@ static class DocRead
             File.Move(temp, cache, overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // see the comment above: the conversion is still returned
-        finally { try { if (File.Exists(temp)) File.Delete(temp); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } // best-effort cleanup
+        finally { BestEffort.DeleteFile(temp); }
         return markdown;
     }
 }

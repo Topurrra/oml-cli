@@ -19,7 +19,7 @@ static partial class Dashboard
             var r = await Oml("font", "batch", Path.Combine(folder, "in"), "--out", output);
             return Converted(r, folder, output, names, $"oml font woff2 {Quote(names[0])}", "fonts-woff2.zip");
         }
-        finally { TryDelete(folder); }
+        finally { BestEffort.DeleteFolder(folder); }
     }
 
     static async Task<Reply> ConvertImages(JsonObject body)
@@ -76,7 +76,7 @@ static partial class Dashboard
                 : "oml image batch <folder with these files> " + (applied.Count > 0 ? CliText(applied)[4..] + " " : "") + "--out <output folder>";
             return Converted(r, folder, output, names, shown, "images-optimized.zip");
         }
-        finally { TryDelete(folder); }
+        finally { BestEffort.DeleteFolder(folder); }
     }
 
     // Each image field of the page: its label there and its CLI option. Errors name both: "Colours (--colors) must ...".
@@ -215,7 +215,7 @@ static partial class Dashboard
             }
             return (folder, names);
         }
-        catch { TryDelete(folder); throw; }
+        catch { BestEffort.DeleteFolder(folder); throw; }
     }
 
     // The first bytes of a font or an image must match its extension: a renamed file never reaches a converter.
@@ -245,10 +245,4 @@ static partial class Dashboard
     static JsonNode? Scrub(JsonNode? node, string folder) =>
         node is null ? null : JsonNode.Parse(node.ToJsonString().Replace(JsonEncodedText.Encode(folder + Path.DirectorySeparatorChar).ToString(), "")
             .Replace(JsonEncodedText.Encode(folder).ToString(), ""));
-
-    static void TryDelete(string folder)
-    {
-        try { Directory.Delete(folder, true); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best effort: a locked temp folder stays in %TEMP% until the OS cleans it
-    }
 }

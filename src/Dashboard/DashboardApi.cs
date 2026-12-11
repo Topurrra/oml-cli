@@ -222,7 +222,7 @@ static partial class Dashboard
                 if (++seen >= 20000 || watch.Elapsed > TimeSpan.FromSeconds(2)) return (names, true, root);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a folder that cannot be read stops the walk
         return (names, false, root);
     }
 

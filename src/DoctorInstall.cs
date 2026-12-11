@@ -202,8 +202,8 @@ static partial class Doctor
         finally
         {
             // Cleanup of a probe process: it may already be gone.
-            try { process.StandardInput.Close(); } catch (IOException) { }
-            if (!process.WaitForExit(500)) { try { process.Kill(true); } catch (InvalidOperationException) { } }
+            try { process.StandardInput.Close(); } catch (IOException) { } // the probe process may already be gone
+            if (!process.WaitForExit(500)) { try { process.Kill(true); } catch (InvalidOperationException) { } } // the probe process exited before Kill
         }
     }
 

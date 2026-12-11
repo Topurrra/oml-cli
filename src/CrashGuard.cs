@@ -44,13 +44,13 @@ static class CrashGuard
             Console.Error.WriteLine(Line(args.ExceptionObject));
             Console.Error.Flush();
         }
-        catch { /* nothing left to report to */ }
+        catch { } // nothing left to report to
         // Environment.Exit runs ProcessExit handlers and can wait on a thread that holds a lock: end it after 5 s regardless,
         // with the same exit code (Process.Kill would give -1, FailFast its own code; crash-test --hang-exit checks it).
         var watchdog = new Thread(() =>
         {
             Thread.Sleep(5000);
-            try { TerminateProcess(GetCurrentProcess(), ExitCode); } catch { /* not Windows: below */ }
+            if (OperatingSystem.IsWindows()) try { TerminateProcess(GetCurrentProcess(), ExitCode); } catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { } // not Windows: below
             Environment.FailFast("oml: the crash handler could not end the process with exit code 4.");
         })
         { IsBackground = true };

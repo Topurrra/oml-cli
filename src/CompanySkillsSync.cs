@@ -476,7 +476,7 @@ static partial class CompanySkills
             using var process = Process.Start(info)!;
             var stderr = process.StandardError.ReadToEndAsync();
             process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(GitSeconds * 1000)) { try { process.Kill(true); } catch (InvalidOperationException) { } /* it exited by itself */ return "timeout"; }
+            if (!process.WaitForExit(GitSeconds * 1000)) { try { process.Kill(true); } catch (InvalidOperationException) { } return "timeout"; } // process exited by itself
             process.WaitForExit();
             error = stderr.GetAwaiter().GetResult();
             return process.ExitCode == 0 ? null : "failed";

@@ -424,7 +424,7 @@ static class Setup
             // Keep the last 1000 lines once the file passes 256 KB.
             if (new FileInfo(LogFile).Length > 256 * 1024) File.WriteAllLines(LogFile, File.ReadAllLines(LogFile).TakeLast(1000));
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* the message box still shows the result */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the message box still shows the result
     }
 
     // Started from Explorer, oml.exe gets a new console window of its own. Detach from it so it closes at once; a console

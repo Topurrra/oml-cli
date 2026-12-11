@@ -147,7 +147,7 @@ static class ReadStore
     internal static void Remove(string module)
     {
         foreach (var part in new[] { DescribePart, FindPart })
-            try { File.Delete(FileFor(module, part)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a store that stays is rebuilt on the next read
+            BestEffort.DeleteFile(FileFor(module, part));
     }
 
     // Adds describe answers to the module file's describe store: kept with the answers already there when that store was

@@ -55,10 +55,7 @@ internal static class TerminalColors
                 return (root?["output"]?["color"] ?? root?["output.color"])?.ToString() ?? "auto";
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            // An unreadable or malformed config only means automatic colors.
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { } // an unreadable or malformed config only means automatic colors
         return "auto";
     }
 

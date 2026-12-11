@@ -81,7 +81,7 @@ static partial class StudioLaunch
         }
         if (permit.UntilUtc <= DateTime.UtcNow)
         {
-            try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best effort: the ended permit is refused whether or not the file goes
+            BestEffort.DeleteFile(file); // best effort: the ended permit is refused whether or not the file goes
             problem = $"The permit for {permit.Host} ended at {Local(permit.UntilUtc)} (local time) and was removed.";
             return null;
         }

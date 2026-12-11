@@ -241,7 +241,7 @@ internal static class CodeMode
                 try { File.Move(temp, path, overwrite: true); break; }
                 catch (Exception e) when ((e is IOException or UnauthorizedAccessException) && attempt < 40)
                 {
-                    if (SameText(path, text) == true) { try { File.Delete(temp); } catch (Exception d) when (d is IOException or UnauthorizedAccessException) { } /* a leftover temp file is harmless */ break; }
+                    if (SameText(path, text) == true) { BestEffort.DeleteFile(temp); break; }
                     Thread.Sleep(25 * Math.Min(attempt, 8));
                 }
             }

@@ -71,7 +71,7 @@ internal static class WarmWorker
         catch (Exception) { return 2; }   // Service Studio did not start: callers run their commands themselves
         finally
         {
-            try { File.Delete(state); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            BestEffort.DeleteFile(state);
         }
     }
 
@@ -114,7 +114,7 @@ internal static class WarmWorker
                     break;
             }
         }
-        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException or InvalidOperationException or EndOfStreamException) { }
+        catch (Exception e) when (e is IOException or JsonException or InvalidDataException or ObjectDisposedException or InvalidOperationException or EndOfStreamException) { } // client disconnected or sent a malformed frame
         finally { if (!handed) pipe.Dispose(); }
     }
 
@@ -191,7 +191,7 @@ internal static class WarmWorker
         {
             Console.SetOut(TextWriter.Null);
             Console.SetError(TextWriter.Null);
-            try { Environment.CurrentDirectory = home; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            try { Environment.CurrentDirectory = home; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // home folder missing or inaccessible; next Run sets cwd anyway
         }
         sink.Flush();
         sink.Send('x', new JsonObject { ["code"] = code, ["crash"] = crash }.ToJsonString());

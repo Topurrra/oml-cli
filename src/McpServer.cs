@@ -200,7 +200,6 @@ internal static partial class McpServer
 
     static void Delete(string? path)
     {
-        if (path is null) return;
-        try { File.Delete(path); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // best-effort cleanup of a temporary file
+        if (path is not null) BestEffort.DeleteFile(path);
     }
 }

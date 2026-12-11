@@ -137,10 +137,7 @@ static class UsageLog
             var bytesOut = new UTF8Encoding(false).GetBytes(line.ToJsonString() + "\n");
             stream.Write(bytesOut, 0, bytesOut.Length);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            // shortcut: a log that cannot be written is skipped silently, so logging never breaks a command; upgrade to a one-time stderr note if users ask.
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { } // a log that cannot be written is skipped silently, so logging never breaks a command
     }
 
     // At MaxBytes the log becomes <file>.1 (replacing an older one), and a new file starts. Readers (Evidence) read both.
@@ -153,7 +150,7 @@ static class UsageLog
         {
             if (new FileInfo(path) is { Exists: true, Length: >= MaxBytes }) File.Move(path, path + ".1", overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { /* another command rotated it, or it is open: append anyway */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // another command rotated it, or it is open: append anyway
     }
 
     // The session: the first agent session variable that is set, hashed (8 bytes of SHA-256), so the log can group the
@@ -173,9 +170,7 @@ static class UsageLog
         var memoryRecall = args[0] == "memory" && args.Count > 1 && args[1] == "recall";
         var search = args[0] is "doc" or "spec" && args.Contains("--search");
         if (!memoryRecall && !search && exitCode == 0) yield break;
-        JsonNode? json = null;
-        try { json = stdout.Trim().Length == 0 ? null : JsonNode.Parse(stdout); }
-        catch (JsonException) { } // stdout is text, not JSON: nothing to add
+        var json = JsonText.TryParse(stdout);
         if (json is not JsonObject o) yield break;
         if (memoryRecall && exitCode == 0)
         {

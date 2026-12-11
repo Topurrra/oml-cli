@@ -94,13 +94,9 @@ static partial class Dashboard
         var allCount = 0;
         foreach (var line in Enumerable.Reverse(lines))
         {
-            try
-            {
-                if (JsonNode.Parse(line) is not JsonObject row) continue;
-                allCount++;
-                if (all || row["module"] is JsonValue m && m.TryGetValue<string>(out var name) && project.names.Contains(name)) rows.Add(row);
-            }
-            catch (JsonException) { } // a damaged line is skipped, as in oml learn usage
+            if (JsonText.TryParse(line) is not JsonObject row) continue; // a damaged line is skipped, as in oml learn usage
+            allCount++;
+            if (all || row["module"] is JsonValue m && m.TryGetValue<string>(out var name) && project.names.Contains(name)) rows.Add(row);
         }
         body["lines"] = rows;
         body["allCount"] = allCount;

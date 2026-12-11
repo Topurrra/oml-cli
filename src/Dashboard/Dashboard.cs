@@ -195,10 +195,7 @@ static partial class Dashboard
             }
             await Text(response, 404, "Not found.");
         }
-        catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException)
-        {
-            // The browser went away; nothing to answer.
-        }
+        catch (Exception e) when (e is HttpListenerException or IOException or ObjectDisposedException) { } // the browser went away; nothing to answer
         catch (Exception e)
         {
             try { await Json(response, 500, new JsonObject { ["error"] = "The dashboard hit an unexpected problem: " + e.Message }); }

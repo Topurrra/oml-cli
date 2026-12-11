@@ -223,7 +223,7 @@ internal static class WarmPool
                 }
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or ObjectDisposedException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or InvalidOperationException or ObjectDisposedException) { } // worker disconnected or sent an incomplete frame
         if (!wrote) return (Outcome.Lost, 0);
         // The worker died in the middle of the command, after it printed part of the answer: the same report and exit code
         // (CrashGuard.ExitCode, 4) as a crash the launcher catches (Program.Guard), and the usage log notes it.
@@ -259,7 +259,7 @@ internal static class WarmPool
             foreach (var a in new[] { "warm", "serve", build.Key, slot.ToString(CultureInfo.InvariantCulture), idleMinutes.ToString(CultureInfo.InvariantCulture), build.ServiceStudio, build.BinDir }) info.ArgumentList.Add(a);
             Process.Start(info)?.Dispose();
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { } // worker failed to start; caller runs the command itself
     }
 
     // bin-<key>: oml's files for this build. Copied to a new folder that is renamed into place when complete, so two
@@ -276,7 +276,7 @@ internal static class WarmPool
                 File.Copy(file, Path.Combine(temp, Path.GetFileName(file)));
             File.WriteAllText(Path.Combine(temp, ".complete"), build.BinDir);
             try { Directory.Move(temp, dir); }
-            catch (IOException) { TryDelete(temp); }   // another caller was first
+            catch (IOException) { BestEffort.DeleteFolder(temp); }   // another caller was first
             RemoveOldCopies(build.Key);
         }
         return Path.Combine(dir, "oml.exe");
@@ -292,15 +292,10 @@ internal static class WarmPool
             var age = DateTime.UtcNow - (File.Exists(marker) ? File.GetLastWriteTimeUtc(marker) : Directory.GetLastWriteTimeUtc(old));
             if (age < TimeSpan.FromMinutes(10)) continue;
             try { using (new FileStream(Path.Combine(old, "oml.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { } }
-            catch (FileNotFoundException) { }
+            catch (FileNotFoundException) { } // already deleted
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }   // a worker runs from it
-            TryDelete(old);
+            BestEffort.DeleteFolder(old);
         }
-    }
-
-    static void TryDelete(string dir)
-    {
-        try { Directory.Delete(dir, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     // ---------------------------------------------------------------- oml warm status | stop
@@ -314,9 +309,9 @@ internal static class WarmPool
         {
             State? state = null;
             try { state = JsonSerializer.Deserialize<State>(File.ReadAllText(file)); }
-            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { }
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { } // unreadable or half-written state file is skipped
             if (state is null) continue;
-            if (!Alive(state.Key, state.Slot)) { try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } continue; }
+            if (!Alive(state.Key, state.Slot)) { BestEffort.DeleteFile(file); continue; }
             yield return state;
         }
     }

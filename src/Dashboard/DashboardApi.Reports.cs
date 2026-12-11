@@ -117,7 +117,7 @@ static partial class Dashboard
                 r = r with { Cli = "oml architecture --in <folder with these files> " + CliText(options.Concat(ShownOutputOptions))[4..], Output = Scrub(r.Output, upload) };
             return Wrap(r, extra);
         }
-        finally { if (upload is not null) TryDelete(upload); }
+        finally { if (upload is not null) BestEffort.DeleteFolder(upload); }
     }
 
     // The application names of an architecture JSON file, for the page's switches.
@@ -218,6 +218,6 @@ static partial class Dashboard
             }
             return new Reply(200, new JsonObject { ["folder"] = folder, ["files"] = files });
         }
-        finally { TryDelete(temp); }
+        finally { BestEffort.DeleteFolder(temp); }
     }
 }

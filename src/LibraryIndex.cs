@@ -54,6 +54,6 @@ static class LibraryIndex
     public static void Delete()
     {
         foreach (var f in new[] { File, NotesFile, FileOf(true), FileOf(true) + ".notes.json", Path.Combine(Library.Root, "index.bin") })
-            try { if (System.IO.File.Exists(f)) System.IO.File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a stale file left behind is rebuilt over later
+            BestEffort.DeleteFile(f);
     }
 }

@@ -58,6 +58,6 @@ static partial class Dashboard
             extra["report"] = ImpactData(html); // the same report as data, for the page's plain-words summary
             return Wrap(r, extra);
         }
-        finally { foreach (var t in temps) TryDelete(t); }
+        finally { foreach (var t in temps) BestEffort.DeleteFolder(t); }
     }
 }
