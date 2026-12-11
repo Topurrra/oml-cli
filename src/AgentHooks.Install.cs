@@ -98,8 +98,13 @@ static partial class AgentHooks
                 var changed = File.ReadAllText(scratch) != File.ReadAllText(file);
                 if (changed && !dryRun && Load(file, out _) is { } again) Install(t, file, again);
                 list.Add(
-                    new { agent = t.Agent, file, result = !changed ? "unchanged" : dryRun ? "would rewrite"
-                        : "rewritten" });
+                    new
+                    {
+                        agent = t.Agent,
+                        file,
+                        result = !changed ? "unchanged" : dryRun ? "would rewrite"
+                        : "rewritten"
+                    });
             }
             finally { if (File.Exists(scratch)) File.Delete(scratch); }
         }

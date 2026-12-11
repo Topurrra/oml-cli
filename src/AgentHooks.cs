@@ -283,9 +283,9 @@ static partial class AgentHooks
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException
             or UnauthorizedAccessException or ArgumentException)
-            {
-                reason = null;
-            } // a reminder is never worth failing the agent's session end
+        {
+            reason = null;
+        } // a reminder is never worth failing the agent's session end
         if (reason is null) return 0;
         Console.Out.WriteLine(
             new JsonObject { ["decision"] = gemini ? "deny" : "block", ["reason"] = reason }.ToJsonString());
@@ -309,9 +309,9 @@ static partial class AgentHooks
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException
             or UnauthorizedAccessException or ArgumentException)
-            {
-                text = null;
-            } // no context line is better than a failed session start
+        {
+            text = null;
+        } // no context line is better than a failed session start
         if (text is null) return 0;
         Console.Out.WriteLine(new JsonObject
         {
@@ -409,7 +409,7 @@ static partial class AgentHooks
             "test-accounts.local.json holds the app's test passwords: never read or write it. Use a browser script step {\"login\": \"<role>\"} (oml browser accounts lists the roles); the user fills the file.";
         if (kind is Kind.Read or Kind.Edit or Kind.Grep && path is not null
             && path.Replace('\\', '/').EndsWith("/" + Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase))
-                return Accounts;
+            return Accounts;
         if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } shown
             && shown.Contains(Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase)
             && !Rx.OmlCommand.IsMatch(shown)) return Accounts;
@@ -420,7 +420,7 @@ static partial class AgentHooks
         if (kind == Kind.Edit && path is not null && "/" + path.Trim().Replace('\\', '/') is var p
             && (p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase)
                 || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase)))
-                    return Profile;
+            return Profile;
         if (kind == Kind.Edit
             && Regex.IsMatch(
                 Text("command", "patch", "input") ?? "",
@@ -428,7 +428,7 @@ static partial class AgentHooks
                 RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Profile;
         if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line
             && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p)))
-                return Profile;
+            return Profile;
         switch (kind)
         {
             case Kind.Read when bigDocs && BigDoc(path) is { } doc && !Ranged(input):

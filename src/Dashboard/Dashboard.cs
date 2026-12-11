@@ -165,7 +165,8 @@ static partial class Dashboard
                     new JsonObject { ["error"] = "The dashboard hit an unexpected problem: " + e.Message });
             }
             catch (Exception again) when (again is HttpListenerException or IOException or ObjectDisposedException
-                or InvalidOperationException) { }   // the browser went away before the error answer
+                or InvalidOperationException)
+            { }   // the browser went away before the error answer
         }
         finally
         {
@@ -174,7 +175,8 @@ static partial class Dashboard
                 response.Close();
             }
             catch (Exception e) when (e is HttpListenerException
-                or ObjectDisposedException) { }   // already closed or the client is gone
+                or ObjectDisposedException)
+            { }   // already closed or the client is gone
         }
     }
 
@@ -205,22 +207,34 @@ static partial class Dashboard
         if (path.StartsWith("/download/", StringComparison.Ordinal) && request.HttpMethod == "GET")
         {
             // A plain link cannot send a header, so the key comes in the query, as for the page itself.
-            if (!KeyMatches(request.QueryString["key"])) { await Text(response, 403, "Missing or wrong dashboard key."); return; }
+            if (!KeyMatches(request.QueryString["key"]))
+            {
+                await Text(response, 403, "Missing or wrong dashboard key.");
+                return;
+            }
             await SendDownload(response, path[10..]);
             return;
         }
         if (path == "/dif-media" && request.HttpMethod == "GET")
         {
             // An <img> or <video> cannot send a header either: the key comes in the query (see DashboardDif.cs).
-            if (!KeyMatches(request.QueryString["key"])) { await Text(response, 403, "Missing or wrong dashboard key."); return; }
-            await SendDifMedia(response, request.QueryString["md"], request.QueryString["path"], request.Headers["Range"]);
+            if (!KeyMatches(request.QueryString["key"]))
+            {
+                await Text(response, 403, "Missing or wrong dashboard key.");
+                return;
+            }
+            await SendDifMedia(
+                response, request.QueryString["md"], request.QueryString["path"], request.Headers["Range"]);
             return;
         }
         if (path == "/" && request.HttpMethod == "GET")
         {
             if (!KeyMatches(request.QueryString["key"]))
             {
-                await Text(response, 403, "This dashboard needs its key. Open the full address that oml dashboard printed in its window.");
+                await Text(
+                    response,
+                    403,
+                    "This dashboard needs its key. Open the full address that oml dashboard printed in its window.");
                 return;
             }
             await Asset(response, "index.html");

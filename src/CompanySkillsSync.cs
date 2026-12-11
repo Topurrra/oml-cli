@@ -193,8 +193,10 @@ static partial class CompanySkills
         {
             conflicts.Add(new JsonObject
             {
-                ["name"] = name, ["file"] = rel,
-                ["reason"] = $"the skill of this name came from the source {owner}. Add --force to take this source's copy: oml skills sync --force"
+                ["name"] = name,
+                ["file"] = rel,
+                ["reason"] =
+                    $"the skill of this name came from the source {owner}. Add --force to take this source's copy: oml skills sync --force"
             });
             return;
         }
@@ -217,8 +219,10 @@ static partial class CompanySkills
         {
             conflicts.Add(new JsonObject
             {
-                ["name"] = name, ["file"] = rel,
-                ["reason"] = "a local skill with this name did not come from a source. Add --force to replace it with the source's copy: oml skills sync --force"
+                ["name"] = name,
+                ["file"] = rel,
+                ["reason"] =
+                    "a local skill with this name did not come from a source. Add --force to replace it with the source's copy: oml skills sync --force"
             });
             return;
         }
@@ -325,7 +329,8 @@ static partial class CompanySkills
             else if (json["source"]?.GetValue<string>() is { Length: > 0 } old) Take(old, json["files"] as JsonObject);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
-            or InvalidOperationException) { } // no readable record: every file counts as new, and the next write replaces it
+            or InvalidOperationException)
+        { } // no readable record: every file counts as new, and the next write replaces it
     }
 
     static void WriteManifest(string root, Dictionary<string, Dictionary<string, string>> states)
@@ -436,10 +441,15 @@ static partial class CompanySkills
             using var process = Process.Start(info)!;
             var stderr = process.StandardError.ReadToEndAsync();
             process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(GitSeconds * 1000)) { try
+            if (!process.WaitForExit(GitSeconds * 1000))
             {
-                process.Kill(true);
-            } catch (InvalidOperationException) { } return "timeout"; } // process exited by itself
+                try
+                {
+                    process.Kill(true);
+                }
+                catch (InvalidOperationException) { }
+                return "timeout";
+            } // process exited by itself
             process.WaitForExit();
             error = stderr.GetAwaiter().GetResult();
             return process.ExitCode == 0 ? null : "failed";

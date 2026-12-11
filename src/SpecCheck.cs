@@ -323,7 +323,7 @@ sealed partial class SpecChecker
                 Add(
                     path,
                     "a string value must be \"*\" (all supported public elements); use an array of names otherwise");
-                    break;
+                break;
             case RawKind.Elements when v.ValueKind is not (JsonValueKind.String or JsonValueKind.Array):
                 Expect(path, "\"*\" or an array of names", v);
                 break;

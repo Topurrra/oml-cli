@@ -108,7 +108,8 @@ static partial class CompanySkills
             return 0;
         }
 
-        var (chosen, decline, fail) = ChooseAgentTool(output, shown, pendingGroups, record, apply, agent, dirOption, interactive);
+        var (chosen, decline, fail) =
+            ChooseAgentTool(output, shown, pendingGroups, record, apply, agent, dirOption, interactive);
         if (fail is int error) return error;
 
         if (decline || chosen is not null)
@@ -197,8 +198,11 @@ static partial class CompanySkills
                     record.Decide(w.Source, w.Entry, "applied", chosen, w.Wrote, w.File);
                     applied.Add(new JsonObject
                     {
-                        ["source"] = w.Source, ["kind"] = w.Entry.Kind, ["runs"] = w.Entry.Summary,
-                        ["file"] = w.File, ["note"] = w.Why
+                        ["source"] = w.Source,
+                        ["kind"] = w.Entry.Kind,
+                        ["runs"] = w.Entry.Summary,
+                        ["file"] = w.File,
+                        ["note"] = w.Why
                     });
                 }
                 else
@@ -206,7 +210,9 @@ static partial class CompanySkills
                     problems++;
                     applied.Add(new JsonObject
                     {
-                        ["source"] = w.Source, ["kind"] = w.Entry.Kind, ["runs"] = w.Entry.Summary,
+                        ["source"] = w.Source,
+                        ["kind"] = w.Entry.Kind,
+                        ["runs"] = w.Entry.Summary,
                         ["notInstalled"] = w.Why
                     });
                 }
