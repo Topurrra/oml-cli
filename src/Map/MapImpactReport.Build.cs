@@ -202,7 +202,8 @@ static partial class MapCommand
             TestsForFlows();
             foreach (var t in timers)
             {
-                var hit = ordered.FirstOrDefault(h => Is(h.Flow.Module, S(t["module"])) && Is(h.Flow.Path, S(t["runs"])));
+                var hit = ordered.FirstOrDefault(h => Is(h.Flow.Module, S(t["module"]))
+                    && Is(h.Flow.Path, S(t["runs"])));
                 if (hit is not null) covered.Add(hit.Flow.Id);
                 Test("timer:" + S(t["module"]) + "/" + S(t["timer"]), T("test.timer", S(t["timer"])),
                     T("test.timer.why", S(t["runs"])), "timer", hit is null ? "direct" : Ring(hit.Depth),
@@ -244,7 +245,8 @@ static partial class MapCommand
         {
             var exposed =
                 map.Facts.SelectMany(f => Each(f["restExposed"])
-                    .SelectMany(a => Each(a["methods"]).Select(m => (module: S(f["name"]), api: S(a["name"]), method: m))))
+                    .SelectMany(a => Each(a["methods"])
+                        .Select(m => (module: S(f["name"]), api: S(a["name"]), method: m))))
                     .ToList();
             foreach (var h in ordered)
             {
@@ -259,7 +261,8 @@ static partial class MapCommand
                 else if (parts.Length >= 2 && processNames.Contains(h.Flow.Module + "/" + parts[0]))
                     Test("process:" + h.Flow.Id, T("test.process", parts[0], parts[^1]),
                         T("test.process.why", parts[^1], h.Why), "process", ring, h.Flow.Module);
-                else if (parts.Length >= 3 && !S(h.Flow.Flow["kind"]).StartsWith("RestService", StringComparison.Ordinal))
+                else if (parts.Length >= 3
+                    && !S(h.Flow.Flow["kind"]).StartsWith("RestService", StringComparison.Ordinal))
                     Test("screen:" + h.Flow.Id, T("test.screen", string.Join("/", parts[..^1]), parts[^1]),
                         T("test.screen.why", parts[^1], h.Why), "screen", ring, h.Flow.Module);
                 else continue;
@@ -317,7 +320,8 @@ static partial class MapCommand
             reachedApps = applications.Where(a => (a["flows"]?.GetValue<int>() ?? 0) > 0)
                 .Select(a => S(a["application"])).ToList();
             if (reachedApps.Count > 0) story.Add(N("story.apps", reachedApps.Count, Listing(reachedApps)));
-            if (timers.Count > 0) story.Add(N("story.timers", timers.Count, Listing(timers.Select(t => S(t["timer"])))));
+            if (timers.Count > 0)
+                story.Add(N("story.timers", timers.Count, Listing(timers.Select(t => S(t["timer"])))));
             if (launched.Count > 0)
                 story.Add(N("story.processes", launched.Count,
                     Listing(launched.Select(l => T("process.item", S(l["process"]), S(l["entity"]))))));
