@@ -154,7 +154,6 @@ public static partial class XmlParser
                 continue;
             }
 
-            // Start or empty tag.
             int k = i + 1;
             int tagNameStart = k;
             int relTagStop = k < n ? span[k..].IndexOfAny(TagStopChars) : -1;

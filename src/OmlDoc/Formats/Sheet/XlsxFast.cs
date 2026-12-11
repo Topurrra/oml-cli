@@ -126,7 +126,6 @@ internal static partial class XlsxFast
                 continue;
             }
 
-            // Start or self-closing tag
             pos++;
             int tStart = pos;
             while (pos < n && !IsXmlWs(span[pos]) && span[pos] != (byte)'>' && span[pos] != (byte)'/') pos++;

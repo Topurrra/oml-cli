@@ -120,7 +120,6 @@ public static partial class ParallelSegmentBuilder
         var sortedVocab = mergedVocab.Keys.Order(StringComparer.Ordinal).ToArray();
         var sortedExact = mergedExact.Keys.Order(StringComparer.Ordinal).ToArray();
 
-        // Gather DocMeta + DocBlob
         var docMeta = new byte[docCount * 24];
         using var docBlobStream = new MemoryStream(Math.Max(256, docCount * 128));
         for (var s = 0; s < shardCount; s++)

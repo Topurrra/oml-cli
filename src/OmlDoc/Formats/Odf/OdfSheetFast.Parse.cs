@@ -26,7 +26,6 @@ internal static partial class OdfSheetFast
         if (ssCloseRel < 0) return false;
         int ssEnd = cur + ssCloseRel;
 
-        // Parse each top-level <table:table> inside <office:spreadsheet>
         pos = cur;
         while (pos < ssEnd)
         {

@@ -103,7 +103,6 @@ public static class SimdVectorMath
             {
                 for (; i <= n - 8; i += 8)
                 {
-                    // Load 8 sbytes -> 8 int32 -> 8 floats
                     var v8 = Sse2.LoadScalarVector128((long*)(pSrc + i)).AsSByte();
                     var v32 = Avx2.ConvertToVector256Int32(v8);
                     var vf = Avx.ConvertToVector256Single(v32);

@@ -139,7 +139,6 @@ internal static partial class XlsxFast
                 : null;
             uint nextCol = 0;
 
-            // Parse children of <row> until </row>
             while (pos < end)
             {
                 if (span[pos] != (byte)'<')
@@ -192,7 +191,6 @@ internal static partial class XlsxFast
                     continue;
                 }
 
-                // Parse <c r="..." s="..." t="...">
                 bool cellSelfClosing = false;
                 uint? cRow = null, cCol = null;
                 bool hasRefAttr = false;
