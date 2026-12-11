@@ -302,8 +302,8 @@ try {
   Require ($r.Code -eq 2 -and $r.Text -match 'The name comes first: oml find Foo ') "badinput: find <module.oml> <Name>: $($r.Text)"
   # An option no usage line lists is refused with exit 2 by every command, also by those that read any word as a file or a
   # name (oml new --bogus wrote a file called --bogus; validate and openapi answered exit 0), and it names its own command.
-  $bogus = foreach ($c in @(@('version'), @('selftest'), @('new'), @('new', 'x.oml'), @('validate'), @('validate', 'a.oml'), @('openapi'), @('inspect', 'a.oml'), @('batch'), @('export'), @('flow'),
-      @('describe'), @('query'), @('publish'), @('pull'), @('references'), @('install'), @('find'), @('check'), @('review'), @('map', 'impact'), @('memory', 'recall'), @('doc', 'read', 'x'), @('config', 'show'), @('studio', 'permit'), @('upskill', 'collect'), @('afk', 'plan'), @('hooks', 'status'), @('agents', 'status'), @('doctor'), @('log', 'summary'))) {
+  $bogus = foreach ($c in @(@('version'), @('doctor', '--selftest', '--show'), @('new'), @('new', 'x.oml'), @('validate'), @('validate', 'a.oml'), @('openapi'), @('inspect', 'a.oml'), @('batch'), @('export'), @('flow'),
+      @('describe'), @('query'), @('publish'), @('pull'), @('references'), @('install'), @('find'), @('check'), @('review'), @('map', 'impact'), @('memory', 'recall'), @('doc', 'read', 'x'), @('config', 'show'), @('studio', 'permit'), @('upskill', 'collect'), @('afk', 'plan'), @('hooks', 'status'), @('agents', 'status'), @('doctor'), @('learn', 'usage'))) {
     $r = Invoke-Oml (@($c) + '--bogus') $optDir
     if ($r.Code -ne 2 -or $r.Text -notmatch '--bogus' -or $r.Text -notmatch ('oml ' + [regex]::Escape($c[0]))) { "oml $($c -join ' ') --bogus: exit $($r.Code) $(($r.Text -split "`n" | Select-Object -First 2) -join ' ')" }
   }
@@ -311,11 +311,6 @@ try {
   Require (@($bogus).Count -eq 0) "badinput: $(@($bogus).Count) commands ignore --bogus, or do not name themselves"
   $r = Invoke-Oml @('version', '--bogus') $optDir
   Require ($r.Code -eq 2 -and $r.Text -notmatch '"oml":') "badinput: version --bogus printed the version: $($r.Text)"
-  # oml log names oml log, never learn usage (the other name of the same command).
-  foreach ($bad in @(@('log', '--bogus'), @('log', 'summary', '--bogus'), @('log'))) {
-    $r = Invoke-Oml $bad $optDir
-    Require ($r.Code -eq 2 -and $r.Text -match 'oml log summary' -and $r.Text -notmatch 'learn usage') "badinput: oml $($bad -join ' '): exit $($r.Code) $($r.Text)"
-  }
   $left = @(Get-ChildItem $optDir -Force -Recurse | Where-Object { $_.FullName -notmatch '\\\.oml(\\|$)' })
   Require ($left.Count -eq 0) "badinput: an unknown option wrote $($left.FullName -join ', ')"
   Write-Host "ok   badinput: $($guesses.Count) guessed options answered with the closest real one; no close option lists them all"

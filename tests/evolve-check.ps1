@@ -48,7 +48,7 @@ try {
   & $Oml memory add "Orders total uses the Sum aggregate" --kind decision --module Orders --dir $p | Out-Null
   & $Oml memory recall "orders total" --module Orders --dir $p | Out-Null
   & $Oml doc --search "zzqxv qqvvk" | Out-Null
-  & $Oml explain-warning InvalidEntity_OnlyAuto | Out-Null
+  & $Oml doc warning InvalidEntity_OnlyAuto | Out-Null
   $bad = Join-Path $root 'bad.json'; Set-Content $bad '{"bogusKey":1}'
   & $Oml spec check $bad | Out-Null
   Pop-Location

@@ -326,7 +326,7 @@ if ($r.Exit -ne 0 -or $r.Text -notmatch '--to ico' -or $r.Text -notmatch '--mode
 # usage line: 'canonical' is only in the description of oml expression, and the words of an unrelated question must not
 # bring a command into the top 3 ('turns' once put oml learn third for this one).
 $h = @((Search 'canonical').hits)
-if ($h.Count -gt 0 -and $h[0].open -eq 'oml expression --help') { Fail "a word only in a command's description ranks it first: $($h[0] | ConvertTo-Json -Compress)" }
+if ($h.Count -gt 0 -and $h[0].open -eq 'oml spec expr --help') { Fail "a word only in a command's description ranks it first: $($h[0] | ConvertTo-Json -Compress)" }
 $h = @((Search 'turn the string 42 into a number').hits | Select-Object -First 3)
 if (@($h | Where-Object kind -eq 'command').Count -gt 0) { Fail "'turn the string 42 into a number' returns a command in the top 3: $(($h | ForEach-Object open) -join ', ')" }
 Write-Host 'ok   search normalization: camel/snake/hyphen split, joined form, stemming, stop words, synonyms, typo fix, exact boost, command entries'

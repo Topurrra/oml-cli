@@ -89,14 +89,11 @@ static partial class DocSearch
         int code;
         try
         {
-            // The command as the launcher runs it: a merged form (`oml doc warning <id>`) becomes the command that runs
-            // it.
             string[] args = ["oml", .. CliUsage.Normalize(Args(d.Open)[1..])];
             code = args[1] switch
             {
                 "doc" => DocCommand.Run(args[2..]),
                 "spec" => SpecCommand.Run(args[2..]),
-                "explain-warning" => DocCommand.Warn(args[2..]),
                 _ => 2,
             };
         }

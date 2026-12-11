@@ -286,24 +286,22 @@ Write-Host "ok   doc: $($budget.Count) topics, sections, unknown names, warn loo
 
 # oml recipes and oml doc recipes: the same list (name, description, path) of every skill/recipes file; a name prints the recipe
 $recipeFiles = @(Get-ChildItem -LiteralPath (Join-Path $repo 'skill/recipes') -Filter *.jsonc | Sort-Object { $_.BaseName } )
-$listA = @(& $Oml recipes); if ($LASTEXITCODE -ne 0) { Fail 'oml recipes failed' }
 $listB = @(& $Oml doc recipes); if ($LASTEXITCODE -ne 0) { Fail 'oml doc recipes failed' }
-if (($listA -join "`n") -cne ($listB -join "`n")) { Fail 'oml recipes and oml doc recipes differ' }
 foreach ($f in $recipeFiles) {
-  $line = @($listA | Where-Object { $_.StartsWith($f.BaseName + '  -  ') })
-  if ($line.Count -ne 1 -or $line[0] -notmatch [regex]::Escape("(skill/recipes/$($f.Name))")) { Fail "oml recipes: no line with path for $($f.Name): $($line -join '|')" }
+  $line = @($listB | Where-Object { $_.StartsWith($f.BaseName + '  -  ') })
+  if ($line.Count -ne 1 -or $line[0] -notmatch [regex]::Escape("(skill/recipes/$($f.Name))")) { Fail "oml doc recipes: no line with path for $($f.Name): $($line -join '|')" }
   $first = ((Get-Content -LiteralPath $f.FullName -TotalCount 1) -replace '^//\s*', '')
-  if (-not $line[0].Contains($first.Substring(0, [Math]::Min(30, $first.Length)))) { Fail "oml recipes: description of $($f.BaseName) is not its first comment: $($line[0])" }
+  if (-not $line[0].Contains($first.Substring(0, [Math]::Min(30, $first.Length)))) { Fail "oml doc recipes: description of $($f.BaseName) is not its first comment: $($line[0])" }
 }
-$json = (& $Oml recipes --json | Out-String) | ConvertFrom-Json
-if (@($json).Count -ne $recipeFiles.Count -or -not $json[0].path.StartsWith('skill/recipes/')) { Fail 'oml recipes --json: wrong rows' }
-$one = (& $Oml recipes send-email | Out-String).Replace("`r`n", "`n").TrimEnd()
+$json = (& $Oml doc recipes --json | Out-String) | ConvertFrom-Json
+if (@($json).Count -ne $recipeFiles.Count -or -not $json[0].path.StartsWith('skill/recipes/')) { Fail 'oml doc recipes --json: wrong rows' }
+$one = (& $Oml doc recipes send-email | Out-String).Replace("`r`n", "`n").TrimEnd()
 $disk = (Get-Content -Raw -LiteralPath (Join-Path $repo 'skill/recipes/send-email.jsonc')).Replace("`r`n", "`n").TrimEnd()
-if ($one -cne $disk) { Fail 'oml recipes send-email does not print the recipe file' }
+if ($one -cne $disk) { Fail 'oml doc recipes send-email does not print the recipe file' }
 if ((& $Oml doc recipes send-email.jsonc | Out-String).Replace("`r`n", "`n").TrimEnd() -cne $disk) { Fail 'oml doc recipes send-email.jsonc does not print the recipe file' }
-$err = & $Oml recipes no-such-recipe 2>&1 | Out-String
-if ($LASTEXITCODE -ne 2 -or $err -notmatch 'Closest: ' -or $err -notmatch 'oml recipes') { Fail "unknown recipe: exit $LASTEXITCODE $err" }
-Write-Host "ok   recipes: oml recipes and oml doc recipes list $($recipeFiles.Count) recipes with description and path; a name prints one; an unknown name exits 2 with the closest"
+$err = & $Oml doc recipes no-such-recipe 2>&1 | Out-String
+if ($LASTEXITCODE -ne 2 -or $err -notmatch 'Closest: ' -or $err -notmatch 'oml doc recipes') { Fail "unknown recipe: exit $LASTEXITCODE $err" }
+Write-Host "ok   recipes: oml doc recipes lists $($recipeFiles.Count) recipes with description and path; a name prints one; an unknown name exits 2 with the closest"
 
 # 9. apply adds the warnings.md fix as `hint` to a new warning it covers, and no hint to other ids
 $spec = Join-Path $work 'hint.json'

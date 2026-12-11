@@ -94,12 +94,12 @@ static partial class Dashboard
         return Str(body, "scope") switch
         {
             "spec" => Wrap(await Oml("spec", "--search", q, "--top", "8")),
-            "warn" => Wrap(await Oml("explain-warning", q)),
+            "warn" => Wrap(await Oml("doc", "warning", q)),
             _ => Wrap(await Oml("doc", "--search", q, "--top", "8")),
         };
     }
 
-    static readonly Regex OpenCommand = new("^oml (doc|spec|explain-warning) \"?([^\"]+?)\"?$");
+    static readonly Regex OpenCommand = new("^oml (doc|spec) \"?([^\"]+?)\"?$");
     static readonly Regex OpenHelp = new("^oml ([a-z-]+(?: [a-z-]+)?) --help$");
     static readonly Regex OpenRecipe = new(@"^skill/recipes/([A-Za-z0-9-]+\.jsonc)$");
 
@@ -119,7 +119,12 @@ static partial class Dashboard
                     ["cli"] = open
                 });
         if (OpenCommand.Match(open) is { Success: true } m)
-            return Wrap(await Oml(m.Groups[1].Value, Words(m.Groups[2].Value, "the topic")));
+        {
+            var topic = Words(m.Groups[2].Value, "the topic");
+            return m.Groups[1].Value == "doc" && topic.StartsWith("warning ", StringComparison.Ordinal)
+                ? Wrap(await Oml("doc", "warning", topic["warning ".Length..]))
+                : Wrap(await Oml(m.Groups[1].Value, topic));
+        }
         if (OpenRecipe.Match(open) is { Success: true } recipe
             && Resource("recipes." + recipe.Groups[1].Value) is { } text)
             return new Reply(

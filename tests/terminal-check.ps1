@@ -63,7 +63,7 @@ $autoDir = Join-Path $Tmp 'fmt-auto'; New-Item -ItemType Directory -Force $autoD
 function In-Dir([string]$Dir, [scriptblock]$Block) { Push-Location $Dir; try { & $Block } finally { Pop-Location } }
 
 # --- 2. output.format human in the project config renders a human view even when stdout is redirected (no ANSI in a pipe). ---
-$human = In-Dir $humanDir { (& $Oml header $reactive) -join "`n" }
+$human = In-Dir $humanDir { (& $Oml inspect $reactive --header) -join "`n" }
 if ($human -match '^\s*\{') { throw 'output.format human did not render a human view' }
 if ($human -match '\x1b\[') { throw 'human view contains escape sequences' }
 if ($human -notmatch 'Name') { throw 'human view is missing the module fields' }
@@ -72,8 +72,8 @@ Write-Host 'ok   output.format human (project config) renders a human view'
 # --- 2a. The variable OML_OUTPUT is ignored: it changes nothing and oml config show names it. ---
 $env:OML_OUTPUT = 'human'
 try {
-  $viaVar = (& $Oml header $reactive) -join "`n"
-  $autoVar = In-Dir $autoDir { (& $Oml header $reactive) -join "`n" }
+  $viaVar = (& $Oml inspect $reactive --header) -join "`n"
+  $autoVar = In-Dir $autoDir { (& $Oml inspect $reactive --header) -join "`n" }
   $show = In-Dir $autoDir { (& $Oml config show) -join "`n" | ConvertFrom-Json }
 } finally { Remove-Item Env:OML_OUTPUT }
 if ($viaVar -notmatch '^\s*\{' -or $autoVar -notmatch '^\s*\{') { throw 'OML_OUTPUT=human still changed the output (it must be ignored)' }
@@ -85,24 +85,24 @@ $human = (& $Oml version --human) -join "`n"
 if ($human -match '^\s*\{' -or $human -notmatch 'serviceStudio') { throw "--human did not render a human view: $human" }
 $plain = (& $Oml version) -join "`n"
 if ($plain -notmatch '^\s*\{"oml":') { throw "oml version without --human is not JSON: $plain" }
-$human = (& $Oml header $reactive --human) -join "`n"
+$human = (& $Oml inspect $reactive --header --human) -join "`n"
 if ($human -match '^\s*\{' -or $human -notmatch 'Name') { throw "--human on a Core command did not render a human view: $human" }
 Write-Host 'ok   --human renders a human view for one command (launcher and Core); JSON without it'
 
 # --- 3. --json beats output.format human. ---
-$forced = In-Dir $humanDir { (& $Oml header $reactive --json) -join "`n" }
+$forced = In-Dir $humanDir { (& $Oml inspect $reactive --header --json) -join "`n" }
 $null = $forced | ConvertFrom-Json # throws when the output is not JSON
 Write-Host 'ok   --json beats output.format human'
 
 # --- 3b. --human beats output.format json. ---
-$forcedHuman = In-Dir $jsonDir { (& $Oml header $reactive --human) -join "`n" }
+$forcedHuman = In-Dir $jsonDir { (& $Oml inspect $reactive --header --human) -join "`n" }
 if ($forcedHuman -match '^\s*\{' -or $forcedHuman -notmatch 'Name') { throw "--human did not beat output.format json: $forcedHuman" }
 Write-Host 'ok   --human beats output.format json'
 
 # --- 4. output.format json forces JSON (and the human config does not leak to a folder outside it). ---
-$j = In-Dir $jsonDir { (& $Oml header $reactive) -join "`n" }
+$j = In-Dir $jsonDir { (& $Oml inspect $reactive --header) -join "`n" }
 $null = $j | ConvertFrom-Json
-$outside = (& $Oml header $reactive) -join "`n"
+$outside = (& $Oml inspect $reactive --header) -join "`n"
 $null = $outside | ConvertFrom-Json
 Write-Host 'ok   output.format json forces JSON'
 
@@ -114,7 +114,7 @@ Write-Host 'ok   redirected output equals --json output'
 
 # --- 6. NO_COLOR gives no escape sequences. ---
 $env:NO_COLOR = '1'
-try { $nc = In-Dir $humanDir { (& $Oml header $reactive) -join "`n" } } finally { Remove-Item Env:NO_COLOR }
+try { $nc = In-Dir $humanDir { (& $Oml inspect $reactive --header) -join "`n" } } finally { Remove-Item Env:NO_COLOR }
 if ($nc -match '^\s*\{') { throw 'NO_COLOR case did not render a human view' }
 if ($nc -match '\x1b\[') { throw 'NO_COLOR gave escape sequences' }
 Write-Host 'ok   NO_COLOR gives no escape sequences'

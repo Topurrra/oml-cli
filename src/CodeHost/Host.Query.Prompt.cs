@@ -61,7 +61,7 @@ internal sealed partial class Host
     [
         ("read",
             "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
-                 + "architecture --publish-order, map, doc, spec, explain-warning, memory recall/list, batch, help and a command's --help."),
+                 + "architecture --publish-order, map, doc, spec, memory recall/list, batch, help and a command's --help."),
         ("write",
             "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
                   + "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "

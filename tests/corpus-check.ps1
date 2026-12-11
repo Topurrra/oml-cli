@@ -49,7 +49,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or (Crashed $text)) { Fail "architecture (exit $LASTEXITCODE): $text" }
     $text = (& $Oml check --in $in --json (Join-Path $Tmp 'check.json') --out (Join-Path $Tmp 'check.html') 2>&1) -join "`n"
     if ($LASTEXITCODE -notin 0, 1 -or (Crashed $text)) { Fail "check (exit $LASTEXITCODE): $text" }
-    $text = (& $Oml mock --all --out (Join-Path $Tmp 'mocks') 2>&1) -join "`n"
+    $text = (& $Oml map mock --all --out (Join-Path $Tmp 'mocks') 2>&1) -join "`n"
     if ($LASTEXITCODE -notin 0, 1 -or (Crashed $text)) { Fail "mock --all (exit $LASTEXITCODE): $text" }
     # A map query for every module name, and uses for a few of its elements below.
     foreach ($m in $modules) {

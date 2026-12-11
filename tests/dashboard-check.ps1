@@ -1,4 +1,4 @@
-# oml dashboard, end to end: start it on a free port, check the security rules, call each kind of endpoint, then stop it.
+﻿# oml dashboard, end to end: start it on a free port, check the security rules, call each kind of endpoint, then stop it.
 # With Edge or Chrome installed it also takes light and dark screenshots of three pages into $Tmp and checks that the
 # page reported no JavaScript error (theme.js counts them on <html data-js-errors>), read from the dumped DOM.
 param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp")
@@ -631,13 +631,13 @@ try {
     $specSearch = Api 'search' @{ q = 'load detail on click'; scope = 'spec' }
     Require ($specSearch.code -eq 0 -and @($specSearch.output.hits).Count -ge 1 -and @($specSearch.output.hits | Where-Object { $_.kind -notin 'spec', 'key' }).Count -eq 0 -and $specSearch.cli -like 'oml spec --search *') 'spec search endpoint'
     $warn = Api 'search' @{ q = 'NoErrorHandlingInFlow'; scope = 'warn' }
-    Require ($warn.code -eq 0 -and $warn.output -match 'NoErrorHandlingInFlow' -and $warn.cli -eq 'oml explain-warning NoErrorHandlingInFlow') 'warn endpoint'
+    Require ($warn.code -eq 0 -and $warn.output -match 'NoErrorHandlingInFlow' -and $warn.cli -eq 'oml doc warning NoErrorHandlingInFlow') 'warn endpoint'
     # Every hit of several searches opens (doc, spec, key, warning, recipe and command hits).
     $opens = foreach ($q in 'confirm popup before delete', 'convert png to svg', 'search the docs', 'validation warning cause', 'load detail on click') {
         foreach ($scope in 'all', 'spec') { (Api 'search' @{ q = $q; scope = $scope }).output.hits.open } }
     $opens = @($opens | Sort-Object -Unique)
     Require ($opens.Count -ge 10) "too few search hits to open: $($opens -join ', ')"
-    foreach ($open in $opens + @('oml explain-warning SQLInjection', 'oml doc rules', 'oml spec entities', 'oml image --help', 'oml doc --help', 'oml spec --help', 'oml explain-warning --help', 'skill/recipes/block-popup-event.jsonc')) {
+    foreach ($open in $opens + @('oml doc warning SQLInjection', 'oml doc rules', 'oml spec entities', 'oml image --help', 'oml doc --help', 'oml spec --help', 'oml doc warning --help', 'skill/recipes/block-popup-event.jsonc')) {
         $opened = Api 'doc/open' @{ open = $open }
         Require ($opened.code -eq 0 -and "$($opened.output)".Length -gt 20) "doc/open $open"
     }

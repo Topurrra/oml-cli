@@ -104,7 +104,7 @@ static class Setup
         return code;
     }
 
-    static string Command(string exe, Entry e) => $"\"{exe}\" explorer-menu run {e.Action} \"{e.Arg}\"";
+    static string Command(string exe, Entry e) => $"\"{exe}\" menu explorer run {e.Action} \"{e.Arg}\"";
     static string KeyPath(string root, Entry e) => $@"{root}\{e.Parent}\{e.Verb}";
     static bool Ours(RegistryKey key) => key.GetValue(Marker) as string == MarkerValue;
 

@@ -65,7 +65,7 @@ behind an alias in `CommandTable.cs`, and the tests that name Core's `Cli` alias
 ## How a command runs
 
 `Program.Main`: `CrashGuard.Install` first (an unhandled exception ends the process here, never in
-Studio's crash handler), then `CliUsage.Normalize` (an old command name becomes its new name), then
+Studio's crash handler), then `CliUsage.Normalize` (`--html`/`--out` normalization), then
 `--select`/`--out` wrap the run. `Run` takes the long-running routes early (`log`, `hooks`, `menu`,
 `mcp`, `warm serve`), and the usage log wraps the rest. `Dispatch`:
 

@@ -52,7 +52,7 @@ $id = [guid]::NewGuid().ToString('N')
 $root = "Software\oml-setup-test-$id"
 $hkcu.CreateSubKey($root).Dispose()
 function Setup([string[]]$More) {
-    $text = & $exe explorer-menu --registry-root $root @More
+    $text = & $exe menu explorer --registry-root $root @More
     return [pscustomobject]@{ Code = $LASTEXITCODE; Json = ($text | ConvertFrom-Json) }
 }
 
@@ -82,7 +82,7 @@ try {
             Require ($key.GetValue('OmlSetup') -eq 'oml-cli') "Marker missing on $($e[0])\$($e[1])"
             Require ($key.GetValue('MultiSelectModel') -eq 'Single') "MultiSelectModel on $($e[0])\$($e[1])"
             $command = $key.OpenSubKey('command').GetValue('')
-            $want = "`"$exe`" explorer-menu run $($e[3]) `"$($e[4])`""
+            $want = "`"$exe`" menu explorer run $($e[3]) `"$($e[4])`""
             Require ($command -ceq $want) "Command of $($e[0])\$($e[1]): $command (want $want)"
         } finally { $key.Dispose() }
     }
@@ -94,7 +94,7 @@ try {
     Require ($s.Code -eq 0 -and $s.Json.installed -eq $expected.Count -and $s.Json.total -eq $expected.Count) "status after install: $($s.Json | ConvertTo-Json -Compress)"
     Require (@($s.Json.entries | Where-Object state -ne 'installed').Count -eq 0) 'status: not every entry is installed'
     # Another oml.exe (moved or a second copy) shows as "other oml.exe".
-    $other = & $Oml explorer-menu --status --registry-root $root | ConvertFrom-Json
+    $other = & $Oml menu explorer --status --registry-root $root | ConvertFrom-Json
     Require (@($other.entries | Where-Object state -eq 'other oml.exe').Count -eq $expected.Count) 'status from another oml.exe must say "other oml.exe"'
 
     # A second install changes nothing.
@@ -112,7 +112,7 @@ try {
     $percentBin = Join-Path $Tmp 'oml 100% bin'
     Remove-Item -LiteralPath $percentBin -Recurse -Force -ErrorAction SilentlyContinue
     Copy-Item $bin $percentBin -Recurse
-    $bad = & (Join-Path $percentBin 'oml.exe') setup --registry-root $root | ConvertFrom-Json
+    $bad = & (Join-Path $percentBin 'oml.exe') menu explorer --registry-root $root | ConvertFrom-Json
     Require ($LASTEXITCODE -eq 2 -and $bad.error -match "contains '%'" -and (Dump $root) -ceq $installed) "exe path with %: $($bad | ConvertTo-Json -Compress)"
     Write-Host 'ok   setup: --status, other oml.exe, incomplete entry repaired, idempotent second install, % in the exe path refused'
 

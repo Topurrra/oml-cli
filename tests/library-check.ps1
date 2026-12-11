@@ -112,12 +112,12 @@ try {
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'never fetched') "update of a source never fetched: $($r.Text)"
   $r = Call 'outsystems-docs', 'update', '--bogus'
   Require ($r.Exit -eq 2 -and $r.Json.error -match 'Unknown option') "update with a bad option: $($r.Text)"
-  $r = Call 'outsystems-docs', 'update', '--check'
+  $r = Call 'doc', 'library', 'update', '--check'
   Require ($r.Exit -eq 2 -and $r.Json.sources[0].commit -eq 'local copy' -and $r.Json.sources[0].error -and $r.Json.hint -match 'Download ZIP') "update without GitHub: $($r.Text)"
   Require ((Get-Content (Join-Path $copy 'source.json') -Raw) -match 'local copy') 'a failed update removed the last copy'
 
-  $r = Call 'outsystems-docs', '--help'
-  Require ($r.Exit -eq 0 -and $r.Text -match 'oml outsystems-docs fetch' -and $r.Text -match 'oml outsystems-docs update') "help: $($r.Text)"
+  $r = Call 'doc', 'library', '--help'
+  Require ($r.Exit -eq 0 -and $r.Text -match 'oml doc library fetch' -and $r.Text -match 'oml doc library update') "help: $($r.Text)"
   Write-Host 'ok   library: empty status, import with --from (src only, LICENSE), status, search hit with file and section, refusals, failed fetch keeps the last copy, update refusals and a failed update'
 }
 finally {

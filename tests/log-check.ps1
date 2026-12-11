@@ -124,7 +124,7 @@ try {
 
   # 5. Summary (run from the folder whose log is off, so reading the log writes no line).
   Push-Location $offDir
-  $summary = & $Oml log summary --file $log | ConvertFrom-Json
+  $summary = & $Oml learn usage --file $log | ConvertFrom-Json
   Require ($LASTEXITCODE -eq 0 -and $summary.lines -eq 11) 'log summary: line count'
   $inspect = $summary.commands | Where-Object command -eq 'inspect'
   Require ($inspect.count -eq 3 -and $inspect.failures -eq 1 -and $inspect.medianMs -ge 0) 'log summary: inspect count, failures, median'
@@ -134,11 +134,11 @@ try {
   $many = Join-Path $dir 'many.jsonl'
   $generated = foreach ($i in 1..20) { $m = 'problem ' + [char](97 + ($i % 7)); '{"ts":"2026-01-01T00:00:00.000Z","cmd":"apply","exit":1,"ms":' + ($i * 10) + ',"bytes":5,"error":"' + $m + '"}' }
   $generated | Set-Content $many; 'not json' | Add-Content $many
-  $s2 = & $Oml log summary --file $many | ConvertFrom-Json
+  $s2 = & $Oml learn usage --file $many | ConvertFrom-Json
   $apply = $s2.commands[0]
   Require ($apply.count -eq 20 -and $apply.failures -eq 20 -and $apply.medianMs -eq 105 -and $apply.topFailures.Count -eq 7 -and $apply.topFailures[0].count -eq 3 -and $apply.topFailures[6].count -eq 2) 'log summary: median of 20, all 7 failure messages, most common first'
   Require ($apply.topFailures[0].count -ge $apply.topFailures[4].count) 'log summary: failures are sorted by count'
-  $missing = & $Oml log summary --file (Join-Path $dir 'none.jsonl'); Require ($LASTEXITCODE -eq 2 -and ($missing -join '') -match 'No usage log') 'log summary: missing file'
+  $missing = & $Oml learn usage --file (Join-Path $dir 'none.jsonl'); Require ($LASTEXITCODE -eq 2 -and ($missing -join '') -match 'No usage log') 'learn usage: missing file'
   Write-Host 'ok   log summary: count, failures, median, top 5 failures'
 
   # --hours: only recent lines, and per session oml's seconds vs the seconds between commands. One session of 3
@@ -147,14 +147,14 @@ try {
   $timed = Join-Path $dir 'timed.jsonl'
   function At($minutesAgo, $cmd, $ms, $extra = '') { '{"ts":"' + [DateTime]::UtcNow.AddMinutes(-$minutesAgo).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") + '","cmd":"' + $cmd + '","exit":0,"ms":' + $ms + ',"bytes":1' + $extra + '}' }
   @((At 4320 'inspect' 9000), (At 181 'inspect' 2000), (At 180.5 'validate' 3000), (At 180.1 'inspect' 4000 ',"run":true'), (At 180 'batch' 5000), (At 10 'apply' 1000)) | Set-Content $timed
-  $s3 = & $Oml log summary --hours 24 --file $timed | ConvertFrom-Json
+  $s3 = & $Oml learn usage --hours 24 --file $timed | ConvertFrom-Json
   Require ($LASTEXITCODE -eq 0 -and $s3.lines -eq 5 -and $s3.hours -eq 24) "log summary --hours: lines $($s3.lines)"
   Require ($s3.sessions.Count -eq 2) "log summary --hours: $($s3.sessions.Count) sessions, expected 2"
   $first = $s3.sessions[0]
   Require ($first.commands -eq 3 -and $first.omlSeconds -eq 10 -and $first.wallSeconds -eq 62 -and $first.betweenCommandsSeconds -eq 52) "log summary --hours: first session $($first | ConvertTo-Json -Compress)"
   Require ($first.slowest[0] -ceq 'batch 1x 5s') "log summary --hours: slowest $($first.slowest -join '; ')"
   Require ($s3.commands[0].command -ceq 'batch' -and $s3.commands[0].totalSeconds -eq 5) 'log summary --hours: commands sorted by total seconds'
-  & $Oml log summary --hours nope --file $timed | Out-Null; Require ($LASTEXITCODE -eq 2) 'log summary: --hours takes a number'
+  & $Oml learn usage --hours nope --file $timed | Out-Null; Require ($LASTEXITCODE -eq 2) 'learn usage: --hours takes a number'
   Write-Host 'ok   log summary --hours: recent lines only, oml vs between-commands seconds per session'
 
   Pop-Location

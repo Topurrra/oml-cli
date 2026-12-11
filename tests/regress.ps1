@@ -760,7 +760,7 @@ Unit 'format-check' {
 Unit 'selftest' {
   try { & (Join-Path $tests 'selftest-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL self-test on an unrecorded build: $_" }
-  & $oml selftest | ConvertFrom-Json | ForEach-Object { if (-not $_.passed) { $global:fail++; Write-Host "FAIL selftest"; Write-Host ($_ | ConvertTo-Json -Depth 8) } else { Write-Host "ok   selftest" } }
+  & $oml doctor --selftest --show | ConvertFrom-Json | ForEach-Object { if (-not $_.passed) { $global:fail++; Write-Host "FAIL selftest"; Write-Host ($_ | ConvertTo-Json -Depth 8) } else { Write-Host "ok   selftest" } }
 }
 
 # --- -Warm: units that stay cold because they test a fresh process (found by running every unit warm: see the reasons). ---
