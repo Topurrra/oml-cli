@@ -76,12 +76,12 @@ $region = $applySrc.Substring($start, $end - $start)
 $bodies = @($region)
 # The Pass methods the data phase calls read the spec from the Pass's field, so their bodies are scanned too.
 foreach ($name in @([regex]::Matches($region, '(?<![.\w])([A-Z]\w*)\(') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique)) {
-  $m = [regex]::Match($applySrc, "(?s)\n        (?:static )?[\w<>\[\](), ?]+ $name\([^\n]*\)\s*\{.*?\n        \}")
+  $m = [regex]::Match($applySrc, "(?s)\n        (?:static )?[\w<>\[\](), ?]+ $name\([^)]*\)\s*\{.*?\n        \}")
   if ($m.Success) { $bodies += $m.Value }
 }
 foreach ($call in [regex]::Matches($region, '\.(\w+)\(([^()]*\bspec\b[^()]*)\)') | Where-Object { $_.Groups[2].Value -match '(^|,\s*)spec(\s*,|$)' }) {
   $method = $call.Groups[1].Value
-  $body = Get-ChildItem $src -Recurse -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; $m = [regex]::Match($t, "(?s)void $method\(IESpace m, Spec spec[^)]*\)\s*\{.*?\n    \}|void $method\(Spec spec\)\s*\{.*?\n    \}"); if ($m.Success) { $m.Value } }
+  $body = Get-ChildItem $src -Recurse -Filter *.cs | ForEach-Object { $t = Get-Content $_.FullName -Raw; $m = [regex]::Match($t, "(?s)void $method\(\s*IESpace m,\s*Spec spec[^)]*\)\s*\{.*?\n    \}|void $method\(\s*Spec spec\)\s*\{.*?\n    \}"); if ($m.Success) { $m.Value } }
   Require ($null -ne $body) "logic keys: the data phase passes the spec to $method, whose body the check cannot find"
   $bodies += $body
 }
