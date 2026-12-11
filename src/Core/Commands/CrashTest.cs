@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using OmlCli.Core.Packaging;
+using OmlCli.Shared;
 
 namespace OmlCli.Core.Commands;
 
@@ -63,7 +64,7 @@ static class CrashTest
             Console.Error.WriteLine("oml crash-test: the unhandled exception did not end the process.");
             return 3;
         }
-        finally { try { Directory.Delete(folder, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } } // best effort: the scratch folder is not worth a failure
+        finally { BestEffort.DeleteFolder(folder); }
     }
 
     static IEnumerable<string> Subscribers(Type owner, object? instance, string eventName)

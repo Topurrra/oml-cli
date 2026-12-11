@@ -149,7 +149,7 @@ static class Reflect
                 {
                     // Not a name a spec can point at: an element path, checked against the type.
                     if (text.Contains('/') || Refs.All(m).All(c => Model.NameOf(c.element) != text))
-                        try { return ElementOf(m, text, target, key); } catch (ModelError) { }
+                        try { return ElementOf(m, text, target, key); } catch (ModelError) { } // not a valid element path either: report the name error
                     throw new ModelError(byName.Message + $" For an element that has no name of its own, write {{ \"element\": \"<path>\" }} (copy the path from oml tree).");
                 }
             }

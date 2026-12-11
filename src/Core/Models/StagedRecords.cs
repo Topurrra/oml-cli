@@ -32,10 +32,9 @@ static class StagedRecords
             Directory.CreateDirectory(Dir);
             File.WriteAllText(Path.Combine(Dir, Key(output) + ".json"), JsonSerializer.Serialize(new Rec(Path.GetFullPath(output), Sha(output), Path.GetFullPath(source), DateTime.UtcNow)));
             var all = new DirectoryInfo(Dir).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
-            foreach (var old in all.Skip(Keep)) try { old.Delete(); } catch (IOException) { }
+            foreach (var old in all.Skip(Keep)) BestEffort.DeleteFile(old.FullName);
         }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // staging record is best-effort metadata
     }
 
     // Null when the existing output may be replaced; else why not.
@@ -50,7 +49,7 @@ static class StagedRecords
             foreach (var f in new DirectoryInfo(Dir).GetFiles("*.json"))
                 if (Read(f.FullName) is { } child && Same(child.Source, output) && File.Exists(child.Output)) return $"another staged output was made from it ({Path.GetFileName(child.Output)})";
         }
-        catch (IOException) { }
+        catch (IOException) { } // unreadable staging folder: do not block overwriting
         return null;
     }
 

@@ -152,8 +152,7 @@ static partial class CheckRules
             {
                 // A flow the model cannot read in full is left out of the comparison; it must not fail the rule for the module.
                 try { if (Size(f) is var size && size >= s.Option("duplicated-flow", "minNodes")) s.Prints.Add(new(Hash(f), s.Module, PathOf(f.Owner), size)); }
-                catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException or InvalidOperationException or KeyNotFoundException)
-                { /* the flow is left out of the comparison */ }
+                catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException or InvalidOperationException or KeyNotFoundException) { } // flow is left out of the comparison
             }
         });
     }

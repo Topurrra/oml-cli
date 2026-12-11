@@ -1,3 +1,5 @@
+using OmlCli.Shared;
+
 namespace OmlCli.Core.Commands;
 
 // The Core side of oml's warm workers (the launcher's WarmWorker): Service Studio starts once per worker, and each
@@ -33,7 +35,7 @@ public static partial class Cli
             Console.SetOut(output);
             Console.SetError(error);
             Model.EndSharing();
-            try { Directory.Delete(dir, recursive: true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            BestEffort.DeleteFolder(dir);
         }
     }
 

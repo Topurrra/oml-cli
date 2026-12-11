@@ -343,8 +343,7 @@ static partial class CheckRules
             text.Append(i).Append(':').Append(n.GetType().Name);
             var parts = new List<IObjectSignature> { n };
             try { parts.AddRange(ModuleReferences.Descendants(n)); }
-            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException)
-            { /* the model cannot read this node's parts: the fingerprint uses the node alone */ }
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or NotSupportedException) { } // model cannot read node parts: fingerprint uses node alone
             var references = parts.Where(p => p is not IExpression).SelectMany(p => ReferenceKeys.Select(k => Read(p, k)))
                 .OfType<IObjectSignature>().Where(r => !parts.Contains(r)).Select(r => r.GetType().Name + ":" + StableLabel(r)).Order(StringComparer.Ordinal);
             text.Append(" {").Append(string.Join("|", references)).Append('}');

@@ -383,7 +383,7 @@ static partial class Architecture
                 if (!File.Exists(candidate)) continue;
                 JsonNode? doc;   // a shared reader: never blocks oml studio pull replacing the file
                 using (var stream = new FileStream(candidate, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                using (var reader = new StreamReader(stream)) doc = JsonNode.Parse(reader.ReadToEnd());
+                using (var reader = new StreamReader(stream)) doc = JsonText.TryParse(reader.ReadToEnd());
                 if (doc?["files"] is not JsonObject files) return (null, false);
                 var relative = Path.GetRelativePath(dir, full).Replace('\\', '/');
                 bool Same(string path) => string.Equals(path.Replace('\\', '/'), relative, StringComparison.OrdinalIgnoreCase);
@@ -394,8 +394,7 @@ static partial class Architecture
                 return (null, marked);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
-        { /* the applications file is only a hint: one that cannot be read means no application is known */ }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException) { } // applications file is only a hint
         return (null, false);
     }
 

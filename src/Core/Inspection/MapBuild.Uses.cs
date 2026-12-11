@@ -90,7 +90,7 @@ static partial class MapBuild
         {
             var (path, kind, node) = ("(module)", "Module", "");
             try { (path, kind, node) = Holder(referer, action); }
-            catch (Exception e) when (CannotRead(e)) { }
+            catch (Exception e) when (CannotRead(e)) { } // unreadable holder: keep default (module)
             JsonObject call;
             try { call = Target(new JsonObject { ["node"] = node, ["type"] = type }, action); }
             catch (Exception e) when (CannotRead(e)) { call = new JsonObject { ["node"] = node, ["type"] = type, ["target"] = Name(action), ["module"] = Owner(action) }; }
@@ -133,7 +133,7 @@ static partial class MapBuild
         {
             if (p.GetIndexParameters().Length > 0 || p.PropertyType == typeof(object) || !p.PropertyType.IsInstanceOfType(action)) continue;
             try { if (ReferenceEquals(p.GetValue(referer), action)) return p.Name; }
-            catch (Exception e) when (CannotRead(e)) { }
+            catch (Exception e) when (CannotRead(e)) { } // unreadable property on referer: try the next
         }
         return null;
     }

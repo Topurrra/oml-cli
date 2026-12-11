@@ -129,7 +129,7 @@ static class JavaScriptSyntax
             process.StandardInput.Close();
             if (!stdout.Wait(TimeSpan.FromSeconds(TimeoutSeconds)))
             {
-                try { process.Kill(true); } catch (InvalidOperationException) { /* it exited by itself in the meantime */ }
+                try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
                 return ([], $"JavaScript syntax was not checked: node.exe did not answer in {TimeoutSeconds} s.");
             }
             process.WaitForExit(5000);

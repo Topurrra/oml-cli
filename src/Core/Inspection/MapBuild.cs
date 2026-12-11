@@ -455,7 +455,7 @@ static partial class MapBuild
             foreach (var target in scripted)
                 uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "javascript" }, target));
         }
-        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }
+        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { } // unreadable node uses: skip node
     }
 
     static void AddCall(IESpace m, IObjectSignature node, object action, Dictionary<object, (string api, string method)> rest, JsonArray calls, HashSet<object> called)
@@ -479,7 +479,7 @@ static partial class MapBuild
         if (call["type"]?.GetValue<string>() == "action")
         {
             try { Target(call, action); }
-            catch (Exception e) when (CannotRead(e) || e is ArgumentException) { }
+            catch (Exception e) when (CannotRead(e) || e is ArgumentException) { } // call kept without target path when unreadable
         }
         var args = new JsonObject();
         try
@@ -494,7 +494,7 @@ static partial class MapBuild
                 if (parameter.Length > 0 && value.Length > 0) args[parameter] = value;
             }
         }
-        catch (Exception e) when (CannotRead(e)) { }
+        catch (Exception e) when (CannotRead(e)) { } // call kept without arguments when unreadable
         if (args.Count > 0) call["args"] = args;
     }
 
@@ -529,7 +529,7 @@ static partial class MapBuild
                     AddCall(m, node, action, rest, calls, called);
                 }
             }
-            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { }
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { } // unreadable flow node: skip node
         }
         foreach (var use in uses.OrderBy(u => u["node"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["type"]!.GetValue<string>(), StringComparer.Ordinal)
                      .ThenBy(u => u["module"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["target"]!.GetValue<string>(), StringComparer.Ordinal))

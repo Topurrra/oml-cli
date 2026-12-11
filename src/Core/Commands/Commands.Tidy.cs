@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OmlCli.Core.Specs;
+using OmlCli.Shared;
 
 namespace OmlCli.Core.Commands;
 
@@ -32,6 +33,6 @@ public static partial class Cli
         {
             throw new CliError(e.Message.Replace("<spec.json> ", "").Replace("oml apply <module.oml>", "oml tidy <module.oml>").Replace("oml apply changes", "oml tidy changes"), e.ExitCode);
         }
-        finally { try { File.Delete(spec); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+        finally { BestEffort.DeleteFile(spec); }
     }
 }

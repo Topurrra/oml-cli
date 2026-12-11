@@ -104,7 +104,7 @@ public static partial class Cli
             for (var dir = new DirectoryInfo(Path.GetFullPath(start)); dir is not null; dir = dir.Parent)
                 if (File.Exists(Path.Combine(dir.FullName, ".oml", "oml-config.json")) || File.Exists(Path.Combine(dir.FullName, ".oml", "config.json"))) return dir.FullName;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { } // invalid or unreadable start path: treat as outside a project
         return null;
     }
 

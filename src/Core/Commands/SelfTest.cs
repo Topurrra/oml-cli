@@ -192,7 +192,7 @@ static class SelfTest
             try { Directory.SetCurrentDirectory(folder); } catch (IOException) { Directory.SetCurrentDirectory(Path.GetTempPath()); }
             Isolate?.Invoke(false);
             foreach (var (v, value) in savedMirrors) InternalEnv.Set(v, value);
-            try { Directory.Delete(dir, recursive: true); } catch (IOException) { } // best effort: a scratch folder left behind is temp data
+            BestEffort.DeleteFolder(dir);
         }
 
         if (failures.Count == 0)

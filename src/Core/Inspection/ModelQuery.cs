@@ -137,10 +137,10 @@ static class ModelQuery
         process.StandardInput.Close();
         if (!stdout.Wait(TimeSpan.FromSeconds(TimeoutSeconds)))
         {
-            try { process.Kill(true); } catch (InvalidOperationException) { }
+            try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
             throw new CliError($"oml-tool did not answer in {TimeoutSeconds} s. Try a smaller query, or check that {module} opens in Service Studio.", 2);
         }
-        if (!process.WaitForExit(10000)) try { process.Kill(true); } catch (InvalidOperationException) { }
+        if (!process.WaitForExit(10000)) try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
         var line = stdout.Result;
         if (string.IsNullOrWhiteSpace(line))
             throw new CliError($"oml-tool gave no answer (exit {(process.HasExited ? process.ExitCode : -1)}): {LastLine(stderr)}", 2);

@@ -85,7 +85,7 @@ static partial class Studio
         if (!Has("openModule"))
         {
             string? build = null;
-            try { build = Model.InstalledBuild(); } catch (Exception) { /* the model API throws odd exception types; the message works without the build */ }
+            try { build = Model.InstalledBuild(); } catch (Exception) { } // the model API throws odd exception types; message works without build
             throw new CliError($"oml studio open needs Service Studio 11.55.99.65452 or later{(build is null ? "" : $"; this one is {build}")}: older builds have no openModule tool in their MCP server. " +
                                $"Ask the user to open {module} in Service Studio with Open from Environment (or to update Service Studio), then continue with oml pull {module}.", 2);
         }
@@ -448,7 +448,7 @@ static partial class Studio
         finally
         {
             try { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); } catch (CliError) { }   // cleanup: the edit session may already be gone
-            try { Directory.Delete(temp, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }   // cleanup of a scratch folder
+            BestEffort.DeleteFolder(temp);
         }
     }
 

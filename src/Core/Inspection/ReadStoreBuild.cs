@@ -75,7 +75,7 @@ static class ReadStoreBuild
                 if (doc.Title is { Length: > 0 } name && name != path && !name.Contains('/') && !taken.Contains(name))
                 {
                     try { if (ReferenceEquals(ElementPaths.Resolve(m, name), element) && taken.Add(name)) aliases.Add(name); }
-                    catch (Exception e) when (e is not OutOfMemoryException) { }
+                    catch (Exception e) when (e is not OutOfMemoryException) { } // bare alias skipped when Resolve throws on ambiguous element
                 }
                 if (aliases.Count > 0) described.Add(new ReadStore.Described(aliases, json));
             }

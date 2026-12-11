@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using OmlCli.Core.Reviews;
+using OmlCli.Shared;
 using OutSystems.Model;
 
 namespace OmlCli.Core.Inspection;
@@ -180,8 +181,8 @@ static class Finder
         var each = names.Count == 1 ? "" : $" (one call per name: {string.Join(", ", names)})";
         string? project = null;
         var pointer = projectRoot is null ? null : Path.Combine(projectRoot, ".oml", "map.json");
-        try { if (pointer is not null && File.Exists(pointer)) project = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(pointer))?["project"]?.GetValue<string>(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException) { }
+        try { if (pointer is not null && File.Exists(pointer)) project = JsonText.TryParse(File.ReadAllText(pointer))?["project"]?.GetValue<string>(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { } // map pointer is optional
         if (project is not null && File.Exists(Path.Combine(MapBuild.Root, project, "project.json")))
             return $"oml map uses {target} --project {project}{each} lists every flow and node that calls it";
         var folder = projectRoot is not null && Path.Combine(projectRoot, "modules") is var m && Directory.Exists(m) ? m : modulesFolder;
