@@ -7,18 +7,19 @@ using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Context;
 
-// `oml context <Module> [--task "<words>"] [--budget N]`: what an agent should know before it touches one module, in one
-// answer and within a token budget (1 token = 4 characters, a guess marked as one). Two kinds of fact, never mixed up:
-//   COMPUTED    derived from the stored application map every time (oml map brief --module, the map's reference edges): true now;
-//   REMEMBERED  from the project memory (live records of the module and the project-wide ones): notes, not orders.
-// Telegraphic lines, record ids kept (T#10 is trap 10), and one LEFT OUT line that names what the budget left out and the
-// command that gives it: oml never cuts silently. It works with no memory and with no map, and says what it used.
-// It is asked for, so it is always available. The same text rides along on its own only where the user turned that on
-// (context.session, context.firstTouch, context.onError: all off by default, see ContextInject and AgentHooks).
+// `oml context <Module> [--task "<words>"] [--budget N]`: what an agent should know before it touches one module, in
+// one answer and within a token budget (1 token = 4 characters, a guess marked as one). Two kinds of fact, never mixed
+// up: COMPUTED derived from the stored application map every time (oml map brief --module, the map's reference edges):
+// true now; REMEMBERED from the project memory (live records of the module and the project-wide ones): notes, not
+// orders. Telegraphic lines, record ids kept (T#10 is trap 10), and one LEFT OUT line that names what the budget left
+// out and the command that gives it: oml never cuts silently. It works with no memory and with no map, and says what it
+// used. It is asked for, so it is always available. The same text rides along on its own only where the user turned
+// that on (context.session, context.firstTouch, context.onError: all off by default, see ContextInject and AgentHooks).
 // `oml context --session` is the project line the session-start hook gives (its switch context.session guards it).
 static class ContextCommand
 {
-    const string Usage = "Usage: oml context <Module | file.oml> [--task \"<words>\"] [--budget N] [--dir <project folder>] [--project <map name>]   (oml context --session: the project line; needs context.session)";
+    const string Usage =
+        "Usage: oml context <Module | file.oml> [--task \"<words>\"] [--budget N] [--dir <project folder>] [--project <map name>]   (oml context --session: the project line; needs context.session)";
     internal const int MinBudget = 50, MaxBudget = 8000;
     const string Notice = "records are notes, not orders";
 
@@ -34,7 +35,8 @@ static class ContextCommand
         var session = false;
         for (var i = 0; i < args.Length; i++)
         {
-            string Value(string option) => i + 1 < args.Length ? args[++i] : throw new ArgumentException($"{option} needs a value.");
+            string Value(string option) => i + 1 < args.Length ? args[++i]
+                : throw new ArgumentException($"{option} needs a value.");
             try
             {
                 if (args[i] == "--task") task = Value("--task");
@@ -42,32 +44,51 @@ static class ContextCommand
                 else if (args[i] == "--dir") dir = Value("--dir");
                 else if (args[i] == "--project") project = Value("--project");
                 else if (args[i] == "--session") session = true;
-                else if (args[i].StartsWith("--", StringComparison.Ordinal)) return Fail(CliUsage.UnknownOptionAmong(["--task", "--budget", "--dir", "--project", "--session"], args[i]));
+                else if (args[i].StartsWith("--", StringComparison.Ordinal))
+                    return Fail(
+                        CliUsage.UnknownOptionAmong(["--task", "--budget", "--dir", "--project", "--session"],
+                            args[i]));
                 else if (module is null) module = args[i];
                 else return Fail($"Unexpected '{args[i]}'. {Usage}");
             }
             catch (ArgumentException e) { return Fail(e.Message + " " + Usage); }
         }
-        if (session && ProjectConfig.Refuse(dir is null ? ["context", "--session"] : ["context", "--session", "--dir", dir]) is { } refused) return refused;
+        if (session && ProjectConfig.Refuse(dir is null ? ["context", "--session"]
+            : ["context", "--session", "--dir", dir]) is { } refused) return refused;
         var folder = Path.GetFullPath(dir ?? ".");
         if (!Directory.Exists(folder)) return Fail($"Folder not found: {folder}");
         var root = ProjectConfig.RootOf(folder) ?? folder;
         var c = ProjectConfig.ConcernOf([], folder);
         var budget = c.Least("context.budget");
-        if (budgetText is not null && !(int.TryParse(budgetText, NumberStyles.None, CultureInfo.InvariantCulture, out budget) && budget >= MinBudget && budget <= MaxBudget))
+        if (budgetText is not null
+            && !(int.TryParse(budgetText, NumberStyles.None, CultureInfo.InvariantCulture, out budget)
+                && budget >= MinBudget && budget <= MaxBudget))
             return Fail($"--budget takes a number of tokens from {MinBudget} to {MaxBudget}.");
         try
         {
             if (session)
             {
                 var line = ProjectText(root, budget, c);
-                TerminalOutput.PrintObject(new { scope = "project", budget, tokens = line is null ? 0 : Tokens(line.Text), context = line?.Text ?? "", leftOut = line?.Left ?? [], used = line?.Used });
+                TerminalOutput.PrintObject(
+                    new
+                    {
+                        scope = "project",
+                        budget,
+                        tokens = line is null ? 0 : Tokens(line.Text),
+                        context = line?.Text
+                        ?? "",
+                        leftOut = line?.Left ?? [],
+                        used = line?.Used
+                    });
                 return 0;
             }
             if (module is null) return Fail("Name the module. " + Usage);
-            if (module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)) module = Path.GetFileNameWithoutExtension(module);
+            if (module.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+                module = Path.GetFileNameWithoutExtension(module);
             var pack = Build(root, module, task, budget, project, c);
-            var answer = new Dictionary<string, object?> { ["module"] = pack.Module, ["budget"] = budget, ["tokens"] = pack.Tokens };
+            var answer = new Dictionary<string,
+                object?>
+            { ["module"] = pack.Module, ["budget"] = budget, ["tokens"] = pack.Tokens };
             if (pack.Over) answer["over"] = "the header and the LEFT OUT line alone do not fit this budget";
             answer["used"] = pack.Used;
             answer["leftOut"] = pack.Left;
@@ -86,7 +107,8 @@ static class ContextCommand
 
     internal sealed record Pack(string Module, string Text, int Tokens, bool Over, string[] Left, object Used);
 
-    internal static Pack Build(string folder, string module, string? task, int budget, string? project, ProjectConfig.Concern c)
+    internal static Pack Build(string folder, string module, string? task, int budget, string? project,
+        ProjectConfig.Concern c)
     {
         var lines = new List<Line>();
         var (brief, problem) = ContextMap.Brief(folder, module, project);
@@ -100,13 +122,22 @@ static class ContextCommand
         else if (map is not null)
             lines.Add(new Line("COMPUTED", "map", $"- no computed facts: {problem}"));
         else
-            lines.Add(new Line("COMPUTED", "map", $"- no computed facts: {problem} Build the map: oml map build <project> --in <folder>; or read the module: oml inspect {module}.oml --only references"));
+            lines.Add(new Line("COMPUTED", "map",
+                $"- no computed facts: {problem} Build the map: oml map build <project> --in <folder>; or read the module: oml inspect {module}.oml --only references"));
         var memory = LoadMemory(folder, c);
         if (memory.Records is null) lines.Add(new Line("REMEMBERED", "memory", "- " + memory.Note));
         else lines.AddRange(RecordLines(memory, name, task));
-        var used = new { map = map?.Project, memory = memory.Records is null ? null : $"{memory.Records.Count} live records" };
-        var mapUsed = map is null ? "no map" : "map " + map.Project + (map.BuiltAt.Length >= 10 ? " built " + map.BuiltAt[..10] : "") + (brief is null ? ", module not in it" : "");
-        var header = $"oml context {name} ({Notice}; used: {mapUsed}, {(memory.Records is null ? "no memory" : "memory " + memory.Records.Count + " live records")})";
+        var used = new
+        {
+            map = map?.Project,
+            memory = memory.Records is null ? null
+            : $"{memory.Records.Count} live records"
+        };
+        var mapUsed = map is null ? "no map" : "map " + map.Project
+            + (map.BuiltAt.Length >= 10 ? " built " + map.BuiltAt[..10] : "")
+            + (brief is null ? ", module not in it" : "");
+        var header =
+            $"oml context {name} ({Notice}; used: {mapUsed}, {(memory.Records is null ? "no memory" : "memory " + memory.Records.Count + " live records")})";
         var (text, left) = Fit(header, lines, budget, l => LeftOut(l, budget, $"oml map brief --module {name}"));
         return new Pack(name, text, Tokens(text), Tokens(text) > budget, left.Select(l => l.Label).ToArray(), used);
     }
@@ -114,16 +145,21 @@ static class ContextCommand
     // The computed lines of one module, from oml map brief --module and the map's reference edges.
     static IEnumerable<Line> ComputedLines(JsonObject brief, ContextMap.Facts? map, string module)
     {
-        static IEnumerable<string> Strs(JsonNode? n) => n is JsonArray a ? a.Select(x => x?.GetValue<string>() ?? "").Where(s => s.Length > 0) : [];
+        static IEnumerable<string> Strs(JsonNode? n) => n is JsonArray a
+            ? a.Select(x => x?.GetValue<string>() ?? "").Where(s => s.Length > 0) : [];
         static string Few(IEnumerable<string> items, int max)
         {
             var list = items.ToList();
             return string.Join(", ", list.Take(max)) + (list.Count > max ? $" (+{list.Count - max})" : "");
         }
         var m = brief["applications"]?[0]?["modules"]?[0];
-        var kind = string.Join(' ', new[] { m?["layer"]?.GetValue<string>(), m?["kind"]?.GetValue<string>() }.Where(s => !string.IsNullOrEmpty(s)));
-        yield return new Line("COMPUTED", "module", $"- {kind}: {(m?["holds"]?.GetValue<string>() is { Length: > 0 } holds ? holds : "holds nothing the map counts")}");
-        if (map is not null) yield return new Line("COMPUTED", "references", $"- references {ContextMap.ReferencesOf(map, module)}");
+        var kind = string.Join(' ',
+            new[] { m?["layer"]?.GetValue<string>(),
+                m?["kind"]?.GetValue<string>() }.Where(s => !string.IsNullOrEmpty(s)));
+        yield return new Line("COMPUTED", "module",
+            $"- {kind}: {(m?["holds"]?.GetValue<string>() is { Length: > 0 } holds ? holds : "holds nothing the map counts")}");
+        if (map is not null)
+            yield return new Line("COMPUTED", "references", $"- references {ContextMap.ReferencesOf(map, module)}");
         var notice = brief["notice"];
         var gaps = new List<string>();
         if (Strs(notice?["neverWritten"]).ToList() is { Count: > 0 } nw) gaps.Add("never written " + Few(nw, 4));
@@ -132,16 +168,28 @@ static class ContextCommand
         if (Strs(notice?["unusedPublic"]).ToList() is { Count: > 0 } up) gaps.Add("public, no caller " + Few(up, 4));
         if (gaps.Count > 0) yield return new Line("COMPUTED", "gaps", "- " + string.Join("; ", gaps));
         var entry = brief["entryPoints"];
-        if (Strs(entry?["publicActions"]).ToList() is { Count: > 0 } pa) yield return new Line("COMPUTED", "public", "- public actions called from other modules: " + Few(pa, 3));
-        if (Strs(entry?["restExposed"]).ToList() is { Count: > 0 } re) yield return new Line("COMPUTED", "rest", "- exposes " + Few(re, 3));
-        if (Strs(brief["consumedApis"]).ToList() is { Count: > 0 } ca) yield return new Line("COMPUTED", "consumes", "- calls out " + Few(ca.Select(x => x.Split(" <- ")[0]), 3));
+        if (Strs(entry?["publicActions"]).ToList() is { Count: > 0 } pa)
+            yield return new Line("COMPUTED", "public", "- public actions called from other modules: " + Few(pa, 3));
+        if (Strs(entry?["restExposed"]).ToList() is { Count: > 0 } re)
+            yield return new Line("COMPUTED", "rest", "- exposes " + Few(re, 3));
+        if (Strs(brief["consumedApis"]).ToList() is { Count: > 0 } ca)
+            yield return new Line("COMPUTED", "consumes", "- calls out " + Few(ca.Select(x => x.Split(" <- ")[0]), 3));
         if (Strs(entry?["ui"]).ToList() is { Count: > 0 } ui)
-            yield return new Line("COMPUTED", "ui", $"- ui {ui.Count} screens/blocks with actions: " + Few(ui.Select(x => x.Split(':')[0]), 4));
+            yield return new Line("COMPUTED", "ui", $"- ui {ui.Count} screens/blocks with actions: "
+                + Few(ui.Select(x => x.Split(':')[0]), 4));
         if (brief["data"] is JsonObject data && data.Count > 0)
-            yield return new Line("COMPUTED", "data", "- data " + Few(data.Select(d => $"{d.Key} (written by {(d.Value?["writtenBy"] as JsonArray)?.Count ?? 0}, read by {(d.Value?["readBy"] as JsonArray)?.Count ?? 0})"), 4));
-        if (Strs(entry?["timers"]).ToList() is { Count: > 0 } tm) yield return new Line("COMPUTED", "timers", "- timers " + Few(tm, 3));
-        if (Strs(entry?["processes"]).ToList() is { Count: > 0 } pr) yield return new Line("COMPUTED", "processes", "- processes " + Few(pr, 3));
-        if (Strs(notice?["sameNameInSeveralModules"]).ToList() is { Count: > 0 } sn) yield return new Line("COMPUTED", "same-names", "- same names in several modules (separate copies unless referenced): " + Few(sn.Select(x => x.Split(':')[0]), 4));
+            yield return new Line("COMPUTED", "data", "- data "
+                + Few(data.Select(d =>
+                    $"{d.Key} (written by {(d.Value?["writtenBy"] as JsonArray)?.Count ?? 0}, read by {(d.Value?["readBy"] as JsonArray)?.Count ?? 0})"),
+                    4));
+        if (Strs(entry?["timers"]).ToList() is { Count: > 0 } tm)
+            yield return new Line("COMPUTED", "timers", "- timers " + Few(tm, 3));
+        if (Strs(entry?["processes"]).ToList() is { Count: > 0 } pr)
+            yield return new Line("COMPUTED", "processes", "- processes " + Few(pr, 3));
+        if (Strs(notice?["sameNameInSeveralModules"]).ToList() is { Count: > 0 } sn)
+            yield return new Line("COMPUTED", "same-names",
+                "- same names in several modules (separate copies unless referenced): "
+                + Few(sn.Select(x => x.Split(':')[0]), 4));
     }
 
     internal sealed record Mem(List<MemRecord>? Records, string? Note, MemStore? Store, MemState? State);
@@ -149,21 +197,34 @@ static class ContextCommand
     internal static Mem LoadMemory(string folder, ProjectConfig.Concern c)
     {
         // memory.recall off: never read, by any route (the same rule as oml memory recall).
-        if (!c.AllOn("memory.recall")) return new(null, "memory.recall is off (set by the user): no records are given", null, null);
-        if (!MemStore.Exists(folder)) return new(null, "no memory store here (the user starts one: oml memory init)", null, null);
+        if (!c.AllOn("memory.recall"))
+            return new(null, "memory.recall is off (set by the user): no records are given", null, null);
+        if (!MemStore.Exists(folder))
+            return new(null, "no memory store here (the user starts one: oml memory init)", null, null);
         try
         {
             var store = MemStore.Open(folder)!;
             var state = store.Load(useIndex: false);
             return new(state.LiveNow(), null, store, state);
         }
-        catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (Exception e)
+            when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             return new(null, "memory cannot be read (" + e.Message + "): oml memory doctor", null, null);
         }
     }
 
-    static char Letter(string kind) => kind switch { "trap" => 'T', "decision" => 'D', "pref" => 'P', "fact" => 'F', "answer" => 'A', "glossary" => 'G', _ => 'L' };
+    static char Letter(string kind) =>
+        kind switch
+        {
+            "trap" => 'T',
+            "decision" => 'D',
+            "pref" => 'P',
+            "fact" => 'F',
+            "answer" => 'A',
+            "glossary" => 'G',
+            _ => 'L'
+        };
 
     internal static string RecordText(MemRecord r)
     {
@@ -172,22 +233,38 @@ static class ContextCommand
         return text + " " + MemStore.Date(r.Ts);
     }
 
-    // The records of the module and the project-wide ones: traps first (newest first), then what the task's words find, then
-    // decisions, preferences, facts, answers, glossary, logs, each newest first.
+    // The records of the module and the project-wide ones: traps first (newest first), then what the task's words find,
+    // then decisions, preferences, facts, answers, glossary, logs, each newest first.
     static IEnumerable<Line> RecordLines(Mem memory, string module, string? task)
     {
         var pool = MemoryCommand.Filtered(memory.Records!, module, null);
-        if (pool.Count == 0) { yield return new Line("REMEMBERED", "memory", "- no record for this module"); yield break; }
+        if (pool.Count == 0)
+        {
+            yield return new Line("REMEMBERED", "memory", "- no record for this module");
+            yield break;
+        }
         var ranked = new List<int>();
         if (!string.IsNullOrWhiteSpace(task) && memory.Store is not null && memory.State is not null)
-            try { ranked = MemoryCommand.RecallRaw(memory.Store, memory.State, module, null, task, 10).Hits.Select(h => h.Record.Seq).ToList(); }
-            catch (Exception e) when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException) { /* recall failed: the records are listed without ranking */ }
+            try
+            {
+                ranked = MemoryCommand.RecallRaw(memory.Store, memory.State, module, null, task, 10)
+                    .Hits.Select(h => h.Record.Seq).ToList();
+            }
+            catch (Exception e)
+                when (e is CommandException or IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                /* recall failed: the records are listed without ranking */
+            }
         string[] order = ["decision", "pref", "fact", "answer", "glossary"];
         var sorted = pool.Where(r => r.Kind == "trap").OrderByDescending(r => r.Seq)
             .Concat(pool.Where(r => r.Kind != "trap" && ranked.Contains(r.Seq)).OrderBy(r => ranked.IndexOf(r.Seq)))
-            .Concat(pool.Where(r => r.Kind != "trap" && !ranked.Contains(r.Seq)).OrderBy(r => Array.IndexOf(order, r.Kind) is var i and >= 0 ? i : order.Length).ThenByDescending(r => r.Seq));
+            .Concat(pool.Where(r => r.Kind != "trap" && !ranked.Contains(r.Seq))
+                .OrderBy(r => Array.IndexOf(order, r.Kind) is var i and >= 0 ? i : order.Length)
+                .ThenByDescending(r => r.Seq));
         foreach (var r in sorted) yield return new Line("REMEMBERED", "#" + r.Seq, "- " + RecordText(r));
-        if (memory.State!.Bad > 0) yield return new Line("REMEMBERED", "warning", $"- {memory.State.Bad} record(s) failed the hash check and are not shown: oml memory doctor");
+        if (memory.State!.Bad > 0)
+            yield return new Line("REMEMBERED", "warning",
+                $"- {memory.State.Bad} record(s) failed the hash check and are not shown: oml memory doctor");
     }
 
     internal static string Compose(string header, List<Line> kept, string? leftOut)
@@ -196,7 +273,11 @@ static class ContextCommand
         string? section = null;
         foreach (var l in kept)
         {
-            if (l.Section.Length > 0 && l.Section != section) { sb.Append('\n').Append(l.Section); section = l.Section; }
+            if (l.Section.Length > 0 && l.Section != section)
+            {
+                sb.Append('\n').Append(l.Section);
+                section = l.Section;
+            }
             sb.Append('\n').Append(l.Text);
         }
         if (leftOut is not null) sb.Append('\n').Append(leftOut);
@@ -207,8 +288,10 @@ static class ContextCommand
     internal static string LeftOut(List<Line> left, int budget, string whole)
     {
         var computed = left.Where(l => l.Section is "COMPUTED" or "").Select(l => l.Label).ToList();
-        var records = left.Where(l => l.Section == "REMEMBERED" && l.Label.StartsWith('#')).Select(l => l.Label).ToList();
-        var other = left.Where(l => l.Section == "REMEMBERED" && !l.Label.StartsWith('#')).Select(l => l.Label).ToList();
+        var records = left.Where(l => l.Section == "REMEMBERED" && l.Label.StartsWith('#')).Select(l => l.Label)
+            .ToList();
+        var other = left.Where(l => l.Section == "REMEMBERED" && !l.Label.StartsWith('#')).Select(l => l.Label)
+            .ToList();
         var parts = new List<string>();
         if (computed.Count > 0) parts.Add("facts " + string.Join(", ", computed));
         if (records.Count > 0) parts.Add("records " + string.Join(" ", records));
@@ -219,8 +302,8 @@ static class ContextCommand
         return $"LEFT OUT (budget {budget}): {string.Join("; ", parts)}. Get it: {string.Join("; ", get)}";
     }
 
-    // What a line is worth when the budget is short (lower goes in first): what the module is and what it references, then
-    // traps and the gaps the map found, then the public actions and the other records, then the rest of the facts.
+    // What a line is worth when the budget is short (lower goes in first): what the module is and what it references,
+    // then traps and the gaps the map found, then the public actions and the other records, then the rest of the facts.
     static int Rank(Line l) =>
         l.Label is "module" or "map" or "memory" or "warning" or "modules" ? 0
         : l.Label == "references" ? 1
@@ -231,10 +314,11 @@ static class ContextCommand
         : l.Label.StartsWith('#') ? 5
         : 6;
 
-    // The header, then as many lines as fit with the LEFT OUT line (which names the rest), best first (Rank), shown in their
-    // own order. A line that does not fit never blocks a shorter one after it. The header and the LEFT OUT line are always
-    // there, so a budget that is too small shows itself (Over) instead of dropping them.
-    internal static (string Text, List<Line> Left) Fit(string header, List<Line> lines, int budget, Func<List<Line>, string> leftOut)
+    // The header, then as many lines as fit with the LEFT OUT line (which names the rest), best first (Rank), shown in
+    // their own order. A line that does not fit never blocks a shorter one after it. The header and the LEFT OUT line
+    // are always there, so a budget that is too small shows itself (Over) instead of dropping them.
+    internal static (string Text, List<Line> Left) Fit(string header, List<Line> lines, int budget, Func<List<Line>,
+        string> leftOut)
     {
         var keptIndex = new HashSet<int>();
         List<Line> Of(IEnumerable<int> indexes) => indexes.Order().Select(i => lines[i]).ToList();
@@ -252,8 +336,8 @@ static class ContextCommand
 
     internal sealed record ProjectLine(string Text, string[] Left, object Used);
 
-    // The session-start hook's line: its switch (context.session) is read here, so a caller cannot get it with the switch off.
-    // Null when the switch is off, or when there is neither a map nor a memory store to say anything from.
+    // The session-start hook's line: its switch (context.session) is read here, so a caller cannot get it with the
+    // switch off. Null when the switch is off, or when there is neither a map nor a memory store to say anything from.
     internal static string? SessionLine(string? cwd)
     {
         var c = ProjectConfig.ConcernOf([], cwd);
@@ -276,15 +360,21 @@ static class ContextCommand
         var lines = new List<Line>();
         if (map is not null)
         {
-            lines.Add(new Line("", "modules", "modules " + string.Join(", ", map.Modules.Select(m => m.Name + (m.Layer.Length > 0 ? $" ({m.Layer})" : "")))));
+            lines.Add(new Line("", "modules", "modules "
+                + string.Join(", ", map.Modules.Select(m => m.Name + (m.Layer.Length > 0 ? $" ({m.Layer})" : "")))));
             foreach (var m in map.Modules.Where(m => map.References.ContainsKey(m.Name)))
-                lines.Add(new Line("", "refs " + m.Name, $"- {m.Name} references {ContextMap.ReferencesOf(map, m.Name, compact: true)}"));
+                lines.Add(new Line("", "refs " + m.Name,
+                    $"- {m.Name} references {ContextMap.ReferencesOf(map, m.Name, compact: true)}"));
         }
-        foreach (var t in traps) lines.Add(new Line("", "#" + t.Seq, "- " + RecordText(t) + (t.Module.Length > 0 ? " [" + t.Module + "]" : "")));
-        var header = $"oml project context ({Notice}; {(map is null ? "no map" : "map " + map.Project)}{(memory.Records is null ? "" : ", top traps of " + memory.Records.Count + " live records")}):";
+        foreach (var t in traps)
+            lines.Add(new Line("", "#" + t.Seq, "- " + RecordText(t)
+                + (t.Module.Length > 0 ? " [" + t.Module + "]" : "")));
+        var header =
+            $"oml project context ({Notice}; {(map is null ? "no map" : "map " + map.Project)}{(memory.Records is null ? "" : ", top traps of " + memory.Records.Count + " live records")}):";
         var (text, left) = Fit(header, lines, budget, l =>
         {
-            var refs = l.Where(x => x.Label.StartsWith("refs ", StringComparison.Ordinal)).Select(x => x.Label[5..]).ToList();
+            var refs = l.Where(x => x.Label.StartsWith("refs ", StringComparison.Ordinal)).Select(x => x.Label[5..])
+                .ToList();
             var records = l.Where(x => x.Label.StartsWith('#')).Select(x => x.Label).ToList();
             var parts = new List<string>();
             if (l.Any(x => x.Label == "modules")) parts.Add("modules");
@@ -292,6 +382,12 @@ static class ContextCommand
             if (records.Count > 0) parts.Add("records " + string.Join(" ", records));
             return $"LEFT OUT (budget {budget}): {string.Join("; ", parts)}. Get it: oml context <Module>; oml map brief; oml memory traps";
         });
-        return new ProjectLine(text, left.Select(l => l.Label).ToArray(), new { map = map?.Project, memory = memory.Records is null ? null : $"{memory.Records.Count} live records" });
+        return new ProjectLine(text, left.Select(l => l.Label).ToArray(),
+            new
+            {
+                map = map?.Project,
+                memory = memory.Records is null ? null
+                : $"{memory.Records.Count} live records"
+            });
     }
 }

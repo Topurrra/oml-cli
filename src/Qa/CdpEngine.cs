@@ -26,33 +26,51 @@ sealed partial class CdpEngine : IQaEngine
     readonly List<string> console = [];
     readonly object gate = new();
 
-    CdpEngine(Process? process, string? profile, Cdp cdp, bool visible, string? attached = null, string? ownTarget = null)
+    CdpEngine(Process? process, string? profile, Cdp cdp, bool visible, string? attached = null,
+        string? ownTarget = null)
     {
-        (this.process, this.profile, Cdp, Visible, Attached, this.ownTarget) = (process, profile, cdp, visible, attached, ownTarget);
+        (this.process, this.profile, Cdp, Visible, Attached, this.ownTarget) =
+            (process, profile, cdp, visible, attached, ownTarget);
     }
 
     public static async Task<CdpEngine> Start(bool headed, int width, int height, bool hiddenDesktop = false)
     {
-        var exe = Locations.BrowserPath() ?? throw new QaUsage($"No Edge or Chrome found. Looked in {Locations.BrowserLooked}. Install Microsoft Edge or Chrome in its standard folder.");
+        var exe = Locations.BrowserPath()
+            ?? throw new QaUsage(
+                $"No Edge or Chrome found. Looked in {Locations.BrowserLooked}. Install Microsoft Edge or Chrome in its standard folder.");
         var profile = Path.Combine(Path.GetTempPath(), "oml-qa-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(profile);
-        var info = new ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = !headed, RedirectStandardError = true, RedirectStandardOutput = true };
-        string[] args = ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile, "--no-first-run",
+        var info = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = !headed,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true
+        };
+        string[] args =
+            ["--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--user-data-dir=" + profile,
+                "--no-first-run",
             "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions",
             "--disable-features=Translate,OptimizationHints,MediaRouter", $"--window-size={width},{height}"];
         foreach (var a in args) info.ArgumentList.Add(a);
         if (!headed) info.ArgumentList.Add("--headless=new");
         info.ArgumentList.Add("about:blank");
-        // Tests only (never documented): the hidden option --hidden-desktop opens a headed window on a desktop of its own, where nobody sees it.
-        // It can only hide a window: where Windows gives no such desktop the start stops.
+        // Tests only (never documented): the hidden option --hidden-desktop opens a headed window on a desktop of its
+        // own, where nobody sees it. It can only hide a window: where Windows gives no such desktop the start stops.
         var hidden = IntPtr.Zero;
         Process process;
         if (headed && hiddenDesktop)
         {
             hidden = Win32.CreateHiddenDesktop(out var desktopName);
-            if (hidden == IntPtr.Zero) throw new QaUsage("--hidden-desktop was given and Windows gave no desktop of its own: the window was not opened.");
+            if (hidden == IntPtr.Zero)
+                throw new QaUsage(
+                    "--hidden-desktop was given and Windows gave no desktop of its own: the window was not opened.");
             var pid = Win32.StartOnDesktop(exe, info.ArgumentList, desktopName);
-            if (pid == 0) { Win32.DestroyDesktop(hidden); throw new QaUsage("Could not start " + exe + " on the hidden desktop."); }
+            if (pid == 0)
+            {
+                Win32.DestroyDesktop(hidden);
+                throw new QaUsage("Could not start " + exe + " on the hidden desktop.");
+            }
             process = Process.GetProcessById(pid);
         }
         else
@@ -69,7 +87,8 @@ sealed partial class CdpEngine : IQaEngine
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
             var targets = JsonElement.Parse(await http.GetStringAsync($"http://127.0.0.1:{port}/json/list"));
             var page = targets.EnumerateArray().FirstOrDefault(t => t.GetProperty("type").GetString() == "page");
-            if (page.ValueKind != JsonValueKind.Object) throw new QaUsage("The browser started but has no page to drive.");
+            if (page.ValueKind != JsonValueKind.Object)
+                throw new QaUsage("The browser started but has no page to drive.");
             var cdp = await Cdp.Connect(new Uri(page.GetProperty("webSocketDebuggerUrl").GetString()!), 10_000);
             return await Ready(new CdpEngine(process, profile, cdp, headed) { desktop = hidden }, width, height);
         }
@@ -84,11 +103,13 @@ sealed partial class CdpEngine : IQaEngine
     static async Task<CdpEngine> Ready(CdpEngine browser, int width, int height)
     {
         browser.Cdp.Event += browser.OnEvent;
-        foreach (var domain in new[] { "Page.enable", "Network.enable", "Runtime.enable", "Log.enable" }) await browser.Cdp.Send(domain);
+        foreach (var domain in new[] { "Page.enable", "Network.enable", "Runtime.enable", "Log.enable" })
+            await browser.Cdp.Send(domain);
         // Closed shadow roots must be recorded before the page's scripts run (every frame, every new document).
         await browser.Cdp.Send("Page.addScriptToEvaluateOnNewDocument", new { source = QaE2e.ClosedShadowHook });
         await browser.WatchFrames();
-        await browser.Cdp.Send("Emulation.setDeviceMetricsOverride", new { width, height, deviceScaleFactor = 1, mobile = width < 768 });
+        await browser.Cdp.Send("Emulation.setDeviceMetricsOverride",
+            new { width, height, deviceScaleFactor = 1, mobile = width < 768 });
         return browser;
     }
 
@@ -107,17 +128,24 @@ sealed partial class CdpEngine : IQaEngine
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException)
         {
-            throw new QaUsage($"No browser with remote debugging on 127.0.0.1:{port}. Start Chrome with: chrome.exe --remote-debugging-port={port} --user-data-dir=<a separate profile folder>, log in there once, then attach again.");
+            throw new QaUsage(
+                $"No browser with remote debugging on 127.0.0.1:{port}. Start Chrome with: chrome.exe --remote-debugging-port={port} --user-data-dir=<a separate profile folder>, log in there once, then attach again.");
         }
         // Chrome 111 and later want PUT for a new tab.
-        using var created = await http.SendAsync(new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/json/new?about:blank"));
-        if (!created.IsSuccessStatusCode) throw new QaUsage($"The browser on 127.0.0.1:{port} did not open a new tab (HTTP {(int)created.StatusCode}).");
+        using var created =
+            await http.SendAsync(
+                new HttpRequestMessage(HttpMethod.Put, $"http://127.0.0.1:{port}/json/new?about:blank"));
+        if (!created.IsSuccessStatusCode)
+            throw new QaUsage(
+                $"The browser on 127.0.0.1:{port} did not open a new tab (HTTP {(int)created.StatusCode}).");
         var target = JsonElement.Parse(await created.Content.ReadAsStringAsync());
         var id = target.GetProperty("id").GetString()!;
         try
         {
             var socket = new Uri(target.GetProperty("webSocketDebuggerUrl").GetString()!);
-            if (!Loopback(socket.Host)) throw new QaUsage($"The browser gave a DevTools address on {socket.Host}, not on this computer; oml does not connect to it.");
+            if (!Loopback(socket.Host))
+                throw new QaUsage(
+                    $"The browser gave a DevTools address on {socket.Host}, not on this computer; oml does not connect to it.");
             var cdp = await Cdp.Connect(socket, 10_000);
             var visible = !product.Contains("Headless", StringComparison.OrdinalIgnoreCase);
             return await Ready(new CdpEngine(null, null, cdp, visible, $"127.0.0.1:{port}", id), width, height);
@@ -125,19 +153,27 @@ sealed partial class CdpEngine : IQaEngine
         catch
         {
             try { using var _ = await http.GetAsync($"http://127.0.0.1:{port}/json/close/{id}"); }
-            catch (Exception x) when (x is HttpRequestException or TaskCanceledException) { /* the tab closes with the browser: the original error is rethrown */ }
+            catch (Exception x) when (x is HttpRequestException or TaskCanceledException)
+            {
+                /* the tab closes with the browser: the original error is rethrown */
+            }
             throw;
         }
     }
 
-    // The DevTools port of --attach: none given is 9222. A host that is not this computer is refused before any connection.
+    // The DevTools port of --attach: none given is 9222. A host that is not this computer is refused before any
+    // connection.
     public static int AttachPort(string? endpoint)
     {
         if (string.IsNullOrWhiteSpace(endpoint)) return 9222;
-        if (int.TryParse(endpoint, System.Globalization.CultureInfo.InvariantCulture, out var n)) return n is > 0 and < 65536 ? n : throw new QaUsage($"--attach: {endpoint} is not a port.");
-        if (!Uri.TryCreate(endpoint.Contains("://") ? endpoint : "http://" + endpoint, UriKind.Absolute, out var uri) || uri.Scheme is not ("ws" or "http"))
+        if (int.TryParse(endpoint, System.Globalization.CultureInfo.InvariantCulture, out var n))
+            return n is > 0 and < 65536 ? n : throw new QaUsage($"--attach: {endpoint} is not a port.");
+        if (!Uri.TryCreate(endpoint.Contains("://") ? endpoint : "http://" + endpoint, UriKind.Absolute, out var uri)
+            || uri.Scheme is not ("ws" or "http"))
             throw new QaUsage("--attach takes a port (9222), or a ws:// or http:// address on 127.0.0.1.");
-        if (!Loopback(uri.Host)) throw new QaUsage($"--attach: {uri.Host} is not this computer. oml attaches only to a browser on 127.0.0.1 (localhost).");
+        if (!Loopback(uri.Host))
+            throw new QaUsage(
+                $"--attach: {uri.Host} is not this computer. oml attaches only to a browser on 127.0.0.1 (localhost).");
         if (uri.IsDefaultPort) throw new QaUsage("--attach: give the port, such as ws://127.0.0.1:9222.");
         return uri.Port;
     }
@@ -156,7 +192,8 @@ sealed partial class CdpEngine : IQaEngine
         if (method.StartsWith("Target.", StringComparison.Ordinal) && parameters.ValueKind == JsonValueKind.Object
             && parameters.TryGetProperty("targetId", out var t) && t.ToString() != ownTarget)
             return $"{method}: that tab is not oml's. Attached to your browser, oml acts only on its own tab.";
-        if (method.StartsWith("Storage.clear", StringComparison.Ordinal) || method is "Network.clearBrowserCookies" or "Network.clearBrowserCache")
+        if (method.StartsWith("Storage.clear", StringComparison.Ordinal)
+            || method is "Network.clearBrowserCookies" or "Network.clearBrowserCache")
             return $"{method} would clear data of your own browser. Refused while attached.";
         return null;
     }
@@ -178,7 +215,9 @@ sealed partial class CdpEngine : IQaEngine
             if (process.HasExited) throw new QaUsage($"The browser exited at start (code {process.ExitCode}).");
             try
             {
-                if (File.Exists(file) && File.ReadAllLines(file) is [var first, ..] && int.TryParse(first, System.Globalization.CultureInfo.InvariantCulture, out var port)) return port;
+                if (File.Exists(file) && File.ReadAllLines(file) is [var first, ..]
+                    && int.TryParse(first, System.Globalization.CultureInfo.InvariantCulture, out var port))
+                    return port;
             }
             catch (IOException) { } // still being written
             await Task.Delay(50);
@@ -190,21 +229,27 @@ sealed partial class CdpEngine : IQaEngine
     {
         Network.OnEvent(method, p);
         OnFrameEvent(null, method, p);
-        if (method == "Page.fileChooserOpened" && chooserSession is null && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
-        if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding) OnRecorded(null, p);
+        if (method == "Page.fileChooserOpened" && chooserSession is null
+            && p.TryGetProperty("backendNodeId", out var chosen)) chooser?.TrySetResult(chosen.GetInt32());
+        if (method == "Runtime.bindingCalled" && p.GetProperty("name").GetString() == RecordBinding)
+            OnRecorded(null, p);
         lock (gate)
         {
             if (method == "Runtime.exceptionThrown")
             {
                 var d = p.GetProperty("exceptionDetails");
-                var text = d.TryGetProperty("exception", out var ex) && ex.TryGetProperty("description", out var de) ? de.GetString() : d.GetProperty("text").GetString();
+                var text = d.TryGetProperty("exception", out var ex) && ex.TryGetProperty("description", out var de)
+                    ? de.GetString() : d.GetProperty("text").GetString();
                 exceptions.Add(First(text));
                 AppLog.Add("exception", text);
             }
             else if (method == "Runtime.consoleAPICalled")
             {
                 var type = p.GetProperty("type").GetString() ?? "log";
-                var text = string.Join(" ", p.GetProperty("args").EnumerateArray().Select(a => a.TryGetProperty("value", out var v) ? v.ToString() : a.TryGetProperty("description", out var d) ? d.GetString() : ""));
+                var text = string.Join(" ",
+                    p.GetProperty("args").EnumerateArray()
+                    .Select(a => a.TryGetProperty("value", out var v) ? v.ToString()
+                        : a.TryGetProperty("description", out var d) ? d.GetString() : ""));
                 if (type == "error") console.Add(First(text));
                 AppLog.Add(type, text);
             }
@@ -218,14 +263,18 @@ sealed partial class CdpEngine : IQaEngine
         }
     }
 
-    // Everything the page wrote to its console, with its exceptions, for trace.md (QaTrace). The runner's own checks use the lists above.
+    // Everything the page wrote to its console, with its exceptions, for trace.md (QaTrace). The runner's own checks
+    // use the lists above.
     public QaLog AppLog { get; } = new();
 
     // What expect checks read of the element the last locate found (see locate.js facts); null when it is gone.
     // In the frame it was found in; its share of the window is mapped through frames of another origin above it.
-    public async Task<JsonElement> Facts(string? attribute) => await MapFacts(await E2eIn(last, $"window.__omlE2e.facts('data-testid', {JsonSerializer.Serialize(attribute)})"));
+    public async Task<JsonElement> Facts(string? attribute) =>
+        await MapFacts(
+            await E2eIn(last, $"window.__omlE2e.facts('data-testid', {JsonSerializer.Serialize(attribute)})"));
 
-    // A call on the page library about the element the last locate found (descriptor of window.__omlqaLast), in its frame.
+    // A call on the page library about the element the last locate found (descriptor of window.__omlqaLast), in its
+    // frame.
     public Task<JsonElement> E2eLast(string call) => E2eIn(last, call);
 
     static string First(string? text)
@@ -243,9 +292,12 @@ sealed partial class CdpEngine : IQaEngine
 
     public async Task<JsonElement> Eval(string expression, int timeoutMs = 10_000)
     {
-        var r = await Cdp.Send("Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true }, timeoutMs);
+        var r = await Cdp.Send("Runtime.evaluate", new { expression, returnByValue = true, awaitPromise = true },
+            timeoutMs);
         if (r.TryGetProperty("exceptionDetails", out var ex))
-            throw new QaFailure("Page script failed: " + (ex.TryGetProperty("exception", out var e) && e.TryGetProperty("description", out var d) ? First(d.GetString()) : ex.GetProperty("text").GetString()));
+            throw new QaFailure("Page script failed: "
+                + (ex.TryGetProperty("exception", out var e) && e.TryGetProperty("description", out var d)
+                    ? First(d.GetString()) : ex.GetProperty("text").GetString()));
         return r.GetProperty("result").TryGetProperty("value", out var v) ? v : default;
     }
 
@@ -258,7 +310,8 @@ sealed partial class CdpEngine : IQaEngine
             var (steps, attr) = QaLocator.Compile(target, (int?)args[1]);
             var at = await LocateNew(steps, field, attr);
             if (method == "locate") return at;
-            if (at.TryGetProperty("found", out var f) && f.GetInt32() == 1 && !at.TryGetProperty("error", out _)) return await EvalIn(last, QaScript.Call("tableOfLast"));
+            if (at.TryGetProperty("found", out var f) && f.GetInt32() == 1 && !at.TryGetProperty("error", out _))
+                return await EvalIn(last, QaScript.Call("tableOfLast"));
             return at;
         }
         if (OfLast.Contains(method) && !last.IsTop) return await EvalIn(last, QaScript.Call(method, args));
@@ -290,7 +343,8 @@ sealed partial class CdpEngine : IQaEngine
     public async Task Navigate(string url)
     {
         var r = await Cdp.Send("Page.navigate", new { url }, 30_000);
-        if (r.TryGetProperty("errorText", out var error)) throw new QaFailure($"Could not open {url}: {error.GetString()}");
+        if (r.TryGetProperty("errorText", out var error))
+            throw new QaFailure($"Could not open {url}: {error.GetString()}");
     }
 
     // Ready: the document is complete and the network has been quiet for QuietMs (requests open longer than StuckMs
@@ -324,11 +378,13 @@ sealed partial class CdpEngine : IQaEngine
         if (process is null)
         {
             // Attached: close oml's own tab only; the user's browser and tabs stay open.
-            try { Cdp.Send("Page.close", null, 2_000).Wait(2_500); } catch (AggregateException) { /* the tab or the connection is already closed */ }
+            try { Cdp.Send("Page.close", null, 2_000).Wait(2_500); }
+            catch (AggregateException) { /* the tab or the connection is already closed */ }
             Cdp.Dispose();
             return;
         }
-        try { Cdp.Send("Browser.close", null, 2_000).Wait(2_500); } catch (AggregateException) { /* closing the browser ends the connection: Kill below makes sure */ }
+        try { Cdp.Send("Browser.close", null, 2_000).Wait(2_500); }
+        catch (AggregateException) { /* closing the browser ends the connection: Kill below makes sure */ }
         Cdp.Dispose();
         Kill(process, profile!);
         Win32.DestroyDesktop(desktop);
@@ -336,7 +392,8 @@ sealed partial class CdpEngine : IQaEngine
 
     static void Kill(Process process, string profile)
     {
-        try { if (!process.WaitForExit(3_000)) process.Kill(true); } catch (InvalidOperationException) { /* already exited */ }
+        try { if (!process.WaitForExit(3_000)) process.Kill(true); }
+        catch (InvalidOperationException) { /* already exited */ }
         process.Dispose();
         // The profile is locked for a moment after the browser exits.
         for (var i = 0; i < 10 && Directory.Exists(profile); i++)

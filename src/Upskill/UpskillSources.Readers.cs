@@ -22,7 +22,10 @@ internal static partial class UpskillSources
             var cwd = CopilotFolder(dir, events);
             if (cwd is not null && t.PathMatches(cwd)) files.Add(events);
         }
-        if (files.Count > 0) found.Add((root, Directory.Exists(Path.Combine(t.Home, ".copilot", "session-store.db")) || File.Exists(Path.Combine(t.Home, ".copilot", "session-store.db")) ? "session-store.db (SQLite) is not read" : "", files));
+        if (files.Count > 0)
+            found.Add((root, Directory.Exists(Path.Combine(t.Home, ".copilot", "session-store.db"))
+                || File.Exists(Path.Combine(t.Home, ".copilot", "session-store.db"))
+                ? "session-store.db (SQLite) is not read" : "", files));
         return found;
     }
 
@@ -32,7 +35,9 @@ internal static partial class UpskillSources
         var yaml = Path.Combine(dir, "workspace.yaml");
         if (File.Exists(yaml))
             foreach (var l in File.ReadLines(yaml))
-                if (l.StartsWith("cwd:", StringComparison.Ordinal) || l.StartsWith("git_root:", StringComparison.Ordinal)) return l[(l.IndexOf(':') + 1)..].Trim().Trim('"', '\'');
+                if (l.StartsWith("cwd:", StringComparison.Ordinal)
+                    || l.StartsWith("git_root:", StringComparison.Ordinal))
+                    return l[(l.IndexOf(':') + 1)..].Trim().Trim('"', '\'');
         foreach (var line in Lines(events).Take(20))
         {
             if (!line.Contains("session.start", StringComparison.Ordinal)) continue;
@@ -49,7 +54,8 @@ internal static partial class UpskillSources
         var pending = new Dictionary<string, (DateTime Ts, string Tool, string Command)>(StringComparer.Ordinal);
         foreach (var line in Lines(file))
         {
-            if (!line.Contains("\"user.message\"", StringComparison.Ordinal) && !line.Contains("\"tool.execution_", StringComparison.Ordinal)) continue;
+            if (!line.Contains("\"user.message\"", StringComparison.Ordinal)
+                && !line.Contains("\"tool.execution_", StringComparison.Ordinal)) continue;
             using var doc = Parse(line);
             if (doc is null) continue;
             var root = doc.RootElement;
@@ -66,12 +72,16 @@ internal static partial class UpskillSources
                     }
                     break;
                 case "tool.execution_complete":
-                    var (cts, tool2, command) = pending.Remove(S(data, "toolCallId") ?? "", out var p) ? p : (ts, "tool", "tool");
+                    var (cts, tool2, command) = pending.Remove(S(data, "toolCallId") ?? "", out var p) ? p
+                        : (ts, "tool", "tool");
                     var error = P(data, "error");
                     var message = error is { } e ? (S(e, "message") ?? e.ToString()) : "";
-                    var result = P(data, "result") is { } res ? TextOf(P(res, "content") ?? P(res, "detailedContent") ?? res) : "";
+                    var result = P(data, "result") is { } res
+                        ? TextOf(P(res, "content") ?? P(res, "detailedContent") ?? res) : "";
                     var failed = !(P(data, "success") is { ValueKind: JsonValueKind.True });
-                    f.Calls.Add(Call(cts, f, tool2, command, failed, (failed ? message : result).Length, failed ? message : result,
+                    f.Calls.Add(
+                        Call(cts, f, tool2, command, failed, (failed ? message : result).Length, failed ? message
+                            : result,
                         refused: error is { } e2 && S(e2, "code") == "denied"));
                     break;
             }
@@ -122,7 +132,8 @@ internal static partial class UpskillSources
                 case "session_meta": if (S(payload, "id") is { Length: > 0 } sid) f.Session = sid; break;
                 case "event_msg" when kind == "user_message": typed.Add((ts, S(payload, "message") ?? "")); break;
                 case "response_item":
-                    if (kind == "message" && S(payload, "role") == "user") fallback.Add((ts, TextOf(P(payload, "content"))));
+                    if (kind == "message" && S(payload, "role") == "user")
+                        fallback.Add((ts, TextOf(P(payload, "content"))));
                     else if (kind is "function_call" or "custom_tool_call" && S(payload, "call_id") is { } cid)
                     {
                         var tool = S(payload, "name") ?? "tool";
@@ -143,11 +154,14 @@ internal static partial class UpskillSources
                         try
                         {
                             using var parsed = JsonDocument.Parse(output);
-                            if (P(P(parsed.RootElement, "metadata") ?? default, "exit_code") is { ValueKind: JsonValueKind.Number } code) failed = code.TryGetInt32(out var exitCode) ? exitCode != 0 : code.GetDouble() != 0;
+                            if (P(P(parsed.RootElement, "metadata") ?? default, "exit_code")
+                                is { ValueKind: JsonValueKind.Number } code) failed = code.TryGetInt32(out var exitCode)
+                                ? exitCode != 0 : code.GetDouble() != 0;
                             output = S(parsed.RootElement, "output") ?? output;
                         }
                         catch (JsonException) { failed = Regex.IsMatch(output, @"(?mi)^Exit code:\s*(?!0\b)-?\d+"); }
-                        var (cts, tool, command) = pending.Remove(S(payload, "call_id") ?? "", out var p) ? p : (ts, "tool", "tool");
+                        var (cts, tool, command) = pending.Remove(S(payload, "call_id") ?? "", out var p) ? p
+                            : (ts, "tool", "tool");
                         f.Calls.Add(Call(cts, f, tool, command, failed, output.Length, output));
                     }
                     break;
@@ -174,7 +188,9 @@ internal static partial class UpskillSources
         return found;
     }
 
-    static readonly Regex UserQuery = new(@"<user_query>\s*(.*?)\s*</user_query>", RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    static readonly Regex UserQuery =
+        new(@"<user_query>\s*(.*?)\s*</user_query>", RegexOptions.Singleline | RegexOptions.CultureInvariant,
+            TimeSpan.FromSeconds(2));
 
     static UFile ReadCursor(string file, Target t)
     {
@@ -186,7 +202,8 @@ internal static partial class UpskillSources
             using var doc = Parse(line);
             if (doc is null || S(doc.RootElement, "role") != "user") continue;
             var text = TextOf(P(P(doc.RootElement, "message") ?? default, "content"));
-            try { if (UserQuery.Match(text) is { Success: true } m) text = m.Groups[1].Value; } catch (RegexMatchTimeoutException) { /* keep the whole text as the prompt */ }
+            try { if (UserQuery.Match(text) is { Success: true } m) text = m.Groups[1].Value; }
+            catch (RegexMatchTimeoutException) { /* keep the whole text as the prompt */ }
             AddPrompt(f, ts, text);
         }
         return f;
@@ -207,7 +224,8 @@ internal static partial class UpskillSources
             var name = Path.GetFileName(dir);
             var marker = Path.Combine(dir, ".project_root");
             var byMarker = File.Exists(marker) && t.PathMatches(File.ReadAllText(marker).Trim());
-            if (!hashes.Contains(name) && !t.Names.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)) && !byMarker) continue;
+            if (!hashes.Contains(name) && !t.Names.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase))
+                && !byMarker) continue;
             var files = Files(Path.Combine(dir, "chats"), "*.json*").ToList();
             if (File.Exists(Path.Combine(dir, "logs.json"))) files.Add(Path.Combine(dir, "logs.json"));
             if (files.Count > 0) found.Add((dir, "", files));
@@ -279,7 +297,8 @@ internal static partial class UpskillSources
                 {
                     using var doc = JsonDocument.Parse(File.ReadAllText(ws));
                     var folder = S(doc.RootElement, "folder") ?? S(doc.RootElement, "workspace");
-                    if (folder is not null && t.PathMatches(Uri.UnescapeDataString(folder))) files.AddRange(Files(Path.Combine(dir, "chatSessions"), "*.json"));
+                    if (folder is not null && t.PathMatches(Uri.UnescapeDataString(folder)))
+                        files.AddRange(Files(Path.Combine(dir, "chatSessions"), "*.json"));
                 }
                 catch (JsonException) { /* a workspace file that is not JSON names no folder */ }
             }

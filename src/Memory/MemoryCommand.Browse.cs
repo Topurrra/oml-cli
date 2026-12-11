@@ -8,7 +8,8 @@ static partial class MemoryCommand
 {
     static string Status(MemRecord r, MemState s)
     {
-        if (s.Replaced.TryGetValue(r.Seq, out var by)) return by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded";
+        if (s.Replaced.TryGetValue(r.Seq, out var by)) return by.ByKind == MemoryFormat.Retract ? "retracted"
+            : "superseded";
         if (r.Kind == MemoryFormat.Retract) return "retraction";
         var now = DateTime.UtcNow;
         return r.From is { } f && f > now ? "not yet valid" : r.Until is { } u && u <= now ? "expired" : "live";
@@ -27,7 +28,13 @@ static partial class MemoryCommand
         if (o.Has("--all"))
         {
             var (records, problems, total, _) = store.Scan();
-            state = new MemState { Total = total, Bad = problems.Count, FirstBad = problems.Count > 0 ? problems[0].Id : -1 };
+            state = new MemState
+            {
+                Total = total,
+                Bad = problems.Count,
+                FirstBad = problems.Count > 0 ? problems[0].Id
+                : -1
+            };
             foreach (var r in records) if (r.Sup >= 0) state.Replaced[r.Sup] = (r.Seq, r.Kind);
             pool = Filtered(records, module, kind);
         }
@@ -40,12 +47,43 @@ static partial class MemoryCommand
         result["total"] = pool.Count;
         // From the usage log: how often recall returned the record and how the next commands went, and stale records.
         var (use, logStart) = Usage(folder);
-        object? Use(MemRecord r) => use.GetValueOrDefault(r.Seq) is { } u ? new { recalled = u.Recalled, helped = u.Helped, failed = u.Failed, neverHelped = u.Recalled >= 5 && u.Helped == 0 ? true : (bool?)null } : null;
-        bool? IsStale(MemRecord r) => Evidence.Stale(r, use.GetValueOrDefault(r.Seq), logStart, Evidence.Now) ? true : null;
+        object? Use(MemRecord r) => use.GetValueOrDefault(r.Seq) is { } u
+            ? new
+            {
+                recalled = u.Recalled,
+                helped = u.Helped,
+                failed = u.Failed,
+                neverHelped = u.Recalled >= 5
+                && u.Helped == 0 ? true : (bool?)null
+            } : null;
+        bool? IsStale(MemRecord r) => Evidence.Stale(r, use.GetValueOrDefault(r.Seq), logStart, Evidence.Now) ? true
+            : null;
         result["records"] = shown.Select(r => o.Has("--all")
-            ? (object)new { id = r.Seq, kind = r.Kind, module = Opt(M(r.Module)), date = MemStore.Date(r.Ts), status = Status(r, state), text = MemorySecrets.Mask(r.Text), use = Use(r), stale = IsStale(r) }
-            : new { id = r.Seq, kind = r.Kind, module = Opt(M(r.Module)), date = MemStore.Date(r.Ts), status = (string?)null, text = MemorySecrets.Mask(r.Text), use = Use(r), stale = IsStale(r) }).ToArray();
-        if (pool.Count > shown.Count) result["hint"] = $"{pool.Count - shown.Count} more. Use --top N, or --module and --kind to narrow the list.";
+            ? (object)new
+            {
+                id = r.Seq,
+                kind = r.Kind,
+                module = Opt(M(r.Module)),
+                date = MemStore.Date(r.Ts),
+                status = Status(r, state),
+                text = MemorySecrets.Mask(r.Text),
+                use = Use(r),
+                stale = IsStale(r)
+            }
+            : new
+            {
+                id = r.Seq,
+                kind = r.Kind,
+                module = Opt(M(r.Module)),
+                date = MemStore.Date(r.Ts),
+                status = (string?)null,
+                text = MemorySecrets.Mask(r.Text),
+                use = Use(r),
+                stale = IsStale(r)
+            }).ToArray();
+        if (pool.Count > shown.Count)
+            result["hint"] =
+            $"{pool.Count - shown.Count} more. Use --top N, or --module and --kind to narrow the list.";
         if (TamperWarning(state) is { } warning) result["warning"] = warning;
         Print(result);
         return 0;
@@ -80,7 +118,8 @@ static partial class MemoryCommand
             validUntil = r.Until is { } u ? MemoryFormat.Iso(u) : null,
             replaces = r.Sup >= 0 ? r.Sup : (int?)null,
             replacedBy = state.Replaced.TryGetValue(id, out var by) ? by.By : (int?)null,
-            warning = intact ? null : "The hash of this record does not match the chain: it was changed outside oml. Run: oml memory doctor",
+            warning = intact ? null
+                : "The hash of this record does not match the chain: it was changed outside oml. Run: oml memory doctor",
         });
         return 0;
     }
@@ -111,7 +150,15 @@ static partial class MemoryCommand
         {
             notice = Notice,
             id,
-            history = chain.Select(r => new { id = r.Seq, kind = r.Kind, date = MemStore.Date(r.Ts), status = Status(r, state), text = MemorySecrets.Mask(r.Text) }).ToArray(),
+            history = chain.Select(r =>
+                new
+                {
+                    id = r.Seq,
+                    kind = r.Kind,
+                    date = MemStore.Date(r.Ts),
+                    status = Status(r, state),
+                    text = MemorySecrets.Mask(r.Text)
+                }).ToArray(),
         });
         return 0;
     }
@@ -119,19 +166,32 @@ static partial class MemoryCommand
     static int Retract(string[] args)
     {
         var o = Parse(args, ["--why", "--dir", "--module", "--src"], []);
-        if (o.Words.Count != 1) throw new CommandException("Give one record id.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
+        if (o.Words.Count != 1)
+            throw new CommandException("Give one record id.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
         var why = MemoryFormat.Sanitize(o.Get("--why") ?? "");
-        if (why.Length == 0) throw new CommandException("--why is required: say why the record is no longer true.", 2, "Usage: oml memory retract <id> --why \"<reason>\"");
+        if (why.Length == 0)
+            throw new CommandException("--why is required: say why the record is no longer true.", 2,
+                "Usage: oml memory retract <id> --why \"<reason>\"");
         var src = MemoryFormat.Sanitize(o.Get("--src") ?? "agent").Replace(" ", "-").Replace(",", "-");
         try
         {
             var size = MemoryFormat.Bytes(why);
-            if (size > MemoryFormat.TextMax) throw new CommandException($"--why is {size} bytes; the limit is {MemoryFormat.TextMax}.", 2);
+            if (size > MemoryFormat.TextMax)
+                throw new CommandException($"--why is {size} bytes; the limit is {MemoryFormat.TextMax}.", 2);
             var srcSize = MemoryFormat.Bytes(src);
-            if (srcSize > MemoryFormat.SrcMax) throw new CommandException($"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
+            if (srcSize > MemoryFormat.SrcMax)
+                throw new CommandException(
+                    $"--src is {srcSize} bytes; the limit is {MemoryFormat.SrcMax}. Use a short agent name.", 2);
         }
-        catch (EncoderFallbackException) { throw new CommandException("--why or --src holds a character that cannot be stored (an unpaired surrogate).", 2); }
-        if (MemorySecrets.Find(why) is { } secret) throw new CommandException($"--why holds what looks like a secret ({secret}). Nothing was written. Do not store keys or tokens.", 2);
+        catch (EncoderFallbackException)
+        {
+            throw new CommandException(
+                "--why or --src holds a character that cannot be stored (an unpaired surrogate).", 2);
+        }
+        if (MemorySecrets.Find(why) is { } secret)
+            throw new CommandException(
+                $"--why holds what looks like a secret ({secret}). Nothing was written. Do not store keys or tokens.",
+                2);
         var (folder, _) = Where(o);
         var id = ParseId(o.Words[0]);
         var store = OpenStore(folder);
@@ -140,15 +200,20 @@ static partial class MemoryCommand
         if (target.Kind == MemoryFormat.Retract) throw new CommandException($"Record {id} is a retraction already.", 1);
         var state = store.Load(useIndex: true);
         if (state.Replaced.TryGetValue(id, out var by))
-            throw new CommandException($"Record {id} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.", 1, $"See: oml memory history {id}");
+            throw new CommandException(
+                $"Record {id} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                1, $"See: oml memory history {id}");
         var record = store.Retract(id, why, src, out var repaired);
         Print(new { id = record.Seq, retracted = id, text = why, repaired = Repaired(repaired) });
         return 0;
     }
 
-    // The record with this number; or why it is not shown: it failed its check (it was changed outside oml), or there is none.
+    // The record with this number; or why it is not shown: it failed its check (it was changed outside oml), or there
+    // is none.
     static MemRecord Need(MemStore store, int id) =>
         store.ReadAt(id) ?? throw (store.Scan().Problems.FirstOrDefault(p => p.Id == id) is { } problem
-            ? new CommandException($"Record {id} failed its check and is not shown: {problem.What}.", 1, "Run: oml memory doctor")
-            : new CommandException($"No record {id}. The store has {store.Count} records.", 1, "List them with: oml memory list --all"));
+            ? new CommandException($"Record {id} failed its check and is not shown: {problem.What}.", 1,
+                "Run: oml memory doctor")
+            : new CommandException($"No record {id}. The store has {store.Count} records.", 1,
+                "List them with: oml memory list --all"));
 }

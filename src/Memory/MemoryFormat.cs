@@ -3,11 +3,11 @@ using System.Text;
 
 namespace OmlCli.Memory;
 
-// One memory record as oml's commands, hooks and the learn report see it. The store is the user's OmlMemory (src\OmlMemory):
-// .oml/memory/memory.wal, a variable-length append-only SHA-256 hash chain; MemStore (MemoryStore.cs) turns its records into
-// these. The fixed-width memory.log of 2.2.2 and earlier (850 bytes a record) is read once, on the first open, and kept
-// untouched as a backup. The limits below are the limits of `oml memory add` (one fact per record, a record that fits a line
-// of the old file): a record is refused over them, never cut.
+// One memory record as oml's commands, hooks and the learn report see it. The store is the user's OmlMemory
+// (src\OmlMemory): .oml/memory/memory.wal, a variable-length append-only SHA-256 hash chain; MemStore (MemoryStore.cs)
+// turns its records into these. The fixed-width memory.log of 2.2.2 and earlier (850 bytes a record) is read once, on
+// the first open, and kept untouched as a backup. The limits below are the limits of `oml memory add` (one fact per
+// record, a record that fits a line of the old file): a record is refused over them, never cut.
 sealed class MemRecord
 {
     public int Seq;
@@ -32,7 +32,8 @@ static class MemoryFormat
     public static string Now() => DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
     public static string Iso(DateTime t) => t.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-    // Text of a record: one line, no control characters, single spaces. The text is data, so it must not break the line.
+    // Text of a record: one line, no control characters, single spaces. The text is data, so it must not break the
+    // line.
     public static string Sanitize(string text)
     {
         var sb = new StringBuilder(text.Length);

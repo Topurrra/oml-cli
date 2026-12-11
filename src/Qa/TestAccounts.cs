@@ -31,7 +31,8 @@ static class TestAccounts
     // The template oml create writes: one example account with empty values, which no script can use until filled in.
     internal static string Template() =>
         "{\n" +
-        "  \"_about\": \"Test accounts of your app, one per role, for oml browser scripts ({\\\"login\\\": \\\"<role>\\\"}). Fill in username and password; agents never read this file. Keep it out of git.\",\n" +
+        "  \"_about\": \"Test accounts of your app, one per role, for oml browser scripts ({\\\"login\\\": \\\"<role>\\\"}). Fill in username and password; agents never read this file. Keep it out of git.\",\n"
+            +
         "  \"accounts\": [\n" +
         "    { \"role\": \"User\", \"username\": \"\", \"password\": \"\" }\n" +
         "  ]\n" +
@@ -44,12 +45,19 @@ static class TestAccounts
         if (!File.Exists(file)) return [];
         try
         {
-            var root = JsonNode.Parse(File.ReadAllText(file), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var root = JsonNode.Parse(File.ReadAllText(file),
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                });
             var list = new List<Account>();
             foreach (var a in root?["accounts"] as JsonArray ?? [])
             {
                 string Text(string key) => a?[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s.Trim() : "";
-                if (Text("role") is { Length: > 0 } role) list.Add(new Account(role, Text("username"), a?["password"] is JsonValue p && p.TryGetValue<string>(out var pw) ? pw : ""));
+                if (Text("role") is { Length: > 0 } role)
+                    list.Add(new Account(role, Text("username"), a?["password"] is JsonValue p
+                        && p.TryGetValue<string>(out var pw) ? pw : ""));
             }
             return list;
         }
@@ -71,7 +79,8 @@ static class TestAccounts
                 ? $"No test accounts: {file} is missing or empty. Ask the user to add the role {role} there (agents never read or write that file)."
                 : $"No test account for the role '{role}'. Roles: {string.Join(", ", accounts.Select(a => a.Role))} ({file}).");
         if (hit.Username.Length == 0 || hit.Password.Length == 0)
-            throw new QaUsage($"The test account for {hit.Role} has no {(hit.Username.Length == 0 ? "username" : "password")} yet. Ask the user to fill it in {file}.");
+            throw new QaUsage(
+                $"The test account for {hit.Role} has no {(hit.Username.Length == 0 ? "username" : "password")} yet. Ask the user to fill it in {file}.");
         return hit;
     }
 
@@ -83,13 +92,22 @@ static class TestAccounts
         {
             file = PathFor(),
             error = problem,
-            accounts = accounts.Select(a => new { role = a.Role, username = a.Username.Length > 0 ? a.Username : null, ready = a.Username.Length > 0 && a.Password.Length > 0 }),
-            next = accounts.Count == 0 ? "The user adds accounts to the file (role, username, password); agents never read or write it."
+            accounts = accounts.Select(a =>
+                new
+                {
+                    role = a.Role,
+                    username = a.Username.Length > 0 ? a.Username : null,
+                    ready = a.Username.Length > 0
+                    && a.Password.Length > 0
+                }),
+            next = accounts.Count == 0
+                ? "The user adds accounts to the file (role, username, password); agents never read or write it."
                 : "In a browser script: {\"login\": \"<role>\"} on the login page, or fill \"$account:<role>.username\" and \"$account:<role>.password\".",
         });
         return problem is null ? 0 : 1;
     }
 
     // The roles for the agent's profile; empty when there are none ready.
-    internal static List<string> Roles(string? start) => Load(start, out _).Where(a => a.Username.Length > 0 && a.Password.Length > 0).Select(a => a.Role).ToList();
+    internal static List<string> Roles(string? start) => Load(start, out _)
+        .Where(a => a.Username.Length > 0 && a.Password.Length > 0).Select(a => a.Role).ToList();
 }

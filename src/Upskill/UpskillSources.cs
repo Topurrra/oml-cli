@@ -6,16 +6,18 @@ using System.Text.RegularExpressions;
 
 namespace OmlCli.Upskill;
 
-// What `oml upskill collect` reads: one person's prompts and the tool calls their coding agents made, from every harness
-// on this machine that kept a history of this project (Claude Code, Qwen Code, GitHub Copilot, Codex, Cursor, Gemini CLI,
-// VS Code's Copilot chat). Every reader is tolerant: a line it does not understand is skipped, a folder it cannot read
-// becomes a note, and a harness that is not installed is listed as missing. Nothing is written, sent or kept here.
-// Formats change between versions (skill/frontend/upskill/sources.md): the readers look fields up by name.
+// What `oml upskill collect` reads: one person's prompts and the tool calls their coding agents made, from every
+// harness on this machine that kept a history of this project (Claude Code, Qwen Code, GitHub Copilot, Codex, Cursor,
+// Gemini CLI, VS Code's Copilot chat). Every reader is tolerant: a line it does not understand is skipped, a folder it
+// cannot read becomes a note, and a harness that is not installed is listed as missing. Nothing is written, sent or
+// kept here. Formats change between versions (skill/frontend/upskill/sources.md): the readers look fields up by name.
 
 // What the person typed (a prompt) and what the agent ran (a call with its result).
 internal sealed record UPrompt(DateTime Ts, string Harness, string Session, string Text, int Images, int Pastes);
-internal sealed record UCall(DateTime Ts, string Harness, string Session, string Tool, string Command, bool Shell, bool Failed, bool Refused, long Chars, string Head);
-internal sealed record USource(string Harness, string Path, int Files, int Sessions, int Prompts, int Calls, DateTime? From, DateTime? To, string? Note);
+internal sealed record UCall(DateTime Ts, string Harness, string Session, string Tool, string Command, bool Shell,
+    bool Failed, bool Refused, long Chars, string Head);
+internal sealed record USource(string Harness, string Path, int Files, int Sessions, int Prompts, int Calls,
+    DateTime? From, DateTime? To, string? Note);
 internal sealed record UMissing(string Harness, string[] Looked, string Why);
 
 // One session file's yield.
@@ -45,7 +47,8 @@ internal sealed class UHistory
 
 internal static partial class UpskillSources
 {
-    // The project to look for: its folder name (and any extra names) as a whole path part, in the plain and the dashed form.
+    // The project to look for: its folder name (and any extra names) as a whole path part, in the plain and the dashed
+    // form.
     internal sealed record Target(string Root, string[] Names, string Home, string AppData)
     {
         public string[] Dashed => Names.Select(Dash).Distinct().ToArray();
@@ -58,23 +61,28 @@ internal static partial class UpskillSources
             return parts.Any(p => Names.Any(n => string.Equals(p, n, StringComparison.OrdinalIgnoreCase)));
         }
 
-        // A folder name written the way Claude Code, Cursor and Qwen write a path: letters and digits kept, the rest a dash.
+        // A folder name written the way Claude Code, Cursor and Qwen write a path: letters and digits kept, the rest a
+        // dash.
         public bool DashedMatches(string folderName)
         {
             var d = folderName.ToLowerInvariant();
-            return Dashed.Any(n => d == n || d.EndsWith("-" + n, StringComparison.Ordinal) || d.Contains("-" + n + "-", StringComparison.Ordinal));
+            return Dashed.Any(n => d == n || d.EndsWith("-" + n, StringComparison.Ordinal)
+                || d.Contains("-" + n + "-", StringComparison.Ordinal));
         }
     }
 
     internal static string Dash(string name) => Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]", "-");
 
     static string Tilde(string path, string home) =>
-        path.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..].Replace('\\', '/') : path.Replace('\\', '/');
+        path.StartsWith(home, StringComparison.OrdinalIgnoreCase) ? "~" + path[home.Length..].Replace('\\', '/')
+            : path.Replace('\\', '/');
 
     public static UHistory Collect(Target t, DateTime? since)
     {
         var history = new UHistory();
-        var readers = new (string Harness, Func<Target, List<(string Path, string Folder, List<string> Files)>> Find, Func<string, Target, UFile> Read, string[] Looked)[]
+        var readers =
+            new (string Harness, Func<Target, List<(string Path, string Folder, List<string> Files)>> Find, Func<string,
+                Target, UFile> Read, string[] Looked)[]
         {
             ("claude", FindClaude, ReadClaude, ["~/.claude/projects"]),
             ("qwen", FindQwen, ReadQwen, ["~/.qwen/projects"]),
@@ -95,18 +103,31 @@ internal static partial class UpskillSources
             }
             if (places.Count == 0)
             {
-                history.Missing.Add(new UMissing(harness, looked, harnessInstalled(harness, t) ? "installed, but no session of this project" : "not installed on this machine"));
+                history.Missing.Add(
+                    new UMissing(harness, looked, harnessInstalled(harness, t)
+                        ? "installed, but no session of this project" : "not installed on this machine"));
                 continue;
             }
             var counted = 0;
             foreach (var (path, folder, files) in places)
             {
                 var results = new ConcurrentBag<UFile>();
-                Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
+                Parallel.ForEach(files,
+                    new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount) }, file =>
                 {
                     try { results.Add(read(file, t)); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
-                    { results.Add(new UFile { Harness = harness, Session = Path.GetFileNameWithoutExtension(file), Note = $"{Path.GetFileName(file)}: {e.Message}" }); }
+                    catch (Exception e)
+                        when (e is IOException or UnauthorizedAccessException or JsonException
+                            or InvalidOperationException)
+                    {
+                        results.Add(
+                            new UFile
+                            {
+                                Harness = harness,
+                                Session = Path.GetFileNameWithoutExtension(file),
+                                Note = $"{Path.GetFileName(file)}: {e.Message}"
+                            });
+                    }
                 });
                 if (results.All(r => r.Foreign)) continue;
                 counted++;
@@ -122,8 +143,11 @@ internal static partial class UpskillSources
                 history.Calls.AddRange(calls);
                 var times = prompts.Select(p => p.Ts).Concat(calls.Select(c => c.Ts)).Where(d => d != default).ToList();
                 var sessions = prompts.Select(p => p.Session).Concat(calls.Select(c => c.Session)).Distinct().Count();
-                history.Sources.Add(new USource(harness, Tilde(path, t.Home), results.Count(r => !r.Foreign), sessions, prompts.Count, calls.Count,
-                    times.Count > 0 ? times.Min() : null, times.Count > 0 ? times.Max() : null, folder.Length > 0 ? folder : null));
+                history.Sources.Add(
+                    new USource(harness, Tilde(path, t.Home), results.Count(r => !r.Foreign), sessions, prompts.Count,
+                        calls.Count,
+                    times.Count > 0 ? times.Min() : null, times.Count > 0 ? times.Max() : null, folder.Length > 0
+                        ? folder : null));
                 history.MatchedFolders.Add(Tilde(path, t.Home));
             }
             if (counted == 0)
@@ -141,21 +165,28 @@ internal static partial class UpskillSources
             "codex" => Directory.Exists(Path.Combine(t.Home, ".codex")),
             "cursor" => Directory.Exists(Path.Combine(t.Home, ".cursor")),
             "gemini" => Directory.Exists(Path.Combine(t.Home, ".gemini")),
-            _ => Directory.Exists(Path.Combine(t.AppData, "Code")) || Directory.Exists(Path.Combine(t.AppData, "Cursor")),
+            _ => Directory.Exists(Path.Combine(t.AppData, "Code"))
+                || Directory.Exists(Path.Combine(t.AppData, "Cursor")),
         };
     }
 
-    static readonly string[] ShellTools = ["bash", "powershell", "shell", "run_shell_command", "shell_command", "exec_command", "local_shell", "execute", "run_in_terminal", "terminal", "pwsh", "cmd"];
+    static readonly string[] ShellTools =
+        ["bash", "powershell", "shell", "run_shell_command", "shell_command", "exec_command", "local_shell", "execute",
+            "run_in_terminal", "terminal", "pwsh", "cmd"];
     internal static bool IsShell(string tool) => ShellTools.Contains(tool.ToLowerInvariant());
 
-    static JsonElement? P(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v : null;
-    static string? S(JsonElement e, string name) => P(e, name) is { ValueKind: JsonValueKind.String } v ? v.GetString() : null;
+    static JsonElement? P(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object
+        && e.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null ? v : null;
+    static string? S(JsonElement e, string name) => P(e, name) is { ValueKind: JsonValueKind.String } v ? v.GetString()
+        : null;
     static bool B(JsonElement e, string name) => P(e, name) is { } v && v.ValueKind == JsonValueKind.True;
 
     static DateTime Time(string? text, DateTime fallback) =>
-        DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : fallback;
+        DateTime.TryParse(text, CultureInfo.InvariantCulture,
+            DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var d) ? d : fallback;
     static DateTime Millis(JsonElement? e, DateTime fallback) =>
-        e is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var ms) && ms > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : fallback;
+        e is { ValueKind: JsonValueKind.Number } n && n.TryGetInt64(out var ms) && ms > 0
+            ? DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime : fallback;
 
     // The text of a content value: a string, or the text parts of an array (strings, {text}, {type:"text",text}).
     static string TextOf(JsonElement? e)
@@ -179,19 +210,33 @@ internal static partial class UpskillSources
         }
     }
 
-    static readonly Regex IdeTag = new(@"<(ide_[a-z_]+|system-reminder|user-prompt-submit-hook)>.*?</\1>", RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-    static readonly Regex CommandName = new(@"<command-name>\s*/?([^<\s]+)\s*</command-name>", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-    static readonly Regex SlashWord = new(@"^/([A-Za-z][\w:.-]{0,60})(\s|$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
-    static readonly string[] NotPrompts = ["<local-command-", "<command-message>", "<task-notification", "<bash-input>", "<bash-stdout>", "Caveat: The messages below were generated by the user while running local commands", "<environment_context>", "<user_instructions>", "# AGENTS.md instructions", "<turn_aborted>", "<permissions instructions>"];
+    static readonly Regex IdeTag =
+        new(@"<(ide_[a-z_]+|system-reminder|user-prompt-submit-hook)>.*?</\1>",
+            RegexOptions.Singleline | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    static readonly Regex CommandName =
+        new(@"<command-name>\s*/?([^<\s]+)\s*</command-name>", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    static readonly Regex SlashWord =
+        new(@"^/([A-Za-z][\w:.-]{0,60})(\s|$)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    static readonly string[] NotPrompts =
+        ["<local-command-", "<command-message>", "<task-notification", "<bash-input>", "<bash-stdout>",
+            "Caveat: The messages below were generated by the user while running local commands",
+            "<environment_context>", "<user_instructions>", "# AGENTS.md instructions", "<turn_aborted>",
+            "<permissions instructions>"];
 
-    // One typed message into what it is: a prompt (with its attachments counted), a slash command, an interruption, or none of them.
+    // One typed message into what it is: a prompt (with its attachments counted), a slash command, an interruption, or
+    // none of them.
     static void AddPrompt(UFile f, DateTime ts, string? raw, int imageParts = 0)
     {
         if (string.IsNullOrWhiteSpace(raw) && imageParts == 0) return;
         raw ??= "";
         try
         {
-            if (CommandName.Match(raw) is { Success: true } named) { var n = named.Groups[1].Value; f.Slash[n] = f.Slash.GetValueOrDefault(n) + 1; return; }
+            if (CommandName.Match(raw) is { Success: true } named)
+            {
+                var n = named.Groups[1].Value;
+                f.Slash[n] = f.Slash.GetValueOrDefault(n) + 1;
+                return;
+            }
             var text = IdeTag.Replace(raw, "").Trim();
             if (text.Length == 0 && imageParts == 0) return;
             if (NotPrompts.Any(p => text.StartsWith(p, StringComparison.Ordinal))) return;
@@ -205,10 +250,15 @@ internal static partial class UpskillSources
             var pastes = Regex.Count(text, @"\[Pasted text #\d+");
             f.Prompts.Add(new UPrompt(ts, f.Harness, f.Session, text, images, pastes));
         }
-        catch (RegexMatchTimeoutException) { f.Prompts.Add(new UPrompt(ts, f.Harness, f.Session, raw.Trim(), imageParts, 0)); }
+        catch (RegexMatchTimeoutException)
+        {
+            f.Prompts.Add(new UPrompt(ts, f.Harness, f.Session, raw.Trim(), imageParts, 0));
+        }
     }
 
-    static readonly Regex RefusalText = new(@"(doesn't want to (proceed|take)|permission (to use .* )?(has been |was )?denied|denied by|denied this|blocked by|is off for this project|not allowed|was refused|only the user turns|needs the user's yes|requires (the user's )?approval|user rejected|rejected by the user|hook .*(block|den))",
+    static readonly Regex RefusalText =
+        new(
+            @"(doesn't want to (proceed|take)|permission (to use .* )?(has been |was )?denied|denied by|denied this|blocked by|is off for this project|not allowed|was refused|only the user turns|needs the user's yes|requires (the user's )?approval|user rejected|rejected by the user|hook .*(block|den))",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
     static bool LooksRefused(string head)
     {
@@ -218,11 +268,13 @@ internal static partial class UpskillSources
     const int HeadChars = 600;
     static string Head(string text) => text.Length <= HeadChars ? text : text[..HeadChars];
 
-    static UCall Call(DateTime ts, UFile f, string tool, string command, bool failed, long chars, string text, bool refused = false)
+    static UCall Call(DateTime ts, UFile f, string tool, string command, bool failed, long chars, string text,
+        bool refused = false)
     {
         var head = Head(text);
         var denied = refused || failed && LooksRefused(head);
-        return new UCall(ts, f.Harness, f.Session, tool, command, IsShell(tool), failed && !denied, denied, chars, head);
+        return new UCall(ts, f.Harness, f.Session, tool, command, IsShell(tool), failed && !denied, denied, chars,
+            head);
     }
 
     static string Describe(string tool, JsonElement? input)
@@ -230,7 +282,8 @@ internal static partial class UpskillSources
         if (input is not { } i || i.ValueKind != JsonValueKind.Object) return tool;
         if (IsShell(tool))
         {
-            if (P(i, "command") is { } c) return c.ValueKind == JsonValueKind.Array ? string.Join(' ', c.EnumerateArray().Select(x => x.ToString())) : c.ToString();
+            if (P(i, "command") is { } c) return c.ValueKind == JsonValueKind.Array
+                ? string.Join(' ', c.EnumerateArray().Select(x => x.ToString())) : c.ToString();
             if (S(i, "cmd") is { } cmd) return cmd;
         }
         foreach (var key in new[] { "file_path", "path", "pattern", "url", "query", "description" })
@@ -250,7 +303,8 @@ internal static partial class UpskillSources
         try { return JsonDocument.Parse(line); } catch (JsonException) { return null; }
     }
 
-    static IEnumerable<string> Files(string folder, string pattern, SearchOption option = SearchOption.TopDirectoryOnly) =>
+    static IEnumerable<string> Files(string folder, string pattern,
+        SearchOption option = SearchOption.TopDirectoryOnly) =>
         Directory.Exists(folder) ? Directory.EnumerateFiles(folder, pattern, option) : [];
 
     // The first cwd a file names, for a harness that writes one on each line.
@@ -313,7 +367,10 @@ internal static partial class UpskillSources
             foreach (var part in array.EnumerateArray())
                 switch (S(part, "type"))
                 {
-                    case "text": if (S(part, "text") is { } tx) { if (text.Length > 0) text.Append('\n'); text.Append(tx); } break;
+                    case "text":
+                        if (S(part, "text") is { } tx)
+                        { if (text.Length > 0) text.Append('\n'); text.Append(tx); }
+                        break;
                     case "image": images++; break;
                     case "tool_result":
                         var body = TextOf(P(part, "content"));
@@ -324,7 +381,8 @@ internal static partial class UpskillSources
                 }
             if (text.Length > 0 || images > 0) AddPrompt(f, ts, text.ToString(), images);
         }
-        foreach (var (_, (ts, tool, command)) in pending) f.Calls.Add(Call(ts, f, tool, command, false, 0, ""));   // no result came: not a failure
+        foreach (var (_, (ts, tool, command)) in pending) f.Calls.Add(Call(ts, f, tool, command, false, 0, ""));
+        // no result came: not a failure
         return f;
     }
 
@@ -343,7 +401,8 @@ internal static partial class UpskillSources
         return found;
     }
 
-    static readonly Regex ExitCode = new(@"(?mi)^\s*Exit Code:\s*(-?\d+)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+    static readonly Regex ExitCode =
+        new(@"(?mi)^\s*Exit Code:\s*(-?\d+)", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
 
     static UFile ReadQwen(string file, Target t)
     {
@@ -353,7 +412,9 @@ internal static partial class UpskillSources
         bool? folderOk = null;
         foreach (var line in Lines(file))
         {
-            if (!line.Contains("\"type\":\"user\"", StringComparison.Ordinal) && !line.Contains("\"type\":\"assistant\"", StringComparison.Ordinal) && !line.Contains("\"type\":\"tool_result\"", StringComparison.Ordinal)) continue;
+            if (!line.Contains("\"type\":\"user\"", StringComparison.Ordinal)
+                && !line.Contains("\"type\":\"assistant\"", StringComparison.Ordinal)
+                && !line.Contains("\"type\":\"tool_result\"", StringComparison.Ordinal)) continue;
             using var doc = Parse(line);
             if (doc is null) continue;
             var root = doc.RootElement;
@@ -381,7 +442,8 @@ internal static partial class UpskillSources
                     var response = P(reply, "response");
                     var body = response is { } r ? (S(r, "output") ?? S(r, "error") ?? r.GetRawText()) : "";
                     var failed = response is { } r2 && (P(r2, "error") is not null || ExitCodeFailed(body));
-                    var (cts, tool, command) = pending.Remove(S(reply, "id") ?? "", out var p) ? p : (ts, S(reply, "name") ?? "tool", S(reply, "name") ?? "tool");
+                    var (cts, tool, command) = pending.Remove(S(reply, "id") ?? "", out var p) ? p
+                        : (ts, S(reply, "name") ?? "tool", S(reply, "name") ?? "tool");
                     f.Calls.Add(Call(cts, f, tool, command, failed, body.Length, body));
                 }
             }
@@ -392,6 +454,7 @@ internal static partial class UpskillSources
 
     static bool ExitCodeFailed(string body)
     {
-        try { return ExitCode.Match(body) is { Success: true } m && m.Groups[1].Value != "0"; } catch (RegexMatchTimeoutException) { return false; }
+        try { return ExitCode.Match(body) is { Success: true } m && m.Groups[1].Value != "0"; }
+        catch (RegexMatchTimeoutException) { return false; }
     }
 }

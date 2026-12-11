@@ -3,16 +3,17 @@ using System.Runtime.InteropServices;
 namespace OmlCli.Qa;
 
 // The pixel difference of `expect screenshot`: a port of pixelmatch (https://github.com/mapbox/pixelmatch, ISC licence,
-// Copyright (c) 2019, Mapbox; the notice is in src/Qa/PIXELMATCH-NOTICE.md and THIRD-PARTY-NOTICES.md). Two pixels differ when their
-// colour distance in YIQ space (the perceived difference, alpha blended onto white) is over a threshold; a pixel that looks like the
-// anti-aliased edge of a shape in either image is not counted. threshold is 0 to 1, the default of Playwright and e2e is 0.2.
+// Copyright (c) 2019, Mapbox; the notice is in src/Qa/PIXELMATCH-NOTICE.md and THIRD-PARTY-NOTICES.md). Two pixels
+// differ when their colour distance in YIQ space (the perceived difference, alpha blended onto white) is over a
+// threshold; a pixel that looks like the anti-aliased edge of a shape in either image is not counted. threshold is 0 to
+// 1, the default of Playwright and e2e is 0.2.
 static class QaPixelMatch
 {
     // 35215 is the largest possible YIQ distance.
     const double MaxDelta = 35215;
 
-    // How many pixels differ. When diff is given (same size), it gets the picture of the difference: the first image faded, differing
-    // pixels red, anti-aliased ones (not counted) yellow.
+    // How many pixels differ. When diff is given (same size), it gets the picture of the difference: the first image
+    // faded, differing pixels red, anti-aliased ones (not counted) yellow.
     public static int Count(QaImage a, QaImage b, double threshold, byte[]? diff = null)
     {
         if (a.Width != b.Width || a.Height != b.Height) throw new ArgumentException("the images differ in size");
@@ -57,7 +58,8 @@ static class QaPixelMatch
         return new QaImage(a.Width, a.Height, data);
     }
 
-    static void Paint(byte[] output, int pos, byte r, byte g, byte b) => (output[pos], output[pos + 1], output[pos + 2], output[pos + 3]) = (r, g, b, 255);
+    static void Paint(byte[] output, int pos, byte r, byte g, byte b) =>
+        (output[pos], output[pos + 1], output[pos + 2], output[pos + 3]) = (r, g, b, 255);
 
     // An unchanged pixel as a faded grey (its brightness at 10% strength over white).
     static void Gray(byte[] img, int pos, byte[] output)
@@ -67,11 +69,12 @@ static class QaPixelMatch
         Paint(output, pos, value, value, value);
     }
 
-    // Is the pixel at x, y an anti-aliasing pixel in img (its neighbours go from darker to lighter, and the extremes sit among
-    // equal pixels in one of the two images)?
+    // Is the pixel at x, y an anti-aliasing pixel in img (its neighbours go from darker to lighter, and the extremes
+    // sit among equal pixels in one of the two images)?
     static bool Antialiased(byte[] img, int x1, int y1, int width, int height, byte[] img2)
     {
-        int x0 = Math.Max(x1 - 1, 0), y0 = Math.Max(y1 - 1, 0), x2 = Math.Min(x1 + 1, width - 1), y2 = Math.Min(y1 + 1, height - 1);
+        int x0 = Math.Max(x1 - 1, 0), y0 = Math.Max(y1 - 1, 0), x2 = Math.Min(x1 + 1, width - 1),
+            y2 = Math.Min(y1 + 1, height - 1);
         var pos = (y1 * width + x1) * 4;
         var zeroes = x1 == x0 || x1 == x2 || y1 == y0 || y1 == y2 ? 1 : 0;
         double min = 0, max = 0;
@@ -97,7 +100,8 @@ static class QaPixelMatch
     // Three or more of the eight neighbours have exactly this pixel's colour.
     static bool HasManySiblings(byte[] img, int x1, int y1, int width, int height)
     {
-        int x0 = Math.Max(x1 - 1, 0), y0 = Math.Max(y1 - 1, 0), x2 = Math.Min(x1 + 1, width - 1), y2 = Math.Min(y1 + 1, height - 1);
+        int x0 = Math.Max(x1 - 1, 0), y0 = Math.Max(y1 - 1, 0), x2 = Math.Min(x1 + 1, width - 1),
+            y2 = Math.Min(y1 + 1, height - 1);
         var pos = (y1 * width + x1) * 4;
         var zeroes = x1 == x0 || x1 == x2 || y1 == y0 || y1 == y2 ? 1 : 0;
         for (var x = x0; x <= x2; x++)
@@ -105,14 +109,15 @@ static class QaPixelMatch
             {
                 if (x == x1 && y == y1) continue;
                 var pos2 = (y * width + x) * 4;
-                if (img[pos] == img[pos2] && img[pos + 1] == img[pos2 + 1] && img[pos + 2] == img[pos2 + 2] && img[pos + 3] == img[pos2 + 3]) zeroes++;
+                if (img[pos] == img[pos2] && img[pos + 1] == img[pos2 + 1] && img[pos + 2] == img[pos2 + 2]
+                    && img[pos + 3] == img[pos2 + 3]) zeroes++;
                 if (zeroes > 2) return true;
             }
         return false;
     }
 
-    // The colour distance of two pixels in YIQ space, alpha blended onto white; negative when the first is lighter. yOnly: the
-    // brightness difference alone (the anti-aliasing test).
+    // The colour distance of two pixels in YIQ space, alpha blended onto white; negative when the first is lighter.
+    // yOnly: the brightness difference alone (the anti-aliasing test).
     static double ColorDelta(byte[] img1, byte[] img2, int k, int m, bool yOnly)
     {
         double r1 = img1[k], g1 = img1[k + 1], b1 = img1[k + 2], a1 = img1[k + 3];
