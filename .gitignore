@@ -12,11 +12,11 @@ dist/
 corpus.txt
 SERVICE-STUDIO-RESEARCH.md
 CLAUDE.md
+GEMINI.md
 codemode.json
 .codemode/
 .codemode-work/
-.oml/codemode/
-.oml/code/
+.oml/
 codemode/VENDORED.md
 __pycache__/
 tools/oml-watch.ps1
