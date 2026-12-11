@@ -28,7 +28,8 @@ static partial class Dashboard
     static readonly Regex SinceText = new(@"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$");
 
     static string Since(JsonObject body) =>
-        Str(body, "since") is { } s && SinceText.IsMatch(s) ? s : throw new BadInput("Choose a date, such as 2026-12-01.");
+        Str(body, "since") is { } s && SinceText.IsMatch(s) ? s
+            : throw new BadInput("Choose a date, such as 2026-12-01.");
 
     static async Task<Reply> WatchRun(JsonObject body)
     {

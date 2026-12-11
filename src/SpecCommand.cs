@@ -33,7 +33,8 @@ static class SpecCommand
                 _ => SpecDocs.Show(string.Join(" ", args)),
             };
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or FileNotFoundException or TypeLoadException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+            or FileNotFoundException or TypeLoadException)
         {
             return Fail(e.Message);
         }
@@ -51,7 +52,8 @@ static class SpecCommand
         string json;
         try { json = core.SpecCheckNames(ss, Path.GetFullPath(module), [Path.GetFullPath(file)]); }
         catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // Core is loaded by reflection and can throw anything: exit 2, not a crash
-        return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
+        return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!
+            .Select(p => (p["path"], p["message"])).ToList();
     }
 
     // Edits `add`, or `set` with "type": their Model API types and keys are checked against the installed build.
@@ -59,15 +61,21 @@ static class SpecCommand
     {
         try
         {
-            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("edits", out var edits) && edits.ValueKind == JsonValueKind.Array
-                && edits.EnumerateArray().Any(e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("op", out var op)
+            using var doc =
+                JsonDocument.Parse(
+                    text,
+                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("edits", out var edits) && edits.ValueKind == JsonValueKind.Array
+                && edits.EnumerateArray()
+                    .Any(e => e.ValueKind == JsonValueKind.Object && e.TryGetProperty("op", out var op)
                     && (op.GetString() == "add" || (op.GetString() == "set" && e.TryGetProperty("type", out _))));
         }
         catch (JsonException) { return false; }
     }
 
-    // The type check needs the installed Service Studio (Core); without one, the shape check alone stands and apply checks the rest.
+    // The type check needs the installed Service Studio (Core); without one, the shape check alone stands and apply
+    // checks the rest.
     static List<(string path, string message)> ModelOps(string text)
     {
         var ss = Locations.ServiceStudio;
@@ -76,7 +84,8 @@ static class SpecCommand
         string json;
         try { json = core.SpecCheckModelOps(ss, text); }
         catch (Exception e) { throw new InvalidOperationException(e.Message, e); } // as in ModuleNames
-        return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!.Select(p => (p["path"], p["message"])).ToList();
+        return JsonSerializer.Deserialize<List<Dictionary<string, string>>>(json)!
+            .Select(p => (p["path"], p["message"])).ToList();
     }
 
     static int Check(string file, string? module)
@@ -87,7 +96,9 @@ static class SpecCommand
         var files = new List<(string path, string message)>();
         try
         {
-            var node = System.Text.Json.Nodes.JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
+            var node =
+                System.Text.Json.Nodes.JsonNode.Parse(
+                    text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip });
             // A lone surrogate cannot be read as text here; SpecChecker reports it with its path, as apply does.
             if (JsonOutput.UnpairedSurrogatePath(node) is null)
             {
@@ -99,20 +110,25 @@ static class SpecCommand
         var problems = files.Concat(SpecChecker.Check(text)).ToList();
         if (module is not null && problems.Count == 0) problems.AddRange(ModuleNames(file, module));
         else if (problems.Count == 0 && UsesModelTypes(text)) problems.AddRange(ModelOps(text));
-        // New warnings the build would add (a Long Integer into an Integer, an action nothing calls yet): shown with their
-        // lines, as apply reports them, but they do not fail the check; apply saves with them.
+        // New warnings the build would add (a Long Integer into an Integer, an action nothing calls yet): shown with
+        // their lines, as apply reports them, but they do not fail the check; apply saves with them.
         var warnings = problems.Where(p => p.message.StartsWith("warning ", StringComparison.Ordinal)).ToList();
         problems.RemoveAll(p => p.message.StartsWith("warning ", StringComparison.Ordinal));
-        var report = JsonSerializer.SerializeToNode(new { ok = problems.Count == 0, problems = problems.Select(p => new { p.path, p.message }).ToArray() })!;
+        var report =
+            JsonSerializer.SerializeToNode(
+                new { ok = problems.Count == 0, problems = problems.Select(p => new { p.path, p.message })
+                    .ToArray() })!;
         if (warnings.Count > 0)
             report["warnings"] = new System.Text.Json.Nodes.JsonArray(warnings.Select(w =>
             {
                 var item = new System.Text.Json.Nodes.JsonObject { ["path"] = w.path, ["message"] = w.message };
                 return (System.Text.Json.Nodes.JsonNode?)item;
             }).ToArray());
-        // Without the module only the spec's own names were judged: say so, so a green result is not read as "apply will pass".
+        // Without the module only the spec's own names were judged: say so, so a green result is not read as "apply
+        // will pass".
         if (module is null && problems.Count == 0)
-            report["checked"] = $"the shape and the names this spec defines. Names from the module (its entities, actions, variables) are checked by: oml spec check {(file.Contains(' ') ? "\"" + file + "\"" : file)} --module <module.oml>";
+            report["checked"] =
+                $"the shape and the names this spec defines. Names from the module (its entities, actions, variables) are checked by: oml spec check {(file.Contains(' ') ? "\"" + file + "\"" : file)} --module <module.oml>";
         TerminalOutput.PrintNode(report);
         return problems.Count == 0 ? 0 : 1;
     }
@@ -128,7 +144,14 @@ static class SpecCommand
             else return Fail(CliUsage.UnknownOption("spec schema", args[i]));
         }
         var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }))
+        using (var writer =
+            new Utf8JsonWriter(
+                stream,
+                new JsonWriterOptions
+                {
+                    Indented = true,
+                    Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+                }))
             SpecSchema.Build().WriteTo(writer);
         var json = System.Text.Encoding.UTF8.GetString(stream.ToArray());
         if (output is null) { Console.WriteLine(JsonOutput.Safe(json, indented: true)); return 0; }

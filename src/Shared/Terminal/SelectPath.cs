@@ -5,13 +5,15 @@ using System.Text.Json.Nodes;
 namespace OmlCli.Shared.Terminal;
 
 // `--select <path>`: the part of a command's JSON output an agent asked for, with no jq and no pipe (so it works from
-// PowerShell, cmd, bash, `oml batch`, `oml mcp` and `oml code` alike). The command runs and prints as always; its output
-// is selected afterwards, in one place per route (Program.Main, RunStep, McpServer). No --select: nothing here runs.
+// PowerShell, cmd, bash, `oml batch`, `oml mcp` and `oml code` alike). The command runs and prints as always; its
+// output is selected afterwards, in one place per route (Program.Main, RunStep, McpServer). No --select: nothing here
+// runs.
 //
 // Syntax (also the usage line in CliUsage):
 //   a.b.c  [n]  [-n]  [*]  [?field=value]  [?field!=value]  {a,b}  keys  length
 // A projection starts at [*] or a filter: the rest of the path maps over the items; [*] and filters inside a projection
-// flatten. Right after [*] or a filter, [n] and length act on the list itself (the first match, the count); later they act on each item.
+// flatten. Right after [*] or a filter, [n] and length act on the list itself (the first match, the count); later they
+// act on each item.
 internal sealed class SelectError(string message) : Exception(message);
 
 internal static class SelectPath
@@ -31,7 +33,9 @@ internal static class SelectPath
             var a = args[i];
             if (a == Option)
             {
-                if (i + 1 >= args.Length) throw new SelectError($"--select needs a path after it, for example --select screens[*].name. Syntax: {Syntax}");
+                if (i + 1 >= args.Length)
+                    throw new SelectError(
+                        $"--select needs a path after it, for example --select screens[*].name. Syntax: {Syntax}");
                 path = args[++i];
             }
             else if (a.StartsWith(Option + "=", StringComparison.Ordinal)) path = a[(Option.Length + 1)..];
@@ -54,29 +58,48 @@ internal static class SelectPath
         return false;
     }
 
-    // What a command printed, selected: (exit code, text for stdout). An error answer ({"error": ...}) is kept whole and
-    // keeps the command's exit code; a path that fits nothing, or output that is not JSON, is exit 2 with the fix.
+    // What a command printed, selected: (exit code, text for stdout). An error answer ({"error": ...}) is kept whole
+    // and keeps the command's exit code; a path that fits nothing, or output that is not JSON, is exit 2 with the fix.
     public static (int Code, string Text) Apply(string path, int code, string stdout)
     {
         var text = stdout.Trim();
-        // A command that failed before printing JSON (its usage or error went to stderr, or is plain text) keeps its own
-        // answer and exit code: --select has nothing to select, and its own message would hide the real problem.
+        // A command that failed before printing JSON (its usage or error went to stderr, or is plain text) keeps its
+        // own answer and exit code: --select has nothing to select, and its own message would hide the real problem.
         if (code != 0 && (text.Length == 0 || text[0] is not ('{' or '['))) return (code, stdout);
-        if (text.Length == 0) return (2, Error("--select works on commands that print JSON, and this one printed nothing. Run it without --select to see what it prints."));
+        if (text.Length == 0)
+            return (
+                2,
+                Error(
+                    "--select works on commands that print JSON, and this one printed nothing. Run it without --select to see what it prints."));
         JsonNode? root;
         try { root = JsonNode.Parse(text, null, new JsonDocumentOptions { MaxDepth = 1024 }); }
-        catch (JsonException) { return (2, Error("--select works on commands that print JSON, and this one printed text. Run it without --select, or read the text as it is.")); }
+        catch (JsonException)
+        {
+            return (
+                2,
+                Error(
+                    "--select works on commands that print JSON, and this one printed text. Run it without --select, or read the text as it is."));
+        }
         if (root is JsonObject { } o && o["error"] is not null) return (code, text);
         try { return (code, Write(Evaluate(root, path))); }
         catch (SelectError e) { return (2, Error(e.Message)); }
     }
 
     static string Error(string message) => JsonOutput.Serialize(new { error = message });
-    static string Write(JsonNode? node) => node is null ? "null" : JsonOutput.Write(node.Parent is null ? node : node.DeepClone());
+    static string Write(JsonNode? node) =>
+        node is null ? "null" : JsonOutput.Write(node.Parent is null ? node : node.DeepClone());
 
     enum Kind { Name, Index, All, Filter, Pick }
 
-    sealed record Segment(Kind Kind, int Start, string Name = "", int Index = 0, string[]? Names = null, string[]? Field = null, bool Negate = false, string Value = "");
+    sealed record Segment(
+        Kind Kind,
+        int Start,
+        string Name = "",
+        int Index = 0,
+        string[]? Names = null,
+        string[]? Field = null,
+        bool Negate = false,
+        string Value = "");
 
     static List<Segment> Parse(string path)
     {
@@ -93,7 +116,8 @@ internal static class SelectPath
                 i++;
                 if (i >= s.Length) throw Bad(s, i, "the path ends with '.'");
                 if (s[i] is '.') throw Bad(s, i, "'..' has no name between the dots");
-                if (s[i] is not ('[' or '{' or '"') && IsStop(s[i])) throw Bad(s, i, $"expected a name after '.', found '{s[i]}'");
+                if (s[i] is not ('[' or '{' or '"') && IsStop(s[i]))
+                    throw Bad(s, i, $"expected a name after '.', found '{s[i]}'");
                 continue;
             }
             if (c == '[') { segments.Add(Bracket(s, ref i)); continue; }
@@ -123,7 +147,8 @@ internal static class SelectPath
         var sb = new StringBuilder();
         while (i < s.Length && s[i] != quote)
         {
-            if (s[i] == '\\' && i + 1 < s.Length && s[i + 1] == quote || s[i] == '\\' && i + 1 < s.Length && s[i + 1] == '\\') i++;
+            if (s[i] == '\\' && i + 1 < s.Length && s[i + 1] == quote || s[i] == '\\' && i + 1 < s.Length
+                && s[i + 1] == '\\') i++;
             sb.Append(s[i++]);
         }
         if (i >= s.Length) throw Bad(s, open, $"the {quote} quote is never closed");
@@ -141,12 +166,21 @@ internal static class SelectPath
             Expect(s, ref i, ']', start);
             return new Segment(Kind.All, start);
         }
-        if (s[i] == '"') { var name = Quoted(s, ref i); Expect(s, ref i, ']', start); return new Segment(Kind.Name, start, Name: name); }
+        if (s[i] == '"')
+        {
+            var name = Quoted(s, ref i);
+            Expect(s, ref i, ']', start);
+            return new Segment(Kind.Name, start, Name: name);
+        }
         if (s[i] == '?') { i++; return Filter(s, ref i, start); }
         var close = s.IndexOf(']', i);
         if (close < 0) throw Bad(s, start, "'[' is never closed");
         var digits = s[i..close].Trim();
-        if (!int.TryParse(digits, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var index))
+        if (!int.TryParse(
+            digits,
+            System.Globalization.NumberStyles.AllowLeadingSign,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var index))
             throw Bad(s, i, $"'[{digits}]' is not an index. Use [n], [-n], [*] or [?field=value]");
         i = close + 1;
         return new Segment(Kind.Index, start, Index: index);
@@ -154,7 +188,11 @@ internal static class SelectPath
 
     static void Expect(string s, ref int i, char c, int open)
     {
-        if (i >= s.Length || s[i] != c) throw Bad(s, i >= s.Length ? open : i, i >= s.Length ? $"expected '{c}' and the path ended" : $"expected '{c}', found '{s[i]}'");
+        if (i >= s.Length || s[i] != c)
+            throw Bad(
+                s,
+                i >= s.Length ? open : i,
+                i >= s.Length ? $"expected '{c}' and the path ended" : $"expected '{c}', found '{s[i]}'");
         i++;
     }
 
@@ -185,7 +223,8 @@ internal static class SelectPath
         }
         while (i < s.Length && s[i] == ' ') i++;
         Expect(s, ref i, ']', start);
-        return new Segment(Kind.Filter, start, Field: name.Split('.', StringSplitOptions.TrimEntries), Negate: negate, Value: value);
+        return new Segment(
+            Kind.Filter, start, Field: name.Split('.', StringSplitOptions.TrimEntries), Negate: negate, Value: value);
     }
 
     static Segment Pick(string s, ref int i)
@@ -215,7 +254,8 @@ internal static class SelectPath
         return new Segment(Kind.Pick, start, Names: [.. names]);
     }
 
-    // The value the path selects in a parsed output. A projection keeps its items in Items (Fresh: just made by [*] or a filter).
+    // The value the path selects in a parsed output. A projection keeps its items in Items (Fresh: just made by [*] or
+    // a filter).
     sealed record State(JsonNode? Node, List<JsonNode?>? Items, bool Fresh);
 
     public static JsonNode? Evaluate(JsonNode? root, string path)
@@ -229,8 +269,10 @@ internal static class SelectPath
     static State Step(State state, Segment seg, string path)
     {
         var before = path.Trim()[..Math.Min(seg.Start, path.Trim().Length)].TrimEnd('.');
-        // A name on an array goes through the array: a.b.c takes c of every b item, like a[*].b[*].c (length and keys stay the array's own).
-        if (state.Items is null && seg.Kind == Kind.Name && seg.Name is not ("length" or "keys") && state.Node is JsonArray top)
+        // A name on an array goes through the array: a.b.c takes c of every b item, like a[*].b[*].c (length and keys
+        // stay the array's own).
+        if (state.Items is null && seg.Kind == Kind.Name && seg.Name is not ("length" or "keys")
+            && state.Node is JsonArray top)
             state = new State(null, [.. top], true);
         if (state.Items is null)
         {
@@ -242,22 +284,30 @@ internal static class SelectPath
         {
             switch (seg.Kind)
             {
-                // [*] right after [*] or a filter is already there; it only goes one level down when every item is an array.
+                // [*] right after [*] or a filter is already there; it only goes one level down when every item is an
+                // array.
                 case Kind.All when !(list.Count > 0 && list.All(n => n is JsonArray)): return state;
-                case Kind.Index: return new State(IndexOf(new JsonArray(list.Select(n => n?.DeepClone()).ToArray()), seg.Index, before), null, false);
+                case Kind.Index:
+                    return new State(
+                        IndexOf(new JsonArray(list.Select(n => n?.DeepClone()).ToArray()), seg.Index, before),
+                        null,
+                        false);
                 case Kind.Filter: return new State(null, Matching(list, seg, before), true);
-                case Kind.Name when seg.Name == "length" && !list.Any(n => n is JsonObject o && o.ContainsKey("length")):
+                case Kind.Name when seg.Name == "length"
+                    && !list.Any(n => n is JsonObject o && o.ContainsKey("length")):
                     return new State(JsonValue.Create(list.Count), null, false);
             }
         }
-        // Map the step over the items. A name or pick that an item lacks is skipped (the output leaves out empty values);
-        // it is an error only when no item has it.
+        // Map the step over the items. A name or pick that an item lacks is skipped (the output leaves out empty
+        // values); it is an error only when no item has it.
         var mapped = new List<JsonNode?>();
         var flatten = seg.Kind is Kind.All or Kind.Filter;
         var fresh = false;
         var skipped = 0;
         // length and keys are the items' own key when any item has one; otherwise they are the function.
-        var keyOnly = seg.Kind == Kind.Name && seg.Name is "length" or "keys" && list.Any(n => n is JsonObject o && o.ContainsKey(seg.Name));
+        var keyOnly =
+            seg.Kind == Kind.Name && seg.Name is "length" or "keys"
+            && list.Any(n => n is JsonObject o && o.ContainsKey(seg.Name));
         for (var k = 0; k < list.Count; k++)
         {
             if (keyOnly && list[k] is JsonObject own && !own.ContainsKey(seg.Name)) { skipped++; continue; }
@@ -280,7 +330,8 @@ internal static class SelectPath
         {
             var union = UnionKeys(list);
             foreach (var name in seg.Names!)
-                if (!union.Contains(name)) throw NoKey(name, union, before.Length == 0 ? "the top level" : $"'{before}'");
+                if (!union.Contains(name))
+                    throw NoKey(name, union, before.Length == 0 ? "the top level" : $"'{before}'");
         }
         if (seg.Kind == Kind.Filter && list.Count > 0)
             CheckFilterField(list.SelectMany(n => n is JsonArray a ? a : []).ToList(), seg, before);
@@ -318,7 +369,8 @@ internal static class SelectPath
     }
 
     // One step on one node: the value, or (for [*] and a filter) the list of items.
-    static (JsonNode? Node, List<JsonNode?>? Items) One(JsonNode? n, Segment seg, string before, string path, bool lenient = false, IEnumerable<string>? keys = null)
+    static (JsonNode? Node, List<JsonNode?>? Items) One(
+        JsonNode? n, Segment seg, string before, string path, bool lenient = false, IEnumerable<string>? keys = null)
     {
         var where = before.Length == 0 ? "the top level" : $"'{before}'";
         switch (seg.Kind)
@@ -360,18 +412,24 @@ internal static class SelectPath
                 throw NoKey(name, keys ?? o.Select(p => p.Key), where);
             case JsonArray a:
                 if (name == "length") return JsonValue.Create(a.Count);
-                if (name == "keys") throw new SelectError($"--select: 'keys' lists the names of an object, and the value at {where} is an array of {a.Count} items. Use length for the count, or [*] to go through the items.");
-                throw new SelectError($"--select: no key '{name}' at {where}: it is an array of {a.Count} items, not an object. Use [*] to take '{name}' from every item, or [0]..[{Math.Max(a.Count - 1, 0)}] for one.");
+                if (name == "keys")
+                    throw new SelectError(
+                        $"--select: 'keys' lists the names of an object, and the value at {where} is an array of {a.Count} items. Use length for the count, or [*] to go through the items.");
+                throw new SelectError(
+                    $"--select: no key '{name}' at {where}: it is an array of {a.Count} items, not an object. Use [*] to take '{name}' from every item, or [0]..[{Math.Max(a.Count - 1, 0)}] for one.");
             case JsonValue s when name == "length" && s.TryGetValue<string>(out var text):
                 return JsonValue.Create(text.Length);
             default:
                 if (lenient && keys is null) throw new Skip();
-                throw new SelectError($"--select: no key '{name}' at {where}: the value there is {Describe(n)}, not an object.");
+                throw new SelectError(
+                    $"--select: no key '{name}' at {where}: the value there is {Describe(n)}, not an object.");
         }
     }
 
     static SelectError Wrong(JsonNode? n, string needs, string where, bool lenient) =>
-        n is JsonObject o ? new($"--select: {needs}, and the value at {where} is an object. Keys there: {List(o.Select(p => p.Key))}.")
+        n is JsonObject o
+            ? new(
+                $"--select: {needs}, and the value at {where} is an object. Keys there: {List(o.Select(p => p.Key))}.")
         : n is JsonArray a ? new($"--select: {needs}, and the value at {where} is an array of {a.Count} items.")
         : new($"--select: {needs}, and the value at {where} is {Describe(n)}.");
 
@@ -407,8 +465,8 @@ internal static class SelectPath
         return a[i >= 0 ? i : a.Count + i];
     }
 
-    // A filter on a key that no item has is a typo, not "no match": an error that lists the keys the items have. (A dotted
-    // field is checked at its first key only; a nested key that is missing just matches nothing.)
+    // A filter on a key that no item has is a typo, not "no match": an error that lists the keys the items have. (A
+    // dotted field is checked at its first key only; a nested key that is missing just matches nothing.)
     static void CheckFilterField(List<JsonNode?> items, Segment seg, string before)
     {
         if (items.Count == 0 || items.Any(i => i is not JsonObject)) return;

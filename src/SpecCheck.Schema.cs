@@ -14,7 +14,8 @@ static class SpecSchema
         var root = Object(SpecModel.Root, defs, descriptions, root: true);
         root["$schema"] = "https://json-schema.org/draft/2020-12/schema";
         root["title"] = "oml apply spec";
-        root["description"] = "Spec file for 'oml apply'. Every key is optional. Run 'oml spec <key>' for the reference of one key.";
+        root["description"] =
+            "Spec file for 'oml apply'. Every key is optional. Run 'oml spec <key>' for the reference of one key.";
         var props = (JsonObject)root["properties"]!;
         props["$schema"] = new JsonObject { ["type"] = "string" };
         root["$defs"] = defs;
@@ -60,17 +61,41 @@ static class SpecSchema
             return SpecShapes.Kind(member) switch
             {
                 RawKind.Object => new JsonObject { ["type"] = "object" },
-                RawKind.Elements => new JsonObject { ["oneOf"] = new JsonArray(new JsonObject { ["const"] = "*" }, new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } }) },
-                RawKind.OnException => new JsonObject { ["oneOf"] = new JsonArray(For(SpecShapes.OnExceptionType, member, defs), new JsonObject { ["type"] = "array", ["items"] = For(SpecShapes.OnExceptionType, member, defs) }) },
+                RawKind.Elements => new JsonObject
+                {
+                    ["oneOf"] =
+                        new JsonArray(
+                            new JsonObject { ["const"] = "*" },
+                            new JsonObject { ["type"] = "array", ["items"] = new JsonObject { ["type"] = "string" } })
+                },
+                RawKind.OnException => new JsonObject
+                {
+                    ["oneOf"] =
+                        new JsonArray(
+                            For(SpecShapes.OnExceptionType, member, defs),
+                            new JsonObject
+                            {
+                                ["type"] = "array",
+                                ["items"] = For(SpecShapes.OnExceptionType, member, defs)
+                            })
+                },
                 _ => new JsonObject(),
             };
         if (SpecModel.IsList(type))
         {
             var item = type.GetGenericArguments()[0];
-            return new JsonObject { ["type"] = "array", ["items"] = item == typeof(JsonElement) ? RawItem(member) : For(item, member, defs) };
+            return new JsonObject
+            {
+                ["type"] = "array",
+                ["items"] = item == typeof(JsonElement) ? RawItem(member) : For(item, member, defs)
+            };
         }
         if (SpecModel.IsMap(type))
-            return new JsonObject { ["type"] = "object", ["additionalProperties"] = For(type.GetGenericArguments()[1], member, defs) };
+            return new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = For(type.GetGenericArguments()[1], member, defs)
+            };
         if (!SpecModel.IsRecord(type)) return new JsonObject();
         if (!defs.ContainsKey(type.Name))
         {
@@ -101,7 +126,12 @@ static class SpecSchema
         {
             ["type"] = "object",
             ["required"] = new JsonArray("kind"),
-            ["properties"] = new JsonObject { ["kind"] = Str(SpecShapes.NodeKinds), ["name"] = Str(), ["next"] = Str() },
+            ["properties"] = new JsonObject
+            {
+                ["kind"] = Str(SpecShapes.NodeKinds),
+                ["name"] = Str(),
+                ["next"] = Str()
+            },
         };
         defs["Named"] = new JsonObject
         {
@@ -123,7 +153,12 @@ static class SpecSchema
                     {
                         ["type"] = "object",
                         ["required"] = new JsonArray("kind"),
-                        ["properties"] = new JsonObject { ["kind"] = Str(SpecShapes.ProcessKinds.Concat(SpecShapes.NodeKinds).ToArray()), ["name"] = Str(), ["next"] = Str() },
+                        ["properties"] = new JsonObject
+                        {
+                            ["kind"] = Str(SpecShapes.ProcessKinds.Concat(SpecShapes.NodeKinds).ToArray()),
+                            ["name"] = Str(),
+                            ["next"] = Str()
+                        },
                     },
                 },
             },
@@ -134,7 +169,18 @@ static class SpecSchema
             ["required"] = new JsonArray("type"),
             ["properties"] = new JsonObject
             {
-                ["type"] = Str("Container", "Expression", "Input", "Button", "Link", "Text", "If", "Form", "TableRecords", "BlockInstance"),
+                ["type"] =
+                    Str(
+                        "Container",
+                        "Expression",
+                        "Input",
+                        "Button",
+                        "Link",
+                        "Text",
+                        "If",
+                        "Form",
+                        "TableRecords",
+                        "BlockInstance"),
                 ["children"] = new JsonObject { ["type"] = "array", ["items"] = Ref("Widget") },
             },
         };
@@ -144,7 +190,16 @@ static class SpecSchema
             var properties = new JsonObject { ["op"] = new JsonObject { ["const"] = op } };
             foreach (var key in def.Required.Concat(def.Optional))
                 properties[key] = SpecShapes.EditValueKinds.TryGetValue(key, out var kind)
-                    ? new JsonObject { ["type"] = kind switch { JsonValueKind.Array => "array", JsonValueKind.Object => "object", JsonValueKind.Number => "integer", _ => "boolean" } }
+                    ? new JsonObject
+                    {
+                        ["type"] = kind switch
+                        {
+                            JsonValueKind.Array => "array",
+                            JsonValueKind.Object => "object",
+                            JsonValueKind.Number => "integer",
+                            _ => "boolean"
+                        }
+                    }
                     : new JsonObject { ["type"] = "string" };
             ops.Add(new JsonObject
             {

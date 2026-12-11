@@ -3,9 +3,9 @@ using System.Text.Json.Nodes;
 namespace OmlCli.Shared.Checks;
 
 // The two shapes of `oml check` output. By rule (the default): what every finding of a rule repeats (category, title,
-// the rule's explanation, fix and AI Mentor name) is printed once per rule that has findings, under `rules`; each finding
-// keeps its own facts. Flat (--flat): every finding carries everything. Both hold the same information; Flat() turns
-// the first into the second, field by field (tests/check-check.ps1 asserts it on real output):
+// the rule's explanation, fix and AI Mentor name) is printed once per rule that has findings, under `rules`; each
+// finding keeps its own facts. Flat (--flat): every finding carries everything. Both hold the same information; Flat()
+// turns the first into the second, field by field (tests/check-check.ps1 asserts it on real output):
 //   finding.category, title, fix  = rules[rule].category, title, fix
 //   finding.aiMentorName          = finding.aiMentorName when present, else rules[rule].aiMentorName
 //   finding.detail                = finding.detail when present, else finding.note + " " + rules[rule].detail when
@@ -14,8 +14,10 @@ namespace OmlCli.Shared.Checks;
 // No model types: the launcher compiles this file too (the human view, afk, map and watch read check output with it).
 static class CheckShape
 {
-    public const string CheckRead = "A finding's category, title, fix and aiMentorName are in rules[finding.rule] (a finding's own aiMentorName wins). Its detail: its own detail when it has one, else its note + \" \" + rules[rule].detail, else rules[rule].detail. --flat prints every field in every finding.";
-    public const string DiffRead = "Each rules entry holds its rule's title and detail once. A finding's detail: its own detail when it has one, else its note + \" \" + the entry's detail, else the entry's detail. --flat prints title and detail in every finding.";
+    public const string CheckRead =
+        "A finding's category, title, fix and aiMentorName are in rules[finding.rule] (a finding's own aiMentorName wins). Its detail: its own detail when it has one, else its note + \" \" + rules[rule].detail, else rules[rule].detail. --flat prints every field in every finding.";
+    public const string DiffRead =
+        "Each rules entry holds its rule's title and detail once. A finding's detail: its own detail when it has one, else its note + \" \" + the entry's detail, else the entry's detail. --flat prints title and detail in every finding.";
 
     static string Text(JsonObject o, string key) => o[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : "";
 
@@ -23,10 +25,15 @@ static class CheckShape
     // (the detail is the rule's text), or the detail whole (module graph rules, or any other text).
     static void Own(JsonObject flat, JsonObject own, CheckCatalog.Rule rule)
     {
-        if (!rule.SeveralModules && rule.Detail.Length > 0 && flat["detail"] is JsonValue v && v.TryGetValue<string>(out var detail))
+        if (!rule.SeveralModules && rule.Detail.Length > 0 && flat["detail"] is JsonValue v
+            && v.TryGetValue<string>(out var detail))
         {
             if (detail == rule.Detail) return;
-            if (detail.EndsWith(" " + rule.Detail, StringComparison.Ordinal)) { own["note"] = detail[..^(rule.Detail.Length + 1)]; return; }
+            if (detail.EndsWith(" " + rule.Detail, StringComparison.Ordinal))
+            {
+                own["note"] = detail[..^(rule.Detail.Length + 1)];
+                return;
+            }
         }
         own["detail"] = flat["detail"]?.DeepClone();
     }
@@ -55,9 +62,11 @@ static class CheckShape
             }
             var own = new JsonObject();
             foreach (var (key, value) in f)
-                if (key is not ("category" or "title" or "fix" or "detail" or "aiMentorName")) own[key] = value?.DeepClone();
+                if (key is not ("category" or "title" or "fix" or "detail" or "aiMentorName"))
+                    own[key] = value?.DeepClone();
             Own(f, own, rule);
-            if (f["aiMentorName"] is not JsonValue mentor || !mentor.TryGetValue<string>(out var name) || name != rule.AiMentorName) own["aiMentorName"] = f["aiMentorName"]?.DeepClone();
+            if (f["aiMentorName"] is not JsonValue mentor || !mentor.TryGetValue<string>(out var name)
+                || name != rule.AiMentorName) own["aiMentorName"] = f["aiMentorName"]?.DeepClone();
             shaped.Add(own);
         }
         document["findings"] = shaped;
@@ -80,7 +89,11 @@ static class CheckShape
             foreach (var (key, value) in entry)
             {
                 if (key == "rule") continue;
-                if (key is not ("fixedFindings" or "introducedFindings")) { shaped[key] = value?.DeepClone(); continue; }
+                if (key is not ("fixedFindings" or "introducedFindings"))
+                {
+                    shaped[key] = value?.DeepClone();
+                    continue;
+                }
                 var list = new JsonArray();
                 foreach (var f in (value as JsonArray ?? []).OfType<JsonObject>())
                 {
@@ -118,7 +131,8 @@ static class CheckShape
                     ["element"] = f["element"]?.DeepClone(),
                     ["detail"] = Detail(f, rule),
                     ["fix"] = rule["fix"]?.DeepClone(),
-                    ["aiMentorName"] = (f.ContainsKey("aiMentorName") ? f["aiMentorName"] : rule["aiMentorName"])?.DeepClone()
+                    ["aiMentorName"] =
+                        (f.ContainsKey("aiMentorName") ? f["aiMentorName"] : rule["aiMentorName"])?.DeepClone()
                 };
                 foreach (var (key, value) in f)
                     if (!g.ContainsKey(key) && key != "note") g[key] = value?.DeepClone();
@@ -137,7 +151,11 @@ static class CheckShape
                 foreach (var (key, value) in entry)
                 {
                     if (key is "title" or "detail") continue;
-                    if (key is not ("fixedFindings" or "introducedFindings") || value is not JsonArray list) { g[key] = value?.DeepClone(); continue; }
+                    if (key is not ("fixedFindings" or "introducedFindings") || value is not JsonArray list)
+                    {
+                        g[key] = value?.DeepClone();
+                        continue;
+                    }
                     var flat = new JsonArray();
                     foreach (var f in list.OfType<JsonObject>())
                     {

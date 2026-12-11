@@ -128,7 +128,10 @@ public static class Expressions
             var start = pos;
             pos += 2;
             while (pos + 1 < s.Length && !(s[pos] == '*' && s[pos + 1] == '/')) pos++;
-            if (pos + 1 >= s.Length) { Error = new ExprError(ErrorUnexpected, "unterminated block comment", start, s.Length - start); }
+            if (pos + 1 >= s.Length)
+            {
+                Error = new ExprError(ErrorUnexpected, "unterminated block comment", start, s.Length - start);
+            }
             else pos += 2;
         }
 
@@ -180,7 +183,11 @@ public static class Expressions
                 2 => TokenKind.DateTime,
                 _ => TokenKind.Date,
             };
-            if (!ValidLiteral(inner, kind)) { Error = new ExprError(ErrorUnexpected, $"invalid #{inner}# literal", start, pos - start); return; }
+            if (!ValidLiteral(inner, kind))
+            {
+                Error = new ExprError(ErrorUnexpected, $"invalid #{inner}# literal", start, pos - start);
+                return;
+            }
             Tokens.Add(new Token(kind, inner, start, pos));
         }
 
@@ -194,7 +201,9 @@ public static class Expressions
             {
                 return d.Length switch { _ => TimeOk(first) };
             }
-            if (d.Length != 3 || !int.TryParse(d[0], CultureInfo.InvariantCulture, out var y) || !int.TryParse(d[1], CultureInfo.InvariantCulture, out var mo) || !int.TryParse(d[2], CultureInfo.InvariantCulture, out var day))
+            if (d.Length != 3 || !int.TryParse(d[0], CultureInfo.InvariantCulture, out var y)
+                || !int.TryParse(d[1], CultureInfo.InvariantCulture, out var mo)
+                || !int.TryParse(d[2], CultureInfo.InvariantCulture, out var day))
                 return false;
             if (y < 1 || mo < 1 || mo > 12 || day < 1 || day > 31) return false;
             if (parts.Length == 2) return TimeOk(parts[1]);

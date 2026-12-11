@@ -31,9 +31,18 @@ static partial class Dashboard
         var start = StartProject();
         var list = new JsonArray();
         if (start is not null) list.Add(ProjectEntry(start, "start"));
-        foreach (var root in RecentProjects.List().Where(r => start is null || !r.Equals(start, StringComparison.OrdinalIgnoreCase)))
+        foreach (var root in RecentProjects.List()
+            .Where(r => start is null || !r.Equals(start, StringComparison.OrdinalIgnoreCase)))
             list.Add(ProjectEntry(root, "recent"));
-        return new Reply(200, new JsonObject { ["startFolder"] = Environment.CurrentDirectory, ["start"] = start, ["projects"] = list, ["recentFile"] = RecentProjects.FilePath });
+        return new Reply(
+            200,
+            new JsonObject
+            {
+                ["startFolder"] = Environment.CurrentDirectory,
+                ["start"] = start,
+                ["projects"] = list,
+                ["recentFile"] = RecentProjects.FilePath
+            });
     }
 
     // "Another folder": is it a project (here or above)? If not, the page offers `oml config init` there.
@@ -63,14 +72,18 @@ static partial class Dashboard
     // A folder the dashboard opened: a project goes to the recent list.
     static void Opened(string? folder)
     {
-        if (ProjectConfig.RootOf(folder ?? Environment.CurrentDirectory) is { } root && File.Exists(ProjectConfig.ReadPathIn(root))) RecentProjects.Add(root);
+        if (ProjectConfig.RootOf(folder ?? Environment.CurrentDirectory) is { } root
+            && File.Exists(ProjectConfig.ReadPathIn(root))) RecentProjects.Add(root);
     }
 
     // Presets: `oml config presets` and `oml config preset <name> [--dry-run]`.
     static readonly Regex PresetName = new("^[a-z][a-z0-9-]{0,30}$");
 
-    // An oml without the command answers "Unknown ... command": the page then shows a quiet note instead of the presets.
-    static bool Unknown(Result r) => r.Code != 0 && (r.Output as JsonObject)?["error"] is JsonValue e && e.TryGetValue<string>(out var text) && text.StartsWith("Unknown", StringComparison.Ordinal);
+    // An oml without the command answers "Unknown ... command": the page then shows a quiet note instead of the
+    // presets.
+    static bool Unknown(Result r) =>
+        r.Code != 0 && (r.Output as JsonObject)?["error"] is JsonValue e && e.TryGetValue<string>(out var text)
+        && text.StartsWith("Unknown", StringComparison.Ordinal);
 
     static async Task<Reply> ConfigPresets(string? dir)
     {
@@ -108,18 +121,24 @@ static partial class Dashboard
             {
                 var start = CodeMode.ProjectRoot(Environment.CurrentDirectory);
                 var project = dir is null ? start : CodeMode.ProjectRoot(UserPath(dir, "a project folder"));
-                var known = project.Equals(start, StringComparison.OrdinalIgnoreCase) || RecentProjects.List().Contains(project, StringComparer.OrdinalIgnoreCase);
-                if (!known) throw new BadInput($"{project} is not a project the dashboard knows. Open it on the Settings page first, then clear its programs here.");
+                var known =
+                    project.Equals(start, StringComparison.OrdinalIgnoreCase)
+                    || RecentProjects.List().Contains(project, StringComparer.OrdinalIgnoreCase);
+                if (!known)
+                    throw new BadInput(
+                        $"{project} is not a project the dashboard knows. Open it on the Settings page first, then clear its programs here.");
                 var folder = Path.Combine(project, ".oml", "codemode", "executions");
                 var files = new List<string>();
                 var kept = 0;
                 if (Directory.Exists(folder))
                     foreach (var file in Directory.GetFiles(folder, "ex_*.jsonl"))
-                        if (Path.GetFileName(file) is var n && Regex.IsMatch(n, "^ex_[A-Za-z0-9_]+\\.jsonl$") && Finished(file)) files.Add(file); else kept++;
+                        if (Path.GetFileName(file) is var n && Regex.IsMatch(n, "^ex_[A-Za-z0-9_]+\\.jsonl$")
+                            && Finished(file)) files.Add(file); else kept++;
                 return ("the logs of finished code-mode programs", files, kept, folder);
             }
             default:
-                throw new BadInput($"The dashboard clears only these logs: {string.Join(", ", ClearableLogs)}. '{log}' is not one of them.");
+                throw new BadInput(
+                    $"The dashboard clears only these logs: {string.Join(", ", ClearableLogs)}. '{log}' is not one of them.");
         }
     }
 
@@ -128,7 +147,8 @@ static partial class Dashboard
     {
         try
         {
-            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream =
+                new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             using var reader = new StreamReader(stream, Encoding.UTF8);
             var last = false;
             while (reader.ReadLine() is { } line)
@@ -143,7 +163,9 @@ static partial class Dashboard
     }
 
     static string LogKey(string? log) => log is not null && ClearableLogs.Contains(log) ? log
-        : throw new BadInput($"The dashboard clears only these logs: {string.Join(", ", ClearableLogs)}." + (log is null ? "" : $" '{log}' is not one of them."));
+        : throw new BadInput(
+            $"The dashboard clears only these logs: {string.Join(", ", ClearableLogs)}."
+                + (log is null ? "" : $" '{log}' is not one of them."));
 
     // What a Clear button would delete, for its confirm dialog.
     static Reply LogInfo(string? log, string? dir)
@@ -172,7 +194,10 @@ static partial class Dashboard
         foreach (var file in files)
         {
             try { File.Delete(file); deleted.Add(Path.GetFileName(file)); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failed.Add(new JsonObject { ["file"] = Path.GetFileName(file), ["error"] = e.Message }); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                failed.Add(new JsonObject { ["file"] = Path.GetFileName(file), ["error"] = e.Message });
+            }
         }
         return new Reply(200, new JsonObject
         {

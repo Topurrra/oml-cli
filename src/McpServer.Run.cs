@@ -32,15 +32,22 @@ internal static partial class McpServer
             {
                 JsonOutput.Pretty = args.Contains("--pretty");
                 ProjectConfig.ApplyEnvironment(filtered);   // this server's folder may hold another project's configuration than the last call saw
-                code = ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true) ?? Program.Dispatch(args, filtered);
+                code =
+                    ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true)
+                    ?? Program.Dispatch(args, filtered);
             }
         }
         catch (Exception e)   // broad on purpose: any failure of a command becomes its JSON error, never a crash of the server
         {
             while (e is TargetInvocationException { InnerException: { } inner }) e = inner;
-            // Outside Program.Dispatch's guard (the warm pool, the stop check): oml's own failure, the same rule as that guard.
+            // Outside Program.Dispatch's guard (the warm pool, the stop check): oml's own failure, the same rule as
+            // that guard.
             var path = CliUsage.PathProblem(e);
-            Console.Out.WriteLine(JsonOutput.Serialize(new { error = e.Message, hint = path ? "Check the path and the arguments of the command (oml <command> --help)." : "This is a bug in oml. Report the command and this message." }));
+            Console.Out.WriteLine(
+                JsonOutput.Serialize(
+                    new { error = e.Message, hint = path
+                        ? "Check the path and the arguments of the command (oml <command> --help)."
+                        : "This is a bug in oml. Report the command and this message." }));
             code = path ? 2 : CrashGuard.ExitCode;
         }
         finally
@@ -55,7 +62,8 @@ internal static partial class McpServer
         return Envelope(code, stdout, stderr);
     }
 
-    static string[] Filter(string[] args) => TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask" or "--debug")).ToArray());
+    static string[] Filter(string[] args) =>
+        TerminalOutput.StripJson(args.Where(a => a is not ("--pretty" or "--human" or "--ask" or "--debug")).ToArray());
 
     // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
     static string? Abandoned() => Program.LoadedCore?.SelfTestAbandoned;
@@ -77,8 +85,10 @@ internal static partial class McpServer
             foreach (var a in args) info.ArgumentList.Add(a);
             // The child prints JSON whatever output.format says: its output is read by this server.
             info.ArgumentList.Add("--json");
-            // A gated call runs only after the person's approval: that is the one call that may open Service Studio (StudioLaunch).
-            if (approved) info.Environment[InternalEnv.GatedApproved] = StudioLaunch.IssueApproval(); else info.Environment.Remove(InternalEnv.GatedApproved);
+            // A gated call runs only after the person's approval: that is the one call that may open Service Studio
+            // (StudioLaunch).
+            if (approved) info.Environment[InternalEnv.GatedApproved] = StudioLaunch.IssueApproval();
+            else info.Environment.Remove(InternalEnv.GatedApproved);
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start oml.");
             process.StandardInput.Close();   // nothing to read: a command that waits for stdin ends at once
             var stdout = process.StandardOutput.ReadToEndAsync();
@@ -88,7 +98,8 @@ internal static partial class McpServer
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
-            return Envelope(2, JsonOutput.Serialize(new { error = $"Could not run oml in a child process: {e.Message}" }), "");
+            return Envelope(
+                2, JsonOutput.Serialize(new { error = $"Could not run oml in a child process: {e.Message}" }), "");
         }
     }
 
@@ -111,8 +122,11 @@ internal static partial class McpServer
         if (output is JsonObject { } o && o["error"] is not null) return envelope;
         var code = envelope["exit"]?.GetValue<int>() ?? 2;
         if (code != 0 && output is not (JsonObject or JsonArray)) return envelope;   // a failure that printed text keeps its own message
-        // oml mcp's envelope holds a command's text output as a string: no JSON to select from ("text: " never parses as JSON).
-        var plainText = output is JsonValue v && v.TryGetValue<string>(out var plain) ? (plain.Length > 0 ? "text: " + plain : "") : null;
+        // oml mcp's envelope holds a command's text output as a string: no JSON to select from ("text: " never parses
+        // as JSON).
+        var plainText =
+            output is JsonValue v && v.TryGetValue<string>(out var plain) ? (plain.Length > 0 ? "text: " + plain : "")
+            : null;
         int newCode;
         string text;
         if (path is not null)
@@ -126,33 +140,49 @@ internal static partial class McpServer
         return envelope;
     }
 
-    // An answer over mcp.maxAnswerKb is saved whole to .oml/out and the answer is the summary (OutFile.Save). Not for an error,
-    // text, or a call that carries its own --select or --out (the caller asked for the part or the file). 0: never.
+    // An answer over mcp.maxAnswerKb is saved whole to .oml/out and the answer is the summary (OutFile.Save). Not for
+    // an error, text, or a call that carries its own --select or --out (the caller asked for the part or the file). 0:
+    // never.
     static JsonObject SavedWhole(JsonObject envelope, string[] command)
     {
         var output = envelope["output"];
-        if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null) return envelope;
+        if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null)
+            return envelope;
         if (NoSave) return envelope;   // oml code's server: the program holds the whole answer
         var limit = ProjectConfig.Load(ProjectConfig.StartedIn).Get("mcp.maxAnswerKb");
-        if (!long.TryParse(limit, System.Globalization.CultureInfo.InvariantCulture, out var kb) || kb <= 0) return envelope;
+        if (!long.TryParse(limit, System.Globalization.CultureInfo.InvariantCulture, out var kb) || kb <= 0)
+            return envelope;
         var text = JsonOutput.Write(output);
         if (text.Length <= kb * 1024 && Encoding.UTF8.GetByteCount(text) <= kb * 1024) return envelope;
         var root = ProjectConfig.RootOf(ProjectConfig.StartedIn) ?? Environment.CurrentDirectory;
         var folder = Path.Combine(root, ".oml", "out");
         var name = new string(command[0].Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray());
-        var path = Path.Combine(folder, $"{(name.Length > 0 ? name : "answer")}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}.json");
+        var path =
+            Path.Combine(
+                folder,
+                $"{(name.Length > 0 ? name : "answer")}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}.json");
         try
         {
             Directory.CreateDirectory(folder);
             var size = (Encoding.UTF8.GetByteCount(text) + 1023) / 1024;
-            var summary = OutFile.Save(path, true, text, output, command, $"the answer is {size} KB, over mcp.maxAnswerKb; it is whole in the file");
+            var summary =
+                OutFile.Save(
+                    path,
+                    true,
+                    text,
+                    output,
+                    command,
+                    $"the answer is {size} KB, over mcp.maxAnswerKb; it is whole in the file");
             DeleteOld(folder, path);
             envelope["output"] = JsonNode.Parse(summary, null, Deep);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
         {
             // Nothing is lost when the file cannot be written: the answer goes whole, as before.
-            envelope["stderr"] = ((envelope["stderr"]?.GetValue<string>() ?? "") + $" mcp.maxAnswerKb: could not save the answer to {path} ({e.Message}); it is whole here.").Trim();
+            envelope["stderr"] =
+                ((envelope["stderr"]?.GetValue<string>() ?? "")
+                + $" mcp.maxAnswerKb: could not save the answer to {path} ({e.Message}); it is whole here.").Trim();
         }
         return envelope;
     }

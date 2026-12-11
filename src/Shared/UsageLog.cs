@@ -8,16 +8,16 @@ using OmlCli.Shared.Terminal;
 namespace OmlCli.Shared;
 
 // Local usage log, on by default (oml learn and memory recall learn from it): it writes
-// %LOCALAPPDATA%\oml-cli\usage.jsonl (Locations.UsageLog); usage.log off in the project configuration turns it off. At 20 MB
-// the file moves to usage.jsonl.1 (one older file is kept), so it never grows without end. One JSON line per command,
-// and per step inside `oml batch`:
+// %LOCALAPPDATA%\oml-cli\usage.jsonl (Locations.UsageLog); usage.log off in the project configuration turns it off. At
+// 20 MB the file moves to usage.jsonl.1 (one older file is kept), so it never grows without end. One JSON line per
+// command, and per step inside `oml batch`:
 // UTC time, command name, exit code, duration, output size, the module file NAME (no folder) and, for a failure,
 // the first problem message cut to 200 characters with folders and secrets removed. For `oml learn` and memory
 // usefulness it also keeps: a hashed session id (the agent's session variable), the option NAMES
 // (--module, never their values), the record ids a memory recall returned, the spec key of a failed spec, the id of
 // `oml doc warning <id>`, and the words of a doc or spec search that found nothing good (cut to 100 characters, secrets
-// masked). It never logs other arguments, spec contents, tokens, environment values or paths, and it sends nothing anywhere.
-// The launcher logs whole commands, Core logs run steps.
+// masked). It never logs other arguments, spec contents, tokens, environment values or paths, and it sends nothing
+// anywhere. The launcher logs whole commands, Core logs run steps.
 static class UsageLog
 {
     const int MaxMessage = 200, MaxQuery = 100;
@@ -35,19 +35,21 @@ static class UsageLog
         ["test"] = ["bdd", "data"],
         ["studio"] = ["open", "start", "setup", "pull"],
         ["outsystems-docs"] = ["fetch", "update"],
-        ["memory"] = ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
+        ["memory"] =
+            ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
         ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"],
         ["skills"] = ["list", "add", "remove", "sync"],
         ["config"] = ["show", "init", "set"],
     };
     // The agent's own session variables, read in this order; the value is hashed before it is written.
-    internal static readonly string[] SessionVariables = ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
+    internal static readonly string[] SessionVariables =
+        ["CLAUDE_SESSION_ID", "CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID"];
     static readonly Regex OptionName = new(@"^--[a-z][a-z0-9-]{0,30}$", RegexOptions.CultureInvariant);
 
     public static string DefaultPath => Locations.UsageLog;
 
-    // oml's own children: a command oml starts for its own work (oml migrate's reads) gets this hidden option, so the parent
-    // command is logged once and the child not at all. Never documented, and for this one run only.
+    // oml's own children: a command oml starts for its own work (oml migrate's reads) gets this hidden option, so the
+    // parent command is logged once and the child not at all. Never documented, and for this one run only.
     internal const string SuppressOption = "--no-usage-log";
     internal static bool Suppressed;
 
@@ -61,21 +63,23 @@ static class UsageLog
     // The log file, or null when usage.log is off (mirrored by ProjectConfig.ApplyEnvironment).
     public static string? FilePath => InternalEnv.Is(InternalEnv.UsageLogOff) ? null : DefaultPath;
 
-    // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the type name is logged.
+    // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the
+    // type name is logged.
     internal static string? CrashType;
 
-    // Set by `oml memory recall` to the project folder it ran in: the recall line then holds a hash of it ("proj"), so memory
-    // counts usefulness per project. The folder itself is never written (8 bytes of SHA-256, local file only).
+    // Set by `oml memory recall` to the project folder it ran in: the recall line then holds a hash of it ("proj"), so
+    // memory counts usefulness per project. The folder itself is never written (8 bytes of SHA-256, local file only).
     internal static string? ProjectFolder;
     internal static string ProjectKey(string folder)
     {
         var path = Path.GetFullPath(folder).TrimEnd('\\', '/');
         if (OperatingSystem.IsWindows()) path = path.ToLowerInvariant();
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(path)).AsSpan(0, 8)).ToLowerInvariant();
+        return Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(path)).AsSpan(0, 8)).ToLowerInvariant();
     }
 
-    // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher relays
-    // it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
+    // What a child process printed through oml's own streams (oml code, whose runtime prints itself): the launcher
+    // relays it and leaves the start here, so a failed `oml code` logs its error and not "(no message)".
     internal static string ChildOut = "", ChildErr = "";
     static long ChildBytes;
     internal static void AddChildBytes(long count) => Interlocked.Add(ref ChildBytes, count);
@@ -101,12 +105,25 @@ static class UsageLog
             watch.Stop();
             Console.SetOut(originalOut);
             Console.SetError(originalError);
-            Record(args, code, watch.ElapsedMilliseconds, copyOut.Bytes + ChildBytes, copyOut.Text.Length > 0 ? copyOut.Text : ChildOut,
+            Record(
+                args,
+                code,
+                watch.ElapsedMilliseconds,
+                copyOut.Bytes + ChildBytes,
+                copyOut.Text.Length > 0 ? copyOut.Text : ChildOut,
                 crash ?? (copyError.Text.Length > 0 ? copyError.Text : ChildErr), crashType: CrashType);
         }
     }
 
-    public static void Record(IReadOnlyList<string> args, int exitCode, long ms, long bytes, string stdout, string stderr, bool inRun = false, string? crashType = null)
+    public static void Record(
+        IReadOnlyList<string> args,
+        int exitCode,
+        long ms,
+        long bytes,
+        string stdout,
+        string stderr,
+        bool inRun = false,
+        string? crashType = null)
     {
         var path = FilePath;
         if (path is null || args.Count == 0) return;
@@ -115,7 +132,9 @@ static class UsageLog
         {
             var line = new JsonObject
             {
-                ["ts"] = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
+                ["ts"] =
+                    DateTime.UtcNow.ToString(
+                        "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture),
                 ["cmd"] = CommandName(args),
                 ["exit"] = exitCode,
                 ["ms"] = ms,
@@ -128,7 +147,8 @@ static class UsageLog
             if (inRun) line["run"] = true;
             if (Session() is { } session) line["session"] = session;
             var options = args.Skip(1).Where(a => OptionName.IsMatch(a)).Distinct(StringComparer.Ordinal).ToArray();
-            if (options.Length > 0) line["opts"] = new JsonArray(options.Select(o => (JsonNode)JsonValue.Create(o)!).ToArray());
+            if (options.Length > 0)
+                line["opts"] = new JsonArray(options.Select(o => (JsonNode)JsonValue.Create(o)!).ToArray());
             foreach (var (name, value) in Extras(args, exitCode, stdout)) line[name] = value;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             Rotate(path);
@@ -137,18 +157,21 @@ static class UsageLog
             var bytesOut = new UTF8Encoding(false).GetBytes(line.ToJsonString() + "\n");
             stream.Write(bytesOut, 0, bytesOut.Length);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { } // a log that cannot be written is skipped silently, so logging never breaks a command
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException) { } // a log that cannot be written is skipped silently, so logging never breaks a command
     }
 
-    // At MaxBytes the log becomes <file>.1 (replacing an older one), and a new file starts. Readers (Evidence) read both.
-    // Two commands that rotate at once: the second move fails or finds the file gone, and its line goes to the new file.
+    // At MaxBytes the log becomes <file>.1 (replacing an older one), and a new file starts. Readers (Evidence) read
+    // both. Two commands that rotate at once: the second move fails or finds the file gone, and its line goes to the
+    // new file.
     internal const long MaxBytes = 20L * 1024 * 1024;
 
     static void Rotate(string path)
     {
         try
         {
-            if (new FileInfo(path) is { Exists: true, Length: >= MaxBytes }) File.Move(path, path + ".1", overwrite: true);
+            if (new FileInfo(path) is { Exists: true, Length: >= MaxBytes })
+                File.Move(path, path + ".1", overwrite: true);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // another command rotated it, or it is open: append anyway
     }
@@ -159,14 +182,17 @@ static class UsageLog
     {
         foreach (var name in SessionVariables)
             if (Environment.GetEnvironmentVariable(name) is { Length: > 0 } value)
-                return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(value)).AsSpan(0, 8)).ToLowerInvariant();
+                return Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(value)).AsSpan(0, 8))
+                        .ToLowerInvariant();
         return null;
     }
 
     // The learning fields, read from oml's own output (never from the arguments, except the id of `oml doc warning`).
     static IEnumerable<(string Name, JsonNode Value)> Extras(IReadOnlyList<string> args, int exitCode, string stdout)
     {
-        if (args[0] == "explain-warning" && args.Count > 1 && Regex.IsMatch(args[1], "^[A-Za-z][A-Za-z0-9_]{1,60}$")) yield return ("topic", args[1]);
+        if (args[0] == "explain-warning" && args.Count > 1 && Regex.IsMatch(args[1], "^[A-Za-z][A-Za-z0-9_]{1,60}$"))
+            yield return ("topic", args[1]);
         var memoryRecall = args[0] == "memory" && args.Count > 1 && args[1] == "recall";
         var search = args[0] is "doc" or "spec" && args.Contains("--search");
         if (!memoryRecall && !search && exitCode == 0) yield break;
@@ -175,12 +201,15 @@ static class UsageLog
         if (memoryRecall && exitCode == 0)
         {
             var ids = ((o["hits"] as JsonArray) ?? []).Concat((o["traps"] as JsonArray) ?? []).OfType<JsonObject>()
-                .Select(h => h["id"] is JsonValue v && v.TryGetValue<int>(out var id) ? id : -1).Where(id => id >= 0).Distinct().ToArray();
-            if (ids.Length > 0) yield return ("recalled", new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()));
+                .Select(h => h["id"] is JsonValue v && v.TryGetValue<int>(out var id) ? id : -1).Where(id => id >= 0)
+                    .Distinct().ToArray();
+            if (ids.Length > 0)
+                yield return ("recalled", new JsonArray(ids.Select(id => (JsonNode)JsonValue.Create(id)).ToArray()));
             if (ids.Length > 0 && ProjectFolder is { } folder) yield return ("proj", ProjectKey(folder));
         }
         if (search && exitCode == 0 && o["query"] is JsonValue q && q.TryGetValue<string>(out var query)
-            && (o["hits"] is not JsonArray hits || hits.Count == 0 || o["weak"] is JsonValue w && w.TryGetValue<bool>(out var weak) && weak))
+            && (o["hits"] is not JsonArray hits || hits.Count == 0 || o["weak"] is JsonValue w
+                && w.TryGetValue<bool>(out var weak) && weak))
         {
             var text = Clean(query);
             yield return ("query", text.Length <= MaxQuery ? text : text[..MaxQuery]);
@@ -193,24 +222,34 @@ static class UsageLog
     // most three parts of letters, so no value or element name reaches the log.
     static string? SpecKey(JsonObject o)
     {
-        var path = (o["problems"] as JsonArray)?.OfType<JsonObject>().Select(p => p["path"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(s => s is not null);
+        var path =
+            (o["problems"] as JsonArray)?.OfType<JsonObject>()
+                .Select(p => p["path"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+                .FirstOrDefault(s => s is not null);
         if (path is null) return null;
-        var parts = Regex.Replace(path, @"\[[^\]]*\]", "").Split('.', StringSplitOptions.RemoveEmptyEntries).Where(p => Regex.IsMatch(p, "^[A-Za-z]{1,40}$")).Take(3).ToArray();
+        var parts =
+            Regex.Replace(path, @"\[[^\]]*\]", "").Split('.', StringSplitOptions.RemoveEmptyEntries)
+                .Where(p => Regex.IsMatch(p, "^[A-Za-z]{1,40}$")).Take(3).ToArray();
         return parts.Length == 0 ? null : string.Join('.', parts);
     }
 
-    // `test data create` and the other forms that change data on a server keep their verb, so a reader of the log (oml afk) can tell them from `test data module`.
+    // `test data create` and the other forms that change data on a server keep their verb, so a reader of the log (oml
+    // afk) can tell them from `test data module`.
     static string CommandName(IReadOnlyList<string> args)
     {
-        var name = Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1]) ? $"{args[0]} {args[1]}" : args[0];
-        return name == "test data" && args.Count > 2 && args[2] is "allow" or "create" or "update" or "cleanup" ? $"{name} {args[2]}" : name;
+        var name =
+            Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1])
+            ? $"{args[0]} {args[1]}" : args[0];
+        return name == "test data" && args.Count > 2 && args[2] is "allow" or "create" or "update" or "cleanup"
+            ? $"{name} {args[2]}" : name;
     }
 
     // The file NAME of the first .oml/.oap/.osp/.xif argument; never its folder.
     static string? ModuleName(IReadOnlyList<string> args)
     {
         foreach (var a in args.Skip(1))
-            if (!a.StartsWith("--", StringComparison.Ordinal) && ModuleExtensions.Contains(System.IO.Path.GetExtension(a), StringComparer.OrdinalIgnoreCase))
+            if (!a.StartsWith("--", StringComparison.Ordinal)
+                && ModuleExtensions.Contains(System.IO.Path.GetExtension(a), StringComparer.OrdinalIgnoreCase))
                 return System.IO.Path.GetFileName(a);
         return null;
     }
@@ -222,12 +261,18 @@ static class UsageLog
     {
         if (stdout.Trim().Length > 0)
         {
-            try { return Find(JsonNode.Parse(stdout, null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })); }
+            try
+            {
+                return Find(
+                    JsonNode.Parse(
+                        stdout, null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip }));
+            }
             catch (JsonException) { } // text output: fall through to the stderr/usage check
         }
         var text = stderr.Length > 0 ? stderr : stdout;
         // The usage text is what a wrong command or wrong arguments print; one line says so.
-        if (text.StartsWith("oml version", StringComparison.Ordinal)) return "Usage shown: unknown command or wrong arguments";
+        if (text.StartsWith("oml version", StringComparison.Ordinal))
+            return "Usage shown: unknown command or wrong arguments";
         return text.Split('\n').Select(l => l.Trim()).FirstOrDefault(l => l.Length > 0);
     }
 
@@ -240,12 +285,25 @@ static class UsageLog
             case JsonObject o:
                 // `oml batch`: the problem of the first step that failed.
                 if (o["results"] is JsonArray steps)
-                    return steps.OfType<JsonObject>().Where(r => r["exitCode"]?.GetValue<int>() is > 0).Select(r => Find(r["output"])).FirstOrDefault(x => x is not null);
-                foreach (var key in new[] { "error", "problems", "newErrors", "reopenNewErrors", "errors", "message", "samples" })
+                    return steps.OfType<JsonObject>().Where(r => r["exitCode"]?.GetValue<int>() is > 0)
+                        .Select(r => Find(r["output"])).FirstOrDefault(x => x is not null);
+                foreach (var key in new[]
+                {
+                    "error",
+                    "problems",
+                    "newErrors",
+                    "reopenNewErrors",
+                    "errors",
+                    "message",
+                    "samples"
+                })
                     if (o.TryGetPropertyValue(key, out var child) && Find(child) is { } found) return found;
-                // An apply that stops only for the user's yes (a delete, a change that can lose data) has no error field.
-                if (o["needsApproval"] is JsonArray { Count: > 0 } pending && pending[0] is JsonObject first && Find(first["what"]) is { } what)
-                    return $"needs the user's yes: {what}" + (pending.Count > 1 ? $" (and {pending.Count - 1} more)" : "");
+                // An apply that stops only for the user's yes (a delete, a change that can lose data) has no error
+                // field.
+                if (o["needsApproval"] is JsonArray { Count: > 0 } pending && pending[0] is JsonObject first
+                    && Find(first["what"]) is { } what)
+                    return $"needs the user's yes: {what}"
+                        + (pending.Count > 1 ? $" (and {pending.Count - 1} more)" : "");
                 return null;
             default: return null;
         }
@@ -263,7 +321,15 @@ static class UsageLog
 
     // Reading the log: log summary, memory usefulness, oml learn.
 
-    internal sealed record Row(int Line, DateTime Ts, string Cmd, int Exit, long Ms, string? Module, string? Error, bool InRun,
+    internal sealed record Row(
+        int Line,
+        DateTime Ts,
+        string Cmd,
+        int Exit,
+        long Ms,
+        string? Module,
+        string? Error,
+        bool InRun,
         string? Session, string[] Opts, int[] Recalled, string? Query, string? SpecKey, string? Topic)
     {
         // The session for grouping: the logged one, else filled in by Sessions() from time gaps.
@@ -279,7 +345,8 @@ static class UsageLog
 
     // True when version a is older than b; a missing or unreadable version is the oldest.
     internal static bool OlderThan(string? a, string? b) =>
-        (System.Version.TryParse(a, out var x) ? x : new System.Version(0, 0)).CompareTo(System.Version.TryParse(b, out var y) ? y : new System.Version(0, 0)) < 0;
+        (System.Version.TryParse(a, out var x) ? x : new System.Version(0, 0))
+            .CompareTo(System.Version.TryParse(b, out var y) ? y : new System.Version(0, 0)) < 0;
 
     // The lines of a usage log; a damaged line is skipped. Only the last maxBytes of a large file are read.
     internal static List<Row> Read(string file, long maxBytes = long.MaxValue)
@@ -307,11 +374,22 @@ static class UsageLog
             if (JsonNode.Parse(text) is not JsonObject o || o["cmd"]?.GetValue<string>() is not { } cmd) return null;
             cmd = CliUsage.NewLogName(cmd); // an older line holds an old command name
             DateTime.TryParse(o["ts"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out var ts);
+                System.Globalization.DateTimeStyles.AdjustToUniversal
+                    | System.Globalization.DateTimeStyles.AssumeUniversal, out var ts);
             string? S(string k) => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
-            return new Row(n, ts, cmd, o["exit"]?.GetValue<int>() ?? 0, o["ms"]?.GetValue<long>() ?? 0, S("module"), S("error"), o["run"]?.GetValue<bool>() ?? false,
-                S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "").Where(x => x.Length > 0).ToArray() ?? [],
-                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray() ?? [], S("query"), S("specKey"), S("topic"))
+            return new Row(
+                n,
+                ts,
+                cmd,
+                o["exit"]?.GetValue<int>() ?? 0,
+                o["ms"]?.GetValue<long>() ?? 0,
+                S("module"),
+                S("error"),
+                o["run"]?.GetValue<bool>() ?? false,
+                S("session"), (o["opts"] as JsonArray)?.Select(x => x?.GetValue<string>() ?? "")
+                    .Where(x => x.Length > 0).ToArray() ?? [],
+                (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray()
+                    ?? [], S("query"), S("specKey"), S("topic"))
             { Proj = S("proj"), Version = S("v") };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; } // a damaged line is skipped
@@ -320,7 +398,8 @@ static class UsageLog
     // A gap this long without a command starts a new session, for lines without a logged session.
     internal static readonly TimeSpan SessionGap = TimeSpan.FromMinutes(30);
 
-    // Sets Group on every row: the logged session, else "t<n>" for runs of lines with no gap of 30 minutes. Rows in order.
+    // Sets Group on every row: the logged session, else "t<n>" for runs of lines with no gap of 30 minutes. Rows in
+    // order.
     internal static List<Row> Sessions(List<Row> rows)
     {
         var n = 0;
@@ -341,29 +420,44 @@ static class UsageLog
     // A session is the agent's logged session id, else commands with no 30-minute gap (Sessions).
     public static int Summary(string[] args, string command = "learn usage")
     {
-        var SummaryUsage = $"Usage: oml {command}{(command == "log" ? " summary" : "")} [--hours N] [--file <usage.jsonl>]";
+        var SummaryUsage =
+            $"Usage: oml {command}{(command == "log" ? " summary" : "")} [--hours N] [--file <usage.jsonl>]";
         string? file = null;
         double? hours = null;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--file" && i + 1 < args.Length) file = args[++i];
-            else if (args[i] == "--hours" && i + 1 < args.Length && double.TryParse(args[++i], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h) && h > 0) hours = h;
+            else if (args[i] == "--hours" && i + 1 < args.Length
+                && double.TryParse(
+                    args[++i],
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    out var h) && h > 0) hours = h;
             else if (i == 0 && args[i] == "summary") continue;
-            else return Fail(args[i].StartsWith('-') && args[i] is not ("--file" or "--hours") ? $"Unknown option {args[i]}. {SummaryUsage}" : SummaryUsage);
+            else
+                return Fail(
+                    args[i].StartsWith('-') && args[i] is not ("--file" or "--hours")
+                        ? $"Unknown option {args[i]}. {SummaryUsage}" : SummaryUsage);
         }
         if (args.Length == 0 || args[0] != "summary") return Fail(SummaryUsage);
         file = Path.GetFullPath(file ?? FilePath ?? DefaultPath);
-        if (!File.Exists(file)) return Fail($"No usage log at {file}. oml writes one line per command unless usage.log is off; use oml for a while.");
+        if (!File.Exists(file))
+            return Fail(
+                $"No usage log at {file}. oml writes one line per command unless usage.log is off; use oml for a while.");
 
         var all = Read(file);
         var since = hours is { } span ? DateTime.UtcNow.AddHours(-span) : DateTime.MinValue;
         // Steps inside oml run are logged too, and their time is already in the run's own line.
         var rows = all.Where(r => r.Ts >= since).ToList();
         var whole = rows.Where(r => !r.InRun).ToList();
-        var commands = rows.GroupBy(r => r.Cmd).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g =>
+        var commands =
+            rows.GroupBy(r => r.Cmd).OrderByDescending(g => g.Count()).ThenBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g =>
         {
             var times = g.Select(r => r.Ms).Order().ToArray();
-            var median = times.Length % 2 == 1 ? times[times.Length / 2] : (times[times.Length / 2 - 1] + times[times.Length / 2]) / 2;
+            var median =
+                times.Length % 2 == 1 ? times[times.Length / 2]
+                : (times[times.Length / 2 - 1] + times[times.Length / 2]) / 2;
             var failed = g.Where(r => r.Exit != 0).ToList();
             return new
             {
@@ -371,8 +465,10 @@ static class UsageLog
                 count = g.Count(),
                 failures = failed.Count,
                 medianMs = median,
-                totalSeconds = hours is null ? (double?)null : Math.Round(g.Where(r => !r.InRun).Sum(r => r.Ms) / 1000.0, 1),
-                topFailures = failed.GroupBy(r => r.Error ?? "(no message)").OrderByDescending(f => f.Count()).ThenBy(f => f.Key, StringComparer.Ordinal)
+                totalSeconds = hours is null ? (double?)null
+                    : Math.Round(g.Where(r => !r.InRun).Sum(r => r.Ms) / 1000.0, 1),
+                topFailures = failed.GroupBy(r => r.Error ?? "(no message)").OrderByDescending(f => f.Count())
+                    .ThenBy(f => f.Key, StringComparer.Ordinal)
                     .Select(f => new { message = f.Key, count = f.Count() }).ToArray(),
             };
         }).ToArray();
@@ -387,13 +483,15 @@ static class UsageLog
                 var oml = g.Sum(r => r.Ms) / 1000.0;
                 return new
                 {
-                    start = first.ToLocalTime().ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                    start = first.ToLocalTime()
+                        .ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
                     end = last.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
                     commands = g.Count,
                     omlSeconds = Math.Round(oml),
                     wallSeconds = Math.Round(Math.Max(wall, oml)),
                     betweenCommandsSeconds = Math.Round(Math.Max(0, wall - oml)),
-                    slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms)).Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
+                    slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms))
+                        .Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
                 };
             }).OrderBy(s => s.start, StringComparer.Ordinal).ToArray();
         TerminalOutput.PrintObject(new
@@ -402,7 +500,8 @@ static class UsageLog
             hours,
             lines = rows.Count,
             sessions,
-            note = hours is null ? null : "omlSeconds: oml running commands. betweenCommandsSeconds: the rest of the session, which is the agent thinking (or you away). A gap of 30 minutes starts a new session.",
+            note = hours is null ? null
+                : "omlSeconds: oml running commands. betweenCommandsSeconds: the rest of the session, which is the agent thinking (or you away). A gap of 30 minutes starts a new session.",
             commands = hours is null ? commands : commands.OrderByDescending(c => c.totalSeconds).ToArray(),
         });
         return 0;
@@ -445,7 +544,11 @@ static class UsageLog
         }
         public override void Write(char value) { inner.Write(value); Note(value.ToString()); }
         public override void Write(string? value) { if (value is null) return; inner.Write(value); Note(value); }
-        public override void Write(char[] buffer, int index, int count) { inner.Write(buffer, index, count); Note(new string(buffer, index, count)); }
+        public override void Write(char[] buffer, int index, int count)
+        {
+            inner.Write(buffer, index, count);
+            Note(new string(buffer, index, count));
+        }
         public override void Flush() => inner.Flush();
     }
 }

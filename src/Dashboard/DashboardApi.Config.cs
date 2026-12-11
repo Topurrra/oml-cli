@@ -22,18 +22,28 @@ static partial class Dashboard
     static Reply Recipes()
     {
         var list = new JsonArray();
-        foreach (var resource in typeof(Dashboard).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("OmlCli.recipes.", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        foreach (var resource in typeof(Dashboard).Assembly.GetManifestResourceNames()
+            .Where(n => n.StartsWith("OmlCli.recipes.", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
         {
             var text = Resource(resource["OmlCli.".Length..]) ?? "";
-            var header = text.Split('\n').Select(l => l.Trim()).TakeWhile(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l.TrimStart('/').Trim());
-            list.Add(new JsonObject { ["file"] = resource["OmlCli.recipes.".Length..], ["description"] = string.Join("\n", header), ["text"] = text });
+            var header =
+                text.Split('\n').Select(l => l.Trim()).TakeWhile(l => l.StartsWith("//", StringComparison.Ordinal))
+                    .Select(l => l.TrimStart('/').Trim());
+            list.Add(
+                new JsonObject
+                {
+                    ["file"] = resource["OmlCli.recipes.".Length..],
+                    ["description"] = string.Join("\n", header),
+                    ["text"] = text
+                });
         }
         return new Reply(200, new JsonObject { ["recipes"] = list });
     }
 
-    // The project settings (.oml/oml-config.json): `oml config show` and `oml config set`: the only settings file the dashboard writes, one key at a time, with the
-    // checks of oml config itself (unknown keys, kinds, ranges, locked settings). Never a login or a token: none is a setting.
-    // The page passes the picked project as --dir (DashboardSettings.cs: the picker, init and presets).
+    // The project settings (.oml/oml-config.json): `oml config show` and `oml config set`: the only settings file the
+    // dashboard writes, one key at a time, with the checks of oml config itself (unknown keys, kinds, ranges, locked
+    // settings). Never a login or a token: none is a setting. The page passes the picked project as --dir
+    // (DashboardSettings.cs: the picker, init and presets).
 
     static string? ProjectDir(string? dir)
     {
@@ -58,9 +68,13 @@ static partial class Dashboard
     static async Task<Reply> ConfigSet(JsonObject body)
     {
         var key = Str(body, "key");
-        if (key is null || key.Length > 60 || !ConfigKey.IsMatch(key)) throw new BadInput("Choose a setting, such as testing.browser.");
-        var value = body["value"] is JsonValue v && v.TryGetValue<string>(out var s) ? s : throw new BadInput("Give the new value.");
-        if (value.Length > 500 || value.Any(char.IsControl)) throw new BadInput("The value is longer than 500 characters or has a control character.");
+        if (key is null || key.Length > 60 || !ConfigKey.IsMatch(key))
+            throw new BadInput("Choose a setting, such as testing.browser.");
+        var value =
+            body["value"] is JsonValue v && v.TryGetValue<string>(out var s) ? s
+            : throw new BadInput("Give the new value.");
+        if (value.Length > 500 || value.Any(char.IsControl))
+            throw new BadInput("The value is longer than 500 characters or has a control character.");
         if (value.StartsWith("--", StringComparison.Ordinal)) throw new BadInput("A value cannot start with --.");
         var args = new List<string> { "config", "set", key, value };
         var folder = ProjectDir(Str(body, "dir"));
@@ -73,9 +87,13 @@ static partial class Dashboard
     // `oml config set` and `oml config preset` from the Settings page are a person's clicks, so they may turn a
     // commands.* setting back on, which an agent may not (ProjectConfig.TurnOnRefusal). The proof is
     // ProjectConfig.DashboardToken: made in this process and never printed, so an oml started anywhere else cannot have
-    // it, and only a dashboard a person started passes it (startedByPerson). The command line shown on the page leaves it out.
+    // it, and only a dashboard a person started passes it (startedByPerson). The command line shown on the page leaves
+    // it out.
     static async Task<Result> PersonConfig(List<string> args) =>
-        (await Oml(startedByPerson ? [.. args, "--from-dashboard", ProjectConfig.DashboardToken] : [.. args])) with { Cli = CliText(args) };
+        (await Oml(startedByPerson ? [.. args, "--from-dashboard", ProjectConfig.DashboardToken] : [.. args])) with
+        {
+            Cli = CliText(args)
+        };
 
     // Every line of the usage log, newest first: all of them with ?scope=all, else those that named a module of this
     // project (see ProjectModules). allCount says how many lines all projects have, for the switch.
@@ -87,7 +105,8 @@ static partial class Dashboard
         foreach (var (k, v) in Scope(all, project)) body[k] = v?.DeepClone();
         if (file is null || !File.Exists(file)) return new Reply(200, body);
         var lines = new List<string>();
-        using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var stream =
+            new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
         using (var reader = new StreamReader(stream, Encoding.UTF8))
             while (reader.ReadLine() is { } line) lines.Add(line);
         var rows = new JsonArray();
@@ -96,15 +115,17 @@ static partial class Dashboard
         {
             if (JsonText.TryParse(line) is not JsonObject row) continue; // a damaged line is skipped, as in oml learn usage
             allCount++;
-            if (all || row["module"] is JsonValue m && m.TryGetValue<string>(out var name) && project.names.Contains(name)) rows.Add(row);
+            if (all || row["module"] is JsonValue m && m.TryGetValue<string>(out var name)
+                && project.names.Contains(name)) rows.Add(row);
         }
         body["lines"] = rows;
         body["allCount"] = allCount;
         return new Reply(200, body);
     }
 
-    // The end-of-session run (oml afk show, list): only the read subcommands. The page shows the commands that plan, idea,
-    // verify and report; the developer runs them. The report file, when there is one, comes with it for the viewer.
+    // The end-of-session run (oml afk show, list): only the read subcommands. The page shows the commands that plan,
+    // idea, verify and report; the developer runs them. The report file, when there is one, comes with it for the
+    // viewer.
     static async Task<Reply> Afk(string sub, string? typed, string? date)
     {
         var dir = typed is null ? Environment.CurrentDirectory : UserPath(typed, "a project folder");
@@ -117,8 +138,10 @@ static partial class Dashboard
         }
         var result = await Oml([.. args]);
         var extra = new JsonObject { ["dir"] = dir };
-        if (sub == "show" && result.Output is JsonObject shown && shown["reportFile"] is JsonValue report && report.TryGetValue<string>(out var file) && File.Exists(file))
-            foreach (var (name, value) in Report(file, Path.Combine(Path.GetDirectoryName(file)!, "report.json"))) extra[name] = value?.DeepClone();
+        if (sub == "show" && result.Output is JsonObject shown && shown["reportFile"] is JsonValue report
+            && report.TryGetValue<string>(out var file) && File.Exists(file))
+            foreach (var (name, value) in Report(
+                file, Path.Combine(Path.GetDirectoryName(file)!, "report.json"))) extra[name] = value?.DeepClone();
         return Wrap(result, extra);
     }
 

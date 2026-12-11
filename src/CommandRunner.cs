@@ -19,8 +19,8 @@ readonly record struct CommandFailure(Func<Exception, bool> Matches, string Pref
 
 static class CommandRunner
 {
-    // Runs a command body. A CommandException ends it with its exit code and {"error","hint"}; an environment failure the
-    // command names ends it with exit 1; anything else goes on to the caller.
+    // Runs a command body. A CommandException ends it with its exit code and {"error","hint"}; an environment failure
+    // the command names ends it with exit 1; anything else goes on to the caller.
     public static int Run(Func<int> body, CommandFailure? environment = null)
     {
         try { return body(); }

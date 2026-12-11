@@ -1,7 +1,7 @@
 namespace OmlCli.Shared;
 
-// oml's own parent-to-child plumbing. Never a user option and never documented: nothing here is a setting a person turns on
-// or off (settings are keys of the project configuration, `oml config set <key> <value>`).
+// oml's own parent-to-child plumbing. Never a user option and never documented: nothing here is a setting a person
+// turns on or off (settings are keys of the project configuration, `oml config set <key> <value>`).
 // Every other file refers to these names; no other file spells one.
 static class InternalEnv
 {
@@ -13,10 +13,10 @@ static class InternalEnv
     public const string GatedApproved = "OML_GATED_APPROVED";  // oml mcp's gated tool to its child: see StudioLaunch.IssueApproval
     public const string UiRequest = "OML_UI_REQUEST";          // the request a Service Studio dialog script reads
 
-    // Launcher-to-Core mirrors. The launcher (ProjectConfig.ApplyEnvironment) sets each one from the project configuration
-    // on every run, or clears it; Core, a separate assembly in the same process, reads them. They live in the process's
-    // AppContext data, not in the environment, so no child process inherits one and a value in a person's environment
-    // can never stand in for one.
+    // Launcher-to-Core mirrors. The launcher (ProjectConfig.ApplyEnvironment) sets each one from the project
+    // configuration on every run, or clears it; Core, a separate assembly in the same process, reads them. They live in
+    // the process's AppContext data, not in the environment, so no child process inherits one and a value in a person's
+    // environment can never stand in for one.
     public const string Author = "oml.mirror.author";
     public const string FlowLayoutKeep = "oml.mirror.flowLayoutKeep";
     public const string StudioUrl = "oml.mirror.studioUrl";

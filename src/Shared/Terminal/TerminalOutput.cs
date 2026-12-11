@@ -6,8 +6,8 @@ namespace OmlCli.Shared.Terminal;
 // Decides between JSON (the machine output) and the human terminal view, and owns the shared state.
 // Every command prints JSON by default, in a console too: an agent's shell is often a real console (Copilot in VS Code,
 // Cursor, Qwen Code), and no guess from environment variables can tell every agent from a person. A person asks for
-// the terminal view with --human (or output.format human in the project configuration for every command); the menu turns it
-// on for what it runs. `--json` forces JSON over output.format human; inside `oml batch` it is always JSON.
+// the terminal view with --human (or output.format human in the project configuration for every command); the menu
+// turns it on for what it runs. `--json` forces JSON over output.format human; inside `oml batch` it is always JSON.
 internal static class TerminalOutput
 {
     // True while a step of `oml batch`, a dashboard call or another captured run is executing: always JSON there.
@@ -37,8 +37,8 @@ internal static class TerminalOutput
         return args.Where(a => a != "--human").ToArray();
     }
 
-    // The global --debug flag: failures print their full stack and details to stderr (for a bug report). Taken out of the
-    // arguments before the command sees them; Core takes it again from the arguments it is given.
+    // The global --debug flag: failures print their full stack and details to stderr (for a bug report). Taken out of
+    // the arguments before the command sees them; Core takes it again from the arguments it is given.
     internal static bool Debug;
 
     public static string[] TakeDebug(string[] args)
@@ -54,12 +54,14 @@ internal static class TerminalOutput
     {
         seconds = 0;
         var i = Array.IndexOf(args, "--selftest-limit");
-        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out seconds) || seconds is < 1 or > 3600) { seconds = 0; return args; }
+        if (i < 0 || i + 1 >= args.Length || !int.TryParse(args[i + 1], CultureInfo.InvariantCulture, out seconds)
+            || seconds is < 1 or > 3600) { seconds = 0; return args; }
         return args.Where((_, k) => k != i && k != i + 1).ToArray();
     }
 
-    // Hidden test option --test-refuse-load <text>: a module whose file name contains the text is refused the way Service
-    // Studio refuses a protected one (Model.RefuseForTest). Taken out of the arguments; null when absent. Never documented.
+    // Hidden test option --test-refuse-load <text>: a module whose file name contains the text is refused the way
+    // Service Studio refuses a protected one (Model.RefuseForTest). Taken out of the arguments; null when absent. Never
+    // documented.
     public static string[] TakeTestRefuseLoad(string[] args, out string? text)
     {
         text = null;
@@ -104,7 +106,9 @@ internal static class TerminalOutput
         var cmd = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "";
         var takesValue = cmd is "check" or "architecture";
         for (var i = 0; i < args.Length; i++)
-            if (args[i] == "--json" && (!takesValue || i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))) return true;
+            if (args[i] == "--json"
+                && (!takesValue || i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)))
+                    return true;
         return false;
     }
 
@@ -113,7 +117,11 @@ internal static class TerminalOutput
     {
         var cmd = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) ?? "";
         var takesValue = cmd is "check" or "architecture";
-        return args.Where((a, i) => a != "--json" || (takesValue && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal))).ToArray();
+        return args.Where(
+            (a, i) =>
+                a != "--json"
+                || (takesValue && i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)))
+                    .ToArray();
     }
 }
 

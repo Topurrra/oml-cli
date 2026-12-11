@@ -6,14 +6,14 @@ namespace OmlCli.Shared.Studio;
 // The modules oml published and when, in published.json in oml studio's data folder (Locations.StudioHome).
 // The publish writes it (Studio.PublishOneGuarded, single and batch);
 // oml studio reads it (StudioBridge.Client.Find). oml studio keeps the environment's lists for minutes
-// and cannot see a publish made through Service Studio's own server, so a list it kept can predate the publish: oml studio
-// drops what it fetched before the newest publish (forgetKept), and what it fetched since stays kept.
+// and cannot see a publish made through Service Studio's own server, so a list it kept can predate the publish: oml
+// studio drops what it fetched before the newest publish (forgetKept), and what it fetched since stays kept.
 static class StudioPublishRecord
 {
     // Older entries are dropped when the record is written, and not read: no kept list lives that long.
     const int KeepSeconds = 24 * 3600;
-    // A time ahead of the clock (the clock was moved back): up to this, it counts as now; further ahead, it is ignored and
-    // dropped at the next write (it would make every read fresh until it passed).
+    // A time ahead of the clock (the clock was moved back): up to this, it counts as now; further ahead, it is ignored
+    // and dropped at the next write (it would make every read fresh until it passed).
     const int AheadSeconds = 60;
 
     static string FilePath => Path.Combine(Locations.StudioHome, "published.json");
@@ -39,7 +39,10 @@ static class StudioPublishRecord
     static JsonObject? Read()
     {
         try { return File.Exists(FilePath) ? JsonNode.Parse(File.ReadAllText(FilePath)) as JsonObject : null; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     // Pure, for the self-test: the record with this module's publish time; entries older than a day, or ahead of the
@@ -55,15 +58,22 @@ static class StudioPublishRecord
 
     // Pure: the newest valid time in the record (a time up to a minute ahead of now counts as now), null when none.
     internal static DateTime? Newest(JsonObject? record, DateTime now) =>
-        record is null ? null : Entries(record).Where(e => Valid(e.when, now)).Select(e => (DateTime?)(e.when > now ? now : e.when)).Max();
+        record is null ? null
+            : Entries(record).Where(e => Valid(e.when, now)).Select(e => (DateTime?)(e.when > now ? now : e.when))
+                .Max();
 
-    static bool Valid(DateTime when, DateTime now) => (now - when).TotalSeconds < KeepSeconds && (when - now).TotalSeconds <= AheadSeconds;
+    static bool Valid(DateTime when, DateTime now) =>
+        (now - when).TotalSeconds < KeepSeconds && (when - now).TotalSeconds <= AheadSeconds;
 
     static IEnumerable<(string name, DateTime when)> Entries(JsonObject record)
     {
         foreach (var (name, value) in record)
             if (value is JsonValue v && v.TryGetValue<string>(out var text)
-                && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var when))
+                && DateTime.TryParse(
+                    text,
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out var when))
                 yield return (name, when);
     }
 }

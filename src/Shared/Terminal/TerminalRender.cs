@@ -4,20 +4,21 @@ using OmlCli.Shared.Checks;
 
 namespace OmlCli.Shared.Terminal;
 
-// Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, output.format human,
-// the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
+// Renders a command's JSON as readable terminal text. It only runs when a person asks for it (--human, output.format
+// human, the menu): machine output keeps its exact JSON bytes. Text stays readable without color: color marks, never
 // carries meaning. Lines fit Console.WindowWidth (fallback 100); long values wrap; nothing is cut. Nested lists are
 // indented; arrays of objects become tables; error/hint/warning/attention fields come first and are highlighted. A key
-// whose value is null shows as "null" (machine JSON drops empty values, so a null that is left is meant: layout's width and
-// height); a text's line breaks stay line breaks (a comment's lines), each line wrapped on its own and keeping its leading
-// indentation (code, indented comments), its wrapped lines two columns further right so a wrap never reads as a line break.
+// whose value is null shows as "null" (machine JSON drops empty values, so a null that is left is meant: layout's width
+// and height); a text's line breaks stay line breaks (a comment's lines), each line wrapped on its own and keeping its
+// leading indentation (code, indented comments), its wrapped lines two columns further right so a wrap never reads as a
+// line break.
 internal static partial class TerminalRender
 {
     internal const int Indent = 2;
     const int KeyCap = 24;
 
-    // The column a "key: value" line's value starts at, where its wrapped and later lines continue (a key longer than KeyCap
-    // continues at KeyCap, so the value keeps room). The key is plain text: Bold's escapes are not counted.
+    // The column a "key: value" line's value starts at, where its wrapped and later lines continue (a key longer than
+    // KeyCap continues at KeyCap, so the value keeps room). The key is plain text: Bold's escapes are not counted.
     static int ValueAt(string key, int indent) => indent + Math.Min(key.Length, KeyCap) + 2;
 
     static int Width => ConsoleFacts.Width;
@@ -133,7 +134,8 @@ internal static partial class TerminalRender
         var list = value is JsonArray a ? a.Select(Scalar) : new[] { Scalar(value) };
         foreach (var text in list)
         {
-            var colored = TerminalColors.Paint(field + ": " + text, color + (TerminalColors.Enabled ? TerminalColors.Bold : ""));
+            var colored =
+                TerminalColors.Paint(field + ": " + text, color + (TerminalColors.Enabled ? TerminalColors.Bold : ""));
             Line(sb, indent, colored, Width - indent, indent + field.Length + 2);
         }
         if (list.Any()) sb.AppendLine();
@@ -178,8 +180,8 @@ internal static partial class TerminalRender
             }
     }
 
-    // A table only when every cell fits its column in full, no cell holds a nested list or object (warning samples) and no
-    // text has a line break (its lines would be joined).
+    // A table only when every cell fits its column in full, no cell holds a nested list or object (warning samples) and
+    // no text has a line break (its lines would be joined).
     static bool TableFits(JsonObject[] rows, int indent)
     {
         if (rows.Any(r => r.Any(p => p.Value is JsonArray { Count: > 0 } or JsonObject { Count: > 0 }))) return false;
@@ -191,9 +193,9 @@ internal static partial class TerminalRender
         return cells.All(row => row.Select((cell, c) => cell.Length <= widths[c]).All(ok => ok));
     }
 
-    // Columns come from the first row's keys, then any key later rows add. A column no row has a value for (absent, or an
-    // empty list) is hidden; a key that is null shows "null", a row without the key "-". A cell is never cut (a table that
-    // cannot fit is stacked blocks).
+    // Columns come from the first row's keys, then any key later rows add. A column no row has a value for (absent, or
+    // an empty list) is hidden; a key that is null shows "null", a row without the key "-". A cell is never cut (a
+    // table that cannot fit is stacked blocks).
     static void RenderTable(StringBuilder sb, JsonObject[] rows, int indent)
     {
         var columns = Columns(rows);
@@ -284,7 +286,8 @@ internal static partial class TerminalRender
         return columns;
     }
 
-    static string Cell(JsonObject row, string column) => !row.TryGetPropertyValue(column, out var node) ? "-" : node switch
+    static string Cell(JsonObject row, string column) =>
+        !row.TryGetPropertyValue(column, out var node) ? "-" : node switch
     {
         null => "null",
         JsonValue v => Scalar(v),
@@ -301,17 +304,20 @@ internal static partial class TerminalRender
             if (v.TryGetValue<string>(out var s)) return s.Length == 0 ? "-" : Lines(s);
             if (v.TryGetValue<bool>(out var b)) return b ? "true" : "false";
             if (v.TryGetValue<long>(out var l)) return l.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            if (v.TryGetValue<double>(out var d)) return d.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture);
+            if (v.TryGetValue<double>(out var d))
+                return d.ToString("0.############", System.Globalization.CultureInfo.InvariantCulture);
             return Flat(v.ToString());
         }
         return Flat(node.ToJsonString());
     }
 
     // A scalar as one line: runs of whitespace become one space.
-    internal static string Flat(string text) => string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    internal static string Flat(string text) =>
+        string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    // A text with its line breaks kept ('\n' between lines, a blank line kept blank). Each line keeps its leading indentation
-    // (a tab is four spaces), so code and indented comments keep their shape; runs of whitespace inside the line become one space.
+    // A text with its line breaks kept ('\n' between lines, a blank line kept blank). Each line keeps its leading
+    // indentation (a tab is four spaces), so code and indented comments keep their shape; runs of whitespace inside the
+    // line become one space.
     static string Lines(string text) => text.Contains('\n') || text.Contains('\r')
         ? string.Join("\n", text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n').Select(Indented)).Trim('\n')
         : Flat(text);
@@ -325,22 +331,25 @@ internal static partial class TerminalRender
         return rest.Length == 0 ? "" : new string(' ', lead) + rest;
     }
 
-    // Wrap a line at `width` (the columns from `indent` to the window's edge), with continuation indent `next`; a continuation
-    // line has the columns from `next` to the same edge. The text may contain ANSI codes: the visible length is used, and
-    // padding must not count escape bytes. A line break in the text starts a new line at `next` (a blank line stays blank);
-    // each part wraps on its own, and its wrapped lines continue Indent columns further right than the text's lines start
-    // (than the part's own indentation, for an indented line), so a wrap never looks like one of the text's own line breaks.
+    // Wrap a line at `width` (the columns from `indent` to the window's edge), with continuation indent `next`; a
+    // continuation line has the columns from `next` to the same edge. The text may contain ANSI codes: the visible
+    // length is used, and padding must not count escape bytes. A line break in the text starts a new line at `next` (a
+    // blank line stays blank); each part wraps on its own, and its wrapped lines continue Indent columns further right
+    // than the text's lines start (than the part's own indentation, for an indented line), so a wrap never looks like
+    // one of the text's own line breaks.
     internal static void Line(StringBuilder sb, int indent, string text, int width, int next)
     {
         if (text.Contains('\n'))
         {
             var parts = text.Split('\n');
             var hang = next + Indent;
-            // The first part (after a key, say) continues right of every one of the text's other lines: at their largest
-            // indentation plus Indent (an indented first part adds its own indentation below, so only the rest of it here).
-            // At their least, it landed on the column of the deeper lines (code under "javascript:") and read as one of them.
+            // The first part (after a key, say) continues right of every one of the text's other lines: at their
+            // largest indentation plus Indent (an indented first part adds its own indentation below, so only the rest
+            // of it here). At their least, it landed on the column of the deeper lines (code under "javascript:") and
+            // read as one of them.
             static int Lead(string p) => p.Length - p.TrimStart(' ').Length;
-            var most = parts.Skip(1).Select(StripAnsi).Where(p => p.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Max();
+            var most =
+                parts.Skip(1).Select(StripAnsi).Where(p => p.Trim().Length > 0).Select(Lead).DefaultIfEmpty(0).Max();
             var firstHang = hang + Math.Max(0, Math.Min(most, Math.Max(0, width / 2)) - Lead(StripAnsi(parts[0])));
             for (var i = 0; i < parts.Length; i++)
             {
@@ -407,17 +416,46 @@ internal static partial class TerminalRender
         return sb.ToString();
     }
 
-    static string Pad(string text, int width) => text.Length >= width ? text : text + new string(' ', width - text.Length);
-    internal static string Clip(string text, int width) => text.Length <= width ? text : text[..Math.Max(0, width - 1)] + Ellipsis;
+    static string Pad(string text, int width) =>
+        text.Length >= width ? text : text + new string(' ', width - text.Length);
+    internal static string Clip(string text, int width) =>
+        text.Length <= width ? text : text[..Math.Max(0, width - 1)] + Ellipsis;
     static string Repeat(string s, int n) => string.Concat(Enumerable.Repeat(s, Math.Max(0, n)));
     static string Bold(string text) => TerminalColors.Paint(text, TerminalColors.Bold);
 
     // A value's colour by what it says, so a person sees at a glance what passed, what needs a look and what failed;
     // an oml command to run is cyan. The text itself never changes (padding included), so tables stay aligned.
     static readonly HashSet<string> Good = new(StringComparer.OrdinalIgnoreCase)
-        { "ok", "done", "passed", "pass", "true", "saved", "opened", "installed", "published", "alreadyOpen", "ready", "valid", "yes", "on" };
+        {
+            "ok",
+            "done",
+            "passed",
+            "pass",
+            "true",
+            "saved",
+            "opened",
+            "installed",
+            "published",
+            "alreadyOpen",
+            "ready",
+            "valid",
+            "yes",
+            "on"
+        };
     static readonly HashSet<string> Look = new(StringComparer.OrdinalIgnoreCase)
-        { "warn", "warning", "attention", "skipped", "skip", "pending", "opening", "partial", "stale", "changed", "unknown" };
+        {
+            "warn",
+            "warning",
+            "attention",
+            "skipped",
+            "skip",
+            "pending",
+            "opening",
+            "partial",
+            "stale",
+            "changed",
+            "unknown"
+        };
     static readonly HashSet<string> Bad = new(StringComparer.OrdinalIgnoreCase)
         { "fail", "failed", "error", "notOpened", "refused", "invalid", "missing", "broken", "denied" };
     internal static string Tone(string text)

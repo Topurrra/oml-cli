@@ -30,7 +30,14 @@ internal static partial class McpServer
 
     // The command, its subcommand and the option that decides the tool, without paths: "memory add".
     static string Name(string[] args) =>
-        string.Join(' ', new[] { args[0], args.Length > 1 && args[1].Length > 0 && args[1].All(c => c is >= 'a' and <= 'z' or '-') && !args[1].StartsWith('-') ? args[1] : null }
+        string.Join(
+            ' ',
+            new[]
+            {
+                args[0],
+                args.Length > 1 && args[1].Length > 0 && args[1].All(c => c is >= 'a' and <= 'z' or '-')
+                    && !args[1].StartsWith('-') ? args[1] : null
+            }
             .Where(a => a is not null));
 
     static string Wrong(string what, string right, string tool) =>
@@ -43,20 +50,44 @@ internal static partial class McpServer
     {
         var sources = args.Skip(1).Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToList();
         if (sources.Count != 1) return (null, null, args, null);   // oml batch prints its own usage
-        if (sources[0] == "-") return ("oml mcp cannot pass steps on stdin: write them to a file and run ['batch', '<steps.json>'].", null, args, null);
+        if (sources[0] == "-")
+            return (
+                "oml mcp cannot pass steps on stdin: write them to a file and run ['batch', '<steps.json>'].",
+                null,
+                args,
+                null);
         string text;
         try { text = File.ReadAllText(sources[0]); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
         { return ($"Cannot read the steps: {e.Message}", null, args, null); }
         JsonArray? steps;
-        try { steps = (JsonNode.Parse(text, null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject)?["steps"] as JsonArray; }
+        try
+        {
+            steps =
+                (JsonNode.Parse(
+                    text,
+                    null,
+                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true })
+                        as JsonObject)?["steps"] as JsonArray;
+        }
         catch (JsonException e) { return ($"Invalid steps JSON: {e.Message}", null, args, null); }
-        if (steps is null || steps.Count == 0) return ("The steps file must be {\"steps\": [[\"inspect\", \"App.oml\"], ...]}: a non-empty list of commands.", null, args, null);
+        if (steps is null || steps.Count == 0)
+            return (
+                "The steps file must be {\"steps\": [[\"inspect\", \"App.oml\"], ...]}: a non-empty list of commands.",
+                null,
+                args,
+                null);
         var needs = "read";
         for (var i = 0; i < steps.Count; i++)
         {
-            if (steps[i] is not JsonArray step || step.Count == 0 || !step.All(a => a is JsonValue value && value.TryGetValue<string>(out _)))
-                return ($"Step {i + 1} must be a non-empty list of strings: the arguments of an oml command.", null, args, null);
+            if (steps[i] is not JsonArray step || step.Count == 0
+                || !step.All(a => a is JsonValue value && value.TryGetValue<string>(out _)))
+                return (
+                    $"Step {i + 1} must be a non-empty list of strings: the arguments of an oml command.",
+                    null,
+                    args,
+                    null);
             var stepArgs = SelectPath.Strip(CliUsage.Normalize(step.Select(a => a!.GetValue<string>()).ToArray())); // a step's own --select is no part of the command
             var tools = CommandTable.McpTools(stepArgs);
             if (tools.Contains("read")) continue;
@@ -64,7 +95,12 @@ internal static partial class McpServer
             return ($"Step {i + 1} '{Name(stepArgs)}' cannot run in a batch: {(tools.Contains("gated") ? "it needs a person's approval. Run it on its own with the gated tool" : "it is not a command of oml mcp")}.",
                 tools.Contains("gated") ? "gated" : null, args, null);
         }
-        if (needs != tool) return ($"This batch runs with the {needs} tool, not {tool}: {(needs == "write" ? "a step writes files" : "every step only reads")}. Call {needs} with the same args.", needs, args, null);
+        if (needs != tool)
+            return (
+                $"This batch runs with the {needs} tool, not {tool}: {(needs == "write" ? "a step writes files" : "every step only reads")}. Call {needs} with the same args.",
+                needs,
+                args,
+                null);
         var temp = Path.Combine(Path.GetTempPath(), "oml-mcp-steps-" + Guid.NewGuid().ToString("N") + ".json");
         File.WriteAllText(temp, text, new UTF8Encoding(false));
         var index = Array.IndexOf(args, sources[0], 1);
@@ -73,8 +109,9 @@ internal static partial class McpServer
         return (null, null, copy, temp);
     }
 
-    // In a child oml process: every gated command (it may wait minutes for a person, Service Studio or the network); browser (its session lives
-    // on between commands, and a handoff waits for Enter on stdin); doctor (doctor --selftest runs the self-test without
-    // the time limit of this server, and doctor checks the setup of a fresh process).
+    // In a child oml process: every gated command (it may wait minutes for a person, Service Studio or the network);
+    // browser (its session lives on between commands, and a handoff waits for Enter on stdin); doctor (doctor
+    // --selftest runs the self-test without the time limit of this server, and doctor checks the setup of a fresh
+    // process).
     static bool InChild(string tool, string[] args) => tool == "gated" || args[0] is "browser" or "doctor";
 }

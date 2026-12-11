@@ -20,27 +20,57 @@ static partial class Dashboard
     {
         if (string.IsNullOrWhiteSpace(typed)) return Places();
         var folder = PickerPath(typed);
-        if (!Directory.Exists(folder)) throw new BadInput($"Folder not found: {folder}. Pick another place on the left.");
+        if (!Directory.Exists(folder))
+            throw new BadInput($"Folder not found: {folder}. Pick another place on the left.");
         var kinds = new List<string>();
-        foreach (var t in (types ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        foreach (var t in (types ?? "").Split(
+            ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var kind = t.TrimStart('.').ToLowerInvariant();
-            if (!PickerTypes.Contains(kind)) throw new BadInput($"The picker lists only these file kinds: {string.Join(", ", PickerTypes)}. '{t}' is not one of them.");
+            if (!PickerTypes.Contains(kind))
+                throw new BadInput(
+                    $"The picker lists only these file kinds: {string.Join(", ", PickerTypes)}. '{t}' is not one of them.");
             kinds.Add("." + kind);
         }
         var skip = hidden ? (FileAttributes)0 : FileAttributes.Hidden | FileAttributes.System;
-        var options = new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true, AttributesToSkip = skip, ReturnSpecialDirectories = false };
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = false,
+            IgnoreInaccessible = true,
+            AttributesToSkip = skip,
+            ReturnSpecialDirectories = false
+        };
         var folders = new JsonArray();
         var files = new JsonArray();
         try
         {
-            foreach (var dir in new DirectoryInfo(folder).EnumerateDirectories("*", options).OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
-                folders.Add(new JsonObject { ["name"] = dir.Name, ["path"] = dir.FullName, ["link"] = dir.LinkTarget is not null ? true : null });
+            foreach (var dir in new DirectoryInfo(folder).EnumerateDirectories("*", options)
+                .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase))
+                folders.Add(
+                    new JsonObject
+                    {
+                        ["name"] = dir.Name,
+                        ["path"] = dir.FullName,
+                        ["link"] = dir.LinkTarget is not null ? true : null
+                    });
             if (kinds.Count > 0)
-                foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", options).Where(f => kinds.Contains(f.Extension.ToLowerInvariant())).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
-                    files.Add(new JsonObject { ["name"] = file.Name, ["path"] = file.FullName, ["bytes"] = file.Length, ["modified"] = file.LastWriteTimeUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture) });
+                foreach (var file in new DirectoryInfo(folder).EnumerateFiles("*", options)
+                    .Where(f => kinds.Contains(f.Extension.ToLowerInvariant()))
+                    .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                    files.Add(
+                        new JsonObject
+                        {
+                            ["name"] = file.Name,
+                            ["path"] = file.FullName,
+                            ["bytes"] = file.Length,
+                            ["modified"] =
+                                file.LastWriteTimeUtc.ToString("o", System.Globalization.CultureInfo.InvariantCulture)
+                        });
         }
-        catch (UnauthorizedAccessException) { throw new BadInput($"Windows does not let oml read {folder}. Pick another folder."); }
+        catch (UnauthorizedAccessException)
+        {
+            throw new BadInput($"Windows does not let oml read {folder}. Pick another folder.");
+        }
         catch (IOException e) { throw new BadInput($"{folder} cannot be read: {e.Message}"); }
         var parent = Directory.GetParent(folder)?.FullName;
         return new Reply(200, new JsonObject
@@ -51,7 +81,8 @@ static partial class Dashboard
             ["folders"] = folders,
             ["files"] = files,
             ["hidden"] = hidden,
-            ["project"] = ProjectConfig.RootOf(folder) is { } root && root.Equals(folder, StringComparison.OrdinalIgnoreCase),
+            ["project"] =
+                ProjectConfig.RootOf(folder) is { } root && root.Equals(folder, StringComparison.OrdinalIgnoreCase),
         });
     }
 
@@ -59,18 +90,25 @@ static partial class Dashboard
     static string PickerPath(string text)
     {
         text = text.Trim().Trim('"');
-        if (text.Length > 1000 || text.Any(char.IsControl)) throw new BadInput("That is not a folder path. Pick a folder on the left.");
+        if (text.Length > 1000 || text.Any(char.IsControl))
+            throw new BadInput("That is not a folder path. Pick a folder on the left.");
         if (text.StartsWith(@"\\", StringComparison.Ordinal) || text.StartsWith("//", StringComparison.Ordinal))
-            throw new BadInput("Network and device paths are not listed here. Copy the files to a local folder, then pick that folder.");
-        if (text.IndexOfAny(['*', '?', '<', '>', '|']) >= 0) throw new BadInput("A folder path has no * ? < > or |. Pick a folder on the left.");
+            throw new BadInput(
+                "Network and device paths are not listed here. Copy the files to a local folder, then pick that folder.");
+        if (text.IndexOfAny(['*', '?', '<', '>', '|']) >= 0)
+            throw new BadInput("A folder path has no * ? < > or |. Pick a folder on the left.");
         if (!Path.IsPathFullyQualified(text)) throw new BadInput($"Give a full path, such as C:\\Work: {text}");
         // A colon only after the drive letter: C:\a:b names an alternate data stream.
         if (text.IndexOf(':', 2) >= 0) throw new BadInput($"That is not a folder path: {text}");
         try { return Path.TrimEndingDirectorySeparator(Path.GetFullPath(text)); } // a drive root keeps its separator (C:\)
-        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { throw new BadInput($"That is not a folder path: {text}"); }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            throw new BadInput($"That is not a folder path: {text}");
+        }
     }
 
-    // Where a person usually starts: the project, the folder the dashboard started in, the usual folders, every ready drive.
+    // Where a person usually starts: the project, the folder the dashboard started in, the usual folders, every ready
+    // drive.
     static Reply Places()
     {
         var places = new JsonArray();
@@ -83,7 +121,8 @@ static partial class Dashboard
         var project = CodeMode.ProjectRoot(Environment.CurrentDirectory);
         Add("project", "This project", project);
         Add("start", "Where the dashboard started", Environment.CurrentDirectory);
-        foreach (var root in RecentProjects.List().Take(5)) Add("recent", Path.GetFileName(root) is { Length: > 0 } n ? n : root, root);
+        foreach (var root in RecentProjects.List().Take(5))
+            Add("recent", Path.GetFileName(root) is { Length: > 0 } n ? n : root, root);
         Add("desktop", "Desktop", Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
         Add("documents", "Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
         Add("home", "Home", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
@@ -92,7 +131,11 @@ static partial class Dashboard
             try
             {
                 if (drive.DriveType is DriveType.Network or DriveType.NoRootDirectory || !drive.IsReady) continue;
-                Add("drive", string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name.TrimEnd('\\') : $"{drive.Name.TrimEnd('\\')} {drive.VolumeLabel}", drive.RootDirectory.FullName);
+                Add(
+                    "drive",
+                    string.IsNullOrWhiteSpace(drive.VolumeLabel) ? drive.Name.TrimEnd('\\')
+                        : $"{drive.Name.TrimEnd('\\')} {drive.VolumeLabel}",
+                    drive.RootDirectory.FullName);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a drive that is not ready is left out
         }

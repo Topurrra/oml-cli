@@ -36,7 +36,10 @@ sealed class SpecChecker
         // (an assignment, an argument of any action, ListAppend's Element and an entity action's Source included), so
         // say so before.
         if (Expressions.FirstLiteral(v.GetString()!) is { } literal)
-            literalsFound.Add((path, $"a {literal.Kind} literal ({(literal.Kind == "list" ? "[...]" : "{...}")}, at character {literal.Start + 1}) is refused by Service Studio (ParserUnexpectedElement): build a list with ListAppend{(literal.Kind == "record" ? ", a record by assigning its attributes" : "")}"));
+            literalsFound.Add(
+                (
+                    path,
+                    $"a {literal.Kind} literal ({(literal.Kind == "list" ? "[...]" : "{...}")}, at character {literal.Start + 1}) is refused by Service Studio (ParserUnexpectedElement): build a list with ListAppend{(literal.Kind == "record" ? ", a record by assigning its attributes" : "")}"));
     }
 
     // List and record literals found (path, message): problems.
@@ -59,7 +62,13 @@ sealed class SpecChecker
         JsonDocument doc;
         try { doc = JsonDocument.Parse(text, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip }); }
         catch (JsonException e) { return new[] { ("$", $"Invalid spec JSON: {e.Message}") }; }
-        if (JsonOutput.UnpairedSurrogatePath(System.Text.Json.Nodes.JsonNode.Parse(text, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip })) is { } bad) // the same check as apply
+        if (JsonOutput.UnpairedSurrogatePath(
+            System.Text.Json.Nodes.JsonNode.Parse(
+                text,
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip
+                })) is { } bad) // the same check as apply
         { doc.Dispose(); return new[] { (bad, JsonOutput.UnpairedSurrogate) }; }
         using (doc)
         {
@@ -76,17 +85,31 @@ sealed class SpecChecker
     // (the flow's own nodes have those names), and "id" among a widget's HTML attributes (a reserved keyword).
     void Lint(JsonElement v, string path)
     {
-        if (v.ValueKind == JsonValueKind.Array) { var i = 0; foreach (var e in v.EnumerateArray()) Lint(e, Item(path, i++)); return; }
+        if (v.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var e in v.EnumerateArray()) Lint(e, Item(path, i++));
+            return;
+        }
         if (v.ValueKind != JsonValueKind.Object) return;
-        if (v.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String && v.TryGetProperty("name", out var name)
-            && name.ValueKind == JsonValueKind.String && name.GetString() is { } n && (n.Equals("Start", StringComparison.OrdinalIgnoreCase) || n.Equals("End", StringComparison.OrdinalIgnoreCase))
+        if (v.TryGetProperty("kind", out var kind) && kind.ValueKind == JsonValueKind.String
+            && v.TryGetProperty("name", out var name)
+            && name.ValueKind == JsonValueKind.String && name.GetString() is { } n
+                && (n.Equals("Start", StringComparison.OrdinalIgnoreCase)
+                || n.Equals("End", StringComparison.OrdinalIgnoreCase))
             && !kind.GetString()!.Equals(n, StringComparison.OrdinalIgnoreCase))
-            Add(Key(path, "name"), $"'{n}' is the name of the flow's own {n} node; give this {kind.GetString()} node another name (for example '{n}Work')");
+            Add(
+                Key(path, "name"),
+                $"'{n}' is the name of the flow's own {n} node; give this {kind.GetString()} node another name (for example '{n}Work')");
         foreach (var p in v.EnumerateObject())
         {
-            if (p.Name.Equals("attributes", StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.Object && v.TryGetProperty("type", out _))
-                foreach (var a in p.Value.EnumerateObject().Where(a => a.Name.Equals("id", StringComparison.OrdinalIgnoreCase)))
-                    Add(Key(Key(path, p.Name), a.Name), "'id' is reserved (error InvalidHTMLAttribute_Id): the platform sets a widget's id. Give the widget a name and use Name.Id in expressions, or use a data- attribute");
+            if (p.Name.Equals("attributes", StringComparison.OrdinalIgnoreCase)
+                && p.Value.ValueKind == JsonValueKind.Object && v.TryGetProperty("type", out _))
+                foreach (var a in p.Value.EnumerateObject()
+                    .Where(a => a.Name.Equals("id", StringComparison.OrdinalIgnoreCase)))
+                    Add(
+                        Key(Key(path, p.Name), a.Name),
+                        "'id' is reserved (error InvalidHTMLAttribute_Id): the platform sets a widget's id. Give the widget a name and use Name.Id in expressions, or use a data- attribute");
             Lint(p.Value, Key(path, p.Name));
         }
     }
@@ -98,14 +121,20 @@ sealed class SpecChecker
         foreach (var (i, entity) in ArrayItems(root, "entities"))
         {
             var references = ArrayItems(entity, "attributes")
-                .Where(a => a.v.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String && t.GetString()!.Trim().EndsWith(" Identifier", StringComparison.OrdinalIgnoreCase)
+                .Where(
+                    a =>
+                        a.v.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
+                        && t.GetString()!.Trim().EndsWith(" Identifier", StringComparison.OrdinalIgnoreCase)
                             && a.v.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String)
                 .Select(a => a.v.GetProperty("name").GetString()!).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var (j, index) in ArrayItems(entity, "indexes"))
-                if (index.TryGetProperty("attributes", out var cols) && cols.ValueKind == JsonValueKind.Array && cols.GetArrayLength() == 1
+                if (index.TryGetProperty("attributes", out var cols) && cols.ValueKind == JsonValueKind.Array
+                    && cols.GetArrayLength() == 1
                     && cols[0].ValueKind == JsonValueKind.String && references.Contains(cols[0].GetString()!)
                     && !(index.TryGetProperty("unique", out var u) && u.ValueKind == JsonValueKind.True))
-                    Add($"entities[{i}].indexes[{j}]", $"'{cols[0].GetString()}' is a reference: the platform already indexes it, and a second index on it alone is refused (InvalidEntityIndex_DupIndexes). Remove this index, or add more attributes to it");
+                    Add(
+                        $"entities[{i}].indexes[{j}]",
+                        $"'{cols[0].GetString()}' is a reference: the platform already indexes it, and a second index on it alone is refused (InvalidEntityIndex_DupIndexes). Remove this index, or add more attributes to it");
         }
     }
 
@@ -118,7 +147,8 @@ sealed class SpecChecker
         foreach (var key in new[] { "serverActions", "clientActions", "serviceActions" })
             foreach (var (_, action) in ArrayItems(root, key))
                 if (Text(action, "name") is { } name)
-                    outputs[name] = ArrayItems(action, "outputs").Select(o => Text(o.v, "name")).OfType<string>().ToArray();
+                    outputs[name] =
+                        ArrayItems(action, "outputs").Select(o => Text(o.v, "name")).OfType<string>().ToArray();
         foreach (var key in new[] { "entities", "staticEntities" })
             foreach (var (_, entity) in ArrayItems(root, key))
                 if (Text(entity, "name") is { } e)
@@ -131,19 +161,42 @@ sealed class SpecChecker
     }
 
     static string? Text(JsonElement o, string key) =>
-        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        o.ValueKind == JsonValueKind.Object && o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString() : null;
 
     // Every "flow" array in the spec (actions, screen and block actions, data actions).
     void Flows(JsonElement v, string path, Dictionary<string, string[]> outputs)
     {
-        if (v.ValueKind == JsonValueKind.Array) { var i = 0; foreach (var e in v.EnumerateArray()) Flows(e, Item(path, i++), outputs); return; }
+        if (v.ValueKind == JsonValueKind.Array)
+        {
+            var i = 0;
+            foreach (var e in v.EnumerateArray()) Flows(e, Item(path, i++), outputs);
+            return;
+        }
         if (v.ValueKind != JsonValueKind.Object) return;
         foreach (var p in v.EnumerateObject())
             if (p.Name == "flow" && p.Value.ValueKind == JsonValueKind.Array) Flow(p.Value, Key(path, p.Name), outputs);
             else Flows(p.Value, Key(path, p.Name), outputs);
     }
 
-    static readonly HashSet<string> NotExpressions = new(StringComparer.OrdinalIgnoreCase) { "kind", "name", "next", "true", "false", "cycle", "action", "exception", "screen", "dataSource", "event", "type", "label", "comment", "text" };
+    static readonly HashSet<string> NotExpressions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "kind",
+        "name",
+        "next",
+        "true",
+        "false",
+        "cycle",
+        "action",
+        "exception",
+        "screen",
+        "dataSource",
+        "event",
+        "type",
+        "label",
+        "comment",
+        "text"
+    };
     static readonly System.Text.RegularExpressions.Regex TextLiteral = new("\"(?:[^\"]|\"\")*\"");
     static readonly System.Text.RegularExpressions.Regex Member = new(@"(?<![\w.])([A-Za-z_]\w*)\.([A-Za-z_]\w*)");
 
@@ -151,7 +204,8 @@ sealed class SpecChecker
     {
         var calls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // node name -> called action
         foreach (var node in flow.EnumerateArray())
-            if (Text(node, "kind") == "execute" && Text(node, "name") is { } n && Text(node, "action") is { } a && outputs.ContainsKey(a.Split('.')[^1])) calls[n] = a.Split('.')[^1];
+            if (Text(node, "kind") == "execute" && Text(node, "name") is { } n && Text(node, "action") is { } a
+                && outputs.ContainsKey(a.Split('.')[^1])) calls[n] = a.Split('.')[^1];
         if (calls.Count == 0) return;
         void Scan(string expression, string where)
         {
@@ -161,7 +215,10 @@ sealed class SpecChecker
                 var have = outputs[action];
                 var wrong = m.Groups[2].Value;
                 if (have.Contains(wrong, StringComparer.OrdinalIgnoreCase)) continue;
-                Add(where, have.Length == 0 ? $"{m.Groups[1].Value} calls {action}, which has no outputs: '{m.Value}' does not exist"
+                Add(
+                    where,
+                    have.Length == 0
+                        ? $"{m.Groups[1].Value} calls {action}, which has no outputs: '{m.Value}' does not exist"
                     : $"{m.Groups[1].Value} calls {action}, whose output{(have.Length > 1 ? "s are" : " is")} {string.Join(", ", have)}: write {m.Groups[1].Value}.{have[0]}{(have.Length > 1 ? " (or another output)" : "")}, not {m.Value}");
             }
         }
@@ -177,10 +234,14 @@ sealed class SpecChecker
                 else if (p.Value.ValueKind == JsonValueKind.Object)
                     foreach (var q in p.Value.EnumerateObject())
                     {
-                        if (p.Name == "assign" && Member.Match(q.Name) is { Success: true } target && target.Index == 0 && calls.TryGetValue(target.Groups[1].Value, out var called))
-                            Add(Key(Key(at, p.Name), q.Name), $"'{q.Name}' is an output of the {called} call, and outputs of a call are read-only: assign to a local variable or to an output of this action");
+                        if (p.Name == "assign" && Member.Match(q.Name) is { Success: true } target && target.Index == 0
+                            && calls.TryGetValue(target.Groups[1].Value, out var called))
+                            Add(
+                                Key(Key(at, p.Name), q.Name),
+                                $"'{q.Name}' is an output of the {called} call, and outputs of a call are read-only: assign to a local variable or to an output of this action");
                         else if (p.Name == "assign") Scan(q.Name, Key(Key(at, p.Name), q.Name));
-                        if (q.Value.ValueKind == JsonValueKind.String) Scan(q.Value.GetString()!, Key(Key(at, p.Name), q.Name));
+                        if (q.Value.ValueKind == JsonValueKind.String)
+                            Scan(q.Value.GetString()!, Key(Key(at, p.Name), q.Name));
                     }
             }
         }
@@ -196,8 +257,14 @@ sealed class SpecChecker
             return;
         }
         if (type == typeof(string)) { if (v.ValueKind != JsonValueKind.String) Expect(path, "a string", v); }
-        else if (type == typeof(bool)) { if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) Expect(path, "true or false", v); }
-        else if (type == typeof(int)) { if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out _)) Expect(path, "a whole number", v); }
+        else if (type == typeof(bool))
+        {
+            if (v.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) Expect(path, "true or false", v);
+        }
+        else if (type == typeof(int))
+        {
+            if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out _)) Expect(path, "a whole number", v);
+        }
         else if (type == typeof(JsonElement)) Raw(v, member, path);
         else if (SpecModel.IsList(type))
         {
@@ -209,12 +276,19 @@ sealed class SpecChecker
         else if (SpecModel.IsMap(type))
         {
             if (v.ValueKind != JsonValueKind.Object) { Expect(path, "an object", v); return; }
-            foreach (var p in v.EnumerateObject()) Value(p.Value, type.GetGenericArguments()[1], Key(path, p.Name), member);
+            foreach (var p in v.EnumerateObject())
+                Value(p.Value, type.GetGenericArguments()[1], Key(path, p.Name), member);
         }
         else if (SpecModel.IsRecord(type)) Record(v, type, path);
     }
 
-    void Record(JsonElement v, Type type, string path, bool root = false, IEnumerable<string>? extra = null, bool requireAll = true)
+    void Record(
+        JsonElement v,
+        Type type,
+        string path,
+        bool root = false,
+        IEnumerable<string>? extra = null,
+        bool requireAll = true)
     {
         if (v.ValueKind != JsonValueKind.Object) { Expect(path, "an object", v); return; }
         var props = SpecModel.Props(type);
@@ -227,7 +301,9 @@ sealed class SpecChecker
                 // Same rule as apply: keys starting with "_" or "$" are notes ("$schema" included).
                 if (p.Name.StartsWith('_') || p.Name.StartsWith('$') || extra?.Contains(p.Name) == true) continue;
                 if (type.Name == "VarSpec" && p.Name.ToLowerInvariant() is "length" or "maxlength")
-                    Add(Key(path, p.Name), $"unknown key '{p.Name}'. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value");
+                    Add(
+                        Key(path, p.Name),
+                        $"unknown key '{p.Name}'. An input, output or local has no length in OutSystems (only an entity or structure attribute has). Drop it, or set \"length\" on the entity or structure attribute that holds the value");
                 else Add(Key(path, p.Name), $"unknown key '{p.Name}'{Suggest(p.Name, known)}");
             }
             else Value(p.Value, prop.Type, Key(path, p.Name), prop.Name);
@@ -244,8 +320,13 @@ sealed class SpecChecker
         {
             case RawKind.Object when v.ValueKind != JsonValueKind.Object: Expect(path, "an object", v); break;
             case RawKind.Elements when v.ValueKind == JsonValueKind.String && v.GetString() != "*":
-                Add(path, "a string value must be \"*\" (all supported public elements); use an array of names otherwise"); break;
-            case RawKind.Elements when v.ValueKind is not (JsonValueKind.String or JsonValueKind.Array): Expect(path, "\"*\" or an array of names", v); break;
+                Add(
+                    path,
+                    "a string value must be \"*\" (all supported public elements); use an array of names otherwise");
+                    break;
+            case RawKind.Elements when v.ValueKind is not (JsonValueKind.String or JsonValueKind.Array):
+                Expect(path, "\"*\" or an array of names", v);
+                break;
             case RawKind.OnException when v.ValueKind == JsonValueKind.Array:
                 var h = 0;
                 foreach (var e in v.EnumerateArray()) Record(e, SpecShapes.OnExceptionType, Item(path, h++));
@@ -253,7 +334,11 @@ sealed class SpecChecker
             case RawKind.OnException: Record(v, SpecShapes.OnExceptionType, path); break;
             case RawKind.Elements when v.ValueKind == JsonValueKind.Array:
                 var i = 0;
-                foreach (var e in v.EnumerateArray()) { if (e.ValueKind != JsonValueKind.String) Expect(Item(path, i), "a string", e); i++; }
+                foreach (var e in v.EnumerateArray())
+                {
+                    if (e.ValueKind != JsonValueKind.String) Expect(Item(path, i), "a string", e);
+                    i++;
+                }
                 break;
         }
     }
@@ -304,7 +389,9 @@ sealed class SpecChecker
         // A sort on a grouped attribute: apply stores it as a group sort and says so; the check names the direct form.
         foreach (var (index, (column, written)) in SpecModel.Core.GroupedSortMoves(aggregate))
         {
-            Add(path, $"sorts[{index}]: '{written}' names the column {column} of this grouped aggregate, so it is stored as a group sort. Write \"groupSorts\": [{{ \"attribute\": \"{column}\" }}] instead of it in \"sorts\"");
+            Add(
+                path,
+                $"sorts[{index}]: '{written}' names the column {column} of this grouped aggregate, so it is stored as a group sort. Write \"groupSorts\": [{{ \"attribute\": \"{column}\" }}] instead of it in \"sorts\"");
         }
         // Expressions inside an aggregate: filters and group filters are flat expression strings; joins carry a
         // condition; calculated aggregates carry an expression.
@@ -323,30 +410,39 @@ sealed class SpecChecker
     // A source written "JWT.Supplier" is named Supplier in expressions: "JWT.Supplier.Name" is unknown to OutSystems.
     void QualifiedUse(JsonElement aggregate, string path)
     {
-        var qualified = ArrayItems(aggregate, "sources").Where(s => s.v.ValueKind == JsonValueKind.String && s.v.GetString()!.Split(' ')[0].Contains('.'))
+        var qualified =
+            ArrayItems(aggregate, "sources")
+                .Where(s => s.v.ValueKind == JsonValueKind.String && s.v.GetString()!.Split(' ')[0].Contains('.'))
             .Select(s => s.v.GetString()!.Split(' ')[0]).ToList();
         if (qualified.Count == 0) return;
         void Look(string at, JsonElement v)
         {
             if (v.ValueKind != JsonValueKind.String) return;
             foreach (var q in qualified)
-                if (System.Text.RegularExpressions.Regex.IsMatch(v.GetString()!, $@"(?<![\w.]){System.Text.RegularExpressions.Regex.Escape(q)}\."))
-                    Add(at, $"'{q}.' in an expression: an expression names the entity without its module. Write '{q[(q.LastIndexOf('.') + 1)..]}.<Attribute>', not '{q}.<Attribute>'");
+                if (System.Text.RegularExpressions.Regex.IsMatch(
+                    v.GetString()!, $@"(?<![\w.]){System.Text.RegularExpressions.Regex.Escape(q)}\."))
+                    Add(
+                        at,
+                        $"'{q}.' in an expression: an expression names the entity without its module. Write '{q[(q.LastIndexOf('.') + 1)..]}.<Attribute>', not '{q}.<Attribute>'");
         }
         foreach (var key in new[] { "filters", "groupFilters", "groupBy" })
             foreach (var (i, f) in ArrayItems(aggregate, key))
             {
                 Look($"{path}.{key}[{i}]", f);
-                if (f.ValueKind == JsonValueKind.Object && f.TryGetProperty("attribute", out var a)) Look($"{path}.{key}[{i}].attribute", a);
+                if (f.ValueKind == JsonValueKind.Object && f.TryGetProperty("attribute", out var a))
+                    Look($"{path}.{key}[{i}].attribute", a);
             }
         foreach (var key in new[] { "sorts", "groupSorts", "aggregates" })
             foreach (var (i, s) in ArrayItems(aggregate, key))
-                if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("attribute", out var a)) Look($"{path}.{key}[{i}].attribute", a);
+                if (s.ValueKind == JsonValueKind.Object && s.TryGetProperty("attribute", out var a))
+                    Look($"{path}.{key}[{i}].attribute", a);
         foreach (var (i, j) in ArrayItems(aggregate, "joins"))
-            if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("condition", out var c)) Look($"{path}.joins[{i}].condition", c);
+            if (j.ValueKind == JsonValueKind.Object && j.TryGetProperty("condition", out var c))
+                Look($"{path}.joins[{i}].condition", c);
         foreach (var key in new[] { "calculated", "groupCalculated" })
             foreach (var (i, c) in ArrayItems(aggregate, key))
-                if (c.ValueKind == JsonValueKind.Object && c.TryGetProperty("expression", out var x)) Look($"{path}.{key}[{i}].expression", x);
+                if (c.ValueKind == JsonValueKind.Object && c.TryGetProperty("expression", out var x))
+                    Look($"{path}.{key}[{i}].expression", x);
     }
 
     void Widgets(JsonElement list, string path)
@@ -358,13 +454,17 @@ sealed class SpecChecker
             if (w.ValueKind != JsonValueKind.Object) { Expect(at, "an object", w); continue; }
             if (!w.TryGetProperty("type", out var type)) Add(at, "missing required key 'type'");
             else if (type.ValueKind != JsonValueKind.String) Expect(Key(at, "type"), "a string", type);
-            // Expressions a widget carries: an Expression's value, an If's condition, a BlockInstance's argument values.
+            // Expressions a widget carries: an Expression's value, an If's condition, a BlockInstance's argument
+            // values.
             var wType = type.ValueKind == JsonValueKind.String ? type.GetString()! : "";
-            if (wType.Equals("Expression", StringComparison.OrdinalIgnoreCase) && w.TryGetProperty("value", out var value))
+            if (wType.Equals("Expression", StringComparison.OrdinalIgnoreCase)
+                && w.TryGetProperty("value", out var value))
                 Expression(Key(at, "value"), value);
-            else if (wType.Equals("If", StringComparison.OrdinalIgnoreCase) && w.TryGetProperty("condition", out var cond))
+            else if (wType.Equals("If", StringComparison.OrdinalIgnoreCase)
+                && w.TryGetProperty("condition", out var cond))
                 Expression(Key(at, "condition"), cond);
-            else if (wType.Equals("BlockInstance", StringComparison.OrdinalIgnoreCase) && w.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Object)
+            else if (wType.Equals("BlockInstance", StringComparison.OrdinalIgnoreCase)
+                && w.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Object)
                 foreach (var a in args.EnumerateObject())
                     if (a.Value.ValueKind == JsonValueKind.String) Expression(Key(Key(at, "args"), a.Name), a.Value);
             if (w.TryGetProperty("children", out var children))
@@ -375,7 +475,8 @@ sealed class SpecChecker
             if (w.TryGetProperty("placeholders", out var holders) && holders.ValueKind == JsonValueKind.Object)
                 foreach (var h in holders.EnumerateObject())
                 {
-                    if (h.Value.ValueKind != JsonValueKind.Array) Expect(Key(Key(at, "placeholders"), h.Name), "an array", h.Value);
+                    if (h.Value.ValueKind != JsonValueKind.Array)
+                        Expect(Key(Key(at, "placeholders"), h.Name), "an array", h.Value);
                     else Widgets(h.Value, Key(Key(at, "placeholders"), h.Name));
                 }
         }
@@ -395,15 +496,21 @@ sealed class SpecChecker
             if (!n.TryGetProperty("kind", out var k)) Add(at, "missing required key 'kind'");
             else if (k.ValueKind != JsonValueKind.String) Expect(Key(at, "kind"), "a string", k);
             else if (!kinds.Contains(kind = k.GetString()!, StringComparer.OrdinalIgnoreCase))
-                Add(Key(at, "kind"), $"unknown node kind '{kind}'{Suggest(kind, kinds)}. Other kinds resolve as I<Kind>Node; see 'oml spec model-types \"OutSystems.Model.Logic.Nodes.I*Node\"'.");
+                Add(
+                    Key(at, "kind"),
+                    $"unknown node kind '{kind}'{Suggest(kind, kinds)}. Other kinds resolve as I<Kind>Node; see 'oml spec model-types \"OutSystems.Model.Logic.Nodes.I*Node\"'.");
             if (kind is not null && SpecShapes.NodeRequired.TryGetValue(kind, out var required) && !process)
-                foreach (var key in required.Where(r => !n.TryGetProperty(r, out _))) Add(at, $"missing required key '{key}' for kind '{kind}'");
-            if (n.TryGetProperty("name", out var nm) && nm.ValueKind != JsonValueKind.String) Expect(Key(at, "name"), "a string", nm);
-            if (n.TryGetProperty("assign", out var assign) && assign.ValueKind != JsonValueKind.Object) Expect(Key(at, "assign"), "an object", assign);
+                foreach (var key in required.Where(r => !n.TryGetProperty(r, out _)))
+                    Add(at, $"missing required key '{key}' for kind '{kind}'");
+            if (n.TryGetProperty("name", out var nm) && nm.ValueKind != JsonValueKind.String)
+                Expect(Key(at, "name"), "a string", nm);
+            if (n.TryGetProperty("assign", out var assign) && assign.ValueKind != JsonValueKind.Object)
+                Expect(Key(at, "assign"), "an object", assign);
             if (kind?.Equals("aggregate", StringComparison.OrdinalIgnoreCase) == true) Query(n, at);
 
             // Expressions a node carries: an if's condition, assignment values and argument values of any node.
-            if (kind?.Equals("if", StringComparison.OrdinalIgnoreCase) == true && n.TryGetProperty("condition", out var cond))
+            if (kind?.Equals("if", StringComparison.OrdinalIgnoreCase) == true
+                && n.TryGetProperty("condition", out var cond))
                 Expression(Key(at, "condition"), cond);
             if (n.TryGetProperty("assign", out var assignValues) && assignValues.ValueKind == JsonValueKind.Object)
                 foreach (var a in assignValues.EnumerateObject())
@@ -414,10 +521,12 @@ sealed class SpecChecker
 
             // A node's name defaults to its kind; an execute node's to the called action.
             var name = nm.ValueKind == JsonValueKind.String ? nm.GetString()!
-                : kind is null ? "" : kind.Equals("execute", StringComparison.OrdinalIgnoreCase) && n.TryGetProperty("action", out var act) && act.ValueKind == JsonValueKind.String
+                : kind is null ? "" : kind.Equals("execute", StringComparison.OrdinalIgnoreCase)
+                    && n.TryGetProperty("action", out var act) && act.ValueKind == JsonValueKind.String
                     ? act.GetString()![(act.GetString()!.LastIndexOf('.') + 1)..] : kind;
             var isEnd = kind?.Equals("end", StringComparison.OrdinalIgnoreCase) == true && name == "End";
-            if (name.Length > 0 && !isEnd && !seen.Add(name)) Add(Key(at, "name"), $"duplicate node name '{name}'; give each node in a flow a unique name");
+            if (name.Length > 0 && !isEnd && !seen.Add(name))
+                Add(Key(at, "name"), $"duplicate node name '{name}'; give each node in a flow a unique name");
             nodes.Add((n, at, name));
         }
         HandlerNames(nodes);
@@ -444,10 +553,13 @@ sealed class SpecChecker
         }
     }
 
-    // In a handler's path the exception is read through the handler's name; "AllExceptions" is the exception, not a node.
+    // In a handler's path the exception is read through the handler's name; "AllExceptions" is the exception, not a
+    // node.
     void HandlerNames(List<(JsonElement node, string at, string name)> nodes)
     {
-        static bool IsHandler(JsonElement n) => n.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString()!.Equals("exceptionHandler", StringComparison.OrdinalIgnoreCase);
+        static bool IsHandler(JsonElement n) =>
+            n.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+            && k.GetString()!.Equals("exceptionHandler", StringComparison.OrdinalIgnoreCase);
         if (nodes.Any(n => IsHandler(n.node) && n.name == "AllExceptions")) return; // a handler may really be named so
         string? handler = null;
         foreach (var (node, at, name) in nodes)
@@ -459,11 +571,15 @@ sealed class SpecChecker
                 if (v.ValueKind == JsonValueKind.String)
                 {
                     if (System.Text.RegularExpressions.Regex.IsMatch(v.GetString()!, @"\bAllExceptions\."))
-                        Add(path, $"'AllExceptions.' is not a name in this flow. In this handler's path write {handler}.ExceptionMessage");
+                        Add(
+                            path,
+                            $"'AllExceptions.' is not a name in this flow. In this handler's path write {handler}.ExceptionMessage");
                 }
-                else if (v.ValueKind == JsonValueKind.Object) foreach (var p in v.EnumerateObject()) Scan(p.Value, Key(path, p.Name));
+                else if (v.ValueKind == JsonValueKind.Object) foreach (var p in v.EnumerateObject())
+                    Scan(p.Value, Key(path, p.Name));
             }
-            foreach (var p in node.EnumerateObject().Where(p => p.Name is not ("kind" or "name" or "next"))) Scan(p.Value, Key(at, p.Name));
+            foreach (var p in node.EnumerateObject().Where(p => p.Name is not ("kind" or "name" or "next")))
+                Scan(p.Value, Key(at, p.Name));
         }
     }
 
@@ -486,7 +602,9 @@ sealed class SpecChecker
             if (op.ValueKind != JsonValueKind.String) { Expect(Key(at, "op"), "a string", op); continue; }
             if (!SpecShapes.EditOps.TryGetValue(op.GetString()!, out var def))
             {
-                Add(Key(at, "op"), $"unknown edit op '{op.GetString()}'{Suggest(op.GetString()!, SpecShapes.EditOps.Keys)}. Valid: {string.Join(", ", SpecShapes.EditOps.Keys)}");
+                Add(
+                    Key(at, "op"),
+                    $"unknown edit op '{op.GetString()}'{Suggest(op.GetString()!, SpecShapes.EditOps.Keys)}. Valid: {string.Join(", ", SpecShapes.EditOps.Keys)}");
                 continue;
             }
             var own = def.Required.Concat(def.Optional).Append("op").ToList();
@@ -494,25 +612,45 @@ sealed class SpecChecker
             else
                 foreach (var p in e.EnumerateObject().Where(p => !own.Contains(p.Name)))
                     Add(Key(at, p.Name), $"unknown key '{p.Name}' for op '{op.GetString()}'{Suggest(p.Name, own)}");
-            foreach (var key in def.Required.Where(r => !e.TryGetProperty(r, out _))) Add(at, $"missing required key '{key}' for op '{op.GetString()}'");
+            foreach (var key in def.Required.Where(r => !e.TryGetProperty(r, out _)))
+                Add(at, $"missing required key '{key}' for op '{op.GetString()}'");
             foreach (var key in own.Where(k => k != "op" && e.TryGetProperty(k, out _)))
             {
                 var v = e.GetProperty(key);
                 if (SpecShapes.EditValueKinds.TryGetValue(key, out var want))
                 {
-                    var ok = want == JsonValueKind.True ? v.ValueKind is JsonValueKind.True or JsonValueKind.False : v.ValueKind == want;
-                    if (!ok) Expect(Key(at, key), want switch { JsonValueKind.Array => "an array", JsonValueKind.Object => "an object", JsonValueKind.Number => "a number", _ => "true or false" }, v);
+                    var ok =
+                        want == JsonValueKind.True ? v.ValueKind is JsonValueKind.True or JsonValueKind.False
+                        : v.ValueKind == want;
+                    if (!ok)
+                        Expect(
+                            Key(at, key),
+                            want switch
+                            {
+                                JsonValueKind.Array => "an array",
+                                JsonValueKind.Object => "an object",
+                                JsonValueKind.Number => "a number",
+                                _ => "true or false"
+                            },
+                            v);
                 }
-                else if (v.ValueKind != JsonValueKind.String && !(key == "to" && v.ValueKind == JsonValueKind.Array)) Expect(Key(at, key), "a string", v);   // connect: "to" may list several next nodes
+                else if (v.ValueKind != JsonValueKind.String && !(key == "to" && v.ValueKind == JsonValueKind.Array))
+                    Expect(Key(at, key), "a string", v);   // connect: "to" may list several next nodes
             }
             if (def.Required.Contains("flow") || def.Optional.Contains("flow"))
                 if (e.TryGetProperty("flow", out var flow) && flow.ValueKind == JsonValueKind.Array)
                     Flow(flow, Key(at, "flow"), process: false, targets: false); // targets may name nodes already in the action
-            if (e.TryGetProperty("widgets", out var widgets) && widgets.ValueKind == JsonValueKind.Array) Widgets(widgets, Key(at, "widgets"));
+            if (e.TryGetProperty("widgets", out var widgets) && widgets.ValueKind == JsonValueKind.Array)
+                Widgets(widgets, Key(at, "widgets"));
             if (op.GetString() == "addToAggregate") Query(e, at);
-            if (op.GetString() == "setArgs" && e.TryGetProperty("args", out var args) && args.ValueKind == JsonValueKind.Object)
+            if (op.GetString() == "setArgs" && e.TryGetProperty("args", out var args)
+                && args.ValueKind == JsonValueKind.Object)
             {
-                foreach (var a in args.EnumerateObject().Where(a => a.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)))
+                foreach (var a in args.EnumerateObject()
+                    .Where(
+                        a =>
+                            a.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True
+                            or JsonValueKind.False)))
                     Expect(Key(Key(at, "args"), a.Name), "an expression string, a number or true/false", a.Value);
                 foreach (var a in args.EnumerateObject().Where(a => a.Value.ValueKind == JsonValueKind.String))
                     Expression(Key(Key(at, "args"), a.Name), a.Value);

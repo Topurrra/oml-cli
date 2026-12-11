@@ -9,19 +9,23 @@ namespace OmlCli;
 // The agent pages' reads and the one write a person makes there:
 // - the three ready prompts, read from prompts/ next to the skill (the repository, or the release zip);
 // - the project memory, read straight from .oml/memory/memory.wal (records, never the index);
-// - an edit of one memory record: `oml memory add <text> --supersedes <id>` (memory is append-only, the old record stays
-//   in the history), and `oml memory retract <id> --why`. Both are refused when the project's memory.write is off, and a
-//   text that looks like a secret is refused here before oml memory checks it again;
-// - the Impact page's map: `oml map build` for the folder of the picked module (a new map, or the incremental rebuild of
+// - an edit of one memory record: `oml memory add <text> --supersedes <id>` (memory is append-only, the old record
+// stays
+//   in the history), and `oml memory retract <id> --why`. Both are refused when the project's memory.write is off, and
+//   a text that looks like a secret is refused here before oml memory checks it again;
+// - the Impact page's map: `oml map build` for the folder of the picked module (a new map, or the incremental rebuild
+// of
 //   the map that already reads that folder), so a person never types a map command.
 static partial class Dashboard
 {
     // The file names without .md: the prompts check reads every source file for the old root paths of these files.
-    static readonly (string id, string name)[] PromptFiles = [("first", "FirstPrompt"), ("update", "PromptAfterUpdate"), ("continue", "ContinuePrompt")];
+    static readonly (string id, string name)[] PromptFiles =
+        [("first", "FirstPrompt"), ("update", "PromptAfterUpdate"), ("continue", "ContinuePrompt")];
 
     static Reply Prompts()
     {
-        var folder = CreateCommand.SkillFolder() is { } skill ? Path.Combine(Path.GetDirectoryName(skill)!, "prompts") : null;
+        var folder =
+            CreateCommand.SkillFolder() is { } skill ? Path.Combine(Path.GetDirectoryName(skill)!, "prompts") : null;
         var list = new JsonArray();
         foreach (var (id, name) in PromptFiles)
         {
@@ -34,7 +38,8 @@ static partial class Dashboard
                     ["id"] = id,
                     ["file"] = file,
                     ["missing"] = true,
-                    ["fix"] = $"prompts/{file} is not next to this oml. Unpack the whole release zip again, or run oml update."
+                    ["fix"] =
+                        $"prompts/{file} is not next to this oml. Unpack the whole release zip again, or run oml update."
                 });
                 continue;
             }
@@ -42,7 +47,9 @@ static partial class Dashboard
             var cut = text.IndexOf("\n---\n", StringComparison.Ordinal);
             var head = cut < 0 ? "" : text[..cut];
             var title = Regex.Match(head, @"(?m)^# (.+)$").Groups[1].Value.Trim();
-            var intro = string.Join(" ", head.Split('\n').Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).Select(l => l.Trim()));
+            var intro =
+                string.Join(
+                    " ", head.Split('\n').Where(l => l.Trim().Length > 0 && !l.StartsWith('#')).Select(l => l.Trim()));
             list.Add(new JsonObject
             {
                 ["id"] = id,
@@ -56,16 +63,23 @@ static partial class Dashboard
         return new Reply(200, new JsonObject { ["prompts"] = list, ["folder"] = folder });
     }
 
-    static string MemoryFolder(string? typed) => ProjectDir(typed) ?? CodeMode.ProjectRoot(Environment.CurrentDirectory);
+    static string MemoryFolder(string? typed) =>
+        ProjectDir(typed) ?? CodeMode.ProjectRoot(Environment.CurrentDirectory);
 
     // memory.write of the project (and every profile that governs it): off means nobody edits memory from here.
     static string? MemoryWriteOff(string dir) =>
-        ProjectConfig.ConcernOf([], dir).AllOn("memory.write") ? null : "Editing is off: memory.write is off in this project's settings.";
+        ProjectConfig.ConcernOf([], dir).AllOn("memory.write") ? null
+            : "Editing is off: memory.write is off in this project's settings.";
 
     static Reply MemoryRecords(string? typed, bool all)
     {
         var dir = MemoryFolder(typed);
-        var body = new JsonObject { ["dir"] = dir, ["file"] = File.Exists(MemStore.WalPathOf(dir)) ? MemStore.WalPathOf(dir) : MemStore.LogPathOf(dir), ["readOnly"] = MemoryWriteOff(dir) };
+        var body = new JsonObject
+        {
+            ["dir"] = dir,
+            ["file"] = File.Exists(MemStore.WalPathOf(dir)) ? MemStore.WalPathOf(dir) : MemStore.LogPathOf(dir),
+            ["readOnly"] = MemoryWriteOff(dir)
+        };
         var store = MemStore.Open(dir);
         if (store is null)
         {
@@ -92,14 +106,18 @@ static partial class Dashboard
                 records = state.LiveNow();
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CommandException or FormatException or ArgumentException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CommandException or FormatException
+            or ArgumentException)
         {
-            throw new BadInput($"The memory of {dir} cannot be read ({e.Message}). Run: oml memory doctor --dir \"{dir}\"");
+            throw new BadInput(
+                $"The memory of {dir} cannot be read ({e.Message}). Run: oml memory doctor --dir \"{dir}\"");
         }
         var list = new JsonArray();
         foreach (var r in records.OrderByDescending(r => r.Seq))
         {
-            var replaced = state.Replaced.TryGetValue(r.Seq, out var by) ? (by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded") : null;
+            var replaced =
+                state.Replaced.TryGetValue(r.Seq, out var by)
+                ? (by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded") : null;
             list.Add(new JsonObject
             {
                 ["id"] = r.Seq,
@@ -127,10 +145,13 @@ static partial class Dashboard
     {
         var text = Str(body, name);
         if (text is null) return required ? throw new BadInput($"Write {what}.") : "";
-        if (text.StartsWith('-')) throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} cannot start with '-'.");
-        if (text.Any(c => char.IsControl(c) && c != '\n')) throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} has a control character.");
+        if (text.StartsWith('-'))
+            throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} cannot start with '-'.");
+        if (text.Any(c => char.IsControl(c) && c != '\n'))
+            throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} has a control character.");
         if (MemorySecrets.Find(text) is { } secret)
-            throw new BadInput($"{char.ToUpperInvariant(what[0])}{what[1..]} holds what looks like a secret ({secret}). Nothing was written. Write what it is for instead, such as \"the token is in an environment variable\".");
+            throw new BadInput(
+                $"{char.ToUpperInvariant(what[0])}{what[1..]} holds what looks like a secret ({secret}). Nothing was written. Write what it is for instead, such as \"the token is in an environment variable\".");
         return text.Replace('\n', ' ');
     }
 
@@ -138,22 +159,41 @@ static partial class Dashboard
     {
         var dir = MemoryFolder(Str(body, "dir"));
         if (MemoryWriteOff(dir) is { } off) throw new BadInput(off + " Turn it on in Settings to edit memory here.");
-        var store = MemStore.Open(dir) ?? throw new BadInput($"{dir} has no project memory yet. Start one with: oml memory init --dir \"{dir}\"");
-        var id = body["id"] is JsonValue v && v.TryGetValue<int>(out var n) && n >= 0 ? n : throw new BadInput("Choose a record.");
+        var store =
+            MemStore.Open(dir)
+            ?? throw new BadInput($"{dir} has no project memory yet. Start one with: oml memory init --dir \"{dir}\"");
+        var id =
+            body["id"] is JsonValue v && v.TryGetValue<int>(out var n) && n >= 0 ? n
+            : throw new BadInput("Choose a record.");
         var record = store.ReadAt(id) ?? throw new BadInput($"There is no record {id} in this memory.");
         return (dir, store, record);
     }
 
-    // Edit = a new record that supersedes the old one, with its scope, elements and tags kept unless the page changed them.
+    // Edit = a new record that supersedes the old one, with its scope, elements and tags kept unless the page changed
+    // them.
     static async Task<Reply> MemoryEdit(JsonObject body)
     {
         var (dir, _, old) = MemoryTarget(body);
         var text = MemoryText(body, "text", "the record", true);
         var why = MemoryText(body, "why", "the reason", false);
         var kind = Str(body, "kind") ?? old.Kind;
-        if (!MemoryFormat.Kinds.Contains(kind)) throw new BadInput($"The kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.");
+        if (!MemoryFormat.Kinds.Contains(kind))
+            throw new BadInput($"The kind must be one of: {string.Join(", ", MemoryFormat.Kinds)}.");
         var scope = body.ContainsKey("scope") ? MemoryText(body, "scope", "the scope", false) : old.Module;
-        var args = new List<string> { "memory", "add", text, "--supersedes", old.Id, "--kind", kind, "--src", "dashboard", "--dir", dir };
+        var args = new List<string>
+        {
+            "memory",
+            "add",
+            text,
+            "--supersedes",
+            old.Id,
+            "--kind",
+            kind,
+            "--src",
+            "dashboard",
+            "--dir",
+            dir
+        };
         if (why.Length > 0) args.AddRange(["--why", why]);
         if (scope.Length > 0) args.AddRange(["--module", scope]);
         if (old.Elements.Length > 0) args.AddRange(["--elements", string.Join(",", old.Elements)]);
@@ -179,11 +219,22 @@ static partial class Dashboard
         bool Covers(string input)
         {
             string full;
-            try { full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input)); } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) { return false; }
-            return full.Equals(module, StringComparison.OrdinalIgnoreCase) || full.Equals(folder, StringComparison.OrdinalIgnoreCase)
+            try
+            {
+                full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(input));
+            } catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                return false;
+            }
+            return full.Equals(module, StringComparison.OrdinalIgnoreCase)
+                || full.Equals(folder, StringComparison.OrdinalIgnoreCase)
                 || folder.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         }
-        var known = maps.FirstOrDefault(m => (m["inputs"] as JsonArray ?? []).Any(i => i is JsonValue v && v.TryGetValue<string>(out var s) && Covers(s)));
+        var known =
+            maps.FirstOrDefault(
+                m =>
+                    (m["inputs"] as JsonArray ?? []).Any(
+                        i => i is JsonValue v && v.TryGetValue<string>(out var s) && Covers(s)));
         string project;
         Result r;
         if (known?["project"]?.GetValue<string>() is { } name)
@@ -208,7 +259,10 @@ static partial class Dashboard
     static async Task<Result> MapBuild(string[] rest)
     {
         string[] args = ["map", "build", .. rest];
-        var exe = Environment.ProcessPath ?? throw new BadInput("oml cannot find its own program file to build the map. Run oml map build in a terminal.");
+        var exe =
+            Environment.ProcessPath
+            ?? throw new BadInput(
+                "oml cannot find its own program file to build the map. Run oml map build in a terminal.");
         var start = new System.Diagnostics.ProcessStartInfo(exe)
         {
             WorkingDirectory = NewWorkFolder("map"),
@@ -218,7 +272,9 @@ static partial class Dashboard
             RedirectStandardError = true,
         };
         foreach (var a in args) start.ArgumentList.Add(a);
-        using var process = System.Diagnostics.Process.Start(start) ?? throw new BadInput("The map build did not start. Run oml map build in a terminal.");
+        using var process =
+            System.Diagnostics.Process.Start(start)
+            ?? throw new BadInput("The map build did not start. Run oml map build in a terminal.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(30));
@@ -226,7 +282,16 @@ static partial class Dashboard
         catch (OperationCanceledException)
         {
             try { process.Kill(true); } catch (InvalidOperationException) { }   // the build ended on its own meanwhile
-            return new Result(2, new JsonObject { ["error"] = "The map build took more than 30 minutes and was stopped. Run it in a terminal: " + CliText(args) }, "", CliText(args));
+            return new Result(
+                2,
+                new JsonObject
+                {
+                    ["error"] =
+                        "The map build took more than 30 minutes and was stopped. Run it in a terminal: " + CliText(
+                            args)
+                },
+                "",
+                CliText(args));
         }
         var text = (await output).Trim();
         JsonNode? parsed;
@@ -241,18 +306,26 @@ static partial class Dashboard
         var name = Path.GetFileName(folder);
         var parent = Path.GetFileName(Path.GetDirectoryName(folder) ?? "");
         // Generic folder names say little: the folder above joins them (oml-cli-modules, not modules).
-        if (Regex.IsMatch(name, "^(modules?|src|oml|apps?|export|exports|pulled.*|uploaded.*|extracted.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && parent.Length > 0) name = parent + "-" + name;
+        if (Regex.IsMatch(
+            name,
+            "^(modules?|src|oml|apps?|export|exports|pulled.*|uploaded.*|extracted.*)$",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) && parent.Length > 0) name = parent + "-" + name;
         var slug = Regex.Replace(name.ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
         if (slug.Length == 0) slug = "dashboard";
         if (slug.Length > 40) slug = slug[..40].TrimEnd('-');
         return slug;
     }
 
-    // The impact page's data, from the report file it wrote (<script id="oml-impact">): the page shows it in plain words.
+    // The impact page's data, from the report file it wrote (<script id="oml-impact">): the page shows it in plain
+    // words.
     static JsonNode? ImpactData(string html)
     {
         if (!File.Exists(html)) return null;
-        var m = Regex.Match(File.ReadAllText(html), "<script type=\"application/json\" id=\"oml-impact\">(.*?)</script>", RegexOptions.Singleline);
+        var m =
+            Regex.Match(
+                File.ReadAllText(html),
+                "<script type=\"application/json\" id=\"oml-impact\">(.*?)</script>",
+                RegexOptions.Singleline);
         if (!m.Success) return null;
         try { return JsonNode.Parse(m.Groups[1].Value); }
         catch (JsonException) { return null; }

@@ -16,7 +16,8 @@ sealed class ParsedOptions
     }
 
     // Every value given for the options, in the order they were typed.
-    public List<string> All(params string[] names) => [.. Values.Where(v => names.Contains(v.Key)).Select(v => v.Value)];
+    public List<string> All(params string[] names) =>
+        [.. Values.Where(v => names.Contains(v.Key)).Select(v => v.Value)];
 
     public bool Has(string name) => Switches.Contains(name);
 
@@ -25,12 +26,14 @@ sealed class ParsedOptions
 }
 
 // The one reader for a command that knows its options: a valued option takes the next argument, a switch takes none, an
-// unknown --option is refused, anything else is a word. Commands whose options depend on the position keep their own loop.
+// unknown --option is refused, anything else is a word. Commands whose options depend on the position keep their own
+// loop.
 static class OptionReader
 {
     // hint: what the reader is told to run after a refusal. unknown: the message for an unknown option; by default the
     // closest of the command's own options, else all of them.
-    public static ParsedOptions Read(string[] args, string[] valueOptions, string[] switches, string hint, Func<string, string>? unknown = null)
+    public static ParsedOptions Read(
+        string[] args, string[] valueOptions, string[] switches, string hint, Func<string, string>? unknown = null)
     {
         var parsed = new ParsedOptions();
         for (var i = 0; i < args.Length; i++)
@@ -43,7 +46,8 @@ static class OptionReader
                 parsed.Values.Add(new(a, args[++i]));
             }
             else if (a.StartsWith("--", StringComparison.Ordinal))
-                throw new CommandException(unknown?.Invoke(a) ?? CliUsage.UnknownOptionAmong([.. valueOptions, .. switches], a), 2, hint);
+                throw new CommandException(
+                    unknown?.Invoke(a) ?? CliUsage.UnknownOptionAmong([.. valueOptions, .. switches], a), 2, hint);
             else parsed.Words.Add(a);
         }
         return parsed;

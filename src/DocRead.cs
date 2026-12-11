@@ -6,12 +6,14 @@ using OmlDoc;
 
 namespace OmlCli;
 
-// `oml doc read <file>`: a document (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF, HTML, email, CSV, text) as GitHub-Flavored Markdown,
-// through the vendored omldoc (src/OmlDoc, never edited). Runs in the launcher: no Service Studio. Also the converter of
-// `oml doc --search --in`, which keeps each converted file in a cache named by the hash of its bytes (Cached).
+// `oml doc read <file>`: a document (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF, HTML, email, CSV, text) as
+// GitHub-Flavored Markdown, through the vendored omldoc (src/OmlDoc, never edited). Runs in the launcher: no Service
+// Studio. Also the converter of `oml doc --search --in`, which keeps each converted file in a cache named by the hash
+// of its bytes (Cached).
 static class DocRead
 {
-    internal const string Usage = "Usage: oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter]   (the whole document as Markdown (--full is accepted and does nothing): docx, doc, xlsx, xls, xlsb, pptx, ppt, odt, ods, odp, rtf, epub, pdf, html, eml, msg, csv, tsv, md, txt)";
+    internal const string Usage =
+        "Usage: oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter]   (the whole document as Markdown (--full is accepted and does nothing): docx, doc, xlsx, xls, xlsb, pptx, ppt, odt, ods, odp, rtf, epub, pdf, html, eml, msg, csv, tsv, md, txt)";
 
     // The extensions `oml doc --search --in` converts (besides .md, which it reads as text). A scanned PDF has no text
     // layer: it gets a note ("<path>: needsOcr") instead of being left out without a word.
@@ -37,12 +39,15 @@ static class DocRead
             switch (args[i])
             {
                 case "--out" or "--assets" or "--format":
-                    if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal)) return Fail($"{args[i]} needs a value. {Usage}");
+                    if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                        return Fail($"{args[i]} needs a value. {Usage}");
                     var value = args[++i];
                     if (args[i - 1] == "--out") output = value;
                     else if (args[i - 1] == "--assets") assets = value;
                     else if (ParseFormat(value) is { } named) format = named;
-                    else return Fail($"Unknown format '{value}'. Formats: {string.Join(", ", Enum.GetNames<Format>().Select(n => n.ToLowerInvariant()))}, or a file extension such as xlsx. {Usage}");
+                    else
+                        return Fail(
+                            $"Unknown format '{value}'. Formats: {string.Join(", ", Enum.GetNames<Format>().Select(n => n.ToLowerInvariant()))}, or a file extension such as xlsx. {Usage}");
                     break;
                 case "--full": break;   // accepted: the Markdown always prints whole
                 case "--force": force = true; break;
@@ -52,7 +57,8 @@ static class DocRead
                 case "--no-front-matter": noFront = true; break;
                 case "--help" or "-h": Console.WriteLine(Usage); return 0;
                 default:
-                    if (args[i].StartsWith("--", StringComparison.Ordinal)) return Fail(CliUsage.UnknownOption("doc read", args[i]));
+                    if (args[i].StartsWith("--", StringComparison.Ordinal))
+                        return Fail(CliUsage.UnknownOption("doc read", args[i]));
                     if (file is not null) return Fail($"One file at a time. {Usage}");
                     file = args[i];
                     break;
@@ -61,7 +67,8 @@ static class DocRead
         if (file is null) return Fail(Usage);
         if (force && output is null && assets is null) return Fail($"--force goes with --out or --assets. {Usage}");
         if (output is not null && !force && (File.Exists(output) || Directory.Exists(output)))
-            return Fail($"Output already exists: {Path.GetFullPath(output)}. Use a new output path, delete that file first, or add --force.");
+            return Fail(
+                $"Output already exists: {Path.GetFullPath(output)}. Use a new output path, delete that file first, or add --force.");
 
         try
         {
@@ -115,7 +122,13 @@ static class DocRead
         }
         else
         {
-            result = new JsonObject { ["file"] = file, ["format"] = formatName, ["chars"] = markdown.Length, ["markdown"] = markdown };
+            result = new JsonObject
+            {
+                ["file"] = file,
+                ["format"] = formatName,
+                ["chars"] = markdown.Length,
+                ["markdown"] = markdown
+            };
         }
         if (assetCount is { } count) result["assets"] = count;
         return result;
@@ -126,11 +139,12 @@ static class DocRead
     {
         var bare = value.TrimStart('.');
         if (FormatInfo.FromExtension(bare) is { } byExtension) return byExtension;
-        return Enum.TryParse<Format>(bare, ignoreCase: true, out var named) && Enum.IsDefined(named) && !bare.All(char.IsDigit) ? named : null;
+        return Enum.TryParse<Format>(bare, ignoreCase: true, out var named) && Enum.IsDefined(named)
+            && !bare.All(char.IsDigit) ? named : null;
     }
 
-    // The assets of a document as <file stem>-<id>.<ext>: an image keeps its subtype (png, jpeg), anything else is .bin.
-    // Null (and nothing written) when a file is there already and --force is not given.
+    // The assets of a document as <file stem>-<id>.<ext>: an image keeps its subtype (png, jpeg), anything else is
+    // .bin. Null (and nothing written) when a file is there already and --force is not given.
     static int? WriteAssets(OmlDoc.Model.Document document, string stem, string folder, bool force)
     {
         var files = document.Assets.Select(asset =>
@@ -144,7 +158,8 @@ static class DocRead
         }).ToList();
         if (!force && files.FirstOrDefault(f => File.Exists(f.Path)).Path is { } taken)
         {
-            Console.Error.WriteLine($"Output already exists: {taken}. Use a new --assets folder, delete that file first, or add --force.");
+            Console.Error.WriteLine(
+                $"Output already exists: {taken}. Use a new --assets folder, delete that file first, or add --force.");
             return null;
         }
         Io(() =>
@@ -170,11 +185,12 @@ static class DocRead
         catch (UnauthorizedAccessException e) { throw ConvertException.Io(e.Message); }
     }
 
-    // The cache of `oml doc --search --in`: %LOCALAPPDATA%\oml-cli\doc-cache\<parser version>-<parser build>-<sha256 of the bytes>.md
-    // Content-addressed, so a changed file is converted again and a
-    // moved one is not. The parser build (the OmlDoc assembly's module id, which a deterministic build changes only when
-    // the parser's code changes) is in the name too, because the parser's output can change without its version
-    // (OmlDoc 05f2aba changed PDF output and still says 3.0.0): a changed parser never reads an older parser's Markdown.
+    // The cache of `oml doc --search --in`: %LOCALAPPDATA%\oml-cli\doc-cache\<parser version>-<parser build>-<sha256 of
+    // the bytes>.md Content-addressed, so a changed file is converted again and a
+    // moved one is not. The parser build (the OmlDoc assembly's module id, which a deterministic build changes only
+    // when the parser's code changes) is in the name too, because the parser's output can change without its version
+    // (OmlDoc 05f2aba changed PDF output and still says 3.0.0): a changed parser never reads an older parser's
+    // Markdown.
     static readonly string ParserBuild = typeof(Converter).Assembly.ManifestModule.ModuleVersionId.ToString("N")[..8];
     internal static string CacheFolder => Locations.DocCache;
 
@@ -183,7 +199,11 @@ static class DocRead
     internal static string Cached(string file)
     {
         var bytes = ReadBytes(file);
-        var cache = Path.Combine(CacheFolder, Converter.ParserVersion + "-" + ParserBuild + "-" + Convert.ToHexStringLower(SHA256.HashData(bytes)) + ".md");
+        var cache =
+            Path.Combine(
+                CacheFolder,
+                Converter.ParserVersion + "-" + ParserBuild + "-" + Convert.ToHexStringLower(
+                    SHA256.HashData(bytes)) + ".md");
         try { if (File.Exists(cache)) return File.ReadAllText(cache, Encoding.UTF8); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an unreadable cache entry is converted again
         var format = FormatInfo.FromBytes(bytes) ?? FormatInfo.FromPath(file)

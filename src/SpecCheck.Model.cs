@@ -4,16 +4,18 @@ using System.Text.Json.Nodes;
 
 namespace OmlCli;
 
-// The key and type knowledge comes from the Spec record types in OmlCli.Core (src/Core/Specs/Apply.cs, Authoring/Builder.cs, ...),
-// whose constructors are read by reflection. Loading Core and reading those types needs no Service Studio assembly: the
-// records only use System types. Only the parts that apply keeps as raw JsonElement (flow nodes, widgets, edits, platform
-// elements) get a small hand-written shape check below; they hold no key lists except the edit operations.
+// The key and type knowledge comes from the Spec record types in OmlCli.Core (src/Core/Specs/Apply.cs,
+// Authoring/Builder.cs, ...), whose constructors are read by reflection. Loading Core and reading those types needs no
+// Service Studio assembly: the records only use System types. Only the parts that apply keeps as raw JsonElement (flow
+// nodes, widgets, edits, platform elements) get a small hand-written shape check below; they hold no key lists except
+// the edit operations.
 sealed record SpecProp(string Name, string Json, Type Type, bool Required);
 
 static class SpecModel
 {
     static ICoreEntry? core;
-    public static ICoreEntry Core => core ??= Program.EntryOf(Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")));
+    public static ICoreEntry Core => core ??=
+        Program.EntryOf(Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "OmlCli.Core.dll")));
 
     public static Type Root => Type("Spec");
     public static Type Type(string name) => Core.SpecRecord(name);
@@ -26,7 +28,13 @@ static class SpecModel
     // A constructor parameter without a default value is a required key.
     public static List<SpecProp> Props(Type record) =>
         record.GetConstructors().Single().GetParameters()
-            .Select(p => new SpecProp(p.Name!, char.ToLowerInvariant(p.Name![0]) + p.Name[1..], Unwrap(p.ParameterType), !p.HasDefaultValue))
+            .Select(
+                p =>
+                    new SpecProp(
+                        p.Name!,
+                        char.ToLowerInvariant(p.Name![0]) + p.Name[1..],
+                        Unwrap(p.ParameterType),
+                        !p.HasDefaultValue))
             .ToList();
 }
 
@@ -49,17 +57,38 @@ static class SpecShapes
         _ => RawKind.Any,
     };
 
-    // The record of one onException entry (it lives in the Core assembly, reached like every spec record: from the root's assembly).
+    // The record of one onException entry (it lives in the Core assembly, reached like every spec record: from the
+    // root's assembly).
     public static Type OnExceptionType => SpecModel.Type("OnExceptionSpec");
 
     public static readonly string[] NodeKinds =
     {
-        "assign", "if", "forEach", "switch", "aggregate", "sql", "execute", "refreshData", "destination", "raiseException",
+        "assign",
+            "if",
+            "forEach",
+            "switch",
+            "aggregate",
+            "sql",
+            "execute",
+            "refreshData",
+            "destination",
+            "raiseException",
         "end", "jsonDeserialize", "jsonSerialize", "javaScript", "exceptionHandler", "comment", "message", "download",
         "excelToRecordList", "recordListToExcel", "sendEmail", "triggerEvent", "ajaxRefresh", "attachFile", "assert",
     };
 
-    public static readonly string[] ProcessKinds = ["humanActivity", "automaticActivity", "decision", "end", "start", "wait", "conditionalStart", "executeProcess", "sendEmail", "comment"];
+    public static readonly string[] ProcessKinds =
+        [
+            "humanActivity",
+            "automaticActivity",
+            "decision",
+            "end",
+            "start",
+            "wait",
+            "conditionalStart",
+            "executeProcess",
+            "sendEmail",
+            "comment"];
 
     // Keys a node of this kind cannot be built without (spec.md, "Logic and flows").
     public static readonly Dictionary<string, string[]> NodeRequired = new(StringComparer.OrdinalIgnoreCase)
@@ -72,7 +101,8 @@ static class SpecShapes
         ["sendEmail"] = ["email", "from", "to"],
     };
 
-    // Edit operations (spec.md, "Edits"; the switch in src/Core/Authoring/Edits.cs). Typed: the rest of the keys follow that record.
+    // Edit operations (spec.md, "Edits"; the switch in src/Core/Authoring/Edits.cs). Typed: the rest of the keys follow
+    // that record.
     public sealed record EditOp(string[] Required, string[] Optional, string? Typed = null);
 
     public static readonly Dictionary<string, EditOp> EditOps = new()
@@ -86,12 +116,26 @@ static class SpecShapes
         ["addVariables"] = new(["action"], [], "ActionSpec"),
         ["addParts"] = new(["screen"], [], "ScreenSpec"),
         ["set"] = new(["element", "properties"], ["type"]),
-        ["add"] = new([], ["parent", "type", "factory", "name", "args", "properties", "before", "after", "first", "last"]),
+        ["add"] =
+            new([], ["parent", "type", "factory", "name", "args", "properties", "before", "after", "first", "last"]),
         ["remove"] = new(["element"], []),
         ["move"] = new(["element"], ["before", "after", "first", "last", "index"]),
         ["rename"] = new(["element", "to"], []),
         ["delete"] = new(["element"], ["allowDataLoss"]),
-        ["addToAggregate"] = new(["aggregate"], ["sources", "joins", "filters", "sorts", "groupBy", "aggregates", "calculated", "groupFilters", "groupSorts", "groupCalculated"]),
+        ["addToAggregate"] =
+            new(
+                ["aggregate"],
+                [
+                    "sources",
+                    "joins",
+                    "filters",
+                    "sorts",
+                    "groupBy",
+                    "aggregates",
+                    "calculated",
+                    "groupFilters",
+                    "groupSorts",
+                    "groupCalculated"]),
         ["setArgs"] = new(["element", "args"], []),
         ["repoint"] = new(["element", "action"], []),
         ["rewrite"] = new(["element", "from", "to"], []),

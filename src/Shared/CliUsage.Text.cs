@@ -165,8 +165,9 @@ static partial class CliUsage
         --select <path> keeps part of any JSON output: a.b [n] [*] [?f=v] {a,b} keys length; --out <file> saves it whole and prints a summary
         """;
 
-    // `oml`, `oml help` and `oml --help`: the overview, about 600 tokens. The areas of Text in its order, each with every
-    // command word of its lines (tests/doc-check.ps1 and `oml commands --check` check it). `oml help --all` prints Text instead.
+    // `oml`, `oml help` and `oml --help`: the overview, about 600 tokens. The areas of Text in its order, each with
+    // every command word of its lines (tests/doc-check.ps1 and `oml commands --check` check it). `oml help --all`
+    // prints Text instead.
     public const string Overview = """
         Commands by area (OutSystems 11 modules; compact JSON out, --human for a readable view; oml menu for a menu):
         Project: create, config, project, hooks, agents, doctor, version (a folder ready to work in; what agents do, skip and ask; bring a project up to date with this oml; agent guards; specialist agent files; the setup and build check)
@@ -211,13 +212,16 @@ static partial class CliUsage
         oml log summary [--hours N] [--file <usage.jsonl>]   (per command: count, failures, median ms, top failures; --hours: oml vs agent time)
         """;
 
-    // Merged commands: the new form (the command, then subcommand words and flags) and the command that runs it. Normalize
-    // turns the new form into that command, so the two run the same code and give the same output and exit code; the old
-    // name stays a hidden alias. A flag of the form may stand anywhere after the command, a subcommand word comes first.
+    // Merged commands: the new form (the command, then subcommand words and flags) and the command that runs it.
+    // Normalize turns the new form into that command, so the two run the same code and give the same output and exit
+    // code; the old name stays a hidden alias. A flag of the form may stand anywhere after the command, a subcommand
+    // word comes first.
     public static readonly (string Form, string Runs)[] Merged =
     [
-        ("inspect --header", "header"), ("inspect --stats", "stats"), ("doc library", "outsystems-docs"), ("doc warning", "explain-warning"), ("doc recipes", "recipes"),
-        ("spec model-types", "model-types"), ("spec widget-types", "widget-types"), ("spec expr", "expression"), ("new --templates", "templates"),
+        ("inspect --header", "header"), ("inspect --stats", "stats"), ("doc library", "outsystems-docs"), (
+            "doc warning", "explain-warning"), ("doc recipes", "recipes"),
+        ("spec model-types", "model-types"), ("spec widget-types", "widget-types"), ("spec expr", "expression"), (
+            "new --templates", "templates"),
         ("learn usage", "log summary"), ("menu explorer", "explorer-menu"), ("doctor --selftest --show", "selftest"),
         ("dashboard --change", "show-change"), ("map mock", "mock"),
     ];
@@ -226,7 +230,8 @@ static partial class CliUsage
     public static readonly (string Area, string[] Commands)[] Areas = ReadAreas();
 
     // An area heading of Text: "Read a module:".
-    public static bool IsArea(string line) => line.Length > 1 && char.IsUpper(line[0]) && line.EndsWith(':') && !line.Contains("  ");
+    public static bool IsArea(string line) =>
+        line.Length > 1 && char.IsUpper(line[0]) && line.EndsWith(':') && !line.Contains("  ");
 
     static (string, string[])[] ReadAreas()
     {
@@ -234,7 +239,8 @@ static partial class CliUsage
         foreach (var line in Text.Split('\n').Select(l => l.TrimEnd('\r')))
         {
             if (IsArea(line)) areas.Add((line[..^1], []));
-            else if (line.StartsWith("oml ", StringComparison.Ordinal) && areas.Count > 0 && line[4..].Split(' ')[0] is { Length: > 0 } word && !areas[^1].Commands.Contains(word))
+            else if (line.StartsWith("oml ", StringComparison.Ordinal) && areas.Count > 0
+                && line[4..].Split(' ')[0] is { Length: > 0 } word && !areas[^1].Commands.Contains(word))
                 areas[^1].Commands.Add(word);
         }
         return areas.Select(a => (a.Area, a.Commands.ToArray())).ToArray();

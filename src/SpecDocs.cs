@@ -24,18 +24,60 @@ static class SpecDocs
     {
         (new[] { "flow", "nodes", "node", "nodeKinds", "actions", "serverActions", "serviceActions", "clientActions",
                  "assign", "if", "forEach", "switch", "execute", "refreshData", "destination", "raiseException", "end",
-                 "jsonDeserialize", "jsonSerialize", "javaScript", "systemActions", "ListAppend" }, "Actions and flow nodes"),
+                 "jsonDeserialize", "jsonSerialize", "javaScript", "systemActions", "ListAppend" },
+                     "Actions and flow nodes"),
         (new[] { "comment", "message", "download", "excelToRecordList", "recordListToExcel" }, "Additional flow nodes"),
         (new[] { "events", "triggerEvent", "onParametersChanged", "blockEvents" }, "Block events"),
         (new[] { "emails", "email", "sendEmail" }, "Emails"),
         (new[] { "tidyFlows" }, "tidyFlows"),
         (new[] { "removeUnusedDependencies" }, "Remove unused dependencies"),
         (new[] { "file", "files", "fileValues" }, "Code from files"),
-        (new[] { "insertNodes", "replaceNode", "ifMissing", "addWidgets", "replaceWidgets", "addParts", "addVariables", "setAccess", "set", "rename", "addExceptionHandler", "addToAggregate", "setArgs", "repoint", "rewrite", "connect" }, "Edits"),
-        (new[] { "attributes", "attribute", "types", "type", "indexes", "index", "unique", "identifier", "autoNumber", "updateBehavior",
+        (
+            new[]
+            {
+                "insertNodes",
+                "replaceNode",
+                "ifMissing",
+                "addWidgets",
+                "replaceWidgets",
+                "addParts",
+                "addVariables",
+                "setAccess",
+                "set",
+                "rename",
+                "addExceptionHandler",
+                "addToAggregate",
+                "setArgs",
+                "repoint",
+                "rewrite",
+                "connect"
+            },
+            "Edits"),
+        (new[] { "attributes",
+            "attribute",
+            "types",
+            "type",
+            "indexes",
+            "index",
+            "unique",
+            "identifier",
+            "autoNumber",
+            "updateBehavior",
                  }, "Data model"),
         (new[] { "inputs", "outputs", "locals", "variables", "variable" }, "Variables"),
-        (new[] { "groupBy", "groupFilters", "groupSorts", "groupCalculated", "fetch", "cacheInMinutes", "aggregates", "dynamic" }, "Queries"),
+        (
+            new[]
+            {
+                "groupBy",
+                "groupFilters",
+                "groupSorts",
+                "groupCalculated",
+                "fetch",
+                "cacheInMinutes",
+                "aggregates",
+                "dynamic"
+            },
+            "Queries"),
         (new[] { "widgets", "widget", "onClick", "dataActions", "targetWidget" }, "Reactive UI and Mobile UI"),
         (new[] { "preparation" }, "Traditional Web UI"),
         (new[] { "access" }, "Platform elements"),
@@ -47,7 +89,8 @@ static class SpecDocs
     static List<(string[] Keys, string Description, string Section)>? index;
 
     public static List<SpecSection> Sections => sections ??= ParseSections(Resource("OmlCli.spec.md"));
-    public static List<(string[] Keys, string Description, string Section)> Index => index ??= ParseIndex(Resource("OmlCli.spec.md"));
+    public static List<(string[] Keys, string Description, string Section)> Index => index ??=
+        ParseIndex(Resource("OmlCli.spec.md"));
 
     internal static string Resource(string name)
     {
@@ -114,7 +157,8 @@ static class SpecDocs
         Sections.FirstOrDefault(s => s.Title.Equals(title, StringComparison.OrdinalIgnoreCase));
 
     // The topic aliases (onParametersChanged, nodes, ...) with the heading each one opens.
-    internal static IEnumerable<(string Key, string Heading)> AliasTargets() => Aliases.SelectMany(a => a.Keys.Select(k => (k, a.Heading)));
+    internal static IEnumerable<(string Key, string Heading)> AliasTargets() =>
+        Aliases.SelectMany(a => a.Keys.Select(k => (k, a.Heading)));
 
     static IEnumerable<(string Key, string Heading)> KeyTargets()
     {
@@ -126,7 +170,9 @@ static class SpecDocs
     {
         var q = Norm(query);
         // 1. a key or topic name: aliases first, then the key index (a key can map to several sections).
-        var named = KeyTargets().Where(t => Norm(t.Key) == q).Select(t => Heading(t.Heading)).OfType<SpecSection>().Distinct().ToList();
+        var named =
+            KeyTargets().Where(t => Norm(t.Key) == q).Select(t => Heading(t.Heading)).OfType<SpecSection>().Distinct()
+                .ToList();
         if (named.Count > 0) return named;
         // 2. a section heading, exact then partial.
         var exact = Sections.Where(s => Norm(s.Title) == q).ToList();
@@ -137,13 +183,16 @@ static class SpecDocs
             if (partial.Count > 0) return partial;
         }
         // 3. a backticked name mentioned in a section: the section that mentions it most.
-        var mention = new Regex("`" + Regex.Escape(query) + "`", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        return Sections.Where(s => s.Title != "Spec keys").Select(s => (s, n: mention.Count(string.Join("\n", s.Body)))).Where(x => x.n > 0)
+        var mention =
+            new Regex("`" + Regex.Escape(query) + "`", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return Sections.Where(s => s.Title != "Spec keys").Select(s => (s, n: mention.Count(string.Join("\n", s.Body))))
+            .Where(x => x.n > 0)
             .OrderByDescending(x => x.n).Select(x => x.s).ToList();
     }
 
     public static IEnumerable<string> AllNames() =>
-        KeyTargets().Select(t => t.Key).Concat(Sections.Select(s => s.Title)).Distinct(StringComparer.OrdinalIgnoreCase);
+        KeyTargets().Select(t => t.Key).Concat(Sections.Select(s => s.Title))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
 
     public static int Show(string query)
     {
@@ -151,9 +200,11 @@ static class SpecDocs
         if (found.Count == 0)
         {
             var q = Norm(query);
-            var close = AllNames().Select(n => (n, d: Norm(n).Contains(q) || q.Contains(Norm(n)) ? 0 : Distance(Norm(n), q)))
+            var close =
+                AllNames().Select(n => (n, d: Norm(n).Contains(q) || q.Contains(Norm(n)) ? 0 : Distance(Norm(n), q)))
                 .OrderBy(x => x.d).ThenBy(x => x.n.Length).Take(5).Select(x => x.n);
-            Console.Error.WriteLine($"Unknown spec key or topic '{query}'. Closest: {string.Join(", ", close)}. Run 'oml spec' for the list.");
+            Console.Error.WriteLine(
+                $"Unknown spec key or topic '{query}'. Closest: {string.Join(", ", close)}. Run 'oml spec' for the list.");
             return 2;
         }
         var main = found[0];
@@ -161,9 +212,12 @@ static class SpecDocs
         sb.Append('#', main.Level).Append(' ').AppendLine(main.Title);
         if (main.Body.Count > 0) sb.AppendLine().AppendLine(string.Join("\n", main.Body));
         if (main.Children.Count > 0)
-            sb.AppendLine().AppendLine("Subtopics: " + string.Join(", ", main.Children.Select(c => $"oml spec \"{c.Title}\"")));
+            sb.AppendLine()
+                .AppendLine("Subtopics: " + string.Join(", ", main.Children.Select(c => $"oml spec \"{c.Title}\"")));
         if (found.Count > 1)
-            sb.AppendLine().AppendLine("See also: " + string.Join(", ", found.Skip(1).Take(3).Select(c => $"oml spec \"{c.Title}\"")));
+            sb.AppendLine()
+                .AppendLine(
+                    "See also: " + string.Join(", ", found.Skip(1).Take(3).Select(c => $"oml spec \"{c.Title}\"")));
         sb.AppendLine().Append(CultureInfo.InvariantCulture, $"Full reference: skill/reference/spec.md#{main.Anchor}");
         Console.WriteLine(sb.ToString());
         return 0;
@@ -179,15 +233,19 @@ static class SpecDocs
             Console.WriteLine(seen.Add(string.Join(",", keys)) ? line : $"{line} [{section}]");
         }
         Console.WriteLine();
-        Console.WriteLine("Flow node kinds (assign, if, forEach, switch, execute, aggregate, sql, javaScript, ...) and section titles also work.");
-        Console.WriteLine("oml spec <key>  prints one key. oml spec check <spec.json>  checks a spec. oml spec schema  writes a JSON Schema.");
+        Console.WriteLine(
+            "Flow node kinds (assign, if, forEach, switch, execute, aggregate, sql, javaScript, ...) and section titles also work.");
+        Console.WriteLine(
+            "oml spec <key>  prints one key. oml spec check <spec.json>  checks a spec. oml spec schema  writes a JSON Schema.");
         return 0;
     }
 
     // Maintainer check: every key and alias must still lead to a heading in spec.md.
     public static int Verify()
     {
-        var bad = KeyTargets().Where(t => Heading(t.Heading) is null).Select(t => $"'{t.Key}' -> heading '{t.Heading}' not found in spec.md")
+        var bad =
+            KeyTargets().Where(t => Heading(t.Heading) is null)
+                .Select(t => $"'{t.Key}' -> heading '{t.Heading}' not found in spec.md")
             .Distinct().ToList();
         foreach (var b in bad) Console.WriteLine(b);
         if (bad.Count == 0) Console.WriteLine($"ok: {KeyTargets().Count()} keys resolve to {Sections.Count} sections.");

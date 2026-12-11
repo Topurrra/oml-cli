@@ -35,19 +35,56 @@ namespace OmlCli;
 // quotes keeps them and gets a `powershell` line (& "path") for Copilot.
 static class AgentHooks
 {
-    const string Usage = "Usage: oml hooks [status|install|remove] [--dir <project folder>] [--agent claude|copilot|codex|gemini|all]   (oml hooks check is what the hook runs)";
+    const string Usage =
+        "Usage: oml hooks [status|install|remove] [--dir <project folder>] [--agent claude|copilot|codex|gemini|all]   (oml hooks check is what the hook runs)";
 
-    sealed record Target(string Agent, string File, string Event, string Matcher, string For, string StopEvent, string SessionEvent = "SessionStart");
+    sealed record Target(
+        string Agent,
+        string File,
+        string Event,
+        string Matcher,
+        string For,
+        string StopEvent,
+        string SessionEvent = "SessionStart");
     static readonly Target[] Targets =
     [
-        new("claude", Path.Combine(".claude", "settings.local.json"), "PreToolUse", "Read|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Shell|StrReplace|Delete|WebFetch", "Claude Code, Cursor", "Stop"),
-        new("copilot", Path.Combine(".github", "hooks", "oml.json"), "preToolUse", "", "GitHub Copilot (VS Code, app, CLI)", "agentStop", "sessionStart"),
-        new("codex", Path.Combine(".codex", "hooks.json"), "PreToolUse", "Bash|apply_patch|Edit|Write", "Codex", "Stop"),
-        new("gemini", Path.Combine(".gemini", "settings.json"), "BeforeTool", "run_shell_command|write_file|replace|read_file|web_fetch", "Gemini CLI", "AfterAgent"),
+        new(
+            "claude",
+            Path.Combine(".claude", "settings.local.json"),
+            "PreToolUse",
+            "Read|Grep|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Shell|StrReplace|Delete|WebFetch",
+            "Claude Code, Cursor",
+            "Stop"),
+        new(
+            "copilot",
+            Path.Combine(".github", "hooks", "oml.json"),
+            "preToolUse",
+            "",
+            "GitHub Copilot (VS Code, app, CLI)",
+            "agentStop",
+            "sessionStart"),
+        new(
+            "codex",
+            Path.Combine(".codex", "hooks.json"),
+            "PreToolUse",
+            "Bash|apply_patch|Edit|Write",
+            "Codex",
+            "Stop"),
+        new(
+            "gemini",
+            Path.Combine(".gemini", "settings.json"),
+            "BeforeTool",
+            "run_shell_command|write_file|replace|read_file|web_fetch",
+            "Gemini CLI",
+            "AfterAgent"),
     ];
     const string Marker = " hooks check", StopMarker = " hooks stop", SessionMarker = " hooks session";
     const int MaxReadLines = 400, MaxGrepLines = 100;
-    static readonly string[] Blocks = ["reading skill/reference/commands.md, spec.md or model-api.md whole", "editing or writing .oml files (rule 9)", "calling the test-data API other than through oml test data"];
+    static readonly string[] Blocks =
+        [
+            "reading skill/reference/commands.md, spec.md or model-api.md whole",
+            "editing or writing .oml files (rule 9)",
+            "calling the test-data API other than through oml test data"];
 
     static readonly (string File, string Instead)[] BigDocs =
     [
@@ -59,22 +96,33 @@ static class AgentHooks
     static class Rx
     {
         internal static readonly Regex Separators = new(@"&&|\|\||;|\r?\n", RegexOptions.CultureInvariant);
-        internal static readonly Regex Reader = new(@"^\s*(?:&\s*)?(?:cat|type|more|less|gc|Get-Content|bat)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        internal static readonly Regex LineLimit = new(@"-(?:TotalCount|Head|Tail|First|Last)\b|\|", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex Reader =
+            new(
+                @"^\s*(?:&\s*)?(?:cat|type|more|less|gc|Get-Content|bat)\b",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex LineLimit =
+            new(@"-(?:TotalCount|Head|Tail|First|Last)\b|\|", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         // A shell command that starts a browser, and one that is oml itself (oml browser starts its own browser).
-        internal static readonly Regex Browser = new(@"(?<![\w-])(?:msedge|chrome|chromium|firefox)(?:\.exe)?(?![\w-])|\b(?:start|Start-Process|xdg-open|open)\s+[""']?https?://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        internal static readonly Regex OmlCommand = new(@"^\s*(?:&\s*)?(?:""[^""]*\boml(?:\.exe)?""|\S*\boml(?:\.exe)?)\s", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex Browser =
+            new(
+                @"(?<![\w-])(?:msedge|chrome|chromium|firefox)(?:\.exe)?(?![\w-])|\b(?:start|Start-Process|xdg-open|open)\s+[""']?https?://",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        internal static readonly Regex OmlCommand =
+            new(
+                @"^\s*(?:&\s*)?(?:""[^""]*\boml(?:\.exe)?""|\S*\boml(?:\.exe)?)\s",
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         internal static readonly Regex OmlWrite = new(
             @">{1,2}\s*[""']?[^\s""'|;&>]*\.oml\b" +
             @"|\b(?:Set-Content|Add-Content|Out-File)\b[^|;&]*\.oml\b" +
             @"|\bsed\b[^|;&]*\s-i\b[^|;&]*\.oml\b" +
             @"|\bWriteAll(?:Bytes|Text|Lines)\s*\([^)]*\.oml\b",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        // A shell command that writes, deletes or replaces the project profile (a copy or move only when the profile is the
-        // destination: copying it out is a read).
+        // A shell command that writes, deletes or replaces the project profile (a copy or move only when the profile is
+        // the destination: copying it out is a read).
         internal static readonly Regex ProfileWrite = new(
             @">{1,2}\s*[""']?[^\s""'|;&>]*oml-config\.json\b" +
-            @"|\b(?:Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|rm|del|erase)\b[^|;&]*oml-config\.json\b" +
+            @"|\b(?:Set-Content|Add-Content|Out-File|Clear-Content|Remove-Item|rm|del|erase)\b[^|;&]*oml-config\.json\b"
+                +
             @"|\b(?:cp|mv|copy|move|Copy-Item|Move-Item)\b[^|;&]*\s[""']?[^\s""'|;&]*oml-config\.json[""']?\s*$" +
             @"|\bsed\b[^|;&]*\s-i\b[^|;&]*oml-config\.json\b" +
             @"|\bWriteAll(?:Bytes|Text|Lines)\s*\([^)]*oml-config\.json\b",
@@ -92,7 +140,9 @@ static class AgentHooks
             }
             catch (Exception e)
             {
-                Console.Error.WriteLine("oml hook: skipped after an error in oml (" + e.GetType().Name + ": " + e.Message + "); the call is allowed.");
+                Console.Error.WriteLine(
+                    "oml hook: skipped after an error in oml (" + e.GetType()
+                        .Name + ": " + e.Message + "); the call is allowed.");
                 Console.Out.WriteLine("{}");
                 return 0;
             }
@@ -108,7 +158,16 @@ static class AgentHooks
         }
         if (verb == "install" && !rest.Contains("--agent") && Prompt.Person())
         {
-            agent = Prompt.Choose("Which agent do you use?", [("claude", "Claude Code, Cursor"), ("copilot", "GitHub Copilot: VS Code, app, CLI"), ("codex", "Codex"), ("gemini", "Gemini CLI"), ("all", "every one of them")], "all");
+            agent =
+                Prompt.Choose(
+                    "Which agent do you use?",
+                    [
+                        ("claude", "Claude Code, Cursor"),
+                        ("copilot", "GitHub Copilot: VS Code, app, CLI"),
+                        ("codex", "Codex"),
+                        ("gemini", "Gemini CLI"),
+                        ("all", "every one of them")],
+                    "all");
             if (agent is null) return Fail("Nothing was installed.");
             Prompt.Same($"oml hooks install --agent {agent}" + (dir is null ? "" : $" --dir {dir}"));
         }
@@ -136,11 +195,16 @@ static class AgentHooks
             folder = dir,
             agents = results,
             blocks = verb == "install" ? Blocks : null,
-            reminds = verb == "install" ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)" : null,
+            reminds = verb == "install"
+                ? "once, when the agent finishes a session that changed a module or used oml browser but saved nothing to the project memory: to save what the next agent should know, or say there is nothing (memory.reminder off turns it off)" : null,
             next = verb switch
             {
                 "install" => "Each agent reads its hook when a session starts in this folder (Codex: trust the project first). oml hooks remove takes them out. oml config sets what the guards and the session profile do.",
-                "status" when loaded.Any(x => Entries(x.Root, x.T)?.Any(x.T.Agent == "copilot" ? OursFlat : Ours) != true) => "oml hooks install adds the hook for every agent (--agent to choose one).",
+                "status" when loaded.Any(
+                    x =>
+                        Entries(x.Root, x.T)?.Any(
+                            x.T.Agent == "copilot" ? OursFlat : Ours)
+                                != true) => "oml hooks install adds the hook for every agent (--agent to choose one).",
                 _ => null,
             },
         });
@@ -152,40 +216,58 @@ static class AgentHooks
         return 2;
     }
 
-    // The hook itself. Each agent sends its own JSON on stdin; Payload reads them all. A refusal exits 2 with the reason on
-    // stderr (Claude Code, Codex, Gemini CLI, Cursor and Copilot all block on exit 2) and also prints a deny decision on
-    // stdout in the shapes Copilot, Cursor and Codex read, so it holds whichever one the agent looks at.
+    // The hook itself. Each agent sends its own JSON on stdin; Payload reads them all. A refusal exits 2 with the
+    // reason on stderr (Claude Code, Codex, Gemini CLI, Cursor and Copilot all block on exit 2) and also prints a deny
+    // decision on stdout in the shapes Copilot, Cursor and Codex read, so it holds whichever one the agent looks at.
     static int Check(string input)
     {
         string? reason;
         try { reason = JsonNode.Parse(input) is JsonObject o ? Refusal(o) : null; }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { reason = null; } // input oml cannot read is never a reason to block the agent
-        // No decision: an empty JSON object, which Copilot documents for "no decision" and every other agent reads as nothing.
+        // No decision: an empty JSON object, which Copilot documents for "no decision" and every other agent reads as
+        // nothing.
         if (reason is null) { Console.Out.WriteLine("{}"); return 0; }
         Console.Error.WriteLine("oml hook: " + reason);
         Console.Out.WriteLine(new JsonObject
         {
             ["permissionDecision"] = "deny",
             ["permissionDecisionReason"] = "oml: " + reason,
-            ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "PreToolUse", ["permissionDecision"] = "deny", ["permissionDecisionReason"] = "oml: " + reason },
+            ["hookSpecificOutput"] = new JsonObject
+            {
+                ["hookEventName"] = "PreToolUse",
+                ["permissionDecision"] = "deny",
+                ["permissionDecisionReason"] = "oml: " + reason
+            },
             ["decision"] = "deny",
             ["reason"] = "oml: " + reason,
         }.ToJsonString());
         return 2;
     }
 
-    // The end-of-turn hook (Stop; Gemini CLI AfterAgent): a reminder to keep what the session learned, given at most once
-    // and only when it is likely worth it, so it never costs a turn on a session that only read or answered. It speaks
-    // only when all of these hold:
+    // The end-of-turn hook (Stop; Gemini CLI AfterAgent): a reminder to keep what the session learned, given at most
+    // once and only when it is likely worth it, so it never costs a turn on a session that only read or answered. It
+    // speaks only when all of these hold:
     //   - memory.reminder is on, and the agent is not already continuing because of a stop hook (stop_hook_active);
     //   - the project folder (cwd) has a memory store (.oml/memory/memory.wal, or memory.log of 2.2.2 and earlier);
     //   - since the session started (its transcript file's creation time; else the last 2 hours) the usage log shows a
     //     command that changed something or tested the app (ChangeCommands) and no memory add or retract.
     // The reason says that finishing without a record is fine when nothing is worth keeping, so it never forces filler.
-    // The decision goes on stdout with exit 0: "block" for Claude Code, Codex, Copilot and Cursor, "deny" for Gemini CLI;
-    // each sends the reason back to the agent as the next prompt. Anything it cannot read lets the agent stop.
+    // The decision goes on stdout with exit 0: "block" for Claude Code, Codex, Copilot and Cursor, "deny" for Gemini
+    // CLI; each sends the reason back to the agent as the next prompt. Anything it cannot read lets the agent stop.
     static readonly HashSet<string> ChangeCommands = new(StringComparer.Ordinal)
-        { "apply", "tidy", "install", "new", "publish", "references", "studio close", "extension new", "app pack", "browser", "qa" };   // qa: older usage logs
+        {
+            "apply",
+            "tidy",
+            "install",
+            "new",
+            "publish",
+            "references",
+            "studio close",
+            "extension new",
+            "app pack",
+            "browser",
+            "qa"
+        };   // qa: older usage logs
 
     static int Stop(string input)
     {
@@ -199,9 +281,14 @@ static class AgentHooks
                 reason = MemoryReminder(o, DateTime.UtcNow);
             }
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { reason = null; } // a reminder is never worth failing the agent's session end
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException
+            or UnauthorizedAccessException or ArgumentException)
+            {
+                reason = null;
+            } // a reminder is never worth failing the agent's session end
         if (reason is null) return 0;
-        Console.Out.WriteLine(new JsonObject { ["decision"] = gemini ? "deny" : "block", ["reason"] = reason }.ToJsonString());
+        Console.Out.WriteLine(
+            new JsonObject { ["decision"] = gemini ? "deny" : "block", ["reason"] = reason }.ToJsonString());
         return 0;
     }
 
@@ -215,21 +302,32 @@ static class AgentHooks
         {
             var cwd = JsonNode.Parse(input) is JsonObject o ? Str(o, "cwd") : null;
             text = ProjectConfig.SessionText(cwd ?? Environment.CurrentDirectory);
-            // After the profile: one project line, only where context.session is on (off by default; ContextCommand reads the switch).
-            if (ContextCommand.SessionLine(cwd ?? Environment.CurrentDirectory) is { } line) text = text is null ? line : text + "\n" + line;
+            // After the profile: one project line, only where context.session is on (off by default; ContextCommand
+            // reads the switch).
+            if (ContextCommand.SessionLine(cwd ?? Environment.CurrentDirectory) is { } line)
+                text = text is null ? line : text + "\n" + line;
         }
-        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException or UnauthorizedAccessException or ArgumentException) { text = null; } // no context line is better than a failed session start
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or IOException
+            or UnauthorizedAccessException or ArgumentException)
+            {
+                text = null;
+            } // no context line is better than a failed session start
         if (text is null) return 0;
         Console.Out.WriteLine(new JsonObject
         {
             ["additionalContext"] = text,
-            ["hookSpecificOutput"] = new JsonObject { ["hookEventName"] = "SessionStart", ["additionalContext"] = text },
+            ["hookSpecificOutput"] = new JsonObject
+            {
+                ["hookEventName"] = "SessionStart",
+                ["additionalContext"] = text
+            },
         }.ToJsonString(JsonOutput.Relaxed));
         return 0;
     }
 
     static string? Str(JsonObject o, params string[] keys) =>
-        keys.Select(k => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(s => !string.IsNullOrEmpty(s));
+        keys.Select(k => o[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+            .FirstOrDefault(s => !string.IsNullOrEmpty(s));
 
     internal static string? MemoryReminder(JsonObject o, DateTime now)
     {
@@ -241,10 +339,16 @@ static class AgentHooks
         var log = config.First.Get("usage.log") == "true" ? UsageLog.DefaultPath : null;   // the folder's own setting: the hook may run elsewhere
         if (log is null || !File.Exists(log)) return null;
         var start = now.AddHours(-2);
-        if (Str(o, "transcript_path", "transcriptPath") is { } transcript && File.Exists(transcript)) start = File.GetCreationTimeUtc(transcript);
+        if (Str(o, "transcript_path", "transcriptPath") is { } transcript && File.Exists(transcript))
+            start = File.GetCreationTimeUtc(transcript);
         var rows = UsageLog.Read(log, maxBytes: 2 * 1024 * 1024).Where(r => r.Ts >= start && !r.InRun).ToList();
-        if (rows.Any(r => (r.Cmd is "memory add" or "memory retract" || r.Cmd == "memory dream" && r.Opts.Contains("--import")) && r.Exit == 0)) return null;
-        var changed = rows.Where(r => r.Exit == 0 && ChangeCommands.Contains(r.Cmd)).GroupBy(r => r.Cmd).Select(g => $"{g.Key} {g.Count()}x").ToList();
+        if (rows.Any(
+            r =>
+                (r.Cmd is "memory add" or "memory retract" || r.Cmd == "memory dream" && r.Opts.Contains("--import"))
+                && r.Exit == 0)) return null;
+        var changed =
+            rows.Where(r => r.Exit == 0 && ChangeCommands.Contains(r.Cmd)).GroupBy(r => r.Cmd)
+                .Select(g => $"{g.Key} {g.Count()}x").ToList();
         if (changed.Count == 0) return null;
         return $"oml: this session ran {string.Join(", ", changed)} and saved nothing to the project memory. Before you finish: if it found something the next agent should know " +
             "(a decision and why, a trap or error and its fix, what the user wants, how to test or log in to the app), save one to three short records: " +
@@ -252,12 +356,14 @@ static class AgentHooks
             "Save only what a command showed or the user said, and only when you can name the next task that will use it; not what the code or the module already shows. If nothing is worth keeping, say so in one line and finish.";
     }
 
-    const string TestDataOnly = "The test-data API is called only through oml test data (create, update, check, cleanup), so every result comes from oml's output.";
+    const string TestDataOnly =
+        "The test-data API is called only through oml test data (create, update, check, cleanup), so every result comes from oml's output.";
 
     enum Kind { Other, Shell, Edit, Read, Grep, Web }
 
-    // The tool and its arguments, from any of the payloads: tool_name/tool_input (Claude Code, Codex, Gemini CLI, Cursor,
-    // Copilot with PascalCase PreToolUse) or toolName/toolArgs (Copilot's own preToolUse; toolArgs may be a JSON string).
+    // The tool and its arguments, from any of the payloads: tool_name/tool_input (Claude Code, Codex, Gemini CLI,
+    // Cursor, Copilot with PascalCase PreToolUse) or toolName/toolArgs (Copilot's own preToolUse; toolArgs may be a
+    // JSON string).
     static (Kind Kind, string Tool, JsonObject Input) Payload(JsonObject o)
     {
         var tool = (o["tool_name"] ?? o["toolName"]) is JsonValue t && t.TryGetValue<string>(out var name) ? name : "";
@@ -267,10 +373,14 @@ static class AgentHooks
         var input = raw as JsonObject ?? [];
         var kind = tool.ToLowerInvariant() switch
         {
-            "bash" or "powershell" or "shell" or "run_shell_command" or "run_in_terminal" or "runinterminal" or "execute" => Kind.Shell,
-            "edit" or "write" or "multiedit" or "notebookedit" or "strreplace" or "str_replace_editor" or "delete" or "write_file" or "replace" or "create" or "apply_patch"
+            "bash" or "powershell" or "shell" or "run_shell_command" or "run_in_terminal" or "runinterminal"
+                or "execute" => Kind.Shell,
+            "edit" or "write" or "multiedit" or "notebookedit" or "strreplace" or "str_replace_editor" or "delete"
+                or "write_file" or "replace" or "create" or "apply_patch"
                 // the edit tools of VS Code's Local harness
-                or "replace_string_in_file" or "multi_replace_string_in_file" or "create_file" or "insert_edit_into_file" or "edit_file" or "edit_notebook_file" or "editfiles" or "createfile" => Kind.Edit,
+                or "replace_string_in_file" or "multi_replace_string_in_file" or "create_file"
+                    or "insert_edit_into_file" or "edit_file" or "edit_notebook_file" or "editfiles"
+                    or "createfile" => Kind.Edit,
             "read" or "read_file" or "readfile" or "view" => Kind.Read,
             "grep" or "search_file_content" => Kind.Grep,
             "webfetch" or "web_fetch" => Kind.Web,
@@ -284,47 +394,81 @@ static class AgentHooks
         var (kind, tool, input) = Payload(payload);
         if (kind == Kind.Other) return null; // a tool with nothing to check costs no file read
         var cwd = Str(payload, "cwd") ?? Environment.CurrentDirectory;
-        // Guards, fail closed (ProjectConfig.Concern): on when any project the call concerns has them on, or cannot be read.
+        // Guards, fail closed (ProjectConfig.Concern): on when any project the call concerns has them on, or cannot be
+        // read.
         var config = ProjectConfig.ConcernOf([], cwd);
         bool bigDocs = config.AnyOn("hooks.bigDocs"), testApi = config.AnyOn("hooks.testDataApi");
         var noBrowser = config.GuardsExternalBrowser;
-        string? Text(params string[] keys) => keys.Select(k => input[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null).FirstOrDefault(s => s is not null);
+        string? Text(params string[] keys) =>
+            keys.Select(k => input[k] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null)
+                .FirstOrDefault(s => s is not null);
         int? Number(string key) => input[key] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
         var path = Text("file_path", "path", "absolute_path", "notebook_path", "filePath");
         // The app's test passwords: oml types them; an agent never reads or writes the file.
-        const string Accounts = "test-accounts.local.json holds the app's test passwords: never read or write it. Use a browser script step {\"login\": \"<role>\"} (oml browser accounts lists the roles); the user fills the file.";
-        if (kind is Kind.Read or Kind.Edit or Kind.Grep && path is not null && path.Replace('\\', '/').EndsWith("/" + Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase)) return Accounts;
-        if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } shown && shown.Contains(Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase) && !Rx.OmlCommand.IsMatch(shown)) return Accounts;
-        // The project profile is the user's: an agent changes a setting with oml config set, which never lets it turn on a
-        // command the user turned off (ProjectConfig.TurnOnRefusal); editing the file would be a way past that.
-        const string Profile = "the project profile (.oml/oml-config.json) is the user's: change a setting with oml config set <key> <value>, never by editing the file. A command the user turned off (commands.*) stays off until the user turns it on.";
+        const string Accounts =
+            "test-accounts.local.json holds the app's test passwords: never read or write it. Use a browser script step {\"login\": \"<role>\"} (oml browser accounts lists the roles); the user fills the file.";
+        if (kind is Kind.Read or Kind.Edit or Kind.Grep && path is not null
+            && path.Replace('\\', '/').EndsWith("/" + Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase))
+                return Accounts;
+        if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } shown
+            && shown.Contains(Qa.TestAccounts.FileName, StringComparison.OrdinalIgnoreCase)
+            && !Rx.OmlCommand.IsMatch(shown)) return Accounts;
+        // The project profile is the user's: an agent changes a setting with oml config set, which never lets it turn
+        // on a command the user turned off (ProjectConfig.TurnOnRefusal); editing the file would be a way past that.
+        const string Profile =
+            "the project profile (.oml/oml-config.json) is the user's: change a setting with oml config set <key> <value>, never by editing the file. A command the user turned off (commands.*) stays off until the user turns it on.";
         if (kind == Kind.Edit && path is not null && "/" + path.Trim().Replace('\\', '/') is var p
-            && (p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase) || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase))) return Profile;
-        if (kind == Kind.Edit && Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Profile;
-        if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p))) return Profile;
+            && (p.EndsWith("/.oml/" + ProjectConfig.FileName, StringComparison.OrdinalIgnoreCase)
+                || p.EndsWith("/.oml/" + ProjectConfig.LegacyFileName, StringComparison.OrdinalIgnoreCase)))
+                    return Profile;
+        if (kind == Kind.Edit
+            && Regex.IsMatch(
+                Text("command", "patch", "input") ?? "",
+                @"^\*\*\* (Add|Update|Delete) File: .*oml-config\.json\s*$",
+                RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) return Profile;
+        if (kind == Kind.Shell && Text("command", "command_line", "cmd") is { } line
+            && Rx.Separators.Split(line).Any(p => Rx.ProfileWrite.IsMatch(p) && !Rx.OmlCommand.IsMatch(p)))
+                return Profile;
         switch (kind)
         {
             case Kind.Read when bigDocs && BigDoc(path) is { } doc && !Ranged(input):
                 return $"{doc.File} is a large reference; do not read it whole. Use {doc.Instead}, or read at most {MaxReadLines} lines at a time (a limit, a view_range, or a start and end line).";
-            case Kind.Grep when bigDocs && BigDoc(path) is { } doc && Text("output_mode") == "content" && Number("head_limit") is not (> 0 and <= MaxGrepLines):
+            case Kind.Grep when bigDocs && BigDoc(path) is { } doc && Text("output_mode") == "content"
+                && Number("head_limit") is not (> 0 and <= MaxGrepLines):
                 return $"Grep in content mode on {doc.File} returns large parts of it. Use {doc.Instead}, or set head_limit to at most {MaxGrepLines}.";
             // A patch (Codex apply_patch) names its files in "*** Update File: <path>" lines.
-            case Kind.Edit when IsOml(path) || Regex.IsMatch(Text("command", "patch", "input") ?? "", @"^\*\*\* (Add|Update|Delete) File: .*\.oml\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant):
+            case Kind.Edit when IsOml(path)
+                || Regex.IsMatch(
+                    Text("command", "patch", "input") ?? "",
+                    @"^\*\*\* (Add|Update|Delete) File: .*\.oml\s*$",
+                    RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant):
                 return "rule 9: an .oml file is a binary package. Never edit or write it with a tool; change modules only with oml apply.";
-            case Kind.Web when testApi && Text("url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var u) && TestDataCommand.AllowedHosts(Environment.CurrentDirectory).Contains(u.Host.ToLowerInvariant()):
+            case Kind.Web when testApi && Text("url") is { } url && Uri.TryCreate(url, UriKind.Absolute, out var u)
+                && TestDataCommand.AllowedHosts(Environment.CurrentDirectory).Contains(u.Host.ToLowerInvariant()):
                 return TestDataOnly;
             case Kind.Shell when Text("command", "command_line", "cmd") is { } command:
                 var testHosts = testApi ? TestDataCommand.AllowedHosts(Environment.CurrentDirectory) : [];
                 foreach (var part in Rx.Separators.Split(command))
                 {
-                    // The test-data API only through oml test data, so every value an agent reports comes from oml's output.
-                    if (testHosts.Any(h => part.Contains(h, StringComparison.OrdinalIgnoreCase)) && !Regex.IsMatch(part, @"^\s*(&\s*)?(""[^""]*\boml(\.exe)?""|\S*\boml(\.exe)?)\s+test\s+data\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                    // The test-data API only through oml test data, so every value an agent reports comes from oml's
+                    // output.
+                    if (testHosts.Any(h => part.Contains(h, StringComparison.OrdinalIgnoreCase))
+                        && !Regex.IsMatch(
+                            part,
+                            @"^\s*(&\s*)?(""[^""]*\boml(\.exe)?""|\S*\boml(\.exe)?)\s+test\s+data\b",
+                            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
                         return TestDataOnly;
                     if (noBrowser && Rx.Browser.IsMatch(part) && !Rx.OmlCommand.IsMatch(part))
                         return "this project sets browser = agent (.oml/oml-config.json): look at the app with your own built-in browser tool, not Edge, Chrome or Firefox started from a shell.";
                     if (Rx.OmlWrite.IsMatch(part))
                         return "rule 9: this command writes an .oml file. Change modules only with oml apply (and oml install for a staged copy).";
-                    if (bigDocs && Rx.Reader.IsMatch(part) && !Rx.LineLimit.IsMatch(part) && BigDocs.FirstOrDefault(d => Regex.IsMatch(part, @"reference[\\/]" + Regex.Escape(d.File) + @"\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) is { File: not null } doc)
+                    if (bigDocs && Rx.Reader.IsMatch(part) && !Rx.LineLimit.IsMatch(part)
+                        && BigDocs.FirstOrDefault(
+                            d =>
+                                Regex.IsMatch(
+                                    part,
+                                    @"reference[\\/]" + Regex.Escape(d.File) + @"\b",
+                                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) is { File: not null } doc)
                         return $"{doc.File} is a large reference; do not print it whole. Use {doc.Instead}.";
                 }
                 return null;
@@ -335,13 +479,17 @@ static class AgentHooks
     // view_range [first, last] (Copilot's view), startLine/endLine or start_line/end_line (VS Code's read_file).
     internal static bool Ranged(JsonObject input)
     {
-        int? Int(params string[] keys) => keys.Select(k => input[k] is JsonValue v && v.TryGetValue<int>(out var n) ? n : (int?)null).FirstOrDefault(n => n is not null);
+        int? Int(params string[] keys) =>
+            keys.Select(k => input[k] is JsonValue v && v.TryGetValue<int>(out var n) ? n : (int?)null)
+                .FirstOrDefault(n => n is not null);
         if (Int("limit") is > 0 and <= MaxReadLines) return true;
         if ((input["view_range"] ?? input["viewRange"]) is JsonArray { Count: 2 } range
-            && range[0] is JsonValue a && a.TryGetValue<int>(out var first) && range[1] is JsonValue b && b.TryGetValue<int>(out var last))
+            && range[0] is JsonValue a && a.TryGetValue<int>(out var first) && range[1] is JsonValue b
+                && b.TryGetValue<int>(out var last))
             return last >= first && last - first < MaxReadLines;
         if (Int("endLine", "end_line", "endLineNumberBaseZero", "end") is { } end)
-            return end - (Int("startLine", "start_line", "startLineNumberBaseZero", "start", "offset") ?? 1) is >= 0 and < MaxReadLines;
+            return end - (Int("startLine", "start_line", "startLineNumberBaseZero", "start", "offset") ?? 1) is >= 0
+                and < MaxReadLines;
         return false;
     }
 
@@ -355,16 +503,21 @@ static class AgentHooks
         return null;
     }
 
-    static bool IsOml(string? path) => path is not null && path.Trim().EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
+    static bool IsOml(string? path) =>
+        path is not null && path.Trim().EndsWith(".oml", StringComparison.OrdinalIgnoreCase);
 
     // The exe path as every shell runs it: forward slashes and no quotes when it has only plain characters.
     static string Exe => Environment.ProcessPath ?? "oml";
     internal static bool NeedsQuotes => !Exe.All(c => char.IsAsciiLetterOrDigit(c) || "_./:~+-\\".Contains(c));
-    static string Command(string marker = Marker) => NeedsQuotes ? $"\"{Exe}\"" + marker : Exe.Replace('\\', '/') + marker;
+    static string Command(string marker = Marker) =>
+        NeedsQuotes ? $"\"{Exe}\"" + marker : Exe.Replace('\\', '/') + marker;
 
     static bool Ours(JsonNode? entry) =>
-        entry?["hooks"] is JsonArray hooks && hooks.Any(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c)
-            && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal) || c.EndsWith(SessionMarker, StringComparison.Ordinal)) && c.Contains("oml", StringComparison.OrdinalIgnoreCase));
+        entry?["hooks"] is JsonArray hooks
+            && hooks.Any(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c)
+            && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal)
+                || c.EndsWith(SessionMarker, StringComparison.Ordinal))
+                && c.Contains("oml", StringComparison.OrdinalIgnoreCase));
 
     // The settings file, or null when it is not valid JSON (then nothing is written).
     internal static JsonObject? Load(string settings, out string? error)
@@ -373,10 +526,19 @@ static class AgentHooks
         if (!File.Exists(settings)) return [];
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(settings), documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) is JsonObject o) return o;
+            if (JsonNode.Parse(
+                File.ReadAllText(settings),
+                documentOptions: new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                }) is JsonObject o) return o;
             error = $"{settings} is not a JSON object; fix or remove it first. Nothing was changed.";
         }
-        catch (JsonException e) { error = $"{settings} is not valid JSON ({e.Message}); fix or remove it first. Nothing was changed."; }
+        catch (JsonException e)
+        {
+            error = $"{settings} is not valid JSON ({e.Message}); fix or remove it first. Nothing was changed.";
+        }
         return null;
     }
 
@@ -386,8 +548,8 @@ static class AgentHooks
         File.WriteAllText(settings, root.ToJsonString(JsonOutput.RelaxedIndented) + Environment.NewLine);
     }
 
-    // Hook files in a project whose oml command starts with a quoted path: PowerShell (GitHub Copilot on Windows) cannot
-    // run it, so the hook errors and Copilot denies every tool call. Written by oml before 1.22.
+    // Hook files in a project whose oml command starts with a quoted path: PowerShell (GitHub Copilot on Windows)
+    // cannot run it, so the hook errors and Copilot denies every tool call. Written by oml before 1.22.
     internal static List<string> QuotedHooks(string dir)
     {
         var found = new List<string>();
@@ -395,8 +557,12 @@ static class AgentHooks
         {
             var file = Path.Combine(dir, t.File);
             if (!File.Exists(file) || Load(file, out _) is not { } root) continue;
-            var command = Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
-            if (command is not null && command.StartsWith('"') && Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?[0]?["powershell"] is null) found.Add(t.File);
+            var command =
+                Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?.AsArray()
+                    .Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null)
+                    .FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
+            if (command is not null && command.StartsWith('"')
+                && Entries(root, t)?.FirstOrDefault(Ours)?["hooks"]?[0]?["powershell"] is null) found.Add(t.File);
         }
         return found;
     }
@@ -406,12 +572,13 @@ static class AgentHooks
     {
         if (Targets.FirstOrDefault(t => t.Agent == agent) is not { } t) return false;
         var file = Path.Combine(dir, t.File);
-        return File.Exists(file) && Load(file, out _) is { } root && Entries(root, t)?.Any(t.Agent == "copilot" ? OursFlat : Ours) == true;
+        return File.Exists(file) && Load(file, out _) is { } root
+            && Entries(root, t)?.Any(t.Agent == "copilot" ? OursFlat : Ours) == true;
     }
 
-    // `oml project refresh`: writes oml's hook entries again for each agent that already has them (the path of oml.exe, the
-    // newer events), and leaves the others alone; nothing is installed for an agent without hooks. dryRun: lists only.
-    // Each item: agent, file, result ("rewritten", "would rewrite", "unchanged", or "unreadable" with a hint).
+    // `oml project refresh`: writes oml's hook entries again for each agent that already has them (the path of oml.exe,
+    // the newer events), and leaves the others alone; nothing is installed for an agent without hooks. dryRun: lists
+    // only. Each item: agent, file, result ("rewritten", "would rewrite", "unchanged", or "unreadable" with a hint).
     internal static List<object> Refresh(string dir, bool dryRun)
     {
         var list = new List<object>();
@@ -419,31 +586,42 @@ static class AgentHooks
         {
             var file = Path.Combine(dir, t.File);
             if (!HooksInstalled(dir, t.Agent)) continue;
-            if (Load(file, out var error) is not { } root) { list.Add(new { agent = t.Agent, file, result = "unreadable", hint = error }); continue; }
+            if (Load(file, out var error) is not { } root)
+            {
+                list.Add(new { agent = t.Agent, file, result = "unreadable", hint = error });
+                continue;
+            }
             var scratch = Path.Combine(Path.GetTempPath(), "oml-hooks-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
                 Install(t, scratch, root);
                 var changed = File.ReadAllText(scratch) != File.ReadAllText(file);
                 if (changed && !dryRun && Load(file, out _) is { } again) Install(t, file, again);
-                list.Add(new { agent = t.Agent, file, result = !changed ? "unchanged" : dryRun ? "would rewrite" : "rewritten" });
+                list.Add(
+                    new { agent = t.Agent, file, result = !changed ? "unchanged" : dryRun ? "would rewrite"
+                        : "rewritten" });
             }
             finally { if (File.Exists(scratch)) File.Delete(scratch); }
         }
         return list;
     }
 
-    static JsonArray? Entries(JsonObject root, Target t, bool stop = false) => root["hooks"]?[stop ? t.StopEvent : t.Event] as JsonArray;
+    static JsonArray? Entries(JsonObject root, Target t, bool stop = false) =>
+        root["hooks"]?[stop ? t.StopEvent : t.Event] as JsonArray;
 
     // Copilot's entries are flat: the command sits on the entry itself, with no matcher and no nested hooks list.
     static bool OursFlat(JsonNode? entry) =>
-        entry?["command"] is JsonValue v && v.TryGetValue<string>(out var c) && c.Contains("oml", StringComparison.OrdinalIgnoreCase)
-        && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal) || c.EndsWith(SessionMarker, StringComparison.Ordinal));
+        entry?["command"] is JsonValue v && v.TryGetValue<string>(out var c)
+            && c.Contains("oml", StringComparison.OrdinalIgnoreCase)
+        && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal)
+            || c.EndsWith(SessionMarker, StringComparison.Ordinal));
 
     static object CopilotStatus(Target t, string file, JsonObject root)
     {
         var command = Entries(root, t)?.FirstOrDefault(OursFlat)?["command"]?.GetValue<string>();
-        var exe = command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted ? quoted.Groups[1].Value : command[..^Marker.Length];
+        var exe =
+            command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted
+            ? quoted.Groups[1].Value : command[..^Marker.Length];
         return new
         {
             agent = t.Agent,
@@ -494,8 +672,13 @@ static class AgentHooks
     {
         if (t.Agent == "copilot") return CopilotStatus(t, file, root);
         var entry = Entries(root, t)?.FirstOrDefault(Ours);
-        var command = entry?["hooks"]?.AsArray().Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null).FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
-        var exe = command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted ? quoted.Groups[1].Value : command[..^Marker.Length];
+        var command =
+            entry?["hooks"]?.AsArray()
+                .Select(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c) ? c : null)
+                .FirstOrDefault(c => c?.EndsWith(Marker, StringComparison.Ordinal) == true);
+        var exe =
+            command is null ? null : Regex.Match(command, "^\"([^\"]+)\"") is { Success: true } quoted
+            ? quoted.Groups[1].Value : command[..^Marker.Length];
         var old = command is not null && command.StartsWith('"') && !NeedsQuotes;
         return new
         {
@@ -506,9 +689,12 @@ static class AgentHooks
             memoryReminder = Entries(root, t, stop: true)?.Any(Ours) == true,
             exeFound = exe is null ? (bool?)null : File.Exists(exe),
             hint = exe is not null && !File.Exists(exe) ? "oml.exe moved: run oml hooks install again."
-                : old ? "The hook command starts with a quoted path, which fails in GitHub Copilot on Windows (PowerShell): run oml hooks install again."
-                : entry is not null && root["hooks"]?[t.SessionEvent] is not JsonArray { Count: > 0 } ? "No session profile hook yet (added in 1.22): run oml hooks install again."
-                : entry is not null && Entries(root, t, stop: true)?.Any(Ours) != true ? "No memory reminder yet (added in 1.17): run oml hooks install again." : null,
+                : old
+                    ? "The hook command starts with a quoted path, which fails in GitHub Copilot on Windows (PowerShell): run oml hooks install again."
+                : entry is not null && root["hooks"]?[t.SessionEvent] is not JsonArray { Count: > 0 }
+                    ? "No session profile hook yet (added in 1.22): run oml hooks install again."
+                : entry is not null && Entries(root, t, stop: true)?.Any(Ours) != true
+                    ? "No memory reminder yet (added in 1.17): run oml hooks install again." : null,
         };
     }
 
@@ -517,7 +703,12 @@ static class AgentHooks
         if (t.Agent == "copilot") return CopilotInstall(t, file);
         if (root["hooks"] is not JsonObject hooks) root["hooks"] = hooks = [];
         var replaced = false;
-        foreach (var (eventName, matcher, marker) in new[] { (t.Event, t.Matcher, Marker), (t.StopEvent, "", StopMarker), (t.SessionEvent, "", SessionMarker) })
+        foreach (var (eventName, matcher, marker) in new[]
+        {
+            (t.Event, t.Matcher, Marker),
+            (t.StopEvent, "", StopMarker),
+            (t.SessionEvent, "", SessionMarker)
+        })
         {
             if (hooks[eventName] is not JsonArray list) hooks[eventName] = list = [];
             foreach (var old in list.Where(Ours).ToList()) { list.Remove(old); replaced = true; }
@@ -539,15 +730,22 @@ static class AgentHooks
             memoryReminder = true,
             sessionProfile = true,
             replaced,
-            note = NeedsQuotes && t.Agent == "claude" ? "The path of oml has a space or a special character, so the hook command is quoted. GitHub Copilot on Windows reads the powershell line beside it; if its tool calls are denied with 'hook errored', put oml in a folder without spaces and install again." : null,
+            note = NeedsQuotes && t.Agent == "claude"
+                ? "The path of oml has a space or a special character, so the hook command is quoted. GitHub Copilot on Windows reads the powershell line beside it; if its tool calls are denied with 'hook errored', put oml in a folder without spaces and install again." : null,
         };
     }
 
     static JsonObject HookCommand(Target t, string marker)
     {
-        var hook = new JsonObject { ["type"] = "command", ["command"] = Command(marker), ["timeout"] = t.Agent == "gemini" ? 10000 : 10 };
+        var hook = new JsonObject
+        {
+            ["type"] = "command",
+            ["command"] = Command(marker),
+            ["timeout"] = t.Agent == "gemini" ? 10000 : 10
+        };
         // Copilot takes `powershell` over `command` on Windows; the call operator makes a quoted path a command there.
-        if (NeedsQuotes && t.Agent == "claude" && OperatingSystem.IsWindows()) hook["powershell"] = $"& \"{Exe}\"" + marker;
+        if (NeedsQuotes && t.Agent == "claude" && OperatingSystem.IsWindows())
+            hook["powershell"] = $"& \"{Exe}\"" + marker;
         return hook;
     }
 

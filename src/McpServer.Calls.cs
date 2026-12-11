@@ -18,18 +18,22 @@ internal static partial class McpServer
         var tool = (parameters?["name"] as JsonValue)?.TryGetValue<string>(out var n) == true ? n : null;
         if (tool is null || !Tools.Contains(tool))
         {
-            Send(id, error: Error(-32602, $"Unknown tool: {tool ?? "(none)"}. The tools are read, write and gated.")); return;
+            Send(id, error: Error(-32602, $"Unknown tool: {tool ?? "(none)"}. The tools are read, write and gated."));
+            return;
         }
         if ((parameters!["arguments"] as JsonObject)?["args"] is not JsonArray list || list.Count == 0
             || !list.All(a => a is JsonValue value && value.TryGetValue<string>(out _)))
         {
-            Refuse(id, "args must be a non-empty list of strings: the oml command line, for example [\"inspect\", \"App.oml\", \"--own\"].");
+            Refuse(
+                id,
+                "args must be a non-empty list of strings: the oml command line, for example [\"inspect\", \"App.oml\", \"--own\"].");
             return;
         }
         var args = CliUsage.Normalize(list.Select(a => a!.GetValue<string>()).ToArray());
         // --select <path> in the args: the command runs without it and the answer's output is selected (SelectPath).
-        // --out <file> (a command with no --out of its own): the answer is saved there and a summary comes back (OutFile). The
-        // file is a write, so the tool is checked with --out still in the line (read refuses it), and the command runs without it.
+        // --out <file> (a command with no --out of its own): the answer is saved there and a summary comes back
+        // (OutFile). The file is a write, so the tool is checked with --out still in the line (read refuses it), and
+        // the command runs without it.
         string? select;
         OutRequest? saveTo;
         try { args = SelectPath.Take(args, out select); OutFile.Take(args, out saveTo); }
@@ -57,7 +61,16 @@ internal static partial class McpServer
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                Send(id, Result(Envelope(CrashGuard.ExitCode, JsonOutput.Serialize(new { error = $"oml mcp could not shape the answer: {e.Message}", hint = "This is a bug in oml. Report the command and this message." }), ""), true));
+                Send(
+                    id,
+                    Result(
+                        Envelope(
+                            CrashGuard.ExitCode,
+                            JsonOutput.Serialize(
+                                new { error = $"oml mcp could not shape the answer: {e.Message}",
+                                    hint = "This is a bug in oml. Report the command and this message." }),
+                            ""),
+                        true));
             }
             finally { Delete(temp); Interlocked.Decrement(ref pending); }
         }
@@ -150,7 +163,10 @@ internal static partial class McpServer
                     lock (Gate) { inWorker++; seen = freed; }
                     var busy = false;
                     try { code = WarmPool.Dispatch(call, output, error, out _, out busy); }
-                    catch (Exception e) { Console.Error.WriteLine($"oml mcp: a parallel read runs here instead: {e.Message}"); }
+                    catch (Exception e)
+                    {
+                        Console.Error.WriteLine($"oml mcp: a parallel read runs here instead: {e.Message}");
+                    }
                     finally { lock (Gate) { inWorker--; if (code is not null) freed++; Monitor.PulseAll(Gate); } }
                     if (code is not null || !busy) break;
                     // Every worker busy, most likely with this server's other reads: wait until one of them is done and
@@ -176,7 +192,8 @@ internal static partial class McpServer
                 try
                 {
                     var (stdout, stderr) = (output.ToString(), error.ToString());
-                    UsageLog.Record(filtered, exit, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
+                    UsageLog.Record(
+                        filtered, exit, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
                     answer(Envelope(exit, stdout, stderr));
                 }
                 finally { ReadDone(); }
@@ -197,7 +214,8 @@ internal static partial class McpServer
             return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new
             {
                 error = $"oml mcp could not run the command: {e.Message}",
-                hint = path ? "Check that oml.exe and the folder oml mcp started in are still there." : "This is a bug in oml. Report the command and this message."
+                hint = path ? "Check that oml.exe and the folder oml mcp started in are still there."
+                    : "This is a bug in oml. Report the command and this message."
             }), "");
         }
     }
