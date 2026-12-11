@@ -195,10 +195,7 @@ internal static partial class McpStdioConfig
                     if (File.Exists(candidate)) return candidate;
                 }
             }
-            catch (ArgumentException)
-            {
-                // a malformed PATH entry
-            }
+            catch (ArgumentException) { } // a malformed PATH entry
         }
 
         return exe;

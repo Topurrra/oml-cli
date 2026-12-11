@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using OmlCodeMode.Connectors;
@@ -125,13 +126,13 @@ public sealed class GuestLauncher
                 if (Interlocked.Exchange(ref s_warned, 1) != 0) return;
             }
 
-            try { WarningSink(message); } catch { /* never fail a run over a warning */ }
+            try { WarningSink(message); } catch (Exception) { } // never fail a run over a warning
             return;
         }
 
         if (Interlocked.Exchange(ref s_warned, 1) == 0)
         {
-            try { WarningSink(message); } catch { /* never fail a run over a warning */ }
+            try { WarningSink(message); } catch (Exception) { } // never fail a run over a warning
         }
     }
 
@@ -272,13 +273,14 @@ internal sealed class PlainGuestProcess : IGuestProcess
         // Elsewhere (or if the job could not be made): a tree kill, which can only reach a guest that is still running;
         // children of a guest that already exited are not found (best effort).
         if (CloseJob()) return;
-        try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+        try { if (!_proc.HasExited) _proc.Kill(entireProcessTree: true); }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // exited between check and kill
     }
 
     public void Dispose()
     {
         Kill();
-        try { _proc.Dispose(); } catch { /* ignore */ }
+        try { _proc.Dispose(); } catch (Exception) { } // Dispose must not throw
     }
 }
 
@@ -301,7 +303,7 @@ internal static class GuestSession
         _ = guest.Exited.ContinueWith(
             static (_, s) =>
             {
-                try { ((CancellationTokenSource)s!).CancelAfter(1000); } catch (ObjectDisposedException) { }
+                try { ((CancellationTokenSource)s!).CancelAfter(1000); } catch (ObjectDisposedException) { } // the run already finished
             },
             exitCts,
             CancellationToken.None,

@@ -74,18 +74,24 @@ public sealed partial class CommandConnector : IConnector
     public static void CheckInputSchema(string tool, string? schemaJson)
     {
         if (string.IsNullOrWhiteSpace(schemaJson)) return;
-        try
-        {
-            using var d = JsonDocument.Parse(schemaJson);
-            if (d.RootElement.ValueKind == JsonValueKind.Object) return;
-        }
-        catch (JsonException)
-        {
-        }
+        if (IsJsonObject(schemaJson)) return;
 
         throw CodemodeException.ConfigError(
             $"Command tool '{tool}': 'inputSchema' must be a JSON Schema object.",
             "Example: \"inputSchema\": {\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}");
+    }
+
+    private static bool IsJsonObject(string json)
+    {
+        try
+        {
+            using var d = JsonDocument.Parse(json);
+            return d.RootElement.ValueKind == JsonValueKind.Object;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     public string Namespace { get; }
@@ -410,7 +416,8 @@ public sealed partial class CommandConnector : IConnector
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException or OperationCanceledException or UnauthorizedAccessException)
         {
-            try { proc.StandardInput.Close(); } catch { /* the child is gone */ }
+            try { proc.StandardInput.Close(); }
+            catch (Exception e) when (e is IOException or ObjectDisposedException) { } // the child is gone
         }
     }
 
@@ -597,7 +604,8 @@ public sealed partial class CommandConnector : IConnector
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                try { proc.Kill(entireProcessTree: true); } catch { /* best effort */ }
+                try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // already gone
                 throw new ToolFailureException(
                     "ToolTimeout",
                     $"Command '{Namespace}.{toolName}' exceeded {spec.TimeoutMs} ms limit.",

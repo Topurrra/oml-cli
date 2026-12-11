@@ -156,10 +156,7 @@ public sealed class ExecutionLog : IDisposable
         {
             _stream.Flush(flushToDisk: true);
         }
-        catch
-        {
-            // Dispose must not throw
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // Dispose must not throw
 
         _stream.Dispose();
     }

@@ -115,7 +115,7 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
         {
             try { await warm.WaitAsync(ct); }
             catch (OperationCanceledException) { throw; }
-            catch { /* warm-up failure: fall through to a direct start */ }
+            catch (Exception) { } // warm-up failure: fall through to a direct start
 
             if (_pool.Reader.TryRead(out var late))
             {
@@ -165,10 +165,7 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
                 KillAndDispose(guest);
             }
         }
-        catch
-        {
-            // Ignore warm-up failure; ExecuteAsync will surface start errors synchronously if needed.
-        }
+        catch (Exception) { } // warm-up failure; ExecuteAsync surfaces start errors synchronously
 
         return Task.CompletedTask;
     }
@@ -181,15 +178,12 @@ public sealed class WarmSandboxPool : ISandboxExecutor, IDisposable, IAsyncDispo
             await process.Input.WriteLineAsync(_preloadFrame.AsMemory(), _disposeCts.Token);
             await process.Input.FlushAsync(_disposeCts.Token);
         }
-        catch
-        {
-            // The guest died or the pool is closing: the run (or the disposal) deals with it.
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // the guest died or the pool is closing
     }
 
     private static void KillAndDispose(WarmGuest guest)
     {
-        try { guest.Guest.Dispose(); } catch { /* ignore */ }
+        try { guest.Guest.Dispose(); } catch (Exception) { } // disposal must not fail the pool
     }
 
     public void Dispose()

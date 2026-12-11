@@ -136,18 +136,15 @@ public static class PythonSetup
             {
                 Directory.Move(tmpDir, target);
             }
-            catch (IOException) when (IsValidHome(target))
-            {
-                // Another setup-python finished first: that is fine.
-            }
+            catch (IOException) when (IsValidHome(target)) { } // another setup-python finished first
 
             progress?.Invoke($"Python {source.Version} is ready at {target}.");
             return new PythonSetupResult(target, source.Version, true, bytes);
         }
         finally
         {
-            TryDelete(tmpZip);
-            TryDeleteDir(tmpDir);
+            BestEffort.DeleteFile(tmpZip);
+            BestEffort.DeleteFolder(tmpDir);
         }
     }
 
@@ -205,13 +202,4 @@ public static class PythonSetup
         return done;
     }
 
-    private static void TryDelete(string path)
-    {
-        try { if (File.Exists(path)) File.Delete(path); } catch { /* best effort */ }
-    }
-
-    private static void TryDeleteDir(string path)
-    {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); } catch { /* best effort */ }
-    }
 }

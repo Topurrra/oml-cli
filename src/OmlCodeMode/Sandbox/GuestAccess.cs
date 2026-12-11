@@ -37,10 +37,7 @@ public static class GuestAccess
             if (new DirectoryInfo(full).ResolveLinkTarget(returnFinalTarget: true) is { } target)
                 Refuse(Path.TrimEndingDirectorySeparator(target.FullName), full);
         }
-        catch (IOException)
-        {
-            // not a link, or unreadable: the checks on the path itself still apply
-        }
+        catch (IOException) { } // not a link, or unreadable: the checks on the path itself still apply
 
         return full;
     }

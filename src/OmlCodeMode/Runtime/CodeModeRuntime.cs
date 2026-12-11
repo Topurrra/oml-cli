@@ -116,7 +116,7 @@ public sealed class CodeModeRuntime : IDisposable
         foreach (var c in _connectors.Values)
         {
             try { (c as IDisposable)?.Dispose(); }
-            catch (Exception) { /* closing a server must not fail the host */ }
+            catch (Exception) { } // closing a server must not fail the host
         }
     }
 
@@ -1658,10 +1658,7 @@ public sealed class CodeModeRuntime : IDisposable
                         name = n.GetString() ?? "";
                     }
                 }
-                catch (JsonException)
-                {
-                    // name stays empty and is rejected below
-                }
+                catch (JsonException) { } // name stays empty and is rejected below
             }
 
             if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))

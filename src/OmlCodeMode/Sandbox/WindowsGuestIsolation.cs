@@ -170,13 +170,10 @@ internal static partial class WindowsGuestIsolation
                 var outText = p.StandardOutput.ReadToEnd();
                 if (p.WaitForExit(15_000) && p.ExitCode == 0 && File.Exists(outText.Trim()))
                     return outText.Trim();
-                try { p.Kill(); } catch { /* ignore */ }
+                try { p.Kill(); } catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // the probe may be gone
             }
         }
-        catch
-        {
-            // fall through to the error below
-        }
+        catch (Exception) { } // any probe failure becomes the config error below
 
         throw CodemodeException.ConfigError(
             $"Could not find the Python that '{launcher} {versionFlag}' starts.",
@@ -260,10 +257,7 @@ internal static partial class WindowsGuestIsolation
                     var p = Path.Combine(dir, n);
                     if (File.Exists(p)) return p;
                 }
-                catch
-                {
-                    // bad PATH entry
-                }
+                catch (ArgumentException) { } // a bad PATH entry
             }
         }
 
@@ -502,6 +496,7 @@ internal static partial class WindowsGuestIsolation
         }
     }
 
+    /// <summary>Deletes a guest's scratch folder, retrying briefly: the guest may still hold it open just after exit.</summary>
     internal static void TryDeleteDir(string dir)
     {
         for (var i = 0; i < 5; i++)
@@ -511,9 +506,9 @@ internal static partial class WindowsGuestIsolation
                 if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
                 return;
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Thread.Sleep(40);
+                Thread.Sleep(40); // the guest is still letting go of the folder
             }
         }
     }
@@ -1318,10 +1313,7 @@ internal sealed class WindowsGuestProcess : IGuestProcess
                 }
             }
         }
-        catch
-        {
-            // pipe closed
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // pipe closed
     }
 
     public void Kill()
@@ -1336,12 +1328,12 @@ internal sealed class WindowsGuestProcess : IGuestProcess
         WindowsGuestIsolation.TerminateJobObject(_job, 1);
         WindowsGuestIsolation.WaitForSingleObject(_process, 2000);
         _exitWait.Unregister(null);
-        try { _input.Dispose(); } catch { /* broken pipe */ }
-        try { _output.Dispose(); } catch { /* ignore */ }
-        try { _stderr.Dispose(); } catch { /* ignore */ }
-        try { _stdin.Dispose(); } catch { /* ignore */ }
-        try { _stdout.Dispose(); } catch { /* ignore */ }
-        try { _stderrPump.Wait(500); } catch { /* ignore */ }
+        try { _input.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _output.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stderr.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stdin.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stdout.Dispose(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // broken pipe
+        try { _stderrPump.Wait(500); } catch (AggregateException) { } // the pump catches its own errors; defensive
         _waitHandle.Dispose();
         WindowsGuestIsolation.CloseHandle(_job);
         WindowsGuestIsolation.CloseHandle(_process);

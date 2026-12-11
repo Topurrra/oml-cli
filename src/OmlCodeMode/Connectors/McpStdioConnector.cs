@@ -366,7 +366,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
         }
         finally
         {
-            try { gate.Release(); } catch (ObjectDisposedException) { /* connector disposed while a call was queued */ }
+            try { gate.Release(); } catch (ObjectDisposedException) { } // disposed while a call was queued
         }
     }
 
@@ -434,10 +434,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 $"{{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{{\"requestId\":{requestId},\"reason\":\"Client cancelled the request or it timed out.\"}}}}",
                 cts.Token);
         }
-        catch
-        {
-            // Best effort: the server may be gone or the pipe closed.
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // best effort: the server may be gone
     }
 
     private async Task<string> SendRequestAsync(int id, string payload, CancellationToken ct,
@@ -548,10 +545,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 }
             }
         }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown
-        }
+        catch (OperationCanceledException) { } // normal shutdown
         catch (Exception ex)
         {
             if (ReferenceEquals(_proc, owner))
@@ -569,10 +563,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
         {
             await SendNotificationAsync(payload, _disposeCts.Token);
         }
-        catch
-        {
-            // Ignore shutdown / pipe write errors on unsolicited server request replies
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // shutdown or pipe write errors on server replies
     }
 
     private async Task DrainStderrLoopAsync(StreamReader stderr)
@@ -593,10 +584,7 @@ public sealed class McpStdioConnector : IStartableConnector, IDisposable
                 }
             }
         }
-        catch
-        {
-            // Ignore shutdown read exceptions
-        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException) { } // shutdown read errors
     }
 
     /// <summary>
