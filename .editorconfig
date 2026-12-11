@@ -14,6 +14,9 @@ indent_size = 2
 trim_trailing_whitespace = false
 
 [*.cs]
+# Lines wrap at 120 characters (editors draw the guide; stopslop flags longer lines).
+max_line_length = 120
+
 # Namespaces and types
 csharp_style_namespace_declarations = file_scoped:suggestion
 dotnet_sort_system_directives_first = true
