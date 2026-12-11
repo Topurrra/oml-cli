@@ -76,14 +76,7 @@ public sealed partial class MemoryWalStore
             }
             finally
             {
-                if (File.Exists(temp))
-                {
-                    try { File.Delete(temp); }
-                    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                    {
-                        // Best effort: a leftover temp file is harmless.
-                    }
-                }
+                BestEffort.DeleteFile(temp);
             }
 
             return 0;

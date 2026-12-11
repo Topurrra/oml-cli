@@ -131,9 +131,7 @@ public sealed partial class MemoryWalStore
                 RandomAccess.SetLength(h, SealBytes);
             }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the seal is optional
     }
 
     private MemoryWalStore(string rootDir)
@@ -187,10 +185,7 @@ public sealed partial class MemoryWalStore
                     InstallAtomically(folder, LegacyToWalRecords(records, problems, total), overwrite: false);
                     importedFromLegacy = records.Count;
                 }
-                catch (MemoryException) when (Open(folder) is not null)
-                {
-                    // another process finished the same import first: use its WAL
-                }
+                catch (MemoryException) when (Open(folder) is not null) { } // another process imported first: use its WAL
 
                 return Open(folder) ?? Create(folder);
             }

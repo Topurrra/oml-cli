@@ -40,11 +40,7 @@ public sealed partial class OmlMemoryEngine
                 SaveSyncMeta();
             }
         }
-        catch
-        {
-            // Kept broad on purpose: any failure while flushing must not stop the handles below from closing, and
-            // Dispose must not throw. The WAL is the source of truth, so a missed snapshot or index flush is rebuilt.
-        }
+        catch { } // broad: Dispose must not throw; a missed flush is rebuilt from the WAL
 
         CloseSnapHandle();
         DisposeScopedIndexes();
@@ -87,10 +83,7 @@ public sealed partial class OmlMemoryEngine
                 WarmRankingCode();
                 _ = DefaultSecretRedactor.Instance.Mask(WarmText);
             }
-            catch
-            {
-                // Kept broad: an unhandled exception on this background thread would end the process, and a warm-up is optional.
-            }
+            catch { } // broad: an exception on this thread ends the process; a warm-up is optional
         })
         { IsBackground = true }.Start();
     }

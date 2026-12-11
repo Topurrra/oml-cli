@@ -127,11 +127,8 @@ public sealed partial class OmlMemoryEngine
         }
         finally
         {
-            if (File.Exists(temp))
-            {
-                // Best-effort cleanup of our own temp file; the real error is already in flight.
-                try { File.Delete(temp); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            }
+            // Cleanup of our own temp file; the real error is already in flight.
+            BestEffort.DeleteFile(temp);
         }
     }
 
