@@ -55,16 +55,16 @@ try {
     'Project\CreateCommand.cs' = 'writes the profile of a new project'
     'Project\ProjectCommand.cs' = 'oml project refresh: rewrites the profile file with its values kept (no decision)'
     'Map\ImpactText.cs'       = 'reports.language, the language of the impact report text (no decision)'
-    'DocNotes.cs'             = 'docs.folders, the notes folders to search read only (no decision)'
-    'CompanySkillsSync.cs'    = 'skills.sources, the remembered sync sources, read and written back (no decision; sync is gated through oml mcp)'
-    'McpServer.Run.cs'        ='mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
-    'StudioBridge.cs'         = 'project.prefix, the applications oml studio pull --all takes (a scope, no decision: --all --no-prefix and --app pull any application)'
+    'Docs\DocNotes.cs'        = 'docs.folders, the notes folders to search read only (no decision)'
+    'Skills\CompanySkillsSync.cs' = 'skills.sources, the remembered sync sources, read and written back (no decision; sync is gated through oml mcp)'
+    'Mcp\McpServer.Run.cs'    = 'mcp.maxAnswerKb, the size over which an answer is saved to .oml/out (no decision; the answer is whole either way)'
+    'Studio\StudioBridge.cs'  = 'project.prefix, the applications oml studio pull --all takes (a scope, no decision: --all --no-prefix and --app pull any application)'
     'TestData\TestDataCommand.cs' = 'testing.dataUrl, the address of the test-data API (no decision; the host rules and the testing.data gate do not depend on it)'
     'Qa\QaShot.cs'            = 'browser.screenshotMaxWidth and browser.screenshotMaxHeight, the default size of a screenshot (no decision)'
   }
   $readers = [ordered]@{   # files that name the profile file without ProjectConfig, and why
     'Shared\Terminal\TerminalColors.cs' ='output.color, the colours of the human view, read before anything else loads (no decision)'
-    'CodeMode.cs'                = 'finds the project root by the files there (no value read)'
+    'Cli\CodeMode.cs'            = 'finds the project root by the files there (no value read)'
     'Core\Commands\Commands.Read.cs' ='finds the project root by the files there for find over the project (no value read; Core cannot reach ProjectConfig)'
   }
   $rules = @(

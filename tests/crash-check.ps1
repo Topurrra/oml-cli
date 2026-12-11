@@ -140,6 +140,6 @@ Write-Host 'ok   oml --help, help --all and commands.md name exit code 4 as a cr
 
 # The guard is the first subscriber (it runs before anything Service Studio subscribes, and ends the process).
 $h = (& $Oml crash-test --handlers | Select-Object -Last 1 | ConvertFrom-Json).handlers
-Assert ($h.Count -ge 1 -and $h[0] -like 'UnhandledException: OmlCli.CrashGuard::*') "CrashGuard is not the first UnhandledException subscriber: $($h -join ', ')"
+Assert ($h.Count -ge 1 -and $h[0] -like 'UnhandledException: OmlCli.Cli.CrashGuard::*') "CrashGuard is not the first UnhandledException subscriber: $($h -join ', ')"
 Write-Host 'ok   CrashGuard is the first subscriber of the unhandled exception event'
 } finally { Remove-TestWorkFolder $Tmp }
