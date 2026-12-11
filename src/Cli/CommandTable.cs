@@ -124,7 +124,7 @@ internal static class CommandTable
             "describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
         new("tree", null, Mcp: "read", Warm: true), new("flow", null, Mcp: "read", Warm: true),
         new("openapi", null, Mcp: "read", Warm: true), new("export", null, Mcp: "read", Warm: true),
-        new("app", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new(
+        new("app", null, Mcp: "read"), new("extension", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new(
             "validate", null, Mcp: "read", Warm: true), new("batch", null, Mcp: "read write", Warm: true),
         new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new(
             "new", null, Mcp: "write", Warm: true),
@@ -262,6 +262,7 @@ internal static class CommandTable
         new("architecture", "architecture.html in the current folder", Unless: "--publish-order"),
         new("app extract", "the .oml and .xif files of the package into a folder"),
         new("app pack", "the .oap package"),
+        new("extension new", "the .xif extension"),
         new("openapi", "<Module>.<Api>.openapi.json in the current folder"),
         new("test bdd", "<Module>_Tests.bdd-spec.json in the current folder"),
         new("test scenarios", "the folder <staged>.scenarios (scenarios.md and browser steps)"),

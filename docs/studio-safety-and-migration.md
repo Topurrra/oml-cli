@@ -7,14 +7,22 @@
 `oml` ships a lightweight add-on (`ServiceStudioBridge`) that loads into Service Studio 11 when started via `oml`:
 
 ```powershell
-# Start Service Studio with the oml add-on (or run `oml studio setup` once for a Start-menu shortcut)
+# Start Service Studio with the oml add-on
 oml studio start
+
+# Or create/remove the Start-menu shortcut "Service Studio (oml)" once,
+# so Service Studio launches outside any terminal's Job Object and stays open when terminals close
+oml studio setup
+oml studio setup --remove
 
 # Check connection & status
 oml studio status
 
-# Download every application's modules into modules\<App>\ (incremental on subsequent runs)
+# Download every application's modules (<App>/<Module>.oml) and extensions (<App>/<Extension>.xif
+# extracted from each application's .oap package); incremental on subsequent runs, and extension-only
+# apps are no longer pulled empty
 oml studio pull --all --out modules
+oml studio pull --app Orders --out modules
 
 # Search consumers, versions, and dependencies across the environment
 oml studio consumers MyEntity --module Orders_CS

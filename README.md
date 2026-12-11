@@ -17,7 +17,7 @@ Agents that change OutSystems modules need to be cheap, fast and safe. Compared 
 | Token use | A 70 KB skill to read first, then one call per read or C# change | A 3.3k-token skill, compact JSON, short `describe` answers, and `oml code`: one program runs many calls and returns only the answer |
 | Parallel agents | One edit session per module: a second agent waits | Each agent has its own file; one command merges the results |
 | Checks and review | Studio's TrueChange messages and Compare-and-Merge | 36 Code Quality-like rules on by default (54 more you can turn on, `--all-rules`), a plain-words review of two versions, architecture maps |
-| Whole environment | One module at a time, opened in Studio | `oml studio pull --all`: every module of every application, one folder per application, only what changed on the next run; consumers and versions across the environment |
+| Whole environment | One module at a time, opened in Studio | `oml studio pull --all`: every module (`.oml`) and extension (`.xif`) of every application, one folder per application, only what changed on the next run; consumers and versions across the environment |
 | OutSystems' own apps | Studio's own rules | Read only: oml refuses to change, or publish System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks |
 | Running app | Not included | Opens screens in a browser and reports what users see, at every width |
 | More | Any Model API change through C# code | Traditional Web to Reactive migration, project memory, offline OutSystems docs search, test data, mocks |
@@ -69,7 +69,7 @@ A minimal `specs\change.json`:
 { "entities": [ { "name": "ReviewNote", "attributes": [ { "name": "Text", "length": 250, "mandatory": true } ] } ] }
 ```
 
-`apply` never changes the source file. `install` replaces it only when the staged file has zero validation errors, and keeps a backup. With `oml config set autoApprove.install on`, `apply` without the staged path does both in one step: a backup, then the module itself, only when the change adds no errors. No module files yet? With Service Studio started by `oml studio start`, `oml studio pull --all --out modules` downloads every application's modules into `modules\<App>\` (OutSystems' own applications are left out unless you name them); a second run downloads only what changed. Or open one module in Service Studio and run `oml pull`.
+`apply` never changes the source file. `install` replaces it only when the staged file has zero validation errors, and keeps a backup. With `oml config set autoApprove.install on`, `apply` without the staged path does both in one step: a backup, then the module itself, only when the change adds no errors. No module files yet? With Service Studio started by `oml studio start`, `oml studio pull --all --out modules` (or `--app <Name>`) downloads every application's modules (`.oml`) and extensions (`.xif`) into `modules\<App>\` (OutSystems' own applications are left out unless you name them); a second run downloads only what changed. Or open one module in Service Studio and run `oml pull`.
 
 Answers are compact JSON, for agents; add `--human` for the terminal view. Not a terminal person? Type `oml menu` for a menu that shows each command it runs, or `oml dashboard` for a local web page.
 
