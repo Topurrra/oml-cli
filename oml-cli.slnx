@@ -14,6 +14,7 @@
     <Project Path="studio/src/ServiceStudioBridge.csproj" />
     <Project Path="studio/src/Hook/ServiceStudioBridge.Hook.csproj" />
     <Project Path="studio/tests/fake-host/FakeHost.csproj" />
+    <Project Path="studio/tests/layout-check/LayoutCheck.csproj" />
     <Project Path="studio/tests/servicestudio-check/ServiceStudioCheck.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -206,6 +206,13 @@ try {
     foreach ($c in $cases) { Check $c[0] $true ((Tool $c[1] $c[2]) -match [regex]::Escape($c[3])) }
     Check 'unknown tool -> -32602' $true ((Tool 'deleteModule') -match '"code":-32602')
     Check 'unknown method -> -32601' $true ((Rpc 'resources/list') -match '"code":-32601')
+
+    # The flow layout to the unit (layout-check): every node's position and every note's text over a fixed corpus of
+    # flows, as positions.txt pins them. LAYOUT.md makes this layout the standard; a refactor must not move a node.
+    Build (Join-Path $repo 'tests/layout-check/LayoutCheck.csproj') (Join-Path $Work 'layout')
+    $layout = & (Join-Path $Work 'layout/LayoutCheck.exe') --golden (Join-Path $repo 'tests/layout-check/positions.txt') 2>&1
+    if ($LASTEXITCODE -ne 0) { $layout | Select-Object -First 40 | ForEach-Object { Write-Host "$_" } }
+    Check 'the flow layout places the corpus as positions.txt says' 0 $LASTEXITCODE
 } finally {
     foreach ($p in $procs) { try { if (-not $p.HasExited) { $p.Kill() } } catch { } }
     $http.Dispose()

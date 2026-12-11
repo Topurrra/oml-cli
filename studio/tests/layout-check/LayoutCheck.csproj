@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pins the add-on's flow layout (studio/src/Layout/FlowLayout.cs) to the pixel: it runs FlowLayout.Arrange on a fixed
+       corpus of flows (Corpus.cs) and compares every node's position and every note's text with positions.txt.
+       studio/tests/smoke.ps1 runs it (regress unit studio-addin-smoke). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ServiceStudioBridge.csproj" />
+  </ItemGroup>
+
+</Project>

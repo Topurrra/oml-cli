@@ -600,4 +600,10 @@ then:
   a node, crossings, height and width, notes on a connector — and check that a second run moves
   nothing. Then try it live with `layoutFlows` `dryRun` on a real module, and update *What it
   produces* above in the same change;
+- `studio/tests/layout-check` pins the output: it lays out a fixed corpus (hand-made flows for the
+  rules above and generated ones, about 24,000 nodes of every kind, with notes) and compares every
+  position and note text with `positions.txt`; regress runs it in `studio-addin-smoke`. A change
+  that must not move anything (a refactor) passes it unchanged; a change of layout writes
+  `positions.txt` again with `--write` in the same commit, and `--dump <path>` before and after
+  shows what moved;
 - nothing to bump: oml studio has oml's version.
