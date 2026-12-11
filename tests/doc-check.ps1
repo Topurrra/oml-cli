@@ -223,8 +223,9 @@ $helpAll = [math]::Ceiling((Run 'help', '--all').Text.Length / 4)
 # 4750 for 2.4.0: the agents, upskill, afk, watch, studio status/uses/layout/api/check and map impact lines, the find and flow callers hints
 # (measured 5455 tokens, 5455 / 1.15 rounded up to the next 50); 4800 for the oml studio port: api's consumedBy and consumes,
 # exit 1 on problems, and watch's --since (measured 5484); 5050 for 2.7.0 with the usage-lines budget the owner raised
-# (doc open, docs.folders, plugin export, team-rules sync, doctor --install, the inspect --only names; measured 5766).
-if ($helpAll -gt 5050 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 5050 (+15%)" }
+# (doc open, docs.folders, plugin export, team-rules sync, doctor --install, the inspect --only names; measured 5766);
+# 5100 for studio pull .xif usage (measured 5813).
+if ($helpAll -gt 5100 * 1.15) { Fail "oml help --all is $helpAll tokens; budget 5100 (+15%)" }
 # every command word of the full usage is named in the overview (a word is whole: `test` is not `testing`)
 $fullUsage = (Run 'help', '--all').Text
 $overview = (Run '--help').Text
