@@ -7,7 +7,7 @@ static partial class CliUsage
     // areas with the same commands (`oml commands --check` compares them). A command word belongs to one area.
     public const string Text = """
         Project:
-        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--hooks <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
+        oml create [<project|path>] [--dir <parent>] [--in <folder|.oap|.oml>]... [--author "<name>"] [--hooks <agent>] [--speckit <agent>] [--no-skill] [--no-library] [--no-doctor]   (a project ready to work in; --ask: one question per value)
         oml config [show | init | example | presets | preset <name> [--dry-run] | set <key> <value>] [--dir <project>]   (the profile .oml/oml-config.json: every setting with its value and a comment; presets: work styles; example: all settings)
         oml project refresh [--dir <project>] [--dry-run]   (update skill/, AGENTS.md, config file, agent files, hooks to this oml; --dry-run lists the changes)
         oml hooks [status|install|remove] [--dir <project>] [--agent claude|copilot|codex|gemini|all]   (agent guards: no big references read whole, no .oml edits, no test-data API; the profile at session start)

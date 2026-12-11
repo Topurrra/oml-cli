@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -67,6 +68,7 @@ static class CreateCommand
         WriteGitignore(o, p);
         var map = AddModulesAndMap(o, p);
         InstallHooks(o, p);
+        SetupSpecKit(o, p);
         RunDoctor(o, p);
 
         File.WriteAllText(Path.Combine(o.Root, "PROJECT.md"), ProjectReadme(o.Name, o.Inputs.Count > 0));
@@ -78,7 +80,7 @@ static class CreateCommand
     sealed class Options
     {
         public string Name = "";
-        public string? Parent, Author, Hooks;
+        public string? Parent, Author, Hooks, Speckit;
         public List<string> Inputs = [];
         public bool Skill = true, Library = true, Doctor = true;
         public string Root = "";
@@ -117,6 +119,7 @@ static class CreateCommand
                 case "--in" when i + 1 < args.Length: o.Inputs.Add(Path.GetFullPath(args[++i])); break;
                 case "--author" when i + 1 < args.Length: o.Author = args[++i]; break;
                 case "--hooks" when i + 1 < args.Length: o.Hooks = args[++i].ToLowerInvariant(); break;
+                case "--speckit" when i + 1 < args.Length: o.Speckit = args[++i].ToLowerInvariant(); break;
                 case "--no-skill": o.Skill = false; break;
                 case "--no-hooks": break; // hooks are opt-in now: oml hooks install
                 case "--no-library": o.Library = false; break;
@@ -136,6 +139,9 @@ static class CreateCommand
         }
         if (o.Hooks is not null && o.Hooks is not ("claude" or "copilot" or "codex" or "gemini" or "all" or "none"))
             return Fail($"--hooks {o.Hooks}: use claude, copilot, codex, gemini, all or none.");
+        if (o.Speckit is not null
+            && o.Speckit is not ("claude" or "copilot" or "codex" or "gemini" or "qwen" or "cursor" or "none"))
+            return Fail($"--speckit {o.Speckit}: use claude, copilot, codex, gemini, qwen, cursor or none.");
         foreach (var input in o.Inputs)
             if (!Directory.Exists(input)
                 && !(File.Exists(input) && Path.GetExtension(input).ToLowerInvariant() is ".oap" or ".oml"))
@@ -363,6 +369,109 @@ static class CreateCommand
             code == 0 ? null : $"oml hooks install --dir {o.Root} --agent {o.Hooks}");
     }
 
+    // GitHub Spec Kit integration, only when requested via --speckit (or --ask). Skipped cleanly if specify isn't on
+    // PATH so project creation never fails on machines without Spec Kit.
+    static void SetupSpecKit(Options o, Progress p)
+    {
+        if (o.Speckit is null or "none") return;
+        var specify = FindOnPath("specify");
+        if (specify is null)
+        {
+            p.Step(
+                "speckit",
+                "skipped",
+                "specify CLI not found on PATH",
+                "uv tool install specify-cli --from git+https://github.com/github/spec-kit.git");
+            return;
+        }
+        var speckitDir = SpeckitFolder();
+        if (speckitDir is null)
+        {
+            p.Step("speckit", "skipped", "speckit/ extension folder not found next to oml.exe");
+            return;
+        }
+        if (!Directory.Exists(Path.Combine(o.Root, ".git")) && FindOnPath("git") is { } git)
+            RunExternal(git, o.Root, "init");
+
+        var (initCode, initErr) = RunExternal(
+            specify, o.Root, "init", "--here", "--integration", o.Speckit, "--script", "ps", "--force",
+            "--non-interactive");
+        if (initCode != 0)
+        {
+            p.Step(
+                "speckit",
+                "failed",
+                initErr ?? $"specify init exited {initCode}",
+                $"specify init --here --integration {o.Speckit} && specify extension add --dev \"{speckitDir}\"");
+            return;
+        }
+        var (extCode, extErr) = RunExternal(specify, o.Root, "extension", "add", "--dev", speckitDir);
+        if (extCode != 0)
+        {
+            p.Step(
+                "speckit",
+                "failed",
+                extErr ?? $"specify extension add exited {extCode}",
+                $"specify extension add --dev \"{speckitDir}\"");
+            return;
+        }
+        p.Created.Add(".specify/");
+        p.Step("speckit", "done", $"{o.Speckit} + oml extension");
+    }
+
+    static string? SpeckitFolder()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            var candidate = Path.Combine(dir.FullName, "speckit");
+            if (File.Exists(Path.Combine(candidate, "extension.yml"))) return candidate;
+        }
+        return null;
+    }
+
+    static string? FindOnPath(string command)
+    {
+        var pathVar = Environment.GetEnvironmentVariable("PATH");
+        if (string.IsNullOrWhiteSpace(pathVar)) return null;
+        string[] exts = OperatingSystem.IsWindows() ? [".exe", ".cmd", ".bat", ""] : [""];
+        foreach (var dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = dir.Trim().Trim('"');
+            if (trimmed.Length == 0) continue;
+            foreach (var ext in exts)
+            {
+                var full = Path.Combine(trimmed, command + ext);
+                if (File.Exists(full)) return full;
+            }
+        }
+        return null;
+    }
+
+    static (int Code, string? Error) RunExternal(string exe, string workDir, params string[] args)
+    {
+        var psi = new ProcessStartInfo(exe)
+        {
+            WorkingDirectory = workDir,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var arg in args) psi.ArgumentList.Add(arg);
+        using var proc = Process.Start(psi);
+        if (proc is null) return (1, $"Could not start {exe}.");
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        _ = proc.StandardOutput.ReadToEndAsync();
+        if (!proc.WaitForExit(60_000))
+        {
+            try { proc.Kill(entireProcessTree: true); }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            return (1, $"{Path.GetFileName(exe)} timed out.");
+        }
+        var err = stderrTask.GetAwaiter().GetResult().Trim();
+        return (proc.ExitCode, err.Length > 0 ? err.Split('\n')[0].Trim() : null);
+    }
+
     // The setup check: what on this machine still stops the work (Service Studio, its MCP server).
     static void RunDoctor(Options o, Progress p)
     {
@@ -488,6 +597,25 @@ static class CreateCommand
         if (input.Length > 0) args.AddRange(["--in", input]);
         if (author.Length > 0) args.AddRange(["--author", author]);
         if (hooks != "none") args.AddRange(["--hooks", hooks]);
+        if (FindOnPath("specify") is not null && SpeckitFolder() is not null)
+        {
+            while (true)
+            {
+                var sk = Line(
+                    "Set up GitHub Spec Kit? (claude, copilot, qwen, gemini, codex, cursor; Enter: skip)",
+                    "");
+                if (sk is null) return null;
+                var lower = sk.ToLowerInvariant();
+                if (lower.Length == 0) break;
+                if (lower is "claude" or "copilot" or "qwen" or "gemini" or "codex" or "cursor")
+                {
+                    args.AddRange(["--speckit", lower]);
+                    break;
+                }
+                Console.WriteLine(
+                    C("  Use claude, copilot, qwen, gemini, codex, cursor, or Enter to skip.", TerminalColors.Yellow));
+            }
+        }
         string Quote(string a) => a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a;
         Console.WriteLine(
             C("  The same as: ", TerminalColors.Dim) + "oml create " + string.Join(" ", args.Select(Quote)));

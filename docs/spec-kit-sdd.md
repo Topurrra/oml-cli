@@ -29,7 +29,15 @@ Spec Kit knows how to plan and track software features, **but it cannot read or 
 
 ## 3. Quick Setup
 
-From your OutSystems project folder (after `oml create` and installing `specify-cli`):
+**Option A — One command for a new project** (when `specify` is installed on `PATH`; if not installed, `oml create` skips the Spec Kit step cleanly):
+
+```powershell
+oml create my-project --in modules --speckit qwen
+# Or interactive wizard (asks about Spec Kit automatically when specify is on PATH):
+oml create --ask
+```
+
+**Option B — Existing project** (after `oml create` and installing `specify-cli`):
 
 ```powershell
 # 1. Initialize Spec Kit for your coding agent (claude, copilot, gemini, qwen, codex, ...)

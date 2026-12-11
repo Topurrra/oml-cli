@@ -26,4 +26,4 @@ Needs `oml` on PATH and Spec Kit (`specify`). From the oml folder:
 Why: ground and verify only read modules and write notes, and they catch wrong names and a false "done"; the
 others change the agent's route, so the user chooses them.
 
-Nothing here installs, publishes or refreshes references without a yes. See `oml doc harnesses#spec-kit`.
+Follows `oml config` (`autoApprove.*`); nothing installs, publishes or refreshes references without approval. See `oml doc harnesses#spec-kit`.

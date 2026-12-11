@@ -19,4 +19,4 @@ For each task, in order:
 
 `[by hand in Service Studio]` tasks: do not try them. List them for the person at the end.
 
-Never run `oml install`, `oml publish` or `oml references` without a clear yes for that exact action. Ask once, after all tasks, and name the modules.
+Follow `oml config` (`autoApprove.install`, `autoApprove.publish`, `autoApprove.references`). When a setting is off, ask once after all tasks and name the modules before running `oml install`, `oml publish` or `oml references`.
