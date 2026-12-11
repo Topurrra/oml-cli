@@ -14,6 +14,7 @@ public static partial class Cli
     static int? CmdNew(List<string> args)
     {
         if (args.Count < 2) return null;
+        if (args.Contains("--templates")) return CmdTemplates(args);
         if (args.Contains("--from-template"))
         {
             if (Opt(args, "--from-template") is not { } from || from.StartsWith("--", StringComparison.Ordinal)

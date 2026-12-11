@@ -13,41 +13,10 @@ static partial class CliUsage
     public static bool PathProblem(Exception e) =>
         e is IOException or UnauthorizedAccessException || e.GetType() == typeof(ArgumentException);
 
-    // Old command names that still work, hidden: they are never in help, search or docs (one "Old names" note in
-    // skill/reference/commands.md lists them). Normalize turns one into its new name once, at the start of argument
-    // handling (the launcher, Cli.Run and the steps of `oml batch`), so everything after it sees the new name only.
-    static readonly Dictionary<string, string> Aliases = new()
-    {
-        ["census"] = "stats",
-        ["meta"] = "header",
-        ["expr"] = "expression",
-        ["api"] = "model-types",
-        ["widgets"] = "widget-types",
-        ["setup"] = "explorer-menu",
-        ["run"] = "batch",
-        ["evolve"] = "learn",
-        ["library"] = "outsystems-docs",
-        ["warn"] = "explain-warning",
-        ["dif"] = "show-change",
-        ["qa"] = "browser",
-    };
-
-    // The new name of a command word, or the word itself.
-    public static string NewName(string command) => Aliases.TryGetValue(command, out var name) ? name : command;
-
-    // The arguments with an old command name replaced: `test scaffold` -> `test bdd`; also the
-    // command asked about in `oml help <command>`. A merged command's new form becomes the command that runs it
-    // (`inspect a.oml --stats` -> `stats a.oml`); with --help it asks for the new form's lines (`help "inspect
-    // --stats"`). A copy; the input is not changed.
-    public static string[] Normalize(string[] args)
-    {
-        if (args.Length == 0) return args;
-        var copy = (string[])args.Clone();
-        var at = copy[0] == "help" && copy.Length > 1 ? 1 : 0;
-        copy[at] = NewName(copy[at]);
-        if (copy[0] == "test" && copy.Length > 1 && copy[1] == "scaffold") copy[1] = "bdd";
-        return at == 0 ? HtmlOut(Merge(copy)) : copy;
-    }
+    // Normalizes `--html <file>` -> `--out <file>` (and `--out <file.html>` -> `--html <file.html>` for map impact).
+    // Returns a copy; the input is not changed.
+    public static string[] Normalize(string[] args) =>
+        args.Length == 0 ? args : HtmlOut((string[])args.Clone());
 
     // Options agents guess: the same thing under another name, and the closest real option.
 
@@ -103,7 +72,6 @@ static partial class CliUsage
     {
         if (args.Length == 0) return [];
         var lines = Lines(Text, args[0]);
-        if (lines.Count == 0) lines = Lines(MergedText, args[0]);
         if (args.Length > 1 && !args[1].StartsWith('-'))
         {
             if (lines.Where(
@@ -166,9 +134,7 @@ static partial class CliUsage
     // Every option any usage line of the command names: what is not unknown (a subcommand may take another's option).
     static List<string> KnownOptions(string[] args) =>
         OptionsOf(args)
-            .Union(
-                OptionsIn(Lines(Text, args.FirstOrDefault() ?? ""))
-                    .Concat(OptionsIn(Lines(MergedText, args.FirstOrDefault() ?? ""))))
+            .Union(OptionsIn(Lines(Text, args.FirstOrDefault() ?? "")))
         .Concat(Unlisted.GetValueOrDefault(args.FirstOrDefault() ?? "", [])).Distinct().ToList();
 
     // --html where the command writes its HTML page with --out (check, architecture, review, server check, afk report),
@@ -378,29 +344,6 @@ static partial class CliUsage
         return d[a.Length, b.Length];
     }
 
-    static string[] Merge(string[] a)
-    {
-        foreach (var (form, runs) in Merged)
-        {
-            var words = form.Split(' ');
-            if (a[0] != words[0] || a.Length < 2) continue;
-            var rest = a.Skip(1).ToList();
-            var fits = true;
-            foreach (var word in words.Skip(1))
-            {
-                if (word.StartsWith("--", StringComparison.Ordinal) ? !rest.Remove(word) : rest.Count == 0
-                    || rest[0] != word) { fits = false; break; }
-                if (!word.StartsWith("--", StringComparison.Ordinal)) rest.RemoveAt(0);
-            }
-            // `oml doc warning` alone is the warnings topic (prefix of `warnings`), as before; an id or option follows
-            // the new form.
-            if (!fits || form == "doc warning" && rest.Count == 0) continue;
-            if (rest.Contains("--help") || rest.Contains("-h")) return ["help", form];
-            return [.. runs.Split(' '), .. rest];
-        }
-        return a;
-    }
-
     // The help request: no arguments, or help, --help or -h first. Such a request prints Overview, or Text with --all.
     public static bool IsHelp(string[] args) => args.Length == 0 || args[0] is "help" or "--help" or "-h";
     // `oml <command> ... --help` or `-h` anywhere: the usage of the command, nothing run (Core's Cli.Run, the
@@ -421,7 +364,6 @@ static partial class CliUsage
     {
         if (command is null or "help" or "--help" or "-h") return Text;
         var lines = Lines(Text, command);
-        if (lines.Count == 0) lines = Lines(MergedText, command);
         return lines.Count > 0 ? string.Join(Environment.NewLine, lines) : Text;
     }
 
@@ -451,30 +393,4 @@ static partial class CliUsage
     // The words of a usage line before its description in parentheses.
     static List<string> UsageWords(string line) =>
         line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeWhile(w => !w.StartsWith('(')).ToList();
-
-    // The new form a usage line of Text shows ("inspect --stats" for `oml inspect <module.oml> --stats`), or null.
-    public static string? FormOf(string line)
-    {
-        if (!line.StartsWith("oml ", StringComparison.Ordinal)) return null;
-        var words = UsageWords(line);
-        foreach (var (form, _) in Merged)
-        {
-            var parts = form.Split(' ');
-            if (words.Count > 0 && words[0] == parts[0]
-                && parts.Skip(1)
-                    .All(
-                        p =>
-                            p.StartsWith("--", StringComparison.Ordinal) ? words.Contains(p) : words.Count > 1
-                            && words[1] == p)) return form;
-        }
-        return null;
-    }
-
-    // A command name as an older usage log wrote it ("lt status", "test scaffold", "census"): the new name.
-    public static string NewLogName(string cmd)
-    {
-        if (cmd == "test scaffold") return "test bdd";
-        var space = cmd.IndexOf(' ');
-        return space < 0 ? NewName(cmd) : NewName(cmd[..space]) + cmd[space..];
-    }
 }

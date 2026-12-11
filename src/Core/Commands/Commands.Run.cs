@@ -16,7 +16,7 @@ public static partial class Cli
     // From the launcher (CoreHost): the commands that live there and need no Service Studio (`spec`, `doc`, `warn`). It
     // takes the whole step, command name first.
     internal static Func<string[], int>? LauncherRun;
-    static readonly string[] LauncherCommands = ["spec", "doc", "explain-warning", "memory", "map"];
+    static readonly string[] LauncherCommands = ["spec", "doc", "memory", "map"];
     // `oml map` in a run reads the stored map only: `build` writes it and `impact --html` writes a page.
     static readonly string[] MapReads = ["brief", "overview", "uses", "impact", "data", "api", "list"];
     // `oml memory` in a run reads only: the other subcommands write the project's memory file and need the agent to
@@ -31,7 +31,6 @@ public static partial class Cli
             "check",
             "describe",
             "doc",
-            "explain-warning",
             "export",
             "find",
             "flow",
@@ -42,7 +41,6 @@ public static partial class Cli
             "query",
             "review",
             "spec",
-            "stats",
             "test",
             "tree",
             "validate"];

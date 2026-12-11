@@ -31,6 +31,7 @@ static class EvolveCommand
                 (args.Length == 0 ? Console.Error : Console.Out).WriteLine(CliUsage.For("learn"));
                 return args.Length == 0 ? 2 : 0;
             }
+            if (args[0] == "usage") return UsageLog.Summary(args[1..], "learn usage");
             var o = Opts.Parse(args[1..]);
             return args[0] switch
             {

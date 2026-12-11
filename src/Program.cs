@@ -26,7 +26,7 @@ public static class Program
     {
         CrashGuard.Install(); // before Core or any Service Studio assembly loads: an unhandled exception ends the process here, never in Studio's crash handler
         SetUpConsole();
-        args = CliUsage.Normalize(args); // an old command name (lt, census, ...) is its new name from here on
+        args = CliUsage.Normalize(args);
         // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
         // A request for help prints the usage as it always did, whatever else is on the line.
         return (SelectPath.Has(args) || OutFile.Wants(args))
@@ -38,7 +38,7 @@ public static class Program
     // (SelectPath).
     // --out <file> (a command with no --out of its own): what it printed, selected or whole, is saved and a summary
     // printed (OutFile). Commands that run until stopped have no output to select or save.
-    static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks", "log"];
+    static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks"];
     static int RunSelected(string[] args)
     {
         string[] rest;
@@ -104,8 +104,6 @@ public static class Program
             TerminalOutput.PrintObject(new { error = TimingsRefusal(command) });
             return 2;
         }
-        if (filtered.FirstOrDefault() == "log" && CommandTable.Find(filtered) is { } log)
-            return log.Run!(args, filtered);
         // The agent hooks run before every tool call: no usage log line (no file write, no lock to wait for) and no
         // menu.
         if (filtered is ["hooks", "check" or "session" or "stop"]) return AgentHooks.Run(filtered[1..]);
@@ -272,14 +270,13 @@ public static class Program
         return core.Run(ss, args);
     }
 
-    // `oml batch` steps include `spec`, `doc` and `explain-warning`, which live here and need no Service Studio.
+    // `oml batch` steps include `spec`, `doc`, `memory` and `map`, which live here and need no Service Studio.
     static int RunLauncherStep(string[] step) => step[0] switch
     {
         "spec" => SpecCommand.Run(step[1..]),
         "doc" => DocCommand.Run(step[1..]),
         "memory" => MemoryCommand.Run(step[1..]),
-        "map" => MapCommand.Run(step[1..]),
-        _ => DocCommand.Warn(step[1..]),
+        _ => MapCommand.Run(step[1..]),
     };
 
     // Why Core cannot load from this Service Studio folder, or null when it can.

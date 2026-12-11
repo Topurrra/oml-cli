@@ -22,6 +22,7 @@ static partial class MapCommand
             }
             // impact takes more: several elements, --change, --versions, --html (the plain report for people).
             if (args[0] == "impact") return ImpactCommand(args[1..]);
+            if (args[0] == "mock") return MockCommand.Run(args[1..]);
             var (words, project, module) = Options(args[1..], args[0]);
             if (module is not null && args[0] != "brief")
                 throw new CommandException("--module is for oml map brief only.", 2,

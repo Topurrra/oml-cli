@@ -209,7 +209,7 @@ static partial class DocSearch
         CliUsage.Text.Replace("\r\n", "\n").Split('\n').Select(l => l.Trim())
             .Where(l => l.StartsWith("oml ", StringComparison.Ordinal)).Select(line =>
         {
-            var command = CliUsage.FormOf(line) ?? line.Split(' ')[1];
+            var command = FormOf(line) ?? line.Split(' ')[1];
             var described = Regex.Match(line, @"^(.+?)\s+\(([^()]+)\)$");
             // The dashboard opens `oml <one or two words> --help`; a longer form opens its command's help.
             var help = command.Split(' ').Length <= 2 ? command : command.Split(' ')[0];
@@ -227,6 +227,20 @@ static partial class DocSearch
                 Shown = described.Success ? described.Groups[2].Value + "\n" + described.Groups[1].Value : line,
             };
         });
+
+    static string? FormOf(string line)
+    {
+        if (!line.StartsWith("oml ", StringComparison.Ordinal)) return null;
+        var words = line[4..].Split(' ', StringSplitOptions.RemoveEmptyEntries).TakeWhile(w => !w.StartsWith('(')).ToList();
+        foreach (var form in CommandWords.Keys.Where(k => k.Contains(' ')))
+        {
+            var parts = form.Split(' ');
+            if (words.Count > 0 && words[0] == parts[0] && parts.Skip(1).All(p =>
+                p.StartsWith("--", StringComparison.Ordinal) ? words.Contains(p) : words.Count > 1 && words[1] == p))
+                return form;
+        }
+        return null;
+    }
 
     // The words a developer uses for what a command does, when the usage line does not hold them ("get a module into a
     // file" for pull). Tuned on the commands set of tests/search-bench.json; the usage text stays short for oml --help.

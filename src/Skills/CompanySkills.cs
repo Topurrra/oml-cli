@@ -55,13 +55,6 @@ static partial class CompanySkills
     static int Help() { Console.WriteLine(CliUsage.For("skills")); return 0; }
 
     // The old command names: one line on stderr naming the new command, exit 2.
-    internal static int Moved(string oldName)
-    {
-        Console.Error.WriteLine(
-            $"oml {oldName} is now oml skills. Run: oml skills sync (or oml skills, oml skills add <file.md>, oml skills remove <name>).");
-        return 2;
-    }
-
     static int List()
     {
         var skills = new JsonArray();

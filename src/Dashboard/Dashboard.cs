@@ -38,6 +38,7 @@ static partial class Dashboard
 
     public static int Run(string[] args)
     {
+        if (args.Length > 0 && args[0] == "--change") return Dif(args[1..]);
         int? requested = null;
         var open = true;
         string? module = null;

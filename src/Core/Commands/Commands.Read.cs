@@ -235,6 +235,8 @@ public static partial class Cli
     static int? CmdInspect(List<string> args)
     {
         if (args.Count < 2) return null;
+        if (args.Contains("--stats")) return CmdCensus(args.Where(a => a != "--stats").ToList());
+        if (args.Contains("--header")) return CmdMeta(args.Where(a => a != "--header").ToList());
         string? only = null, since = null, folder = null;
         bool own = false, history = false, recursive = false;
         var first = args[1] == "--in" ? 3 : 2;

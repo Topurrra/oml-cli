@@ -49,23 +49,12 @@ internal static class CommandTable
         new("hooks", (_, f) => AgentHooks.Run(Rest(f)), NoTimings: true),
         new("agents", (_, f) => AgentFiles.Run(Rest(f)), NoTimings: true),
         new("font", (_, f) => FontAssets.Run(Rest(f)), NoTimings: true),
-        new("doctor", (_, f) => Doctor.Run(Rest(f)), NoTimings: true, Mcp: "read"),
-        new("spec", (_, f) => SpecCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
+        new("doctor", (_, f) => Doctor.Run(Rest(f)),
+            f => !(f.Contains("--selftest") && f.Contains("--show")), NoTimings: true, Mcp: "read"),
+        new("spec", (_, f) => SpecCommand.Run(Rest(f)),
+            f => !(f.Length > 1 && f[1] is "model-types" or "widget-types" or "expr"),
+            NoTimings: true, OwnHelp: true, Mcp: "read write", Warm: true),
         new("doc", (_, f) => DocCommand.Run(Rest(f)), NoTimings: true, OwnHelp: true, Mcp: "read"),
-        new(
-            "recipes",
-            (a, f) => RecipesCommand.Run(Rest(f), a.Contains("--json")),
-            NoTimings: true,
-            OwnHelp: true,
-            Hidden: true,
-            Mcp: "read"),   // doc recipes
-        new(
-            "explain-warning",
-            (_, f) => DocCommand.Warn(Rest(f)),
-            NoTimings: true,
-            OwnHelp: true,
-            Hidden: true,
-            Mcp: "read"),   // doc warning <id>
         new("memory", (_, f) => MemoryCommand.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         // oml context <Module>: computed and remembered facts of one module in a token budget; read only, always
         // available (the automatic parts are the context.* switches, all off by default).
@@ -79,7 +68,6 @@ internal static class CommandTable
         new("afk", (_, f) => AfkCommand.Run(Rest(f)), NoTimings: true, Mcp: "read write"),
         // oml map: build loads modules (Core); the queries read the stored map here, without Service Studio.
         new("map", (_, f) => MapCommand.Run(Rest(f)), f => !(f.Length > 1 && f[1] == "build"), Mcp: "read"),
-        new("mock", (_, f) => MockCommand.Run(Rest(f)), Hidden: true),   // map mock
         new("create", (_, f) => CreateCommand.Run(Rest(f))),
         // oml project refresh: skill/, AGENTS.md, .oml/oml-config.json, installed agent files and hooks, to this oml.
         // `oml skill` is its old name: a pointer line, exit 2.
@@ -96,21 +84,9 @@ internal static class CommandTable
             f => f.Length > 1 && f[1] == "data" && !(f.Length > 2 && f[2] == "module"),
             Mcp: "read",
             Warm: true),
-        new("outsystems-docs", (_, f) => Library.Run(Rest(f)), NoTimings: true, Hidden: true),   // doc library
         new("skills", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
-        // The names before oml skills: one line naming the new command, exit 2 (no alias, so an old script fails loudly
-        // once).
-        new("team-rules", (_, f) => CompanySkills.Moved(f[0]), NoTimings: true, OwnHelp: true, Hidden: true),
-        new("company-skills", (_, f) => CompanySkills.Moved(f[0]), NoTimings: true, OwnHelp: true, Hidden: true),
         new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
-        new("show-change", (_, f) => Dashboard.Dif(Rest(f)), NoTimings: true, Hidden: true),   // dashboard --change
-        new(
-            "explorer-menu",
-            (_, f) => OperatingSystem.IsWindows() ? Setup.Run(Rest(f)) : throw new PlatformNotSupportedException(),
-            _ => OperatingSystem.IsWindows(),
-            NoTimings: true,
-            Hidden: true),   // menu explorer
         new("architecture", null, Mcp: "read", Warm: true), new("check", null, Mcp: "read", Warm: true), new(
             "review", null, Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part
@@ -130,16 +106,14 @@ internal static class CommandTable
         new("watch", (_, f) => StudioBridge.Watch(Rest(f)), NoTimings: true, Mcp: "write"),
         // The launcher only prints image's help and refuses --timings; Core converts the image.
         new("image", null, NoTimings: true),
-        // Taken in Main, before the usage log wraps the call (a summary of the log is not itself logged); --help goes
-        // to Core.
-        new(
-            "log",
-            (_, f) => UsageLog.Summary(Rest(f), "log"),
-            f => !f.Contains("--help") && !f.Contains("-h"),
-            NoTimings: true,
-            Hidden: true),   // learn usage
         // Taken in Main (a person's terminal; the usage log does not copy it); --help goes to the launcher's help.
-        new("menu", (_, f) => MenuApp.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
+        new("menu",
+            (_, f) => f.Length > 1 && f[1] == "explorer"
+                ? (OperatingSystem.IsWindows() ? Setup.Run(Rest(f, 2)) : throw new PlatformNotSupportedException())
+                : MenuApp.Run(Rest(f)),
+            f => !f.Contains("--help") && !f.Contains("-h")
+                && (f.Length <= 1 || f[1] != "explorer" || OperatingSystem.IsWindows()),
+            NoTimings: true),
         // `oml mcp`: a server on stdin and stdout. Taken in Main, before the usage log wraps it (each call is logged on
         // its own).
         new("mcp", (_, f) => McpServer.Run(Rest(f)), f => !f.Contains("--help") && !f.Contains("-h"), NoTimings: true),
@@ -148,16 +122,8 @@ internal static class CommandTable
         // Warm: the command may run in a warm worker (WarmPool); Warms has the exceptions per subcommand and option.
         new("version", null, Mcp: "read"), new("inspect", null, Mcp: "read", Warm: true), new(
             "describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
-        new("tree", null, Mcp: "read", Warm: true), new("flow", null, Mcp: "read", Warm: true), new(
-            "stats",
-            null,
-            Hidden: true,
-            Mcp: "read",
-            Warm: true), new("header", null, Hidden: true, Mcp: "read", Warm: true),
-        // Merged forms (spec model-types, spec widget-types) run these: read tools in oml mcp too.
-        new("model-types", null, Hidden: true, Mcp: "read"), new("widget-types", null, Hidden: true, Mcp: "read"),
-        new("expression", null, Hidden: true, Mcp: "read"), new("openapi", null, Mcp: "read", Warm: true), new(
-            "export", null, Mcp: "read", Warm: true),
+        new("tree", null, Mcp: "read", Warm: true), new("flow", null, Mcp: "read", Warm: true),
+        new("openapi", null, Mcp: "read", Warm: true), new("export", null, Mcp: "read", Warm: true),
         new("app", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new(
             "validate", null, Mcp: "read", Warm: true), new("batch", null, Mcp: "read write", Warm: true),
         new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new(
@@ -245,7 +211,10 @@ internal static class CommandTable
         if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
         if (cmd == "skills" && sub is "add" or "remove") return ["write"];   // installs or removes a skill
         if (cmd == "skills" && sub == "sync") return ["gated"];   // copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over the network
-        if (cmd == "outsystems-docs") return sub is "fetch" or "update" ? ["gated"] : ["read"];   // doc library: status reads; fetch and update download
+        if (cmd == "doc" && sub == "library")
+            return a.Length > 2 && a[2] is "fetch" or "update" ? ["gated"] : ["read"];
+        if (cmd == "spec" && sub is "model-types" or "widget-types" or "expr") return ["read"];
+        if (cmd == "map" && sub == "mock") return [];
         if (cmd == "test" && sub == "data" && a.Length > 2 && a[2] is "allow" or "create" or "update" or "cleanup")
             return ["gated"];   // changes data on a server
         var tools = All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];
@@ -348,9 +317,6 @@ internal static class CommandTable
         }
         foreach (var dup in CliUsage.Areas.SelectMany(a => a.Commands).GroupBy(c => c).Where(g => g.Count() > 1))
             yield return $"{dup.Key} is in two areas of the usage text.";
-        foreach (var (form, _) in CliUsage.Merged)
-            if (!CliUsage.Text.Split('\n').Any(l => CliUsage.FormOf(l.TrimEnd('\r')) == form))
-                yield return $"The new form {form} has no usage line.";
     }
 
     // The tools of oml mcp against the usage text: no option of a usage line that writes a file (WriteOptions) runs

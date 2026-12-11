@@ -36,6 +36,8 @@ static class DocCommand
         ["read", .. var rest] => DocRead.Run(rest),
         ["open", .. var rest] => DocNotes.Open(rest),
         ["recipes", .. var rest] => RecipesCommand.Run(rest),
+        ["library", .. var rest] => Library.Run(rest),
+        ["warning", .. var rest] when rest.Length > 0 => Warn(rest),
         ["--search-verify"] => DocSearch.Verify(),
         ["--search-bench", .. var rest] => DocSearch.Bench(rest),
         ["--search-list"] => DocSearch.List(),

@@ -18,10 +18,9 @@ public static partial class Cli
     {
         // Commands.Read.cs
         ["version"] = CmdVersion,
-        ["selftest"] = CmdSelfTest,
+        ["doctor"] = CmdDoctor,
         ["crash-test"] = CrashTest.Run,
-        ["model-types"] = CmdApi,
-        ["widget-types"] = CmdWidgets,
+        ["spec"] = CmdSpec,
         ["model-coverage"] = ModelCoverage.Run,
         ["find"] = CmdFind,
         ["inspect"] = CmdInspect,
@@ -31,11 +30,8 @@ public static partial class Cli
         ["tree"] = CmdTree,
         ["flow"] = CmdFlow,
         ["map"] = CmdMap,
-        ["stats"] = CmdCensus,
         ["validate"] = CmdValidate,
         ["openapi"] = CmdOpenApi,
-        ["header"] = CmdMeta,
-        ["expression"] = CmdExpr,
         ["architecture"] = CmdArchitecture,
         ["architecture-render"] = CmdArchitectureRender,
         ["check"] = CmdCheck,
@@ -60,9 +56,27 @@ public static partial class Cli
         // Commands.Assets.cs
         ["app"] = CmdApp,
         ["extension"] = CmdExtension,
-        ["templates"] = CmdTemplates,
         ["translations"] = CmdTranslations,
     };
+
+    static int? CmdSpec(List<string> args) => args.Count > 1 ? args[1] switch
+    {
+        "model-types" => CmdApi([args[0], .. args.Skip(2)]),
+        "widget-types" => CmdWidgets([args[0], .. args.Skip(2)]),
+        "expr" => CmdExpr([args[0], .. args.Skip(2)]) ?? SubUsage(args),
+        _ => null,
+    } : null;
+
+    static int SubUsage(List<string> args)
+    {
+        Console.Error.WriteLine(CliUsage.ForLine(CliUsage.For(args[0]), args));
+        return 2;
+    }
+
+    static int? CmdDoctor(List<string> args) =>
+        args.Contains("--selftest") && args.Contains("--show")
+            ? CmdSelfTest(args.Where(a => a is not ("--selftest" or "--show")).ToList())
+            : null;
 
     // From the launcher (CoreHost, through CoreEntry.Connect): the project's commands.* gate (ProjectConfig.Gate), the
     // refusal as JSON or null. Core runs install, publish, references, pull and studio, and every way into Core (the
@@ -142,7 +156,7 @@ public static partial class Cli
         Model.ServiceStudioDir = serviceStudioDir;
         JsonOutput.Pretty = argv.Contains("--pretty");
         Timings.Start(argv.Contains("--timings"));
-        var args = CliUsage.Normalize(argv.Where(a => a is not ("--pretty" or "--timings")).ToArray()).ToList(); // an old name (census, run, ...) becomes the new one here
+        var args = CliUsage.Normalize(argv.Where(a => a is not ("--pretty" or "--timings")).ToArray()).ToList();
         if (TerminalOutput.ForceJsonFlag(args.ToArray()))
         {
             TerminalOutput.ForceJson = true;
@@ -174,7 +188,7 @@ public static partial class Cli
                 Console.WriteLine(TerminalOutput.Render(refused));
                 return 2;
             }
-            if (command is "new" or "inspect" or "stats" or "validate" or "apply" or "tidy" or "install")
+            if (command is "new" or "inspect" or "validate" or "apply" or "tidy" or "install")
                 Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
             if (command is null) { Console.Error.WriteLine(Usage); return 2; }
             if (!Dispatch.TryGetValue(command, out var handler)) return Unknown(args);
@@ -183,7 +197,7 @@ public static partial class Cli
             // Only for the commands that take any word as a file or a name: other commands take options their usage
             // does not list (check --flat) or word an unknown one by the form they read (find), so they answer
             // themselves.
-            if (command is "new" or "validate" or "openapi" or "selftest" or "batch" or "publish" or "pull"
+            if (command is "new" or "validate" or "openapi" or "doctor" or "batch" or "publish" or "pull"
                 or "references" && CliUsage.UnknownOptionIn(args.ToArray()) is { } early)
             {
                 Emit(new { error = CliUsage.UnknownOption(args.ToArray(), early) });

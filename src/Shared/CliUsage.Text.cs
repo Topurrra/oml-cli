@@ -189,43 +189,6 @@ static partial class CliUsage
         --select <path> keeps only the fields you need of any JSON output, also in batch steps, oml mcp and oml code: oml find X A.oml --select "matches[*].{name,path}" (syntax: oml help --all); --out <file> saves the whole answer there and prints a summary (oml mcp does it above 32 KB)
         """;
 
-    // Usage lines of commands that were merged into another one (the new form is in Text). Only `oml <old> --help` and
-    // `oml help <old>` print them, so the old name keeps its exact help; help, search and docs show the new form.
-    const string MergedText = """
-        oml templates           (local template/sample modules and bundles)
-        oml stats <module.oml> [--own]
-        oml header <file.oml>...   (the module header without loading the model: name, version, upgrade level, key, hashes, signature, type)
-        oml header --diff <a.oml> <b.oml>   (which header fields differ)
-        oml expression "<text>"   (parse an expression: ok and its canonical form, or the parse error; exit 1 on invalid)
-        oml mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
-        oml outsystems-docs [status]   (the local copy of the OutSystems 11 docs for doc --search --library: sources, commit, files)
-        oml outsystems-docs fetch [--source product|support|howtos]... [--from <unzipped repository>]   (download or update the OutSystems 11 docs from GitHub, about 15 MB of Markdown)
-        oml outsystems-docs update [--check] [--source product|support|howtos]...   (fetch again only the sources OutSystems changed; --check lists the changed pages and downloads nothing)
-        oml recipes [<name>]   (the spec recipes of skill/recipes: no name lists them; a name prints the recipe)
-        oml explain-warning <id | title words>       (cause and fix of a validation message, such as NoErrorHandlingInFlow)
-        oml explain-warning --catalog [<prefix>]      (list the verification ids oml knows; a prefix narrows, such as Entity_)
-        oml model-types [<TypeName>...]   (members of model/plugin types on the installed build; no name lists the useful types)
-        oml widget-types             (registered widget descriptors)
-        oml selftest   (build check; also runs by itself on a Service Studio build not seen before)
-        oml show-change <file.md> [--port N] [--no-open]   (an agent's change walkthrough: call stacks, flows, element links, review, comments)
-        oml explorer-menu [--remove | --status]   (Explorer right-click entries for the current user: fonts, images, .oml files, folders)
-        oml log summary [--hours N] [--file <usage.jsonl>]   (per command: count, failures, median ms, top failures; --hours: oml vs agent time)
-        """;
-
-    // Merged commands: the new form (the command, then subcommand words and flags) and the command that runs it.
-    // Normalize turns the new form into that command, so the two run the same code and give the same output and exit
-    // code; the old name stays a hidden alias. A flag of the form may stand anywhere after the command, a subcommand
-    // word comes first.
-    public static readonly (string Form, string Runs)[] Merged =
-    [
-        ("inspect --header", "header"), ("inspect --stats", "stats"), ("doc library", "outsystems-docs"), (
-            "doc warning", "explain-warning"), ("doc recipes", "recipes"),
-        ("spec model-types", "model-types"), ("spec widget-types", "widget-types"), ("spec expr", "expression"), (
-            "new --templates", "templates"),
-        ("learn usage", "log summary"), ("menu explorer", "explorer-menu"), ("doctor --selftest --show", "selftest"),
-        ("dashboard --change", "show-change"), ("map mock", "mock"),
-    ];
-
     // The areas of Text in order, each with the command words of its lines.
     public static readonly (string Area, string[] Commands)[] Areas = ReadAreas();
 

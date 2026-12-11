@@ -373,7 +373,6 @@ static class UsageLog
         try
         {
             if (JsonNode.Parse(text) is not JsonObject o || o["cmd"]?.GetValue<string>() is not { } cmd) return null;
-            cmd = CliUsage.NewLogName(cmd); // an older line holds an old command name
             DateTime.TryParse(o["ts"]?.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture,
                 System.Globalization.DateTimeStyles.AdjustToUniversal
                     | System.Globalization.DateTimeStyles.AssumeUniversal, out var ts);
@@ -421,8 +420,7 @@ static class UsageLog
     // A session is the agent's logged session id, else commands with no 30-minute gap (Sessions).
     public static int Summary(string[] args, string command = "learn usage")
     {
-        var SummaryUsage =
-            $"Usage: oml {command}{(command == "log" ? " summary" : "")} [--hours N] [--file <usage.jsonl>]";
+        var SummaryUsage = $"Usage: oml {command} [--hours N] [--file <usage.jsonl>]";
         string? file = null;
         double? hours = null;
         for (var i = 0; i < args.Length; i++)
@@ -434,13 +432,11 @@ static class UsageLog
                     System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture,
                     out var h) && h > 0) hours = h;
-            else if (i == 0 && args[i] == "summary") continue;
             else
                 return Fail(
                     args[i].StartsWith('-') && args[i] is not ("--file" or "--hours")
                         ? $"Unknown option {args[i]}. {SummaryUsage}" : SummaryUsage);
         }
-        if (args.Length == 0 || args[0] != "summary") return Fail(SummaryUsage);
         file = Path.GetFullPath(file ?? FilePath ?? DefaultPath);
         if (!File.Exists(file))
             return Fail(
