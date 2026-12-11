@@ -178,7 +178,8 @@ internal sealed partial class Host
             foreach (var (name, spec) in stdio)
             {
                 var s = (JsonObject)spec!;
-                if (PyJson.Str(s["cwd"]) is { Length: > 0 } cwd && !Path.IsPathRooted(cwd)) throw new InitUnsupported(); // read from the project root by Python
+                // read from the project root by Python
+                if (PyJson.Str(s["cwd"]) is { Length: > 0 } cwd && !Path.IsPathRooted(cwd)) throw new InitUnsupported();
                 var command = ((JsonArray)s["command"]!)[0]!.GetValue<string>();
                 if ((command.Contains('/') || command.Contains('\\')) && !Path.IsPathRooted(command)) throw new InitUnsupported();
                 clients.Add((name, new McpConnector(name, (JsonObject)s.DeepClone(), 20)));
@@ -193,7 +194,8 @@ internal sealed partial class Host
             Task.WaitAll(starts);
             for (var i = 0; i < clients.Count; i++)
             {
-                if (starts[i].Result is not null) throw new InitUnsupported(); // a server that does not answer: Python reports it
+                // a server that does not answer: Python reports it
+                if (starts[i].Result is not null) throw new InitUnsupported();
                 answers[clients[i].Name] = (clients[i].Client.Tools.Count, Math.Round(timing[clients[i].Name].Elapsed.TotalSeconds, 2), clients[i].Client.Tools);
             }
         }
@@ -340,7 +342,8 @@ internal sealed partial class Host
         foreach (var (key, raw) in map)
         {
             if (raw is not JsonValue rv || rv.GetValueKind() is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False)) continue;
-            if (rv.GetValueKind() != JsonValueKind.String) throw new InitUnsupported(); // str() of a number or a bool: Python's spelling
+            // str() of a number or a bool: Python's spelling
+            if (rv.GetValueKind() != JsonValueKind.String) throw new InitUnsupported();
             var value = rv.GetValue<string>();
             if (InputRef.Match(value) is { Success: true } input)
             {

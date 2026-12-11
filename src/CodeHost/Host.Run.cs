@@ -15,7 +15,8 @@ internal sealed partial class Host
         // Started first: the sandbox's Python and the oml MCP server start while the program and the config are read.
         Executor();
         var code = ReadCode(o);
-        if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync(CancellationToken.None); // a background start, not tied to this run's token
+        // a background start, not tied to this run's token
+        if (Connectors.TryGetValue("oml", out var oml) && code.Contains("oml", StringComparison.Ordinal)) _ = oml.EnsureStartedAsync(CancellationToken.None);
         if (code.Trim().Length == 0) throw new HostError("UsageError", "the program is empty", "Pass Python source as the code.", 2);
         if (Encoding.UTF8.GetByteCount(code) > Limit("max_value_bytes")) throw new HostError("UsageError", "the program is larger than limits.max_value_bytes", null, 2);
         Stores.CheckSession(o.Session);
@@ -88,7 +89,8 @@ internal sealed partial class Host
                     File.Delete(Path.Combine(engine, ordered[i].Id + ".jsonl"));
                 }
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { } // best effort: a failed prune must not fail the run
+        // best effort: a failed prune must not fail the run
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
     }
 
     static void Interrupted(Gateway gateway)

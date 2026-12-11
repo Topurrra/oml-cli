@@ -86,7 +86,8 @@ static partial class ScreenTranslator
             AddSessionValues(spec);
             if (prepAction is not null) { var das = spec["dataActions"] as JsonArray ?? new JsonArray(); das.Add(prepAction); spec["dataActions"] = das; }
             if (prepHandler is not null) actions.Add(prepHandler);
-            foreach (var a in extraActions) actions.Add(a);   // list handlers and actions that widgets needed (after the widgets)
+            // list handlers and actions that widgets needed (after the widgets)
+            foreach (var a in extraActions) actions.Add(a);
             Lifecycle(aggs, actions, spec);
             foreach (var l in extraLocals.Values) locals.Add(l);
             if (locals.Count > 0) spec["locals"] = locals;
@@ -414,7 +415,8 @@ static partial class ScreenTranslator
         static readonly HashSet<string> DataKinds = ["assign", "if", "switch", "foreach", "execute", "aggregate", "sql", "raiseexception", "jsonserialize", "jsondeserialize", "exceptionhandler"];
         Dictionary<string, string>? daRenames;   // local -> output, while the data action's nodes are rewritten
         string? daProblem;                       // what the rewrite found that a data action cannot read
-        readonly Dictionary<string, (string Kind, string Record)> prepReads = new(StringComparer.OrdinalIgnoreCase);   // node -> what the screen reads of it
+        // node -> what the screen reads of it
+        readonly Dictionary<string, (string Kind, string Record)> prepReads = new(StringComparer.OrdinalIgnoreCase);
         string prepName = "Preparation";
         JsonObject? prepAction, prepHandler;
 

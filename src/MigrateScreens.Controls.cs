@@ -39,7 +39,8 @@ static partial class ScreenTranslator
                     o["onClick"] = d;
                 }
             }
-            else if (method is "submit" or "ajaxsubmit" or "ajax")   // Ajax and Submit are the same in Reactive: On Click runs a client action
+            // Ajax and Submit are the same in Reactive: On Click runs a client action
+            else if (method is "submit" or "ajaxsubmit" or "ajax")
             {
                 if (ActionRef(w, used, "its On Click", "onClick") is { } action)
                 {
@@ -131,7 +132,8 @@ static partial class ScreenTranslator
             var cond = Prop(w, used, "condition");
             if (cond is null) return TodoBox(w, "is an If without a readable condition");
             if (cond.Contains("InWebBlockPreview", StringComparison.Ordinal))
-                return new JsonObject { ["type"] = "Container", ["children"] = Ws(w["false"]) };   // the true branch shows only in the block preview
+                // the true branch shows only in the block preview
+                return new JsonObject { ["type"] = "Container", ["children"] = Ws(w["false"]) };
             var o = new JsonObject { ["type"] = "If", ["condition"] = Rw(cond, Label(w)) };
             if (!Blank(S(w["name"]))) o["name"] = S(w["name"]);
             o["trueBranch"] = Ws(w["true"]);
@@ -220,7 +222,8 @@ static partial class ScreenTranslator
             o["source"] = Rw(source, at);
             var tn = S(w["name"]);
             var paged = tn is not null && paging.ContainsKey(tn);
-            if (paged) { Prop(w, used, "lineCount"); Prop(w, used, "startIndex"); }   // the aggregate pages with the locals (ListPatterns)
+            // the aggregate pages with the locals (ListPatterns)
+            if (paged) { Prop(w, used, "lineCount"); Prop(w, used, "startIndex"); }
             if (table)
             {
                 if (Prop(w, used, "sortable", "sortColumn", "sortAttribute") is { } sort) Carry(o, "tableSort", Rw(sort, at), $"{at} sorts by {sort}, which the spec cannot set; set the sorting in Service Studio");
@@ -233,7 +236,8 @@ static partial class ScreenTranslator
                 o["row"] = Cells(w["row"], "RowCell");
                 if (tn is not null && sorting.TryGetValue(tn, out var st))
                 {
-                    o["onSort"] = st.Handler;   // the handler gets ClickedColumn, the Sort Attribute of the clicked header cell
+                    // the handler gets ClickedColumn, the Sort Attribute of the clicked header cell
+                    o["onSort"] = st.Handler;
                     if (st.Columns.Count == 0) Todo($"{at} sorts by clicking its header, but no column was read: set the Sort Attribute of each sortable header cell");
                 }
             }
@@ -291,7 +295,8 @@ static partial class ScreenTranslator
         JsonObject? Instance(JsonObject w, HashSet<string> used)
         {
             var at = Label(w);
-            var viaProp = Prop(w, used, "sourceBlock");   // the fact repeats the widget's own sourceBlock key (Export.cs 632)
+            // the fact repeats the widget's own sourceBlock key (Export.cs 632)
+            var viaProp = Prop(w, used, "sourceBlock");
             var source = S(w["sourceBlock"]) ?? viaProp ?? "";
             var dot = source.IndexOf('.');
             var local = dot > 0 && source[..dot].Equals(cx.OldModule, StringComparison.OrdinalIgnoreCase) ? source[(dot + 1)..] : source;
@@ -386,7 +391,8 @@ static partial class ScreenTranslator
                 if (target.Key is null) { Todo($"{at} ({source}) passes {k} = {value}, an input the map does not know; check it against {map.Reactive}"); continue; }
                 if (S(target.Value) is not { Length: > 0 } to) { Todo($"{at} ({source}) passes {k} = {value}, which {map.Reactive} has no input for. {map.Notes}".TrimEnd()); continue; }
                 if ((map.Values?.FirstOrDefault(kv => kv.Key.Equals(k, StringComparison.OrdinalIgnoreCase)).Value as JsonObject)?.FirstOrDefault(kv => kv.Key == value!.Trim()).Value is { } mapped)
-                { args[to] = S(mapped); continue; }   // a value the map translates (Entities.Orientation.Horizontal -> True)
+                // a value the map translates (Entities.Orientation.Horizontal -> True)
+                { args[to] = S(mapped); continue; }
                 args[to] = Rw(value!, at);
                 if (!ruleSaid && map.Rules.Length > 0 && value!.Contains("Entities.", StringComparison.Ordinal))
                 {
@@ -394,7 +400,8 @@ static partial class ScreenTranslator
                     ruleSaid = true;
                 }
             }
-            foreach (var (input, value) in map.Defaults ?? []) if (!args.ContainsKey(input)) args[input] = S(value);   // a mandatory Reactive input the old instance did not set
+            // a mandatory Reactive input the old instance did not set
+            foreach (var (input, value) in map.Defaults ?? []) if (!args.ContainsKey(input)) args[input] = S(value);
             if (args.Count > 0) o["args"] = args;
             var outPh = new JsonObject();
             var orphans = new JsonArray();
@@ -421,7 +428,8 @@ static partial class ScreenTranslator
             var formName = !Blank(S(w["name"])) ? S(w["name"])! : "Form";
             var local = formName + "Record";
             var source = Prop(w, used, "source", "sourceRecord");
-            if (source is not null && forms.TryGetValue(formName, out var bound) && bound == source.Trim())   // bound to the aggregate's record (Collect)
+            // bound to the aggregate's record (Collect)
+            if (source is not null && forms.TryGetValue(formName, out var bound) && bound == source.Trim())
             {
                 var f = New("Form", w, used); Visible(w, used, f);
                 f["children"] = Ws(w["children"]);
@@ -488,7 +496,8 @@ static partial class ScreenTranslator
             var groups = new List<(string ph, JsonArray widgets)>();
             // The layout: the one top-level block instance with placeholders that is a layout; widgets next to it go to the main content.
             var layouts = Objs(top).Where(w => WType(w) == "blockinstance" && w["placeholders"] is JsonObject { Count: > 0 } && IsLayoutInstance(w)
-                && (top.Count == 1 || Leaf(S(w["sourceBlock"]) ?? Prop(w, "sourceBlock") ?? "").Contains("layout", StringComparison.OrdinalIgnoreCase))).ToList();   // next to other widgets, only a block named Layout...
+                // next to other widgets, only a block named Layout...
+                && (top.Count == 1 || Leaf(S(w["sourceBlock"]) ?? Prop(w, "sourceBlock") ?? "").Contains("layout", StringComparison.OrdinalIgnoreCase))).ToList();
             var wrapper = layouts.Count == 1 ? layouts[0] : null;
             if (wrapper is not null)
             {

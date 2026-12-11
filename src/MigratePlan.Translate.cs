@@ -96,7 +96,8 @@ static partial class Migrate
         static HashSet<string> Names(JsonNode? n) => (n as JsonArray ?? []).Select(x => x?.ToString()).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var rf in Rows(inspect, "references"))
         {
-            if (S(rf, "module") is not { } module || reactive.ContainsKey(module) || UiLibraryMap.IsLibrary(module + ".x")) continue;   // a UI library keeps its map
+            // a UI library keeps its map
+            if (S(rf, "module") is not { } module || reactive.ContainsKey(module) || UiLibraryMap.IsLibrary(module + ".x")) continue;
             var used = Rows(rf, "elements").Where(e => (S(e, "kind") ?? "").Contains("Block", StringComparison.OrdinalIgnoreCase)).Select(e => S(e, "name")).OfType<string>()
                 .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
             if (used.Count == 0) continue;
@@ -146,7 +147,8 @@ static partial class Migrate
         JsonNode? Export(Screen s) => exports.TryGetValue(s.File, out var e) ? e : null;
         var oldReached = Reach(r.Screens.Where(s => s.Kind == "Screen").Select(Export), b => r.Screens.FirstOrDefault(s => s.Kind == "Block" && s.Name.Equals(b, StringComparison.OrdinalIgnoreCase)) is { } bs ? Export(bs) : null);
         var newReached = Reach(items.Where(i => i.S.Kind == "Screen").Select(i => (JsonNode?)i.Spec), b => items.FirstOrDefault(i => i.S.Kind == "Block" && i.S.Name.Equals(b, StringComparison.OrdinalIgnoreCase))?.Spec);
-        var dropped = items.Where(i => i.S.Kind == "Block" && (oldReached.Contains(i.S.Name) && !newReached.Contains(i.S.Name) || i.S.Name.Equals(layout, StringComparison.OrdinalIgnoreCase))).ToList();   // the template's own layout name too: building it would replace the template's layout
+        // the template's own layout name too: building it would replace the template's layout
+        var dropped = items.Where(i => i.S.Kind == "Block" && (oldReached.Contains(i.S.Name) && !newReached.Contains(i.S.Name) || i.S.Name.Equals(layout, StringComparison.OrdinalIgnoreCase))).ToList();
         if (dropped.Count == 0) return items;
         r.Notes.Add($"Blocks that the translated screens no longer use are not built (the template's layout or a native replacement such as OutSystems UI Pagination took their place): {string.Join(", ", dropped.Select(d => d.S.Name).Order(StringComparer.Ordinal))}. Rebuild one in the new module only if you still need it.");
         return items.Except(dropped).ToList();

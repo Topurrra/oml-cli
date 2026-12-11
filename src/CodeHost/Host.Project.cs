@@ -85,7 +85,8 @@ internal sealed partial class Host
             {
                 var file = new FileInfo(path);
                 if (!file.Exists) continue;
-                if (!path.StartsWith(engine, StringComparison.OrdinalIgnoreCase)) freed += file.Length; // as the Python host counts
+                // as the Python host counts
+                if (!path.StartsWith(engine, StringComparison.OrdinalIgnoreCase)) freed += file.Length;
                 if (!dryRun) BestEffort.DeleteFile(path);
             }
         if (!dryRun)

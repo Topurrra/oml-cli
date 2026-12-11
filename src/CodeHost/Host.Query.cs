@@ -165,7 +165,8 @@ internal sealed partial class Host
         if (!PlainConfig(false)) return null;
         var query = a.Positional.FirstOrDefault() ?? "";
         var describe = a.Flags.Contains("--describe");
-        if (describe && (HasSeenResults() || HasToolExamples())) return null; // lastResultShape and lastArgsExample come from the Python host's cache
+        // lastResultShape and lastArgsExample come from the Python host's cache
+        if (describe && (HasSeenResults() || HasToolExamples())) return null;
         JsonArray hits;
         int total;
         try { (hits, total) = Catalog.Search(query, limit ?? Catalog.DefaultLimit(query), a.Values.GetValueOrDefault("--namespace"), describe, a.Flags.Contains("--full")); }
@@ -195,7 +196,8 @@ internal sealed partial class Host
                 var entry = Catalog.Resolve(PyJson.Str(detail["path"])!);
                 // The Python host adds what it has seen of the tool, and the server's own examples; this host cannot read those.
                 if (HasToolExamples() || (entry.OutputSchema is null && HasSeenResults())) return null;
-                if (entry.InputSchema is not null && PyJson.Dumps(entry.InputSchema).Length > Limit("max_value_bytes") * 3 / 10) return null; // fit_schema cuts it
+                // fit_schema cuts it
+                if (entry.InputSchema is not null && PyJson.Dumps(entry.InputSchema).Length > Limit("max_value_bytes") * 3 / 10) return null;
                 if (entry.Original != entry.Name) detail["originalName"] = entry.Original;
             }
         }
@@ -206,7 +208,8 @@ internal sealed partial class Host
         }
         catch (HostError e) when (e.Type == "NotFound" && target.StartsWith("snippet:", StringComparison.Ordinal))
         {
-            throw new HostError("NotFound", e.Message, null, 5); // the catalog of the Python host adds no hint to a missing snippet (snippet get does)
+            // the catalog of the Python host adds no hint to a missing snippet (snippet get does)
+            throw new HostError("NotFound", e.Message, null, 5);
         }
         if (json) OutU(PyJson.Dumps(detail)); else OutU(Indent(detail, 0));
         return 0;
@@ -522,7 +525,8 @@ internal sealed partial class Host
             if (rawExecutor["env_passthrough"] is JsonArray list) executor["env_passthrough"] = list.DeepClone();
             if (rawExecutor["warm_pool_size"] is { } warm) executor["warm_pool_size"] = warm.DeepClone();
         }
-        var agent = string.IsNullOrEmpty(Agent) ? "anonymous" : Agent; // --agent, else CODEMODE_AGENT, else the config's (RunPorted)
+        // --agent, else CODEMODE_AGENT, else the config's (RunPorted)
+        var agent = string.IsNullOrEmpty(Agent) ? "anonymous" : Agent;
         var detail = new JsonObject
         {
             ["source"] = source,

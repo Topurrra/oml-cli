@@ -16,7 +16,8 @@ static partial class ProjectConfig
     {
         if (args.Length == 0) return null;
         var name = CliUsage.NewName(args[0]);
-        if (name == "watch") return ("commands.studio", "oml watch");   // downloads through oml studio, as studio pull does
+        // downloads through oml studio, as studio pull does
+        if (name == "watch") return ("commands.studio", "oml watch");
         // docs.library is not a command but a switch with the same rule (a setting turned off never runs, by any route): the library search.
         if (name == "doc" && args.Contains("--library") && args.Contains("--search")) return ("docs.library", "oml doc --search --library");
         // memory.recall and memory.write: the same. Recall is every command that gives records back to an agent as context (recall,

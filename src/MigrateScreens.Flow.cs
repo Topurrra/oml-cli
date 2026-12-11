@@ -140,7 +140,8 @@ static partial class ScreenTranslator
             || NodeKind(u) == "refreshdata" && Regex.Match(S(u["why"]) ?? "", @"^it refreshes (\w+), which is not an aggregate or data action of a screen or block \(a Preparation aggregate\)") is { Success: true } m && aggregates.Contains(m.Groups[1].Value);
 
         static bool AjaxEntry(JsonObject u) => NodeKind(u) == "ajaxrefresh" && (S(u["why"]) ?? "").Contains("Ajax Refresh node", StringComparison.Ordinal)
-            || NodeKind(u) == "destination" && (S(u["why"]) ?? "").Contains("ExternalURL", StringComparison.Ordinal);   // it becomes RedirectToURL
+            // it becomes RedirectToURL
+            || NodeKind(u) == "destination" && (S(u["why"]) ?? "").Contains("ExternalURL", StringComparison.Ordinal);
         static bool External(JsonObject n) => NodeKind(n) == "destination" && S(n["_ref"]) == "ExternalURL";
 
         (JsonArray? flow, string? why) ActionFlow(string an, JsonObject a)
@@ -155,7 +156,8 @@ static partial class ScreenTranslator
             {
                 var kind = NodeKind(n);
                 var nn = S(n["name"]) ?? S(n["kind"]);
-                if (!ActionKinds.Contains(kind) && kind is not ("aggregate" or "sql"))   // a query goes into a server action (Merge)
+                // a query goes into a server action (Merge)
+                if (!ActionKinds.Contains(kind) && kind is not ("aggregate" or "sql"))
                     return (null, $"it contains a {S(n["kind"])} node ({nn}) that has no client equivalent here");
                 if (IsNotify(n) && !block) return (null, $"it calls Notify at {nn}");
                 if (kind == "destination" && !External(n) && (S(n["screen"]) is not { Length: > 0 } scr || scr.Contains('.')))
@@ -254,7 +256,8 @@ static partial class ScreenTranslator
             var aggs = new List<string>(); var unknown = new List<string>();
             var names = new List<string>();
             if (r["_targets"] is JsonObject t)
-                foreach (var (_, v) in t.Where(kv => !kv.Key.Equals("target", StringComparison.OrdinalIgnoreCase)))   // target is the next node
+                // target is the next node
+                foreach (var (_, v) in t.Where(kv => !kv.Key.Equals("target", StringComparison.OrdinalIgnoreCase)))
                     if (v is JsonArray a) names.AddRange(a.Select(x => S(x)).Where(x => !Blank(x))!);
                     else if (S(v) is { Length: > 0 } one) names.Add(one);
             if (names.Count == 0) return (aggs, unknown, false);
@@ -311,7 +314,8 @@ static partial class ScreenTranslator
                     var map = new JsonObject();
                     foreach (var (k, v) in n["assign"] as JsonObject ?? [])
                     {
-                        if (!serverSide && Regex.IsMatch(k, @"^\s*Site\.\w+\s*$"))   // a site property is set on the server only
+                        // a site property is set on the server only
+                        if (!serverSide && Regex.IsMatch(k, @"^\s*Site\.\w+\s*$"))
                         {
                             Todo($"{at} sets the site property {k.Trim()}, which a screen action cannot do in Reactive; set it in a server action that the action calls");
                             map[k] = Rw(S(v), at);
@@ -329,18 +333,22 @@ static partial class ScreenTranslator
                     o["cases"] = cases; Copy("otherwise");
                     break;
                 case "foreach": o["kind"] = "forEach"; Copy("name"); Expr("recordList"); Copy("cycle", "next"); break;
-                case "download":   // Reactive downloads from a client action too (the content still comes from the server: an aggregate or a call before it)
+                // Reactive downloads from a client action too (the content still comes from the server: an aggregate or a call before it)
+                case "download":
                     o["kind"] = "download"; Copy("name"); Expr("fileContent"); Expr("fileName"); Expr("mimeType"); Copy("saveToDisk"); break;
                 case "execute": Execute(n, o, at); break;
-                case "destination" when External(n):   // Reactive opens an address with a Destination to the External Site (System) RedirectToURL
+                // Reactive opens an address with a Destination to the External Site (System) RedirectToURL
+                case "destination" when External(n):
                     o["kind"] = "destination"; Copy("name"); o["screen"] = "RedirectToURL";
                     o["args"] = new JsonObject { ["URL"] = Rw(S((n["args"] as JsonObject)?["URL"]) ?? "\"\"", at) };
                     break;
                 case "destination": o["kind"] = "destination"; Copy("name"); o["screen"] = Leaf(S(n["screen"])!); Args(); break;
-                case "exceptionhandler": o["kind"] = "exceptionHandler"; Copy("name", "exception", "logError", "next"); break;   // client actions have handlers too (and Log Error); abort transaction is server only
+                // client actions have handlers too (and Log Error); abort transaction is server only
+                case "exceptionhandler": o["kind"] = "exceptionHandler"; Copy("name", "exception", "logError", "next"); break;
                 case "raiseexception": o["kind"] = "raiseException"; Copy("name", "exception"); Expr("message"); break;
                 case "message": o["kind"] = "message"; Copy("name"); Expr("message"); Copy("type", "next"); if (o["type"] is null) o["type"] = "info"; break;
-                case "comment": o["kind"] = "comment"; o["text"] = S(n["text"]) ?? ""; break;   // its name is made up (Comment1) and nothing connects to it
+                // its name is made up (Comment1) and nothing connects to it
+                case "comment": o["kind"] = "comment"; o["text"] = S(n["text"]) ?? ""; break;
                 case "javascript":
                     o["kind"] = "javaScript"; Copy("name", "javaScript", "inputs", "outputs"); Args(); Copy("next");
                     if (Flag(n["_async"]) == true) Todo($"{at} has the JavaScript node {S(n["name"])}, which is asynchronous in the original; the spec has no key for that, so set it in Service Studio");
@@ -390,7 +398,8 @@ static partial class ScreenTranslator
             }
         }
 
-        readonly List<JsonObject> serverActions = [];   // the merged server actions, hoisted to the spec's serverActions by the plan (_serverActions)
+        // the merged server actions, hoisted to the spec's serverActions by the plan (_serverActions)
+        readonly List<JsonObject> serverActions = [];
         static readonly string[] NameKeys = ["kind", "name", "next", "true", "false", "cycle", "otherwise", "action", "dataSource", "event", "screen", "exception", "type"];
 
     }

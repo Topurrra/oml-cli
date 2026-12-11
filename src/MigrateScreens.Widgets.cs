@@ -49,7 +49,8 @@ static partial class ScreenTranslator
         {
             var args = n["args"] as JsonObject;
             string? Arg(string key) => args?.FirstOrDefault(kv => kv.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value is { } v ? S(v) : null;
-            var typeArg = Arg("Type") ?? Arg("MessageType");   // the RichWidgets action names its inputs MessageText and MessageType
+            // the RichWidgets action names its inputs MessageText and MessageType
+            var typeArg = Arg("Type") ?? Arg("MessageType");
             var type = MessageType(typeArg);
             o["kind"] = "message";
             if (nodeName is not null) o["name"] = nodeName;
@@ -112,7 +113,8 @@ static partial class ScreenTranslator
                     Todo($"{at} calls {leaf}, which works on the page a Traditional server request renders; a Reactive screen action runs in the browser: {instead}");
             }
             if (n["args"] is JsonObject args2 && args2.Count > 0) o["args"] = RwTree(args2, at);
-            if (cx.SessionInputs?.GetValueOrDefault(action) is { Count: > 0 } carried)   // the client variable that used to be a session variable
+            // the client variable that used to be a session variable
+            if (cx.SessionInputs?.GetValueOrDefault(action) is { Count: > 0 } carried)
             {
                 if (InData) daProblem ??= $"{at} calls {action}, which takes a client variable that a data action cannot read";
                 var a3 = o["args"] as JsonObject ?? new JsonObject();
@@ -140,7 +142,8 @@ static partial class ScreenTranslator
             ["linkUrl"] = null,             // Link: an external address
             ["icon"] = "icon",                // Icon: the icon name (plain text)
             ["radioGroup"] = "RadioGroup",  // Radio Button: a Radio Group widget (Ws groups the buttons of a variable)
-            ["moreInputTypes"] = "inputType",  // Input: types other than Password, Email, Number (Phone Number, ...), passed through as typed
+            // Input: types other than Password, Email, Number (Phone Number, ...), passed through as typed
+            ["moreInputTypes"] = "inputType",
             ["prompt"] = "prompt",          // Input: the prompt (placeholder) text
             ["maxLength"] = "maxLength",    // Input, Text Area: the maximum length
             ["validationMessage"] = null,   // Input: the validation message
@@ -149,7 +152,8 @@ static partial class ScreenTranslator
             ["imageSize"] = "attributes",   // Image: its width and height, as attributes.width / attributes.height
             ["tableSort"] = null,           // Table Records: sorting by a column
             ["tablePaging"] = null,         // Table Records: lines per page
-            ["dropdownEmpty"] = "emptyValue",  // Dropdown: the text of the empty entry (a special list with values has no key)
+            // Dropdown: the text of the empty entry (a special list with values has no key)
+            ["dropdownEmpty"] = "emptyValue",
         };
 
         // Writes the fact under its spec key when there is one (true), else says in a Todo what was left (false).
@@ -264,7 +268,8 @@ static partial class ScreenTranslator
 
         // Properties with no Reactive meaning: design-time text, Ajax and validation-parent settings, Edit Record and table layout, values that are the default.
         static readonly string[] Dropped = ["example", "isAjaxRefreshed", "validationParent", "cellSpacing", "displayColumns", "lineSeparator", "effectiveCaptionWidth", "effectiveValueWidth", "masterEntity",
-            "description", "marginLeft", "isEditable", "labelsPosition"];   // a widget description is a design note; Adaptive and 0 margins are the default
+            // a widget description is a design note; Adaptive and 0 margins are the default
+            "description", "marginLeft", "isEditable", "labelsPosition"];
         static readonly string[] DefaultStyles = ["evenLineStyle=TableRecords_EvenLine", "oddLineStyle=TableRecords_OddLine", "headerStyle=TableRecords_Header",
             "labelStyle=EditRecord_Label", "labelStyle=EditRecord_Caption", "valueStyle=EditRecord_Value", "labelStyle=ShowRecord_Label", "valueStyle=ShowRecord_Value"];
         static void Quiet(JsonObject w, HashSet<string> used)
@@ -420,7 +425,8 @@ static partial class ScreenTranslator
                     if (ActionRef(w, used, "its On Change", "onChange") is { } cc) o["onChange"] = cc;
                     break;
                 case "combobox": case "combo": case "dropdown": o = Combo(w, used); break;
-                case "radiobutton" when SpecKeys["radioGroup"] is not null && inRadioGroup:   // inside the Radio Group that Ws made, which holds the variable and On Change
+                // inside the Radio Group that Ws made, which holds the variable and On Change
+                case "radiobutton" when SpecKeys["radioGroup"] is not null && inRadioGroup:
                     o = New("RadioButton", w, used); Visible(w, used, o);
                     Prop(w, used, "variable"); Prop(w, used, "onChange"); Prop(w, used, "radioGroup", "groupName");
                     if (Prop(w, used, "value", "valueText") is { } rval) o["value"] = Rw(rval, Label(w));
@@ -433,13 +439,15 @@ static partial class ScreenTranslator
                     break;
                 case "tablerecords": o = Records(w, used, true); break;
                 case "listrecords": o = Records(w, used, false); break;
-                case "blockinstance": o = Instance(w, used); if (o is null) return; break;   // a library block Reactive does not need
+                // a library block Reactive does not need
+                case "blockinstance": o = Instance(w, used); if (o is null) return; break;
                 case "form": case "editrecord": case "showrecord": o = Form(w, used); break;
                 case "popup": o = Popup(w, used, w["children"]); break;
                 case "editabletable": o = TodoBox(w, "is an Editable Table, which Reactive does not have; rebuild it as a Table with inputs"); break;
                 case "listbox": o = TodoBox(w, "is a List Box, which Reactive does not have; rebuild it as a list of Checkboxes"); break;
                 case "comment": return;
-                case "table": o = HtmlTable(w, used); break;   // a plain HTML table (layout): the same table as HTML elements
+                // a plain HTML table (layout): the same table as HTML elements
+                case "table": o = HtmlTable(w, used); break;
                 case "row":
                 case "tablerow":
                 case "cell":
@@ -523,7 +531,8 @@ static partial class ScreenTranslator
             if (!area)
             {
                 string? type = null;
-                foreach (var raw in new[] { Prop(w, used, "inputType", "type"), Prop(w, used, "validationType") })   // inputType is a fact, the others generic properties
+                // inputType is a fact, the others generic properties
+                foreach (var raw in new[] { Prop(w, used, "inputType", "type"), Prop(w, used, "validationType") })
                 {
                     if (Blank(raw)) continue;
                     var t = Norm(raw);

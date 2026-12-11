@@ -61,7 +61,8 @@ internal sealed partial class Host
                 case "--limit": o.Limit = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "-": positional.Add(a); break;
                 default:
-                    if (a.StartsWith('-')) return null; // --interactive, --detach, --check, --reuse, --daemon, --help, ...
+                    // --interactive, --detach, --check, --reuse, --daemon, --help, ...
+                    if (a.StartsWith('-')) return null;
                     positional.Add(a);
                     break;
             }
@@ -118,7 +119,8 @@ internal sealed partial class Host
         // A pass starts its sandbox first, while the host is built: the guest's start-up is most of a short run.
         var sandbox = exe.Length > 0 ? Sandbox.Start(exe, codemode, config) : null;
         try { host = new Host(home, codemode, exe, config); }
-        catch (Exception e) when (e is UnsupportedConfig or HostError) // the Python host runs it (a policy it refuses: it says why)
+        // the Python host runs it (a policy it refuses: it says why)
+        catch (Exception e) when (e is UnsupportedConfig or HostError)
         {
             if (sandbox is not null) Stop(sandbox);
             return null;

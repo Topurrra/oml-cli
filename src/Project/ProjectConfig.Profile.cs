@@ -246,7 +246,8 @@ static partial class ProjectConfig
         var url = v.Get("outsystems.mcpServer");
         var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;
         Set(InternalEnv.StudioUrl, uri is null ? null : url);
-        Set(InternalEnv.StudioPort, uri?.Port.ToString(CultureInfo.InvariantCulture)); // the token file is named after the port
+        // the token file is named after the port
+        Set(InternalEnv.StudioPort, uri?.Port.ToString(CultureInfo.InvariantCulture));
         Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
         Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
         Set(InternalEnv.AllowPublic, v.On("apply.allowPublic") ? "1" : null);

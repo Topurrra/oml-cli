@@ -79,7 +79,8 @@ internal sealed class McpConnector : IConnector, IDisposable
         finally { _startLock.Release(); }
         try { await _started.WaitAsync(ct); }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-        catch (Exception e) { _startError ??= e.Message; } // whatever stopped the start is the reason the server is unavailable
+        // whatever stopped the start is the reason the server is unavailable
+        catch (Exception e) { _startError ??= e.Message; }
         return _startError;
     }
 
@@ -162,7 +163,8 @@ internal sealed class McpConnector : IConnector, IDisposable
                 while ((read = process.StandardError.Read(buffer, 0, buffer.Length)) > 0)
                     lock (_stderr) { _stderr.Append(buffer, 0, read); if (_stderr.Length > 16000) _stderr.Remove(0, _stderr.Length - 8000); }
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { } // the stderr only feeds a failure note
+            // the stderr only feeds a failure note
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
         });
         var reader = new Thread(() => ReadLoop(process)) { IsBackground = true, Name = "mcp " + Namespace };
         reader.Start();
@@ -240,7 +242,8 @@ internal sealed class McpConnector : IConnector, IDisposable
                 }
             }
         }
-        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { } // the server closed its output: the waiters are failed below
+        // the server closed its output: the waiters are failed below
+        catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
         var gone = new IOException($"the {Namespace} server closed its output{StderrNote()}");
         foreach (var key in _waiting.Keys) if (_waiting.TryRemove(key, out var w)) w.TrySetException(gone);
     }
@@ -277,7 +280,8 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public async Task<string> CallAsync(string toolName, string argsJson, CancellationToken ct = default)
     {
-        var tool = toolName.Split('!')[0]; // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
+        // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
+        var tool = toolName.Split('!')[0];
         var original = Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
         if (await EnsureStartedAsync(ct) is { } why) throw Failure("ConnectorUnavailable", $"the {Namespace} server is not available: {why}", "Check the connector's command in the config, or run: oml code doctor.");
         await _gate.WaitAsync(ct);
@@ -293,7 +297,8 @@ internal sealed class McpConnector : IConnector, IDisposable
             {
                 // The runtime's per-call limit (or the program's end): the server may stop the work.
                 try { Send(new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/cancelled", ["params"] = new JsonObject { ["requestId"] = sentId, ["reason"] = "timeout" } }); }
-                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { } // the server is gone: nobody to tell
+                // the server is gone: nobody to tell
+                catch (Exception e) when (e is IOException or InvalidOperationException or ObjectDisposedException) { }
                 throw;
             }
             catch (McpError e) { throw Failure("ToolError", Redact(e.Message)); }
@@ -368,9 +373,11 @@ internal sealed class McpConnector : IConnector, IDisposable
 
     public void Dispose()
     {
-        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { } // already closed
+        // already closed
+        try { _process?.StandardInput.Close(); } catch (Exception e) when (e is IOException or InvalidOperationException) { }
         try { if (_process is { HasExited: false }) { if (!_process.WaitForExit(1500)) _process.Kill(true); } }
-        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // already gone, or not ours to kill
+        // already gone, or not ours to kill
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
         _process?.Dispose();
     }
 }

@@ -49,7 +49,8 @@ static partial class ScreenTranslator
             var names = calls.Select(n => S(n["name"])).ToList();
             if (names.Any(Blank) || names.Distinct(StringComparer.OrdinalIgnoreCase).Count() != names.Count) return "its nodes have no unique names";
             foreach (var d in logic.Where(n => NodeKind(n) == "destination"))
-                if (!External(d) && (S(d["screen"]) is not { Length: > 0 } scr || scr.Contains('.'))) return $"its Destination {S(d["name"])} does not name a screen of this module";   // an External URL is RedirectToURL
+                // an External URL is RedirectToURL
+                if (!External(d) && (S(d["screen"]) is not { Length: > 0 } scr || scr.Contains('.'))) return $"its Destination {S(d["name"])} does not name a screen of this module";
             return null;
         }
 

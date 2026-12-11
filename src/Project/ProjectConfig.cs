@@ -96,7 +96,8 @@ static partial class ProjectConfig
             for (var dir = new DirectoryInfo(Path.GetFullPath(string.IsNullOrWhiteSpace(start) ? Environment.CurrentDirectory : start)); dir is not null; dir = dir.Parent)
                 if (File.Exists(Path.Combine(dir.FullName, ".oml", FileName)) || File.Exists(Path.Combine(dir.FullName, ".oml", LegacyFileName))) return dir.FullName;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { } // a folder that cannot be read ends the search: no project is found
+        // a folder that cannot be read ends the search: no project is found
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
         return null;
     }
 

@@ -31,7 +31,8 @@ internal sealed partial class Gateway : ISandboxExecutor
     const int LazyStateThreshold = 8192;
     const string DivergenceHint = "A resumed execution runs the program again and must make the same requests in the same order. Wrap anything that changes between runs (time, randomness, file listings) in step(name, fn).";
 
-    const string EngineProgram = "helpers._oml.main()"; // what the engine's runner runs: oml's helper runs the real program
+    // what the engine's runner runs: oml's helper runs the real program
+    const string EngineProgram = "helpers._oml.main()";
 
     readonly Host _host;
     readonly ISandboxExecutor _executor;

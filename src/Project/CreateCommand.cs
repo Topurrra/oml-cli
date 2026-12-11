@@ -248,12 +248,14 @@ static class CreateCommand
                     code == 0 ? null : $"oml app extract modules/{Path.GetFileName(package)} {relative.TrimEnd('/')}");
             }
             var previous = Environment.CurrentDirectory;
-            Environment.CurrentDirectory = root; // map build remembers the project in the current folder's .oml/map.json
+            // map build remembers the project in the current folder's .oml/map.json
+            Environment.CurrentDirectory = root;
             try
             {
                 var (code, text) = Program.RunCoreCaptured(["map", "build", name, "--in", modules]);
                 JsonNode? output = null;
-                try { output = JsonNode.Parse(text); } catch (JsonException) { } // not JSON: the text becomes the error below
+                // not JSON: the text becomes the error below
+                try { output = JsonNode.Parse(text); } catch (JsonException) { }
                 map = output ?? (object)new { error = text.Trim().Length > 0 ? text.Trim() : "map build printed nothing" };
                 if (code != 0) notes.Add($"The map was not built (exit {code}); run in the project folder: oml map build {name} --in modules");
                 Step("map", code == 0 ? "done" : "failed", $"{copied} file(s) in modules/", code == 0 ? null : $"cd {root}; oml map build {name} --in modules");
@@ -420,7 +422,8 @@ static class CreateCommand
         try { code = run(); }
         finally { Console.SetOut(previous); TerminalOutput.InRun = previousRun; }
         JsonNode? json = null;
-        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { } // the command printed text, not JSON: json stays null
+        // the command printed text, not JSON: json stays null
+        try { json = JsonNode.Parse(sw.ToString()); } catch (JsonException) { }
         return (code, json);
     }
 

@@ -29,7 +29,8 @@ static partial class Migrate
         List<ActionCall> actionCalls = [];
         List<SessionWrite> sessionWrites = [];
         Dictionary<string, string[]> serverUse = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, string> serverTexts = new(StringComparer.OrdinalIgnoreCase);   // copied action name -> its describe text
+        // copied action name -> its describe text
+        readonly Dictionary<string, string> serverTexts = new(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, JsonObject> exports = [];
         string? layout;
         List<string> placeholders = [];
@@ -280,7 +281,8 @@ static partial class Migrate
             if (r.Source is not null) files.Add(("2-source.json", Json(r.Source)));
             DropEmptyCopy(r.NewModule);
             files.Add(("3-new-module.json", Json(r.NewModule)));
-            if (r.ScreensSpec?["scripts"] is JsonArray scriptList)   // the script files next to 4-screens.json, their text out of the spec
+            // the script files next to 4-screens.json, their text out of the spec
+            if (r.ScreensSpec?["scripts"] is JsonArray scriptList)
                 foreach (var sc in scriptList.OfType<JsonObject>())
                     if (sc["_text"] is JsonValue t) { files.Add((S(sc, "file")!, t.ToString())); sc.Remove("_text"); }
             if (r.ScreensSpec is not null) files.Add(("4-screens.json", Json(r.ScreensSpec)));

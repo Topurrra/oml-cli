@@ -154,7 +154,8 @@ static partial class Migrate
         {
             var n = S(x, "name")!; var type = S(x, "type") ?? "";
             extra.ServerSession.TryGetValue(n, out var serverUse);
-            var def = S(x, "default");   // a newer inspect gives the default of a session variable; an older one gives name and type only, so this is null then
+            // a newer inspect gives the default of a session variable; an older one gives name and type only, so this is null then
+            var def = S(x, "default");
             var (decision, why) = DecideSession(n, type, serverUse ?? [], extra.ScreenSession.Contains(n), !string.IsNullOrEmpty(def), threads: extra.ServerTexts is not null);
             // Read by copied server logic: the client variable reaches it as an input (ThreadSession), or the reason it cannot.
             if (decision == "client" && serverUse is { Length: > 0 })
@@ -291,7 +292,8 @@ static partial class Migrate
             // Then the session inputs (ThreadSession): new inputs, reads rewritten, the input passed on by each copied caller.
             if (r.Calls.Count == 0 && sessionEdits.Count == 0) return;
             r.Source = new JsonObject();
-            if (r.Store is not null) foreach (var (key, value) in r.Store.Creation) r.Source[key] = value?.DeepClone();   // the session store, created in the working copy
+            // the session store, created in the working copy
+            if (r.Store is not null) foreach (var (key, value) in r.Store.Creation) r.Source[key] = value?.DeepClone();
             r.Source["edits"] = new JsonArray(r.Calls.Select(c => (JsonNode?)new JsonObject { ["op"] = "repoint", ["element"] = c.Path, ["action"] = c.Wrapper })
                 .Concat(sessionEdits.Select(e => (JsonNode?)e)).ToArray());
         }

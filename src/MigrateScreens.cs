@@ -43,19 +43,24 @@ static partial class ScreenTranslator
     // What the translator needs to know about the migration as a whole.
     internal sealed record Context(
         string OldModule,                                   // name of the old module, for "OldModule.Wrapper" calls
-        IReadOnlyDictionary<string, string> Wrappers,       // entity action name ("CreateOrUpdateOrder") -> wrapper name ("Order_CreateOrUpdate")
-        IReadOnlySet<string> ClientVariables,               // session variables that become client variables (Session.X -> Client.X)
-        IReadOnlySet<string> LocalBlocks,                   // web blocks of the old module (they are translated too, same name)
+        // entity action name ("CreateOrUpdateOrder") -> wrapper name ("Order_CreateOrUpdate")
+        IReadOnlyDictionary<string, string> Wrappers,
+        // session variables that become client variables (Session.X -> Client.X)
+        IReadOnlySet<string> ClientVariables,
+        // web blocks of the old module (they are translated too, same name)
+        IReadOnlySet<string> LocalBlocks,
         string? Layout,                                     // Reactive layout block to use, or null for none
         IReadOnlyList<string> LayoutPlaceholders,           // its placeholder names
-        IReadOnlySet<string>? NotifyingBlocks = null,       // blocks of the old module that call Notify (they get a Notify event)
+        // blocks of the old module that call Notify (they get a Notify event)
+        IReadOnlySet<string>? NotifyingBlocks = null,
                                                             // Server actions a translated screen may call, as it calls them (a copied action "Name", a wrapper "Old.Order_Create"): output name -> type.
                                                             // Consecutive calls of these in a screen action are merged into one server action (one request).
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>>? ServerOutputs = null,
         // Copied server actions that read a session variable through an input now (MigratePlan.ThreadSession): action -> (input, variable).
         // A screen's call passes Client.<variable>.
         IReadOnlyDictionary<string, List<(string input, string variable)>>? SessionInputs = null,
-        IReadOnlyDictionary<string, string>? ClientTypes = null,          // client variable -> its type, for merged server calls that read one
+        // client variable -> its type, for merged server calls that read one
+        IReadOnlyDictionary<string, string>? ClientTypes = null,
                                                                           // The old module's static entities and their records (identifier -> attribute -> value expression): Get<Entity>(...) in a screen is
                                                                           // a server function, so its reads become literals or a generated client function (StaticReads).
         IReadOnlyDictionary<string, IReadOnlyList<(string Id, IReadOnlyDictionary<string, string> Values)>>? StaticRecords = null,
@@ -90,11 +95,15 @@ static partial class ScreenTranslator
             .Select(e => Run.S(e["name"])!), StringComparer.OrdinalIgnoreCase);
 
     internal sealed record Result(
-        JsonObject? Spec,                                   // one entry for the spec's `screens` or `blocks` list; null when nothing could be built
+        // one entry for the spec's `screens` or `blocks` list; null when nothing could be built
+        JsonObject? Spec,
         string Kind,                                        // "Screen" | "Block" | "Email"
-        string Status,                                      // "translated" (nothing left) | "partial" (built, with TODO stubs) | "worklist" (not built)
-        List<string> Todo,                                  // what a person or agent must still do, one plain sentence each
-        List<string> EntityActions,                         // entity actions its logic calls ("CreateOrUpdateOrder"), for the wrapper list
+        // "translated" (nothing left) | "partial" (built, with TODO stubs) | "worklist" (not built)
+        string Status,
+        // what a person or agent must still do, one plain sentence each
+        List<string> Todo,
+        // entity actions its logic calls ("CreateOrUpdateOrder"), for the wrapper list
+        List<string> EntityActions,
         List<string> SessionVariables);                     // session variables it reads or writes
 
     // A UI flow's OnException action (oml export kind OnException). Its nodes go through the screen-action translation: exception handlers,
@@ -141,20 +150,30 @@ static partial class ScreenTranslator
         readonly bool block;
         readonly List<string> todo = [], entityActions = [], session = [];
         readonly HashSet<string> seen = new(StringComparer.Ordinal);
-        readonly Dictionary<string, string> forms = new(StringComparer.OrdinalIgnoreCase);    // Form name -> its record local
-        readonly Dictionary<string, string> tables = new(StringComparer.OrdinalIgnoreCase);   // table or list name -> its source ("GetOrders.List")
+        // Form name -> its record local
+        readonly Dictionary<string, string> forms = new(StringComparer.OrdinalIgnoreCase);
+        // table or list name -> its source ("GetOrders.List")
+        readonly Dictionary<string, string> tables = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, JsonObject> widgetByName = new(StringComparer.OrdinalIgnoreCase);
-        readonly HashSet<string> aggregates = new(StringComparer.OrdinalIgnoreCase);          // screen aggregates built from the Preparation
+        // screen aggregates built from the Preparation
+        readonly HashSet<string> aggregates = new(StringComparer.OrdinalIgnoreCase);
         readonly HashSet<string> actionNames = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> varTypes = new(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, JsonObject> extraLocals = new(StringComparer.OrdinalIgnoreCase);
-        readonly Dictionary<string, JsonObject> aggDefs = new(StringComparer.OrdinalIgnoreCase);              // aggregate name -> its Preparation node
-        readonly Dictionary<string, JsonObject> optionAggs = new(StringComparer.OrdinalIgnoreCase);           // entity -> the aggregate of a Combo Box's Source Entity
-        readonly HashSet<string> prepWrites = new(StringComparer.OrdinalIgnoreCase);                          // variables the lifted Preparation logic assigns
-        JsonObject? initAction;                                                                               // the client action behind onInitialize: { name, flow }
-        readonly Dictionary<string, JsonObject> afterFetch = new(StringComparer.OrdinalIgnoreCase);           // aggregate name -> the client action behind its onAfterFetch
-        readonly List<(string agg, string form, string expr)> afterFills = [];                                // form record = aggregate record, after each fetch
-        readonly List<(string form, string expr)> initFills = [];                                             // form record = input or local, at initialize
+        // aggregate name -> its Preparation node
+        readonly Dictionary<string, JsonObject> aggDefs = new(StringComparer.OrdinalIgnoreCase);
+        // entity -> the aggregate of a Combo Box's Source Entity
+        readonly Dictionary<string, JsonObject> optionAggs = new(StringComparer.OrdinalIgnoreCase);
+        // variables the lifted Preparation logic assigns
+        readonly HashSet<string> prepWrites = new(StringComparer.OrdinalIgnoreCase);
+        // the client action behind onInitialize: { name, flow }
+        JsonObject? initAction;
+        // aggregate name -> the client action behind its onAfterFetch
+        readonly Dictionary<string, JsonObject> afterFetch = new(StringComparer.OrdinalIgnoreCase);
+        // form record = aggregate record, after each fetch
+        readonly List<(string agg, string form, string expr)> afterFills = [];
+        // form record = input or local, at initialize
+        readonly List<(string form, string expr)> initFills = [];
         // Lists that page or sort the RichWidgets way (List_Navigation, List_Counter, List_SortColumn): table name -> the locals and handlers built.
         sealed record Paging(string Agg, string Start, string Max, string Handler);
         sealed record Sorting(string Agg, string Local, string Handler, List<string> Columns);
@@ -162,13 +181,18 @@ static partial class ScreenTranslator
         readonly Dictionary<string, Sorting> sorting = new(StringComparer.OrdinalIgnoreCase);
         readonly List<JsonObject> extraActions = [];
         string? currentTable;
-        bool notifies;                                                                                        // a block action calls Notify: the block gets the Notify event
-        readonly HashSet<string> notifyHandlers = new(StringComparer.OrdinalIgnoreCase);                      // actions that handle a block's Notify
+        // a block action calls Notify: the block gets the Notify event
+        bool notifies;
+        // actions that handle a block's Notify
+        readonly HashSet<string> notifyHandlers = new(StringComparer.OrdinalIgnoreCase);
         string? currentAction;
         const string SessionValues = "SessionValues";
-        readonly SortedSet<string> images = new(StringComparer.OrdinalIgnoreCase);                             // images of the old module the widgets show                                                         // the data action that reads stored session variables
-        readonly List<string> layoutParts = [];                                                 // "Placeholder: Block, Block" left out for the template's layout (_layoutParts)
-        readonly SortedSet<string> storeUsed = new(StringComparer.OrdinalIgnoreCase);                                                                                 // the table whose header cells are being built
+        // images of the old module the widgets show                                                         // the data action that reads stored session variables
+        readonly SortedSet<string> images = new(StringComparer.OrdinalIgnoreCase);
+        // "Placeholder: Block, Block" left out for the template's layout (_layoutParts)
+        readonly List<string> layoutParts = [];
+        // the table whose header cells are being built
+        readonly SortedSet<string> storeUsed = new(StringComparer.OrdinalIgnoreCase);
 
         public Run(JsonObject element, Context context)
         {
@@ -194,7 +218,8 @@ static partial class ScreenTranslator
         internal static string WType(JsonObject w)
         {
             var raw = S(w["type"]);
-            if (Norm(raw) is "web" or "mobile") raw = null;   // an older export named some widgets only by their prefix: the kind is the widget
+            // an older export named some widgets only by their prefix: the kind is the widget
+            if (Norm(raw) is "web" or "mobile") raw = null;
             var t = Norm(raw is { Length: > 0 } ? raw : S(w["kind"]));
             foreach (var prefix in new[] { "web", "mobile" }) if (t.StartsWith(prefix, StringComparison.Ordinal) && t.Length > prefix.Length) { t = t[prefix.Length..]; break; }
             return t.EndsWith("widget", StringComparison.Ordinal) && t.Length > 6 ? t[..^6] : t;
@@ -293,7 +318,8 @@ static partial class ScreenTranslator
         }
 
         bool InData => daRenames is not null;
-        readonly SortedSet<string> usedFunctions = new(StringComparer.OrdinalIgnoreCase);   // server functions called in client expressions (_serverFunctions)
+        // server functions called in client expressions (_serverFunctions)
+        readonly SortedSet<string> usedFunctions = new(StringComparer.OrdinalIgnoreCase);
 
         // Rewrites every string inside a JSON value that is an expression (keys in `skip` hold names, not expressions).
         JsonNode? RwTree(JsonNode? n, string at, params string[] skip)
@@ -344,7 +370,8 @@ static partial class ScreenTranslator
         // client expression cannot call; static records never change, so a literal record reads its value here (Id is the record itself), and
         // any other id goes through a client function Get<Entity><Attribute>(Id), a Switch over the records, made once for the module.
         static readonly Regex StaticGet = new(@"(?<![\w.])(?:\w+\.)?Get(\w+)\(\s*([^()]*?)\s*\)\.(\w+)\.(\w+)(?!\w)", RegexOptions.CultureInvariant);
-        readonly List<JsonObject> clientFunctions = [];   // hoisted to the spec's clientActions by the plan (_clientActions)
+        // hoisted to the spec's clientActions by the plan (_clientActions)
+        readonly List<JsonObject> clientFunctions = [];
 
         string StaticReads(string text)
         {
@@ -364,7 +391,8 @@ static partial class ScreenTranslator
                 }
                 if (attr.Equals("Id", StringComparison.OrdinalIgnoreCase)) return arg;
                 var values = records.Select(r => (r.Id, Value: r.Values.FirstOrDefault(kv => kv.Key.Equals(attr, StringComparison.OrdinalIgnoreCase)).Value)).ToList();
-                if (values.Count == 0 || values.Any(x => x.Value is null)) return m.Value;   // a record without that value: left for a person (validation names it)
+                // a record without that value: left for a person (validation names it)
+                if (values.Count == 0 || values.Any(x => x.Value is null)) return m.Value;
                 var fn = $"Get{entity}{attr}";
                 if (!clientFunctions.Any(f => S(f["name"]) == fn))
                 {

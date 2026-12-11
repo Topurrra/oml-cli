@@ -120,7 +120,8 @@ internal sealed partial class Host
             AddCheck(checks, "data folder", "ok", Path.GetFullPath(Home));
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; } // a data folder that cannot be written: Python says why
+        // a data folder that cannot be written: Python says why
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     // One check per connector; returns the tool names (as called and as listed) for the rule check, or null when a

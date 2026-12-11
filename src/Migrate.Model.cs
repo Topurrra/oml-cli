@@ -82,11 +82,14 @@ static partial class Migrate
         public SortedDictionary<string, int> RefCounts = new() { ["add"] = 0, ["skip-ui"] = 0, ["unresolved"] = 0, ["builtin"] = 0 };
         public int WrapperCreate, WrapperExists;
         public List<string> WrapperNames = [];
-        public List<string> ExposedKept = []; // exposed REST and SOAP services left in the old module: the person may choose to copy them
-        public List<string> Unresolved = []; // "Module (A, B)": references the new module needs before the copy, added by hand
+        // exposed REST and SOAP services left in the old module: the person may choose to copy them
+        public List<string> ExposedKept = [];
+        // "Module (A, B)": references the new module needs before the copy, added by hand
+        public List<string> Unresolved = [];
         public List<Call> Calls = [];
         public List<Screen> Screens = [];
-        public List<(string query, string name)> Logic = []; // copied server and service actions and processes: described to find entity writes
+        // copied server and service actions and processes: described to find entity writes
+        public List<(string query, string name)> Logic = [];
         public string[] EntityNames = [];
         public string[] Sessions = [];
         public List<SessionDecision> SessionDecisions = [];
@@ -94,8 +97,10 @@ static partial class Migrate
         public JsonArray ClientVariables = [];
         public JsonObject? ScreensSpec; // 4-screens.json, set when the screens are translated
         public Dictionary<string, string> WrapperMap = new(StringComparer.Ordinal); // entity action -> wrapper name
-        public SessionStorePlan? Store; // the server store for session variables that cannot live in the browser (StoreSessions)
-        public Dictionary<string, List<(string input, string variable)>> SessionInputs = new(StringComparer.OrdinalIgnoreCase); // copied action -> inputs that carry a client variable
+        // the server store for session variables that cannot live in the browser (StoreSessions)
+        public SessionStorePlan? Store;
+        // copied action -> inputs that carry a client variable
+        public Dictionary<string, List<(string input, string variable)>> SessionInputs = new(StringComparer.OrdinalIgnoreCase);
         public bool NoOtherContent; // the inspect of an older Core has no otherContent key
     }
 

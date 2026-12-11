@@ -18,7 +18,8 @@ static partial class Migrate
         {
             var list = items.Where(i => i.S.Kind == kind && i.Spec is not null).Select(i => (JsonObject)i.Spec!.DeepClone()).ToArray();
             // A screen's or block's own JavaScript (the translator leaves it in _javaScript): a script of the new module, required by the element.
-            foreach (var e in list)   // server actions the translator made of consecutive server calls: top-level serverActions
+            // server actions the translator made of consecutive server calls: top-level serverActions
+            foreach (var e in list)
                 if (e["_serverActions"] is JsonArray sas) { e.Remove("_serverActions"); foreach (var x in sas.ToList()) { sas.Remove(x); merged.Add(x); } }
             foreach (var e in list)   // client functions the translator made (static entity reads): once per name
                 if (e["_clientActions"] is JsonArray cas)
@@ -60,7 +61,8 @@ static partial class Migrate
             spec["systemEvents"] = new JsonObject { ["onApplicationReady"] = "InitSessionKey" };
         }
         if (clientActions.Count > 0) spec["clientActions"] = clientActions;
-        if (merged.ToJsonString().Contains($"\"{ScreenTranslator.AccessDenied}\"", StringComparison.Ordinal))   // raised by the role checks of merged server actions
+        // raised by the role checks of merged server actions
+        if (merged.ToJsonString().Contains($"\"{ScreenTranslator.AccessDenied}\"", StringComparison.Ordinal))
             spec["exceptions"] = new JsonArray(ScreenTranslator.AccessDenied);
         return spec.Count == 0 ? null : spec;
     }

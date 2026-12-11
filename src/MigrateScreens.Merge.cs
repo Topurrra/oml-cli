@@ -46,7 +46,8 @@ static partial class ScreenTranslator
             var byName = real.Where(n => S(n["name"]) is not null).GroupBy(n => S(n["name"])!, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
             var inputs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var v in Objs(action["inputs"]).Concat(Objs(action["outputs"])).Concat(Objs(action["locals"]))) if (S(v["name"]) is { } vn) inputs[vn] = S(v["type"]) ?? "Text";
-            var made = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);   // call -> outputs of the server actions made here
+            // call -> outputs of the server actions made here
+            var made = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
             var used = new HashSet<JsonObject>(ReferenceEqualityComparer.Instance);
             var count = 0;
             string? why = null;
@@ -125,7 +126,8 @@ static partial class ScreenTranslator
                 foreach (var chain in Chains(text))
                 {
                     var root = chain.Split('.')[0];
-                    if (Regex.IsMatch(text, @"(?<![\w.])" + Regex.Escape(chain) + @"\s*\(")) continue;   // a function call
+                    // a function call
+                    if (Regex.IsMatch(text, @"(?<![\w.])" + Regex.Escape(chain) + @"\s*\(")) continue;
                     if (serverRoots.Contains(root, StringComparer.OrdinalIgnoreCase) || own?.Contains(root) == true) continue;
                     if (runNames.Contains(root))
                     {
@@ -137,7 +139,8 @@ static partial class ScreenTranslator
                     if (root.Equals("Client", StringComparison.OrdinalIgnoreCase) && chain.Split('.') is [_, var cv, ..] && cx.ClientTypes?.TryGetValue(cv, out var ct) == true
                         && !actionVars.ContainsKey(cv) && !varTypes.ContainsKey(cv))
                     { r.Inputs[cv] = ct!; r.Args[cv] = "Client." + cv; r.ClientInputs.Add(cv); continue; }
-                    if (root.Equals(ServerValuesName, StringComparison.OrdinalIgnoreCase) && chain.Split('.') is [_, var sv, ..] && serverValues.ContainsKey(sv)) continue;   // read on the server again
+                    // read on the server again
+                    if (root.Equals(ServerValuesName, StringComparison.OrdinalIgnoreCase) && chain.Split('.') is [_, var sv, ..] && serverValues.ContainsKey(sv)) continue;
                     if (chain.Split('.') is [_, var o, ..] && Earlier(root, o) is { } eo)
                     {
                         var input = $"{root}_{eo.Name}";
@@ -208,7 +211,8 @@ static partial class ScreenTranslator
             out SortedDictionary<string, (string node, string output, string type)> outputs, out Dictionary<string, string> queries)
         {
             outputs = new SortedDictionary<string, (string node, string output, string type)>(StringComparer.OrdinalIgnoreCase);
-            queries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // query -> its record ("" when only Count is read)
+            // query -> its record ("" when only Count is read)
+            queries = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (var n in real.Where(x => !run.Contains(x)))
                 foreach (var text in Strings(n))
                     foreach (var chain in Chains(text))

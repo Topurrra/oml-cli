@@ -20,7 +20,8 @@ static partial class Migrate
 
     public static int Run(string[] args)
     {
-        if (ProjectConfig.Refuse(["migrate", .. args]) is { } refused) return refused;   // commands.migrate (ProjectConfig.Gate)
+        // commands.migrate (ProjectConfig.Gate)
+        if (ProjectConfig.Refuse(["migrate", .. args]) is { } refused) return refused;
         if (args.Length == 0 || args[0] is "--help" or "-h") { Console.WriteLine(CliUsage.For("migrate")); return args.Length == 0 ? 2 : 0; }
         try
         {
@@ -43,7 +44,8 @@ static partial class Migrate
         string? old = null, name = null, outDir = null, template = null;
         var copyExposed = false; // exposed REST and SOAP stay unless the person asks for a copy
         var inputs = new List<string>();
-        var migrated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);   // a Traditional producer -> the Reactive module it was migrated to
+        // a Traditional producer -> the Reactive module it was migrated to
+        var migrated = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < a.Length; i++)
             switch (a[i])
             {
@@ -157,7 +159,8 @@ static partial class Migrate
     {
         if (work.Length < 2) return [.. work.Select(w => w())];
         var tasks = work.Select(w => Task.Run(w)).ToArray();
-        try { Task.WaitAll(tasks); } catch (AggregateException) { } // every task is waited for; the first failure in order is thrown by GetResult below
+        // every task is waited for; the first failure in order is thrown by GetResult below
+        try { Task.WaitAll(tasks); } catch (AggregateException) { }
         return [.. tasks.Select(t => t.GetAwaiter().GetResult())];
     }
 
@@ -177,7 +180,8 @@ static partial class Migrate
         var text = p.StandardOutput.ReadToEnd();
         p.WaitForExit();
         JsonNode? node = null;
-        try { node = JsonNode.Parse(text); } catch (JsonException) { } // not JSON: node stays null and the failure below says what oml printed
+        // not JSON: node stays null and the failure below says what oml printed
+        try { node = JsonNode.Parse(text); } catch (JsonException) { }
         var message = node is JsonObject o && o["error"] is JsonNode e ? e.ToString() : null;
         if (node is null || p.ExitCode != 0 && (!tolerateFailure || message is not null))
         {

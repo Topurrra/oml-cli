@@ -91,7 +91,8 @@ static partial class Migrate
         {
             ("screens", Names(oldI, "screens"), Names(newI, "screens")),
             ("blocks", Names(oldI, "blocks"), Names(newI, "blocks")),
-            ("serverActions", Names(oldI, "serverActions").Where(n => !wrapperSet.Contains(n)).ToArray(), Names(newI, "serverActions")), // wrappers stay in the old module
+            // wrappers stay in the old module
+            ("serverActions", Names(oldI, "serverActions").Where(n => !wrapperSet.Contains(n)).ToArray(), Names(newI, "serverActions")),
             ("serviceActions", Names(oldI, "serviceActions"), Names(newI, "serviceActions")),
             ("structures", Names(oldI, "structures"), Names(newI, "structures")),
             ("exceptions", Names(oldI, "exceptions"), Names(newI, "exceptions")),
