@@ -2,7 +2,7 @@
 
 oml code's host runtime: policy engine, approvals, the hash-chained execution log and the parallel batch.
 
-- Source: `C:/Users/user/Desktop/ForOmlCli/codemode/src/OmlCodeMode` (the owner's C# code-mode gateway)
+- Source: the owner's codemode repository, `src/OmlCodeMode` (the C# code-mode gateway)
 - Commit: f52b9a1 (on top of 3ad3a60: a guest tool error's kind is named once (883bc65), the runner leaves right after
   the done frame and the host waits up to 200 ms before it kills (404436a), with isolation off the guest sits in a
   kill-on-close job (f52b9a1), `sandbox.cleanEnvAllow` (a57a7e4), `ExecuteOptions.SessionName` (8f90055) and
@@ -21,7 +21,9 @@ oml code's host runtime: policy engine, approvals, the hash-chained execution lo
   `codemode.json`, `approval {standing, ttlMs}` -> `ApproveOptions` (MaxStanding, StandingTtl, MaxPausedAge,
   AllowStale), `agent` and `retention`). The engine refuses `approval.requireTerminal: false` and a non-empty
   `sandbox.envPassthrough`: oml keeps both on its own side (CodeHost/Host.cs).
-- Differences from upstream: one, in `OmlCodeMode.csproj`: net11.0 is added to the targets only on a .NET 11 SDK (the
+- Differences from upstream: the Pass 2 cleanup lives here (typed best-effort catches, 120-char wraps, the
+  oversized files split into partials, the repo `.editorconfig` applied); and one in `OmlCodeMode.csproj`: net11.0
+  is added to the targets only on a .NET 11 SDK (the
   condition OmlDoc's own project uses). Upstream targets `net10.0;net11.0` always, so a PC with only the .NET 10 SDK
   failed restore with NETSDK1045 (2026-12-07, a work laptop on SDK 10.0.404). Keep this condition when copying again
   until upstream has it.
@@ -36,8 +38,8 @@ oml code's host runtime: policy engine, approvals, the hash-chained execution lo
   a feature that lives there. Both ship inside `codemode/` (release.ps1 copies the folder whole). Never edit them: copy
   them again with `git archive <commit> sandbox/sandbox_runner.py sandbox/sandbox_runner_lib.py`.
 
-Never edit these files: update by a fresh copy of `src/OmlCodeMode` (`git archive <commit> src/OmlCodeMode`), then change
-the commit and date above. Build settings it takes from its own repository's Directory.Build.props (LangVersion,
+The C# sources are maintained here now: merge a fresh upstream copy (`git archive <commit> src/OmlCodeMode`) with
+the cleanup instead of pasting over it, and change the commit and date above when syncing. Build settings it takes from its own repository's Directory.Build.props (LangVersion,
 Nullable, ImplicitUsings) are in `src/Directory.Build.props`, for this project only.
 
 The glue is `src/CodeHost/`: programs run in this engine's sandbox (`WarmSandboxPool`, the runner above, on its guest

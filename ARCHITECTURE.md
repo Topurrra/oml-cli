@@ -18,7 +18,7 @@ Core and Service Studio's own assemblies run in a context of their own (`Service
 | `OmlDoc` | `src/OmlDoc/` | Vendored document-to-Markdown port (`oml doc read`, documents in `oml doc --search --in`). No Service Studio. |
 | `OmlSearch` (+ `.Adapters.OutSystems`) | `src/OmlSearch*/` | Vendored search engine: memory-mapped OML2 segments, Block-Max WAND, hybrid semantic search; the OutSystems domain pack. |
 | `OmlMemory` (+ `.Adapters.OutSystems`) | `src/OmlMemory*/` | Vendored memory engine: WAL store, persistent search index, entity graph, pack. |
-| `OmlCodeMode` | `src/OmlCodeMode/` | Vendored code-mode runtime (policy, approvals, hash-chained execution log, batch fan-out). Never edited here; `src/CodeHost/` is the glue. |
+| `OmlCodeMode` | `src/OmlCodeMode/` | Code-mode runtime (policy, approvals, hash-chained execution log, batch fan-out). Vendored from the author's engine (`VENDORED.md` records the origin) and maintained here to the same standard as the rest; `src/CodeHost/` is the glue. |
 | `ServiceStudioBridge` (+ `.Hook`) | `studio/src/` | oml's add-on inside Service Studio. Built with oml, copied to `bin/studio/`, never loaded by oml itself. It references no Service Studio assembly at compile time (everything by name at call time). The hook (`DOTNET_STARTUP_HOOKS`, netstandard2.0) loads it into Service Studio only. |
 
 The launcher never names a Core type: `Program.EntryOf` reads `[assembly: CoreEntry]` from the loaded
@@ -53,8 +53,8 @@ Each feature folder's namespace is `OmlCli.<Folder>`:
 | `Shared/` | `Terminal/` (output, --select/--out, prompt), `Studio/` (launch guard, permit), `Search/` (read store, domain pack), `Checks/` (the check catalog), and the root helpers both sides use |
 | `Core/` | `Commands/` (`Cli` dispatch and its partials, `CoreEntry`, `SelfTest`, `Warm`, `Timings`), `Models/` (load/borrow, `Reflect`, `Refs`), `Authoring/` (apply, edits), `Specs/` (spec records, scaffolding, export), `Inspection/` (inspect, describe, find, query, map build), `Checks/`, `Reviews/`, `StudioLink/` (Studio's MCP client, guards, predicates), `Visuals/` (image, SVG, flow layout), `Packaging/` (publish, OpenAPI), `Data/` |
 
-The vendored folders keep their own namespaces and upstream style (`VENDORED.md` in each has the source
-commit); `src/OmlCodeMode/` is out of scope for edits. Embedded resources keep their logical names
+The vendored folders keep their own namespaces (`VENDORED.md` in each records the upstream commit); all of
+them, `src/OmlCodeMode/` included, are maintained here to the same standard as the rest of the code. Embedded resources keep their logical names
 (`OmlCli.web.*`, `OmlCli.frontend.*`, `OmlCli.spec.md`, `OmlCli.recipes.*`, ...); `src/OmlCli.csproj` lists
 them, and a release zip works from them alone.
 

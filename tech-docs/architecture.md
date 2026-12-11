@@ -33,7 +33,7 @@ Instead, `src/Program.cs` isolates `OmlCli.Core` and Service Studio's assemblies
 - **`src/Shared/` (`OmlCli.Shared`):** Cross-boundary utilities (`BestEffort.cs`, `JsonText.cs`, `CliUsage.cs`, `JsonOutput.cs`, `ICoreEntry.cs`, `Terminal/`, `Studio/`, `Search/`, `Checks/CheckCatalog.cs`).
 - **`src/Core/` (`OmlCli.Core`):** `Authoring/`, `Checks/`, `Commands/`, `Data/`, `Inspection/`, `Models/`, `Packaging/`, `Reviews/`, `Specs/`, `StudioLink/`, `Visuals/`.
 - **`studio/src/` (`ServiceStudioBridge` + `Hook`):** Standalone .NET 8/framework-compatible add-on loaded into Service Studio via `DOTNET_STARTUP_HOOKS` (`StartupHook.cs`). Uses reflection (`Reflect.cs`) with zero compile-time references to Service Studio assemblies.
-- **Vendored libraries:** `src/OmlDoc/`, `src/OmlSearch/`, `src/OmlSearch.Adapters.OutSystems/`, `src/OmlMemory/`, `src/OmlMemory.Adapters.OutSystems/`, `src/OmlCodeMode/`. Each has a `VENDORED.md` recording its upstream commit.
+- **Vendored libraries:** `src/OmlDoc/`, `src/OmlSearch/`, `src/OmlSearch.Adapters.OutSystems/`, `src/OmlMemory/`, `src/OmlMemory.Adapters.OutSystems/`, `src/OmlCodeMode/`. Each has a `VENDORED.md` recording its upstream commit; all are maintained here to the repo's cleanliness standard.
 
 ## 4. `WarmPool` Architecture
 

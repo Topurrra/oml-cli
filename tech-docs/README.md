@@ -31,4 +31,4 @@ Before editing any C# file, verify your change respects every invariant below (e
 5. **CLI contracts never break silently:** Never change stdout/stderr text, JSON keys/order, or exit codes unintentionally (`tests/golden-check.ps1` verifies 354 cases byte-for-byte).
 6. **Every tracked file must be mapped:** Update `tests/affected-map.json` when adding files outside existing globs (`tests/affected-map-check.ps1`).
 7. **Formatting & `.editorconfig`:** Lines wrap at 120 chars; `tests/format-check.ps1` must pass cleanly.
-8. **Out of scope:** Do not edit `src/OmlCodeMode/` (vendored runtime).
+8. **Vendored runtime:** `src/OmlCodeMode/` is maintained here to the same standard as the rest (its `VENDORED.md` records the upstream origin); the Python runner files in `codemode/engine/` stay copy-only.

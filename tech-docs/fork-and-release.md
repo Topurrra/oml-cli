@@ -16,7 +16,7 @@ The following directories are vendored from upstream projects (each contains a `
 - `src/OmlDoc/`
 - `src/OmlSearch/` and `src/OmlSearch.Adapters.OutSystems/`
 - `src/OmlMemory/` and `src/OmlMemory.Adapters.OutSystems/`
-- `src/OmlCodeMode/` (untouched by repo cleanup passes; `src/CodeHost/` holds oml-specific glue)
+- `src/OmlCodeMode/` (maintained here to the repo's standard; `src/CodeHost/` holds oml-specific glue)
 
 When updating a vendored library, update its `VENDORED.md` and run `tests/affected.ps1 -Run` plus `tests/golden-check.ps1`.
 
