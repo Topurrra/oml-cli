@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -178,13 +179,13 @@ public sealed partial class McpStdioConnector : IStartableConnector, IDisposable
         _stdin = null;
         if (proc is null) return;
 
-        try { stdin?.Close(); } catch { /* ignore */ }
+        try { stdin?.Close(); } catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // the server may be gone
         try
         {
             if (!proc.WaitForExit(_shutdownGrace))
                 proc.Kill(entireProcessTree: true);
         }
-        catch { /* ignore */ }
-        try { proc.Dispose(); } catch { /* ignore */ }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { } // shutdown is best effort
+        try { proc.Dispose(); } catch (Exception) { } // Dispose must not throw
     }
 }
