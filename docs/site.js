@@ -28,14 +28,13 @@
   updateToggle();
 
   // Syntax colors. Only spans are added: textContent, and so what Copy copies, stays the same.
-  const esc = s => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
-  const tok = (kind, s) => `<span class="t-${kind}">${esc(s)}</span>`;
+  const tok = (kind, s) => { const span = document.createElement('span'); span.className = 't-' + kind; span.textContent = s; return span; };
   // A shell line: oml, its subcommands (lowercase words right after it), flags, placeholders, paths, strings.
   const shell = line => {
-    if (/^\s*#/.test(line)) return tok('com', line);
-    let out = '', index = 0, inSub = false;
+    if (/^\s*#/.test(line)) return [tok('com', line)];
+    const nodes = []; let index = 0, inSub = false;
     for (const [, space, str, hole, word] of line.matchAll(/(\s+)|("[^"]*"|'[^']*')|(<[^<>]+>)|([^\s"'<]+)/g)) {
-      if (space) { out += space; continue; }
+      if (space) { nodes.push(space); continue; }
       let kind;
       if (str) kind = 'str';
       else if (hole) kind = 'ph';
@@ -48,29 +47,76 @@
       else if (/[\\/.:]/.test(word)) kind = 'path';
       else kind = 'arg';
       if (index > 0 && kind !== 'sub') inSub = false;
-      out += tok(kind, str || hole || word);
+      nodes.push(tok(kind, str || hole || word));
       index++;
     }
-    return out;
+    return nodes;
   };
-  const json = text => text.replace(/("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)|([{}[\],:])|([^"{}[\],:\d]+)/g,
-    (m, str, colon, kw, num, punc, rest) =>
-      str ? tok(colon ? 'key' : 'str', str) + (colon ? tok('punc', colon) : '')
-        : kw ? tok('kw', kw) : num ? tok('num', num) : punc ? tok('punc', punc) : esc(rest));
-  const python = text => text.replace(/(#.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(for|in|if|else|elif|def|return|import|from|as|and|or|not|None|True|False|lambda|with|while)\b|\b([A-Za-z_]\w*)(?=\()|(\b\d+\b)|([\s\S])/g,
-    (m, com, str, kw, fn, num, other) =>
-      com ? tok('com', com) : str ? tok('str', str) : kw ? tok('kw', kw) : fn ? tok('fn', fn) : num ? tok('num', num) : esc(other));
+  const json = text => {
+    const nodes = [];
+    const re = /("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\d+(?:\.\d+)?)|([{}[\],:])|([^"{}[\],:\d]+)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) nodes.push(text.slice(last, m.index));
+      const [, str, colon, kw, num, punc, rest] = m;
+      if (str) { nodes.push(tok(colon ? 'key' : 'str', str)); if (colon) nodes.push(tok('punc', colon)); }
+      else if (kw) nodes.push(tok('kw', kw));
+      else if (num) nodes.push(tok('num', num));
+      else if (punc) nodes.push(tok('punc', punc));
+      else nodes.push(rest);
+      last = re.lastIndex;
+      if (m[0].length === 0) re.lastIndex++;
+    }
+    if (last < text.length) nodes.push(text.slice(last));
+    return nodes;
+  };
+  const python = text => {
+    const nodes = [];
+    const re = /(#.*)|("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(for|in|if|else|elif|def|return|import|from|as|and|or|not|None|True|False|lambda|with|while)\b|\b([A-Za-z_]\w*)(?=\()|(\b\d+\b)|([\s\S])/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) nodes.push(text.slice(last, m.index));
+      const [, com, str, kw, fn, num, other] = m;
+      if (com) nodes.push(tok('com', com));
+      else if (str) nodes.push(tok('str', str));
+      else if (kw) nodes.push(tok('kw', kw));
+      else if (fn) nodes.push(tok('fn', fn));
+      else if (num) nodes.push(tok('num', num));
+      else nodes.push(other);
+      last = re.lastIndex;
+      if (m[0].length === 0) re.lastIndex++;
+    }
+    if (last < text.length) nodes.push(text.slice(last));
+    return nodes;
+  };
   document.querySelectorAll('pre code.lang-sh').forEach(code => {
-    code.innerHTML = code.textContent.split('\n').map(line => `<span class="ln">${shell(line)}</span>`).join('\n');
+    const frag = document.createDocumentFragment();
+    code.textContent.split('\n').forEach((line, n) => {
+      if (n) frag.appendChild(document.createTextNode('\n'));
+      const ln = document.createElement('span');
+      ln.className = 'ln';
+      ln.append(...shell(line));
+      frag.appendChild(ln);
+    });
+    code.replaceChildren(frag);
   });
-  document.querySelectorAll('pre code.lang-json').forEach(code => { code.innerHTML = json(code.textContent); });
-  document.querySelectorAll('pre code.lang-py').forEach(code => { code.innerHTML = python(code.textContent); });
+  document.querySelectorAll('pre code.lang-json').forEach(code => { code.replaceChildren(...json(code.textContent)); });
+  document.querySelectorAll('pre code.lang-py').forEach(code => { code.replaceChildren(...python(code.textContent)); });
   // The task table's commands: colored, each in a small terminal frame with its own Copy button.
   document.querySelectorAll('#job-table td code').forEach(code => {
     const text = code.textContent;
     const frame = document.createElement('div');
     frame.className = 'code cmd';
-    frame.innerHTML = `<pre><code>${shell(text)}</code></pre><button class="copy" type="button" aria-label="Copy: ${esc(text).replace(/"/g, '&quot;')}">Copy</button>`;
+    const inner = document.createElement('code');
+    inner.append(...shell(text));
+    const pre = document.createElement('pre');
+    pre.appendChild(inner);
+    const button = document.createElement('button');
+    button.className = 'copy';
+    button.type = 'button';
+    button.setAttribute('aria-label', 'Copy: ' + text);
+    button.textContent = 'Copy';
+    frame.append(pre, button);
     code.replaceWith(frame);
   });
   // Text between two commands in a cell (", then") is dropped; the frames stack instead.

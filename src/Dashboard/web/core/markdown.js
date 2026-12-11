@@ -1,8 +1,11 @@
 import { h, add } from './dom.js';
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]); }
+const unesc = s => s.replace(/&amp;|&lt;|&gt;|&quot;|&#39;/g, e => ({ '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" })[e]);
 
-// Code spans are set aside first, so **bold text with `code` inside** still works.
+// Code spans are set aside first, so **bold text with `code` inside** still works. The result is markup of our own
+// making (only strong, em, a and code tags, all text escaped); inlineNodes turns it into nodes. Nothing is parsed
+// as HTML.
 function inline(text) {
   const codes = [];
   let s = esc(String(text).replace(/`([^`]+)`/g, (m, c) => { codes.push(c); return `\u0000${codes.length - 1}\u0000`; }));
@@ -13,26 +16,54 @@ function inline(text) {
   return s.replace(/\u0000(\d+)\u0000/g, (m, n) => '<code>' + esc(codes[+n]) + '</code>');
 }
 
+// The inline markup above as nodes: a stack for the four tags we generate, every text through textContent.
+function inlineNodes(markup) {
+  const root = document.createDocumentFragment();
+  const stack = [root];
+  const top = () => stack[stack.length - 1];
+  const text = s => { if (s) top().appendChild(document.createTextNode(unesc(s))); };
+  const re = /<(\/?)(strong|em|code|a)\b([^>]*)>/g;
+  let last = 0, m;
+  while ((m = re.exec(markup))) {
+    text(markup.slice(last, m.index));
+    last = re.lastIndex;
+    if (m[1]) {
+      // A closing tag closes what is still open inside it; well-formed markup closes only itself.
+      for (let k = stack.length - 1; k > 0; k--) if (stack[k].nodeName.toLowerCase() === m[2]) { stack.length = k; break; }
+    } else if (m[2] === 'a') {
+      const href = /href="([^"]*)"/.exec(m[3]);
+      const a = h('a', { href: href ? unesc(href[1]) : '', target: '_blank', rel: 'noopener noreferrer' });
+      top().appendChild(a); stack.push(a);
+    } else {
+      const el = document.createElement(m[2]);
+      top().appendChild(el); stack.push(el);
+    }
+  }
+  text(markup.slice(last));
+  return root;
+}
+
 export function markdown(text) {
   const lines = String(text).replace(/\r/g, '').split('\n');
-  const out = [];
+  const div = h('div', { class: 'doc' });
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
     if (/^```/.test(line)) {
       const code = []; i++;
       while (i < lines.length && !/^```/.test(lines[i])) code.push(lines[i++]);
-      i++; out.push('<pre><code>' + esc(code.join('\n')) + '</code></pre>'); continue;
+      i++; add(div, h('pre', {}, h('code', { text: code.join('\n') }))); continue;
     }
     const head = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (head) { const n = Math.min(head[1].length + 1, 4); out.push(`<h${n}>${inline(head[2])}</h${n}>`); i++; continue; }
+    if (head) { const n = Math.min(head[1].length + 1, 4); add(div, h('h' + n, {}, inlineNodes(inline(head[2])))); i++; continue; }
     if (/^\s*\|/.test(line)) {
       const rows = [];
       while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
       const cells = r => r.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
       const body = rows.filter((r, n) => !(n === 1 && /^[\s|:-]+$/.test(r)));
-      out.push('<div class="table-wrap"><table><thead><tr>' + cells(body[0]).map(c => '<th>' + inline(c) + '</th>').join('') + '</tr></thead><tbody>' +
-        body.slice(1).map(r => '<tr>' + cells(r).map(c => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+      const thead = h('thead', {}, h('tr', {}, cells(body[0]).map(c => h('th', {}, inlineNodes(inline(c))))));
+      const tbody = h('tbody', {}, body.slice(1).map(r => h('tr', {}, cells(r).map(c => h('td', {}, inlineNodes(inline(c)))))));
+      add(div, h('div', { class: 'table-wrap' }, h('table', {}, thead, tbody)));
       continue;
     }
     const item = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(line);
@@ -45,16 +76,14 @@ export function markdown(text) {
         if (/^\s{2,}\S/.test(lines[i]) && items.length) { items[items.length - 1] += ' ' + lines[i].trim(); i++; continue; }
         break;
       }
-      out.push((ordered ? '<ol>' : '<ul>') + items.map(t => '<li>' + inline(t) + '</li>').join('') + (ordered ? '</ol>' : '</ul>'));
+      add(div, h(ordered ? 'ol' : 'ul', {}, items.map(t => h('li', {}, inlineNodes(inline(t))))));
       continue;
     }
     if (!line.trim()) { i++; continue; }
     const para = [];
     while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|```|\s*\||\s*([-*]|\d+\.)\s)/.test(lines[i])) para.push(lines[i++].trim());
-    out.push('<p>' + inline(para.join(' ')) + '</p>');
+    add(div, h('p', {}, inlineNodes(inline(para.join(' ')))));
   }
-  const div = h('div', { class: 'doc' });
-  div.innerHTML = out.join('\n');
   return div;
 }
 
