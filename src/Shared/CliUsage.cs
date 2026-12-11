@@ -253,7 +253,9 @@ static partial class CliUsage
     // A value after an option of the command is skipped (find --text "--x" searches for --x).
     public static string? UnknownOptionIn(string[] args)
     {
-        if (args.Length == 0 || LinesFor(args).Count == 0) return null;   // a command with no usage line: nothing to compare with
+        if (args.Length == 0) return null;
+        var lines = LinesFor(args);
+        if (lines.Count == 0) return null;   // a command with no usage line: nothing to compare with
         var options = KnownOptions(args);
         for (var i = 1; i < args.Length; i++)
         {
@@ -267,13 +269,20 @@ static partial class CliUsage
             if (GlobalOptions.Contains(a)) continue;
             if (options.Contains(a))
             {
-                if (i + 1 < args.Length && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) i++;
+                if (i + 1 < args.Length
+                    && (TakesValue(lines, a) || !args[i + 1].StartsWith("--", StringComparison.Ordinal)))
+                    i++;
                 continue;
             }
             return a;
         }
         return null;
     }
+
+    static bool TakesValue(IEnumerable<string> lines, string option) =>
+        lines.Where(l => OptionsIn([l]).Contains(option)).Any(
+            l => System.Text.RegularExpressions.Regex.IsMatch(
+                l, System.Text.RegularExpressions.Regex.Escape(option) + @" (?:<|\[<|[A-Za-z0-9""])"));
 
     // The answer to an option a command does not have: the closest real one and the usage lines that hold it, whole.
     // command: how the command is named in the message (args[0], or "doc read").
@@ -312,10 +321,7 @@ static partial class CliUsage
         var bare = at2 < 0 || at2 + 1 >= args.Length || args[at2 + 1].StartsWith("--", StringComparison.Ordinal);
         var holding2 = lines.Where(l => OptionsIn([l]).Contains(option)).ToList();
         var takesValue = Unlisted.GetValueOrDefault(args.FirstOrDefault() ?? "", []).Contains(option)
-            || holding2.Any(
-                l =>
-                    System.Text.RegularExpressions.Regex.IsMatch(
-                        l, System.Text.RegularExpressions.Regex.Escape(option) + @" [<A-Za-z0-9""]"));
+            || TakesValue(holding2, option);
         if (bare && takesValue)
             return $"{option} for oml {command} needs a value after it.{Usage(holding2.Count > 0 ? holding2 : lines)}";
         // An option of the command refused here (find --top is for find --text, doctor --show goes with --selftest):

@@ -168,11 +168,12 @@ public class CliUsageTests
     public void UnknownOptionIn_accepts_known_options_globals_numbers_and_values(string line) =>
         Assert.Null(CliUsage.UnknownOptionIn(line.Split(' ')));
 
-    // The comment on UnknownOptionIn promises `find --text "--x"` searches for --x; the code skips a value only when it does
-    // not start with "--", so this value is reported as an unknown option.
-    [Fact(Skip = "Bug: UnknownOptionIn reports a value that starts with -- (find --text --x), its comment says it is skipped")]
-    public void UnknownOptionIn_skips_a_value_that_starts_with_two_dashes() =>
+    [Fact]
+    public void UnknownOptionIn_skips_a_value_that_starts_with_two_dashes()
+    {
         Assert.Null(CliUsage.UnknownOptionIn(["find", "A.oml", "--text", "--x"]));
+        Assert.Equal("--nope", CliUsage.UnknownOptionIn(["describe", "A.oml", "X", "--all", "--nope"]));
+    }
 
     [Fact]
     public void UnknownOptionIn_has_nothing_to_say_without_usage_lines()
