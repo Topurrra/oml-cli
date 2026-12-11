@@ -10,319 +10,83 @@ using System.Linq;
 
 namespace ServiceStudioBridge.Layout
 {
-    public static class FlowLayout
+    public static partial class FlowLayout
     {
+        // The grid is Service Studio's own snap grid: 12800/7 (about 1828.57) per column and per row.
+        // Rows are counted in half rows: every node of the flow sits on a whole row (an even
+        // half row), except the nodes of a loop's ring drawn at half height or centred (3a).
+        // Columns stay whole: a split If's branches (3b) are drawn half a column left of theirs.
+        private const int X0 = 3200, PITCH_N = 12800, PITCH_D = 7;
+        private const int START_X = 3196, START_Y = 800;   // Start stays where Service Studio creates it
+        private const int ROOT_GAP = 2;      // columns between the main flow and each exception handler flow
+        private const int OWN_PUSH = 6;      // rows a node's own connectors may push it down, at most
+
+        // Comment notes. Service Studio shows a note with exactly the line breaks its
+        // text has and cuts a longer line off with "...". A note's position is its
+        // top-left corner: it grows right by CHAR_W per character of its longest line
+        // and down by LINE_H per line. A node's position is its icon's top-left
+        // corner, and a note's link is drawn from the note's centre to the icon's. A
+        // short label goes in its flow's left margin, centred on the nodes it is
+        // linked to; every other note settles like a body in a physical simulation:
+        // pulled towards the nodes it is linked to, kept MARGIN away from every node,
+        // with its links clear of every other node, and pushed apart from other notes.
+        private const int LINE_MAX = 100;    // longest line of a note, in characters: its text is unwrapped, then
+                                             // wrapped at this length
+        private const int CHAR_W = 68, LINE_H = 175;          // size of a note: NOTE_PAD_X + CHAR_W per character
+        private const int NOTE_PAD_X = 320, NOTE_PAD_Y = 320; // of its longest line, by NOTE_PAD_Y + LINE_H per line
+        private const int ICON = 430;        // a node's icon, from its position (its top-left corner) right and down
+        // A node's footprint around its icon's centre: the icon and its label above it.
+        private const int NODE_L = 800, NODE_R = 800, NODE_T = 750, NODE_B = 250;
+        private const int MARGIN = 400;      // no node within this distance of a note
+        private const int CLEAR = 150;       // a note's link keeps this far from every node but its own (icon and
+                                             // label), and a note this far from every connector
+        private const long BIG = 1L << 40;   // an open end
+        private const int NOTE_SPACE = 250;  // between two notes
+        private const int TIGHT = 16;        // pull of a link towards the note's nearest edge, against 1 towards its
+                                             // centre
+        private const int PULL = 8;          // each step a note moves 1/PULL of the way back to where its links pull it
+        private const int SIM_STEPS = 400, CONTACT_PASSES = 16;   // steps of the simulation; contact passes per step
+        // One-line notes of up to LABEL_MAX characters go LABEL_GAP left of their flow's first column.
+        private const int LABEL_GAP = 2500, LABEL_MAX = 20;
+
+        // Energy of a For Each loop's shape (lower is better), per connector unless said otherwise.
+        private const int LATERAL = 100;     // per column it spans
+        private const int LONG = 300, STRAIGHT = 100;   // per cell beyond the next one: slanted; straight along a row
+                                                        // or column
+        private const int OFFAXIS = 150;     // when it is neither straight nor an exact diagonal
+        private const int LONGBACK = 100, BACKCAP = 4;  // per cell beyond the next one for the connector back to a
+                                                        // For Each, up to BACKCAP cells
+        private const int UP = 300, CLIMB = 150;        // per row it goes up: when leaving the loop; inside the loop
+        private const int DIVE = 150;        // when the For Each's Cycle connector goes down: a loop starts upwards
+        private const int FORKDIAG = 300;    // when it leaves or enters an If or Switch diagonally
+        private const int LEAF = 300;        // to an end node, or along a chain that ends separately, when not one
+                                             // cell to the right
+        private const int BEND = 25;         // per pair of consecutive loop connectors, times the square of the turn
+                                             // (in 45 degree steps)
+        private const int CROSS = 400;       // per pair of connectors that cross
+        private const int PRESSURE = 40, AREACAP = 6;   // reward per half cell of area a cycle encloses, up to
+                                                        // AREACAP: inflates the loop
+        private const int FAR = 300, BEAM = 80;         // search: penalty per cell a node strays beyond reach;
+                                                        // candidates kept per step
+        private const int SQUAT = 200;       // most a ring in two half-height rows may cost over one three rows or
+                                             // more tall
+
+        // Cells tried for a node, relative to a placed neighbour: the 8 around it and 2 away along its row or column.
+        private static readonly List<int[]> STEPS = StepsAround();
+
+        private static List<int[]> StepsAround()
+        {
+            int[] around = [-1, 0, 1];
+            int[][] twoAway = [[-2, 0], [2, 0], [0, -2], [0, 2]];
+            return around.SelectMany(dy => around.Select(dx => new[] { dx, dy })).Concat(twoAway).ToList();
+        }
+
         /// <summary>
         /// Lays out the flows (those that only names, by path or name, or all of them when it is
         /// empty), changing the nodes' X, Y and the notes' Text in place, and says what changed.
         /// </summary>
         public static LayoutReport Arrange(IList<Flow> flows, string[] only)
         {
-            // Lays out every node of a logic flow on Service Studio's grid, and wraps and
-            // places its comment notes. Authors write notes as one-liners.
-            // How it works and how to change it: oml studio/LAYOUT.md.
-
-            // The grid is Service Studio's own snap grid: 12800/7 (about 1828.57) per column and per row.
-            // Rows are counted in half rows: every node of the flow sits on a whole row (an even
-            // half row), except the nodes of a loop's ring drawn at half height or centred (3a).
-            // Columns stay whole: a split If's branches (3b) are drawn half a column left of theirs.
-            var X0 = 3200; var PITCH_N = 12800; var PITCH_D = 7;
-            var START_X = 3196; var START_Y = 800;     // Start stays where Service Studio creates it
-            var ROOT_GAP = 2;                // columns between the main flow and each exception handler flow
-            var OWN_PUSH = 6;                // rows a node's own connectors may push it down, at most
-            // Comment notes. Service Studio shows a note with exactly the line breaks its
-            // text has and cuts a longer line off with "...". A note's position is its
-            // top-left corner: it grows right by CHAR_W per character of its longest line
-            // and down by LINE_H per line. A node's position is its icon's top-left
-            // corner, and a note's link is drawn from the note's centre to the icon's. A
-            // short label goes in its flow's left margin, centred on the nodes it is
-            // linked to; every other note settles like a body in a physical simulation:
-            // pulled towards the nodes it is linked to, kept MARGIN away from every node,
-            // with its links clear of every other node, and pushed apart from other notes.
-            var LINE_MAX = 100;              // longest line of a note, in characters: its text is unwrapped, then wrapped at this length
-            var CHAR_W = 68; var LINE_H = 175;         // size of a note: NOTE_PAD_X + CHAR_W per character of its longest line,
-            var NOTE_PAD_X = 320; var NOTE_PAD_Y = 320; // by NOTE_PAD_Y + LINE_H per line
-            var ICON = 430;                  // a node's icon, from its position (its top-left corner) right and down
-            var NODE_L = 800; var NODE_R = 800; var NODE_T = 750; var NODE_B = 250;   // a node's footprint around its icon's centre: the icon and its label above it
-            var MARGIN = 400;                // no node within this distance of a note
-            var CLEAR = 150;                 // a note's link keeps this far from every node but its own (icon and label), and a note this far from every connector
-            var BIG = 1L << 40;              // an open end
-            var NOTE_SPACE = 250;            // between two notes
-            var TIGHT = 16;                  // pull of a link towards the note's nearest edge, against 1 towards its centre
-            var PULL = 8;                    // each step a note moves 1/PULL of the way back to where its links pull it
-            var SIM_STEPS = 400; var CONTACT_PASSES = 16;   // steps of the simulation; contact passes per step
-            var LABEL_GAP = 2500; var LABEL_MAX = 20;  // one-line notes of up to LABEL_MAX characters go LABEL_GAP left of their flow's first column
-            // Energy of a For Each loop's shape (lower is better), per connector unless said otherwise.
-            var LATERAL = 100;               // per column it spans
-            var LONG = 300; var STRAIGHT = 100;        // per cell beyond the next one: slanted; straight along a row or column
-            var OFFAXIS = 150;               // when it is neither straight nor an exact diagonal
-            var LONGBACK = 100; var BACKCAP = 4;       // per cell beyond the next one for the connector back to a For Each, up to BACKCAP cells
-            var UP = 300; var CLIMB = 150;   // per row it goes up: when leaving the loop; inside the loop
-            var DIVE = 150;                  // when the For Each's Cycle connector goes down: a loop starts upwards
-            var FORKDIAG = 300;              // when it leaves or enters an If or Switch diagonally
-            var LEAF = 300;                  // to an end node, or along a chain that ends separately, when not one cell to the right
-            var BEND = 25;                   // per pair of consecutive loop connectors, times the square of the turn (in 45 degree steps)
-            var CROSS = 400;                 // per pair of connectors that cross
-            var PRESSURE = 40; var AREACAP = 6;        // reward per half cell of area a cycle encloses, up to AREACAP: inflates the loop
-            var FAR = 300; var BEAM = 80;    // search: penalty per cell a node strays beyond reach; candidates kept per step
-            var SQUAT = 200;                    // most a ring in two half-height rows may cost over one three rows or more tall
-            // Cells tried for a node, relative to a placed neighbour: the 8 around it and 2 away along its row or column.
-            int[] around = [-1, 0, 1];
-            int[][] twoAway = [[-2, 0], [2, 0], [0, -2], [0, 2]];
-            var STEPS = around.SelectMany(dy => around.Select(dx => new[] { dx, dy })).Concat(twoAway).ToList();
-
-            int Abs(int v) { return v < 0 ? -v : v; }
-            int Min(int a, int b) { return a < b ? a : b; }
-            int Max(int a, int b) { return a > b ? a : b; }
-            int Sign(int v) { return v > 0 ? 1 : v < 0 ? -1 : 0; }
-            // Direction of a connector as one of 8 compass steps, clockwise from north.
-            int Dir(int dx, int dy) { return Sign(dx) == 0 ? (dy < 0 ? 0 : 4) : Sign(dx) > 0 ? 2 + Sign(dy) : 6 - Sign(dy); }
-            // True when the cell (cx, cy) lies on the straight connector between two cells.
-            bool Through(int ax, int ay, int bx, int by, int cx, int cy)
-            {
-                if ((cx == ax && cy == ay) || (cx == bx && cy == by)) return false;
-                if ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax) != 0) return false;
-                return (cx - ax) * (cx - bx) <= 0 && (cy - ay) * (cy - by) <= 0;
-            }
-            int Side(int ax, int ay, int bx, int by, int cx, int cy) { return Sign((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)); }
-            bool Crosses(int ax, int ay, int bx, int by, int cx, int cy, int dx, int dy)
-            {
-                if ((ax == cx && ay == cy) || (ax == dx && ay == dy) || (bx == cx && by == cy) || (bx == dx && by == dy)) return false;
-                return Side(ax, ay, bx, by, cx, cy) * Side(ax, ay, bx, by, dx, dy) < 0 && Side(cx, cy, dx, dy, ax, ay) * Side(cx, cy, dx, dy, bx, by) < 0;
-            }
-            // True when the cell (c, q) is on the straight connector between two
-            // cells, or less than half a cell from it along its own column or row
-            // (rows in half rows: half a cell is one of them).
-            bool Near(int c1, int r1, int c2, int r2, int c, int q)
-            {
-                if ((c - c1) * (c - c2) < 0 && Abs((r2 - r1) * (c - c1) - (q - r1) * (c2 - c1)) < Abs(c2 - c1)) return true;
-                return (q - r1) * (q - r2) < 0 && 2 * Abs((c2 - c1) * (q - r1) - (c - c1) * (r2 - r1)) < Abs(r2 - r1);
-            }
-            // One paragraph of a note, wrapped at LINE_MAX characters. It breaks at a space,
-            // outside double quotes when that keeps the line at least half full, so a
-            // quoted suggestion stays in one piece. Continuation lines are indented like
-            // the line's own text: past its leading spaces and a "- ", "* " or "1. "
-            // marker. A word longer than a whole line is never split.
-            string[] WrapLine(string s)
-            {
-                if (s.Length <= LINE_MAX) return new[] { s };
-                var mark = 0; while (mark < s.Length && s[mark] == ' ') mark++;
-                if (mark + 1 < s.Length && (s[mark] == '-' || s[mark] == '*') && s[mark + 1] == ' ') mark += 2;
-                else
-                {
-                    var d = mark; while (d < s.Length && s[d] >= '0' && s[d] <= '9') d++;
-                    if (d > mark && d + 1 < s.Length && (s[d] == '.' || s[d] == ')') && s[d + 1] == ' ') mark = d + 2;
-                }
-                var hang = mark <= LINE_MAX / 4 ? new string(' ', mark) : "";
-                var quoted = new bool[s.Length + 1];                 // quoted[i]: an odd number of double quotes before i
-                for (var i = 0; i < s.Length; i++) quoted[i + 1] = s[i] == (char)34 ? !quoted[i] : quoted[i];
-                var wrapped = Array.Empty<string>().ToList();
-                var pos = 0; var prefix = "";
-                while (true)
-                {
-                    var room = LINE_MAX - prefix.Length;
-                    if (s.Length - pos <= room) { wrapped.Add(string.Concat(prefix, s.AsSpan(pos))); break; }
-                    var cut = -1;
-                    for (var b = pos + room; b > pos && cut < 0; b--) if (s[b] == ' ' && b > mark && !quoted[b] && 2 * (b - pos) >= room) cut = b;
-                    for (var b = pos + room; b > pos && cut < 0; b--) if (s[b] == ' ' && b > mark) cut = b;
-                    for (var b = pos + room + 1; b < s.Length && cut < 0; b++) if (s[b] == ' ') cut = b;
-                    if (cut < 0) { wrapped.Add(string.Concat(prefix, s.AsSpan(pos))); break; }
-                    wrapped.Add(prefix + s.Substring(pos, cut - pos).TrimEnd(' '));
-                    pos = cut; while (pos < s.Length && s[pos] == ' ') pos++;
-                    if (pos >= s.Length) break;
-                    prefix = hang;
-                }
-                return wrapped.ToArray();
-            }
-            // A paragraph line of a note: the leading indent kept on its first line and
-            // dropped on the lines joined to it, tabs as spaces, runs of spaces as one
-            // (so that wrapping its own output gives back the same text).
-            string Squeeze(string row, bool first)
-            {
-                var lead = 0; while (lead < row.Length && (row[lead] == ' ' || row[lead] == (char)9)) lead++;
-                var words = row.Substring(lead).Replace((char)9, ' ').Split(' ').Where(w => w.Length > 0);
-                return (first ? new string(' ', lead) : "") + string.Join(" ", words);
-            }
-            // A note's text, unwrapped and then wrapped. Every line is trimmed at the
-            // end. A single line break is unwrapped: the lines around it are joined
-            // with a space. Only two or more line breaks in a row (an empty line) are
-            // kept, as the break between paragraphs; empty lines at the start and end
-            // go. Then every paragraph is wrapped at LINE_MAX. Running it on its own
-            // output changes nothing.
-            string WrapText(string text)
-            {
-                var crlf = ((char)13).ToString() + (char)10;
-                var rows = text.Split((char)10).Select(l => l.TrimEnd()).ToList();
-                while (rows.Count > 0 && rows[0].Length == 0) rows.RemoveAt(0);
-                while (rows.Count > 0 && rows[rows.Count - 1].Length == 0) rows.RemoveAt(rows.Count - 1);
-                var result = Array.Empty<string>().ToList();
-                string paragraph = null;
-                foreach (var row in rows)
-                {
-                    if (row.Length == 0)
-                    {
-                        if (paragraph != null) { result.AddRange(WrapLine(paragraph)); paragraph = null; }
-                        result.Add("");
-                    }
-                    else paragraph = paragraph == null ? Squeeze(row, true) : paragraph + " " + Squeeze(row, false);
-                }
-                if (paragraph != null) result.AddRange(WrapLine(paragraph));
-                return string.Join(text.Contains(crlf) ? crlf : ((char)10).ToString(), result);
-            }
-            // Cost along one axis of a note at lo..lo+size, linked to points given doubled
-            // (a2 = 2 * position, so a centre stays an integer): k * TIGHT per squared
-            // distance from each point to the note, plus the squared distance from the
-            // point to the note's centre. With k = 0 and one point, it is the squared
-            // distance a note moves from where it was.
-            long AxisCost(int[] a2, int k, int lo, int size)
-            {
-                long cost = 0;
-                foreach (var a in a2)
-                {
-                    long d = a < 2L * lo ? 2L * lo - a : a > 2L * (lo + size) ? a - 2L * (lo + size) : 0;
-                    long c = a - 2L * lo - size;
-                    cost += k * TIGHT * d * d + c * c;
-                }
-                return cost;
-            }
-            // The position along one axis with the lowest cost (the cost is convex).
-            int AxisBest(int[] a2, int k, int size)
-            {
-                int lo = 0, hi = 1 << 20;
-                while (hi - lo > 2)
-                {
-                    var m1 = lo + (hi - lo) / 3; var m2 = hi - (hi - lo) / 3;
-                    if (AxisCost(a2, k, m1, size) <= AxisCost(a2, k, m2, size)) hi = m2; else lo = m1;
-                }
-                var best = lo;
-                for (var v = lo; v <= hi; v++) if (AxisCost(a2, k, v, size) < AxisCost(a2, k, best, size)) best = v;
-                return best;
-            }
-            // True when a note's top-left corner (x, y) is in none of the blocked areas:
-            // open rectangles x1 < x < x2, y1 < y < y2 of top-left corners.
-            bool Free(int x, int y, int[][] blocked)
-            {
-                return x >= 0 && y >= 0 && !blocked.Any(b => b[0] < x && x < b[1] && b[2] < y && y < b[3]);
-            }
-            long FloorDiv(long a, long b) { var q = a / b; return q * b != a && (a < 0) != (b < 0) ? q - 1 : q; }
-            long CeilDiv(long a, long b) { return -FloorDiv(-a, b); }
-            // True when the segment between two points misses the box { x1, y1, x2, y2 }; all doubled.
-            bool Misses(long ax, long ay, long bx, long by, long[] box)
-            {
-                if (ax < box[0] && bx < box[0] || ax > box[2] && bx > box[2] || ay < box[1] && by < box[1] || ay > box[3] && by > box[3]) return true;
-                long sx = bx - ax, sy = by - ay;
-                var c = new[] { sx * (box[1] - ay) - sy * (box[0] - ax), sx * (box[1] - ay) - sy * (box[2] - ax), sx * (box[3] - ay) - sy * (box[0] - ax), sx * (box[3] - ay) - sy * (box[2] - ax) };
-                return c.All(v => v > 0) || c.All(v => v < 0);
-            }
-            // The rows (top y) from which the link of a w by h note whose left edge is at
-            // x, drawn from the note's centre to the point e, would run through the box
-            // { x1, y1, x2, y2 } (e and box doubled): an open interval { below, above }
-            // of rows, or null when no row would.
-            long[] LinkRows(int x, int w, int h, long[] e, long[] box)
-            {
-                long cx = 2L * x + w, px = e[0], py = e[1];
-                long left = cx < px ? cx : px, right = cx < px ? px : cx;
-                long bx1 = box[0] > left ? box[0] : left, bx2 = box[2] < right ? box[2] : right;
-                if (bx1 > bx2) return null;
-                long lo, hi;
-                if (cx == px) { if (box[1] > py) { lo = box[1]; hi = BIG; } else { lo = -BIG; hi = box[3]; } }
-                else
-                {
-                    // d from the point along x, the link is within the box's rows for a note
-                    // centre (cy) between py + (y1 - py) * span / d and py + (y2 - py) * span / d.
-                    long span = cx > px ? cx - px : px - cx;
-                    long near = cx > px ? bx1 - px : px - bx2, far = cx > px ? bx2 - px : px - bx1;
-                    lo = BIG; hi = -BIG;
-                    foreach (var d in new[] { near, far })
-                    {
-                        var a = d == 0 ? (box[1] < py ? -BIG : BIG) : py + FloorDiv((box[1] - py) * span, d);
-                        var b = d == 0 ? (box[3] > py ? BIG : -BIG) : py + CeilDiv((box[3] - py) * span, d);
-                        if (a < lo) lo = a;
-                        if (b > hi) hi = b;
-                    }
-                }
-                return new[] { lo <= -BIG ? -BIG : FloorDiv(lo - h, 2) - 1, hi >= BIG ? BIG : CeilDiv(hi - h, 2) + 1 };
-            }
-            // The rows (top y) at which a w by h note whose left edge is at x would come
-            // within CLEAR of the connector { x1, y1, x2, y2 } (doubled): an open
-            // interval { below, above } of rows, or null when none would.
-            long[] LineRows(int x, int w, int h, long[] line)
-            {
-                long l = 2L * (x - CLEAR), r = 2L * (x + w + CLEAR);
-                long ax = line[0], ay = line[1], bx = line[2], by = line[3];
-                if (ax > bx) { ax = line[2]; ay = line[3]; bx = line[0]; by = line[1]; }
-                if (bx < l || ax > r) return null;
-                long lo = ay < by ? ay : by, hi = ay < by ? by : ay;
-                if (ax != bx)
-                {
-                    long cl = ax > l ? ax : l, cr = bx < r ? bx : r;
-                    var yl = ay * (bx - ax) + (by - ay) * (cl - ax); var yr = ay * (bx - ax) + (by - ay) * (cr - ax);
-                    lo = FloorDiv(yl < yr ? yl : yr, bx - ax); hi = CeilDiv(yl < yr ? yr : yl, bx - ax);
-                }
-                return new[] { FloorDiv(lo, 2) - h - CLEAR - 1, CeilDiv(hi, 2) + CLEAR + 1 };
-            }
-            // Where a w by h note comes to rest: the free top-left corner with the lowest
-            // cost, as { x, y, tier }. The cost is separate along each axis, so for each
-            // x worth trying (the best position along x, or the edge of a blocked area)
-            // the best y is the best position along y, or an edge of the rows shut in
-            // that column: blocked areas, the rows where the note would lie on a
-            // connector (wires), and the rows from which one of the note's links (ends,
-            // doubled) would run through a box it must miss (avoid, per link). Tier 0
-            // keeps clear of all of them; when no place does, tier 1 lets the links
-            // cross a node, and tier 2 is merely free.
-            int[] Settle(int w, int h, int[] ax2, int[] ay2, int k, int[][] blocked, long[][] ends, long[][][] avoid, long[][] wires)
-            {
-                var xs = new[] { AxisBest(ax2, k, w), 0 }.Concat(blocked.SelectMany(b => new[] { b[0], b[1] })).Where(v => v >= 0).Distinct().OrderBy(v => v).ToArray();
-                var best = AxisBest(ay2, k, h);
-                for (var pass = ends.Length > 0 ? 0 : wires.Length > 0 ? 1 : 2; pass < 3; pass++)
-                {
-                    int[] spot = null; var lowest = -1L;
-                    foreach (var x in xs)
-                    {
-                        var costX = AxisCost(ax2, k, x, w);
-                        if (spot != null && costX > lowest) continue;
-                        var shut = blocked.Where(b => b[0] < x && x < b[1]).Select(b => new long[] { b[2], b[3] }).Concat(new[] { new[] { -BIG, 0L } });
-                        if (pass < 2) shut = shut.Concat(wires.Select(line => LineRows(x, w, h, line)).Where(r => r != null));
-                        if (pass < 1) shut = shut.Concat(ends.SelectMany((e, i) => avoid[i].Select(box => LinkRows(x, w, h, e, box))).Where(r => r != null));
-                        var merged = Array.Empty<long[]>().ToList();
-                        foreach (var r in shut.OrderBy(r => r[0]).ThenBy(r => r[1]))
-                        {
-                            if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
-                            else merged.Add(new[] { r[0], r[1] });
-                        }
-                        var around = merged.FirstOrDefault(r => r[0] < best && best < r[1]);
-                        foreach (var y in (around == null ? new long[] { best } : around).Where(v => v >= 0 && v < BIG / 2))
-                        {
-                            var cost = costX + AxisCost(ay2, k, (int)y, h);
-                            if (spot == null || cost < lowest || cost == lowest && (y < spot[1] || y == spot[1] && x < spot[0])) { lowest = cost; spot = new[] { x, (int)y, pass }; }
-                        }
-                    }
-                    if (spot != null) return spot;
-                }
-                return new[] { xs[xs.Length - 1], 0, 2 };
-            }
-            // The first free top-left corner from (x, y) one way along a row (dx = 1 right,
-            // -1 left) or a column (dy = 1 down, -1 up), or null when there is none.
-            int[] Slide(int x, int y, int dx, int dy, int[][] blocked)
-            {
-                var spans = (dx != 0 ? blocked.Where(b => b[2] < y && y < b[3]).Select(b => new[] { b[0], b[1] }) : blocked.Where(b => b[0] < x && x < b[1]).Select(b => new[] { b[2], b[3] })).OrderBy(r => r[0]).ThenBy(r => r[1]);
-                var merged = Array.Empty<int[]>().ToList();
-                foreach (var r in spans)
-                {
-                    if (merged.Count > 0 && r[0] < merged[merged.Count - 1][1]) { if (r[1] > merged[merged.Count - 1][1]) merged[merged.Count - 1][1] = r[1]; }
-                    else merged.Add(new[] { r[0], r[1] });
-                }
-                var v = dx != 0 ? x : y;
-                var around = merged.FirstOrDefault(r => r[0] < v && v < r[1]);
-                if (around != null) v = dx + dy > 0 ? around[1] : around[0];
-                if (v < 0) return null;
-                return dx != 0 ? new[] { v, y } : new[] { x, v };
-            }
-            // Top-left corners at which a w by h note would come within gap of another note at (x, y, w, h).
-            int[] NoteBlock(int w, int h, int[] other, int gap)
-            {
-                return new[] { other[0] - w - gap, other[0] + other[2] + gap, other[1] - h - gap, other[1] + other[3] + gap };
-            }
             var paths = flows.Select(flow => flow.Path).ToList();
             var unmatched = only.Where(name => !paths.Any(path => path == name || path.EndsWith("/" + name, StringComparison.Ordinal))).ToList();
             if (unmatched.Count > 0) throw new ArgumentException("no logic flow matches " + string.Join(", ", unmatched) + ". Flows in the module: " + string.Join(", ", paths));
