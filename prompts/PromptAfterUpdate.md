@@ -41,6 +41,14 @@ oml was updated. Do not change any module in this session.
 - Note: oml 2.7.0: `oml project refresh [--dry-run]` brings a project up to date with this oml (skill/, AGENTS.md, the
   config file with every value kept, installed agent files and hooks) and replaces `oml skill refresh`; it never
   changes a config value, it lists changed defaults with the `oml config set` command for each.
+- Note: oml 2.7.0: `oml studio pull --app` and `--all` now pull extensions as `<App>/<Extension>.xif` from the application
+  package (extension-only apps are no longer pulled empty); `oml extension inspect <file.xif>` works through `oml mcp`
+  and `oml code` (`oml.read("extension", "inspect", ...)`).
+- Note: oml 2.7.0: legacy/duplicate CLI aliases were removed — use canonical forms only (`doc library`/`warning`/`recipes`,
+  `spec model-types`/`widget-types`/`expr`, `inspect --stats`/`--header`, `new --templates`, `doctor --selftest --show`,
+  `learn usage`, `browser`, `test bdd`).
+- Note: oml 2.7.0: GitHub Spec Kit integration lives in `speckit/` (`ground`, `plan-check`, `tasks`, `implement`,
+  `verify`; `oml doc harnesses` has the install command).
 
 ## 2.6.0
 

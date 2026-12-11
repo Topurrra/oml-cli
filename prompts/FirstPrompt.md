@@ -31,8 +31,7 @@ Steps:
    (exposed API methods, timers, processes, screens with their actions), which flows write and read each entity, what is
    never read or never written, names defined in several modules, the consumed APIs, and `next`: the commands to run
    next. `oml map brief --module <Name>` narrows it. Only if it reports no map, pick a short project name and run
-   `oml map build <project> --in modules`. Modules are `.oml` files; an `.oap` holds several and no module command reads
-   it: `oml create` put its modules in `modules/<App>/` (if missing: `oml app extract modules/<App>.oap modules/<App>`).
+   `oml map build <project> --in modules`. Modules are `.oml` files (extensions are `.xif` files: `oml extension inspect <file.xif>`, also via `oml.read("extension", "inspect", ...)` in `oml code`); an `.oap` holds several and no module command reads it: `oml create` put its modules in `modules/<App>/` (if missing: `oml app extract modules/<App>.oap modules/<App>`).
 3. Learn how it works: pick the 5-10 most important flows from the brief's entry points and `next`, then what they call.
    Read them in one program, `.oml/code/flows.py`:
    ```python
