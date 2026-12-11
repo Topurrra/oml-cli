@@ -10,11 +10,19 @@ static class Api
 {
     static readonly string[] Assemblies =
     {
-        "OutSystems.Model.V1", "ServiceStudio.PluginAPI", "ServiceStudio.Framework", "ServiceStudio.Mcp", "ServiceStudio.Plugin.NRWidgets",
-        "ServiceStudio.Plugin.Widgets", "ServiceStudio.Plugin.REST", "ServiceStudio.Plugin.RESTService", "ServiceStudio.Plugin.SOAP",
+        "OutSystems.Model.V1",
+            "ServiceStudio.PluginAPI",
+            "ServiceStudio.Framework",
+            "ServiceStudio.Mcp",
+            "ServiceStudio.Plugin.NRWidgets",
+        "ServiceStudio.Plugin.Widgets",
+            "ServiceStudio.Plugin.REST",
+            "ServiceStudio.Plugin.RESTService",
+            "ServiceStudio.Plugin.SOAP",
     };
 
-    // `oml spec model-types` with no name. Every name here is checked by tests/api-check.ps1 to match a type on the build.
+    // `oml spec model-types` with no name. Every name here is checked by tests/api-check.ps1 to match a type on the
+    // build.
     public const string Usage = """
         oml spec model-types <TypeName>...   (members of model and plugin types on this build; '*' is a wildcard; case does not count)
         A name matches a type's short name (IServerAction) or full name (OutSystems.Model.Logic.IServerAction).
@@ -42,9 +50,12 @@ static class Api
     {
         Model.Services();
         var all = AllTypes().ToList();
-        static System.Text.RegularExpressions.Regex Pattern(string n) => new("^" + System.Text.RegularExpressions.Regex.Escape(n).Replace(@"\*", ".*") + "$",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        bool Matches(System.Text.RegularExpressions.Regex p) => all.Any(x => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!));
+        static System.Text.RegularExpressions.Regex Pattern(string n) =>
+            new("^" + System.Text.RegularExpressions.Regex.Escape(n).Replace(@"\*", ".*") + "$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        bool Matches(System.Text.RegularExpressions.Regex p) =>
+            all.Any(x => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!));
         var patterns = new List<System.Text.RegularExpressions.Regex>();
         var unknown = new List<string>();
         foreach (var n in names)
@@ -57,14 +68,17 @@ static class Api
         }
         if (unknown.Count > 0)
             throw new CliError(string.Join("\n", unknown.Select(n => $"No type matches '{n}'. "
-                + (Closest(n, all.Select(x => x.type)).ToList() is { Count: > 0 } close ? $"Closest: {string.Join(", ", close)}. " : "No close names. ")
+                + (Closest(n, all.Select(x => x.type)).ToList() is { Count: > 0 } close
+                    ? $"Closest: {string.Join(", ", close)}. " : "No close names. ")
                 + "Use '*' as a wildcard, for example 'oml spec model-types \"*ServerAction*\"', or run 'oml spec model-types' for the useful types.")), 2);
-        return all.Where(x => patterns.Any(p => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!))).Select(x => (object)new
+        return all.Where(x => patterns.Any(p => p.IsMatch(x.type.Name) || p.IsMatch(x.type.FullName!)))
+            .Select(x => (object)new
         {
             type = x.type.FullName,
             assembly = x.assembly,
             implements = x.type.GetInterfaces().Select(i => i.Name),
-            members = x.type.GetMembers(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            members = x.type.GetMembers(
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(m => m is not MethodInfo { IsSpecialName: true })
                 .Select(Describe),
         }).ToList();
@@ -95,11 +109,13 @@ static class Api
         var limit = Math.Max(2, word.Length / 3);
         return types.Where(t => t.IsPublic && !t.FullName!.Contains('+'))
             .Select(t => (name: t.FullName!, s: t.Name.ToLowerInvariant(), contract: t.IsInterface,
-                main: t.FullName!.StartsWith("OutSystems.Model.", StringComparison.Ordinal) || t.FullName!.StartsWith("ServiceStudio.Plugin.", StringComparison.Ordinal)))
+                main: t.FullName!.StartsWith("OutSystems.Model.", StringComparison.Ordinal)
+                    || t.FullName!.StartsWith("ServiceStudio.Plugin.", StringComparison.Ordinal)))
             .Select(t => (t.name, t.contract, t.main, contains: t.s.Contains(word),
                 d: Math.Min(SpecHelp.Distance(word, t.s), SpecHelp.Distance("i" + word, t.s))))
             .Where(t => t.contains || t.d <= limit)
-            .OrderByDescending(t => t.contains).ThenByDescending(t => t.main).ThenBy(t => t.contains ? t.name.Length : t.d)
+            .OrderByDescending(t => t.contains).ThenByDescending(t => t.main)
+                .ThenBy(t => t.contains ? t.name.Length : t.d)
             .ThenByDescending(t => t.contract).ThenBy(t => t.name, StringComparer.Ordinal)
             .Select(t => t.name).Distinct().Take(5);
     }
@@ -118,7 +134,10 @@ static class Api
     {
         Model.Services();
         return PluginProvider.Implementations
-            .Select(d => new { name = d.GetType().Name.Replace("Descriptor", ""), plugin = d.GetType().Assembly.GetName().Name })
+            .Select(
+                d =>
+                    new { name = d.GetType().Name.Replace("Descriptor", ""), plugin = d.GetType().Assembly.GetName()
+                        .Name })
             .OrderBy(d => d.name, StringComparer.OrdinalIgnoreCase);
     }
 }

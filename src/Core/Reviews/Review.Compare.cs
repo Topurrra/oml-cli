@@ -16,9 +16,12 @@ static partial class Review
 {
     internal static List<Change> Compare(Snapshot a, Snapshot b, Dictionary<string, int> kinds)
     {
-        Dictionary<string, List<Item>> Members(Snapshot s) => s.Order.Select(k => s.Items[k]).GroupBy(i => i.Unit).ToDictionary(g => g.Key, g => g.ToList());
+        Dictionary<string, List<Item>> Members(Snapshot s) =>
+            s.Order.Select(k => s.Items[k]).GroupBy(i => i.Unit).ToDictionary(g => g.Key, g => g.ToList());
         var (membersA, membersB) = (Members(a), Members(b));
-        var units = b.Order.Where(k => b.Items[k].Unit == k).Concat(a.Order.Where(k => a.Items[k].Unit == k && !b.Items.ContainsKey(k))).ToList();
+        var units =
+            b.Order.Where(k => b.Items[k].Unit == k)
+                .Concat(a.Order.Where(k => a.Items[k].Unit == k && !b.Items.ContainsKey(k))).ToList();
         var changes = new List<Change>();
         foreach (var unit in units)
         {
@@ -28,30 +31,65 @@ static partial class Review
             if (ub is not null && ub.Unit != unit) ub = null;
             var top = ub ?? ua!;
             var kind = Human(top.Kind);
-            if (ua is null) { changes.Add(new(Area(top.Kind), kind, top.Label, "added", Contents(membersB.GetValueOrDefault(unit) ?? new(), top))); continue; }
-            if (ub is null) { changes.Add(new(Area(top.Kind), kind, top.Label, "removed", Contents(membersA.GetValueOrDefault(unit) ?? new(), top))); continue; }
+            if (ua is null)
+            {
+                changes.Add(
+                    new(
+                        Area(top.Kind),
+                        kind,
+                        top.Label,
+                        "added",
+                        Contents(membersB.GetValueOrDefault(unit) ?? new(), top)));
+                continue;
+            }
+            if (ub is null)
+            {
+                changes.Add(
+                    new(
+                        Area(top.Kind),
+                        kind,
+                        top.Label,
+                        "removed",
+                        Contents(membersA.GetValueOrDefault(unit) ?? new(), top)));
+                continue;
+            }
             var details = new List<string>();
             var renamed = ua.Name != ub.Name;
             if (renamed) details.Add($"renamed from {ua.Label} to {ub.Label}");
             var texts = new List<Text>();
             details.AddRange(Props(ua, ub, $"{kind} {ub.Label}", texts, kinds));
-            details.AddRange(Inside(a, b, membersA.GetValueOrDefault(unit) ?? new(), membersB.GetValueOrDefault(unit) ?? new(), unit, top.Kind == "Reference", texts, kinds));
-            if (details.Count > 0) changes.Add(new(Area(top.Kind), kind, ub.Label, renamed ? "renamed" : "changed", details, texts));
+            details.AddRange(
+                Inside(
+                    a,
+                    b,
+                    membersA.GetValueOrDefault(unit) ?? new(),
+                    membersB.GetValueOrDefault(unit) ?? new(),
+                    unit,
+                    top.Kind == "Reference",
+                    texts,
+                    kinds));
+            if (details.Count > 0)
+                changes.Add(new(Area(top.Kind), kind, ub.Label, renamed ? "renamed" : "changed", details, texts));
         }
         // Deleted and made again with the same name (in Service Studio, or a module built again): one change. It is
         // still a new element with a new key, and references to the old one break.
         foreach (var removed in changes.Where(c => c.What == "removed").ToList())
-            if (changes.FirstOrDefault(c => c.What == "added" && c.Kind == removed.Kind && c.Name == removed.Name) is { } added)
+            if (changes.FirstOrDefault(
+                c => c.What == "added" && c.Kind == removed.Kind && c.Name == removed.Name) is { } added)
             {
                 changes.Remove(removed);
                 changes[changes.IndexOf(added)] = added with
                 {
                     What = "recreated",
-                    Details = [$"deleted and created again with the same name: a new element, so references to the old one break", .. added.Details]
+                    Details =
+                        [
+                            $"deleted and created again with the same name: a new element, so references to the old one break",
+                            .. added.Details]
                 };
             }
         var order = Areas.Select(x => x.id).ToList();
-        return changes.OrderBy(c => order.IndexOf(c.Area)).ThenBy(c => c.What switch { "removed" => 0, "recreated" => 1, "renamed" => 2, "changed" => 3, _ => 4 })
+        return changes.OrderBy(c => order.IndexOf(c.Area))
+            .ThenBy(c => c.What switch { "removed" => 0, "recreated" => 1, "renamed" => 2, "changed" => 3, _ => 4 })
             .ThenBy(c => c.Kind, StringComparer.Ordinal).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
@@ -65,7 +103,8 @@ static partial class Review
             if (used.Count > 0) lines.Add("uses " + Names(used));
             return lines;
         }
-        foreach (var group in members.Where(m => m.Parent == top.Key && !m.IsNode && !m.IsWidget).GroupBy(m => Human(m.Kind)))
+        foreach (var group in members.Where(m => m.Parent == top.Key && !m.IsNode && !m.IsWidget)
+            .GroupBy(m => Human(m.Kind)))
             lines.Add($"{Plural(group.Count(), group.Key)}: {Names(group.Select(Describe).ToList())}");
         var steps = members.Count(m => m.IsNode && m.Kind is not ("StartNode" or "EndNode"));
         var widgets = members.Count(m => m.IsWidget);
@@ -87,21 +126,35 @@ static partial class Review
     }
 
     // Changes inside one top element that is in both modules.
-    static List<string> Inside(Snapshot a, Snapshot b, List<Item> inA, List<Item> inB, string unit, bool reference, List<Text> texts, Dictionary<string, int> kinds)
+    static List<string> Inside(
+        Snapshot a,
+        Snapshot b,
+        List<Item> inA,
+        List<Item> inB,
+        string unit,
+        bool reference,
+        List<Text> texts,
+        Dictionary<string, int> kinds)
     {
         var keysA = inA.Select(i => i.Key).ToHashSet();
         var keysB = inB.Select(i => i.Key).ToHashSet();
         var lines = new List<string>();
         if (reference)
         {
-            var added = inB.Where(i => i.Key != unit && !keysA.Contains(i.Key)).Select(i => $"{Human(i.Kind)} {i.Label}").ToList();
-            var removed = inA.Where(i => i.Key != unit && !keysB.Contains(i.Key)).Select(i => $"{Human(i.Kind)} {i.Label}").ToList();
+            var added =
+                inB.Where(i => i.Key != unit && !keysA.Contains(i.Key)).Select(i => $"{Human(i.Kind)} {i.Label}")
+                    .ToList();
+            var removed =
+                inA.Where(i => i.Key != unit && !keysB.Contains(i.Key)).Select(i => $"{Human(i.Kind)} {i.Label}")
+                    .ToList();
             if (added.Count > 0) lines.Add("now uses " + Names(added));
             if (removed.Count > 0) lines.Add("no longer uses " + Names(removed));
             return lines;
         }
         // Only the outermost added or removed element is listed: its insides come with it.
-        bool Listed(Item i, HashSet<string> other, Snapshot s) => !other.Contains(i.Key) && (i.Parent is null || i.Parent == unit || other.Contains(i.Parent) || !s.Items.ContainsKey(i.Parent));
+        bool Listed(Item i, HashSet<string> other, Snapshot s) =>
+            !other.Contains(i.Key)
+            && (i.Parent is null || i.Parent == unit || other.Contains(i.Parent) || !s.Items.ContainsKey(i.Parent));
         var widgetsAdded = new List<string>();
         var widgetsRemoved = new List<string>();
         var widgetsChanged = new List<(string name, string line)>();
@@ -114,17 +167,25 @@ static partial class Review
         foreach (var i in inB.Where(i => i.Key != unit && !i.IsNode && keysA.Contains(i.Key)))
         {
             var old = a.Items[i.Key];
-            var moved = old.Parent != i.Parent ? new[] { $"moved from {ParentName(a, old, unit)} to {ParentName(b, i, unit)}" } : [];
-            var subject = $"{Human(i.Kind)} {(old.Name != i.Name ? old.Label : Display(i, kind: false))}{Where(b, i, unit)}";
+            var moved = old.Parent != i.Parent ? new[]
+            {
+                $"moved from {ParentName(a, old, unit)} to {ParentName(b, i, unit)}"
+            } : [];
+            var subject =
+                $"{Human(i.Kind)} {(old.Name != i.Name ? old.Label : Display(i, kind: false))}{Where(b, i, unit)}";
             if (Changed(subject, old, i, moved.Concat(Props(old, i, subject, texts, kinds))) is not { } line) continue;
             if (i.IsWidget) widgetsChanged.Add((Display(i), line));
             else lines.Add(line);
         }
         if (widgetsAdded.Count > 0) lines.Add(Plural(widgetsAdded.Count, "widget") + " added: " + Names(widgetsAdded));
-        if (widgetsRemoved.Count > 0) lines.Add(Plural(widgetsRemoved.Count, "widget") + " removed: " + Names(widgetsRemoved));
+        if (widgetsRemoved.Count > 0)
+            lines.Add(Plural(widgetsRemoved.Count, "widget") + " removed: " + Names(widgetsRemoved));
         // Widgets at a summary level: each change while there are few, then one line with the widgets' names.
         if (widgetsChanged.Count <= 5) lines.AddRange(widgetsChanged.Select(w => "widget " + w.line));
-        else lines.Add(Plural(widgetsChanged.Count, "widget") + " changed: " + Names(widgetsChanged.Select(w => w.name).ToList()));
+        else
+            lines.Add(
+                Plural(widgetsChanged.Count, "widget") + " changed: " + Names(
+                    widgetsChanged.Select(w => w.name).ToList()));
         lines.AddRange(Flows(a, b, inA, inB, unit, texts, kinds));
         return lines;
     }
@@ -134,14 +195,17 @@ static partial class Review
     {
         var list = what.ToList();
         if (old.Name == now.Name && list.Count == 0) return null;
-        return subject + (old.Name != now.Name ? " renamed to " + now.Label : "") + (list.Count > 0 ? ": " + string.Join("; ", list) : "");
+        return subject + (old.Name != now.Name ? " renamed to " + now.Label : "")
+            + (list.Count > 0 ? ": " + string.Join("; ", list) : "");
     }
 
     // " in GetOrders": the element that holds a nested element, when that is not the top element.
     static string Where(Snapshot s, Item i, string unit) =>
-        i.Parent is { } p && p != unit && s.Items.TryGetValue(p, out var parent) && !i.IsWidget ? " in " + parent.Label : "";
+        i.Parent is { } p && p != unit && s.Items.TryGetValue(p, out var parent) && !i.IsWidget ? " in " + parent.Label
+            : "";
     static string ParentName(Snapshot s, Item i, string unit) =>
-        i.Parent is { } p && s.Items.TryGetValue(p, out var parent) ? (p == unit ? "the top level" : Display(parent)) : "the top level";
+        i.Parent is { } p && s.Items.TryGetValue(p, out var parent) ? (p == unit ? "the top level" : Display(parent))
+            : "the top level";
 
     static string Display(Item i, bool kind = true) =>
         i.Name is { } name ? (kind ? Human(i.Kind) + " " : "") + name
@@ -149,9 +213,17 @@ static partial class Review
     static string Quote(string text) => "'" + text + "'";
 
     // Node changes in each flow (an action, a screen action, a process activity...), in plain words.
-    static IEnumerable<string> Flows(Snapshot a, Snapshot b, List<Item> inA, List<Item> inB, string unit, List<Text> texts, Dictionary<string, int> kinds)
+    static IEnumerable<string> Flows(
+        Snapshot a,
+        Snapshot b,
+        List<Item> inA,
+        List<Item> inB,
+        string unit,
+        List<Text> texts,
+        Dictionary<string, int> kinds)
     {
-        var flows = inB.Concat(inA).Where(i => i.IsNode && i.Parent is not null).Select(i => i.Parent!).Distinct().ToList();
+        var flows =
+            inB.Concat(inA).Where(i => i.IsNode && i.Parent is not null).Select(i => i.Parent!).Distinct().ToList();
         foreach (var flow in flows)
         {
             // A flow that is new or gone as a whole is reported by its owner.
@@ -175,7 +247,8 @@ static partial class Review
                 && predsB[k].All(nodesA.ContainsKey) && !Targets(nodesA[k]).SetEquals(Targets(nodesB[k]))).ToHashSet();
             var owner = b.Items[flow].Key == unit ? "" : " in " + b.Items[flow].Label;
             string Names(IEnumerable<string> keys, Dictionary<string, Item> nodes) =>
-                string.Join(", ", keys.Where(nodes.ContainsKey).Select(k => nodes[k].Label).Order(StringComparer.Ordinal));
+                string.Join(
+                    ", ", keys.Where(nodes.ContainsKey).Select(k => nodes[k].Label).Order(StringComparer.Ordinal));
             foreach (var k in b.Order.Where(added.Contains))
             {
                 var n = nodesB[k];
@@ -200,8 +273,10 @@ static partial class Review
                         var now = n.Next.Where(x => x.label == label).Select(x => x.target).ToHashSet();
                         if (was.SetEquals(now)) continue;
                         // Explained by a step that was added, removed or moved: that line says it.
-                        if (was.Concat(now).Any(t => added.Contains(t) || removed.Contains(t) || moved.Contains(t))) continue;
-                        what.Add($"{Branch(label)} now goes to {Or(Names(now, nodesB))} (was {Or(Names(was, nodesA))})");
+                        if (was.Concat(now).Any(t => added.Contains(t) || removed.Contains(t) || moved.Contains(t)))
+                            continue;
+                        what.Add(
+                            $"{Branch(label)} now goes to {Or(Names(now, nodesB))} (was {Or(Names(was, nodesA))})");
                     }
                 if (Changed($"step {o.Label}{owner}", o, n, what) is { } line) yield return line;
             }
@@ -226,7 +301,10 @@ static partial class Review
         string P(string key) => n.Props.GetValueOrDefault(key) ?? "";
         return n.Kind switch
         {
-            "AssignNode" => "set " + string.Join(", ", n.Props.Where(p => p.Key.StartsWith("set ", StringComparison.Ordinal)).Select(p => p.Key[4..] + " = " + p.Value)),
+            "AssignNode" => "set " + string.Join(
+                ", ",
+                n.Props.Where(p => p.Key.StartsWith("set ", StringComparison.Ordinal))
+                    .Select(p => p.Key[4..] + " = " + p.Value)),
             "IfNode" => "if " + P("Condition"),
             "ForEachNode" => "for each " + P("RecordList"),
             "SQLNode" => "SQL",
@@ -256,10 +334,14 @@ static partial class Review
         {
             var (was, now) = (o.Props.GetValueOrDefault(key) ?? "", n.Props.GetValueOrDefault(key) ?? "");
             if (was == now) continue;
-            var word = key == "OriginalName" ? (n.Props.Any(p => p.Key.EndsWith("Placement", StringComparison.Ordinal) && p.Value.Contains("Header")) ? "header name" : "external name") : Word(key);
+            var word =
+                key == "OriginalName"
+                ? (n.Props.Any(p => p.Key.EndsWith("Placement", StringComparison.Ordinal) && p.Value.Contains("Header"))
+                ? "header name" : "external name") : Word(key);
             var kind = key.Contains(' ') && key != "ui flow" ? key[..key.IndexOf(' ')] : word; // "argument X" -> "argument"
             kinds[kind] = kinds.GetValueOrDefault(kind) + 1;
-            var longText = Code.Contains(key) || was.Length > 80 || now.Length > 80 || was.Contains('\n') || now.Contains('\n');
+            var longText =
+                Code.Contains(key) || was.Length > 80 || now.Length > 80 || was.Contains('\n') || now.Contains('\n');
             if (key == "Description") yield return "description changed";
             else if (secret && key == "DefaultValue") yield return "default value changed (secret: values not shown)";
             else if (key == "ui flow") yield return $"moved from UI flow {was} to {now}: its URL changes";
@@ -271,8 +353,10 @@ static partial class Review
             {
                 texts.Add(new($"{subject}: {word}", Diff(was, now)));
                 // Short SQL stays readable in the line itself; style sheets and scripts are given as a size.
-                yield return key == "Statement" && was.Length <= 80 && now.Length <= 80 && !was.Contains('\n') && !now.Contains('\n') ? $"{word} {Value(was)} -> {Value(now)}"
-                    : was.Length == 0 ? $"{word} added ({now.Length} characters)" : now.Length == 0 ? $"{word} removed (was {was.Length} characters)"
+                yield return key == "Statement" && was.Length <= 80 && now.Length <= 80 && !was.Contains('\n')
+                    && !now.Contains('\n') ? $"{word} {Value(was)} -> {Value(now)}"
+                    : was.Length == 0 ? $"{word} added ({now.Length} characters)" : now.Length == 0
+                        ? $"{word} removed (was {was.Length} characters)"
                     : $"{word} changed ({was.Length} -> {now.Length} characters, {now.Length - was.Length:+#;-#;0})";
             }
             else yield return $"{word} {Value(was)} -> {Value(now)}";
@@ -293,7 +377,8 @@ static partial class Review
         var start = 0;
         while (start < a.Length && start < b.Length && a[start] == b[start]) start++;
         var end = 0;
-        while (end < a.Length - start && end < b.Length - start && a[a.Length - 1 - end] == b[b.Length - 1 - end]) end++;
+        while (end < a.Length - start && end < b.Length - start && a[a.Length - 1 - end] == b[b.Length - 1 - end])
+            end++;
         var lines = new List<string>();
         for (var i = Math.Max(0, start - 2); i < start; i++) lines.Add("  " + a[i]);
         var (x, y) = (a[start..(a.Length - end)], b[start..(b.Length - end)]);
@@ -321,12 +406,15 @@ static partial class Review
     {
         if (key.Contains(' ')) return key;
         if (key == "JavaScript") return key;
-        var core = key == "DataType" ? "Type" : key.StartsWith("Is", StringComparison.Ordinal) && key.Length > 2 && char.IsUpper(key[2]) ? key[2..] : key;
+        var core =
+            key == "DataType" ? "Type" : key.StartsWith("Is", StringComparison.Ordinal) && key.Length > 2
+            && char.IsUpper(key[2]) ? key[2..] : key;
         return Words(core);
     }
 
     // Words of a name, lowercase except acronyms: "URLPath" -> "URL path".
-    static string Words(string name) => string.Join(" ", Regex.Replace(name, "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ")
+    static string Words(string name) =>
+        string.Join(" ", Regex.Replace(name, "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ")
         .Split(' ').Select(w => w.Length > 1 && w.All(char.IsUpper) ? w : w.ToLowerInvariant()));
 
 
@@ -367,13 +455,15 @@ static partial class Review
         "entity" or "static entity" or "local entity" or "structure" => "data",
         "server action" or "client action" or "service action" or "exception" => "logic",
         "screen" or "block" or "theme" or "script" or "image" or "resource" or "email" => "ui",
-        var h when h.Contains("REST") || h.Contains("SOAP") || h.Contains("rest ") || h.Contains("soap") => "integrations",
+        var h when h.Contains("REST") || h.Contains("SOAP") || h.Contains("rest ")
+            || h.Contains("soap") => "integrations",
         "role" => "security",
         "site property" or "timer" or "process" or "client variable" or "session variable" => "settings",
         "reference" => "references",
         _ => "other",
     };
 
-    static string Plural(int count, string word) => $"{count} {word}{(count == 1 ? "" : word.EndsWith('s') ? "es" : "s")}";
+    static string Plural(int count, string word) =>
+        $"{count} {word}{(count == 1 ? "" : word.EndsWith('s') ? "es" : "s")}";
     static string Names(List<string> names) => string.Join(", ", names);
 }

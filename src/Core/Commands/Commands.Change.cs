@@ -16,7 +16,8 @@ public static partial class Cli
         if (args.Count < 2) return null;
         if (args.Contains("--from-template"))
         {
-            if (Opt(args, "--from-template") is not { } from || from.StartsWith("--", StringComparison.Ordinal) || args.Contains("--template"))
+            if (Opt(args, "--from-template") is not { } from || from.StartsWith("--", StringComparison.Ordinal)
+                || args.Contains("--template"))
                 throw new CliError("--from-template requires a .oml path and cannot be combined with --template", 2);
             return TemplateCreation.Run(args[1], from, Opt(args, "--name"), Opt(args, "--kind"));
         }
@@ -37,25 +38,51 @@ public static partial class Cli
         string? report = null;
         for (var i = 1; i < args.Count; i++)
         {
-            if (args[i] == "--describe" && i + 1 < args.Count) describe.AddRange(args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+            if (args[i] == "--describe" && i + 1 < args.Count)
+                describe.AddRange(
+                    args[++i].Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             else if (args[i] == "--describe-created") describeCreated = true;
             else if (args[i] == "--user-approved") userApproved = true;
-            else if (args[i] == "--report" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) report = args[++i];
-            else if (args[i].StartsWith("--", StringComparison.Ordinal)) throw new CliError($"apply accepts --describe <A,B,...>, --describe-created, --report <report.json> and --user-approved, not '{args[i]}'.", 2);
+            else if (args[i] == "--report" && i + 1 < args.Count
+                && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) report = args[++i];
+            else if (args[i].StartsWith("--", StringComparison.Ordinal))
+                throw new CliError(
+                    $"apply accepts --describe <A,B,...>, --describe-created, --report <report.json> and --user-approved, not '{args[i]}'.",
+                    2);
             else positional.Add(args[i]);
         }
-        // The last path is a spec (.json, .jsonc): no staged path, so apply changes the module itself (Apply.InPlaceAllowed).
-        var inPlace = positional.Count >= 2 && (positional[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase) || positional[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase));
-        if (inPlace) return Apply.Run(positional[0], positional.Skip(1).ToList(), null, new ApplyOptions(describe, describeCreated, userApproved), report);
-        if (positional.Count < 3) throw new CliError("apply needs <source.oml> <spec.json>... <staged-out.oml>" + (Apply.InPlaceAllowed ? ", or <module.oml> <spec.json>... to change the module itself." : "."), 2);
-        return Apply.Run(positional[0], positional.Skip(1).SkipLast(1).ToList(), positional[^1], new ApplyOptions(describe, describeCreated, userApproved), report);
+        // The last path is a spec (.json, .jsonc): no staged path, so apply changes the module itself
+        // (Apply.InPlaceAllowed).
+        var inPlace =
+            positional.Count >= 2
+            && (positional[^1].EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+            || positional[^1].EndsWith(".jsonc", StringComparison.OrdinalIgnoreCase));
+        if (inPlace)
+            return Apply.Run(
+                positional[0],
+                positional.Skip(1).ToList(),
+                null,
+                new ApplyOptions(describe, describeCreated, userApproved),
+                report);
+        if (positional.Count < 3)
+            throw new CliError(
+                "apply needs <source.oml> <spec.json>... <staged-out.oml>"
+                    + (Apply.InPlaceAllowed ? ", or <module.oml> <spec.json>... to change the module itself." : "."),
+                2);
+        return Apply.Run(
+            positional[0],
+            positional.Skip(1).SkipLast(1).ToList(),
+            positional[^1],
+            new ApplyOptions(describe, describeCreated, userApproved),
+            report);
     }
 
     static int? CmdInstall(List<string> args)
     {
         var allow = args.Contains("--allow-existing-errors");
         var rest = args.Where(a => a != "--allow-existing-errors").ToList();
-        if (rest.Contains("--batch")) return rest.Count == 3 && rest[1] == "--batch" ? InstallBatch(rest[2], allow) : null;
+        if (rest.Contains("--batch"))
+            return rest.Count == 3 && rest[1] == "--batch" ? InstallBatch(rest[2], allow) : null;
         return rest.Count == 3 ? Install(rest[1], rest[2], allow) : null;
     }
 
@@ -66,11 +93,18 @@ public static partial class Cli
     {
         Model.ServiceStudioDir = serviceStudioDir;
         var problems = new System.Text.Json.Nodes.JsonArray();
-        void Add(string path, string message) => problems.Add(new System.Text.Json.Nodes.JsonObject { ["path"] = path, ["message"] = message });
+        void Add(string path, string message) =>
+            problems.Add(new System.Text.Json.Nodes.JsonObject { ["path"] = path, ["message"] = message });
         try
         {
             Timings.Measure("selfTestCheck", SelfTest.EnsurePassed);
-            var (_, report) = Apply.Execute(source, specs, Path.Combine(Path.GetTempPath(), $"oml-check-{Guid.NewGuid():N}.oml"), null, dryRun: true);
+            var (_, report) =
+                Apply.Execute(
+                    source,
+                    specs,
+                    Path.Combine(Path.GetTempPath(), $"oml-check-{Guid.NewGuid():N}.oml"),
+                    null,
+                    dryRun: true);
             var node = System.Text.Json.JsonSerializer.SerializeToNode(report)!;
             foreach (var p in node["problems"]?.AsArray() ?? [])
             {
@@ -81,13 +115,19 @@ public static partial class Cli
             }
             foreach (var group in node["newErrors"]?.AsArray() ?? [])
                 foreach (var sample in group!["samples"]!.AsArray())
-                    Add(sample!["owner"]?.GetValue<string>() ?? "", sample["message"]!.GetValue<string>() + (sample["detail"]?.GetValue<string>() is { Length: > 0 } detail ? " " + detail : ""));
-            // New warnings as apply reports them (a Long Integer into an Integer, ...), with apply's hint: apply's report counts
-            // each one as a defect too.
+                    Add(
+                        sample!["owner"]?.GetValue<string>() ?? "",
+                        sample["message"]!.GetValue<string>(
+                            ) + (sample["detail"]?.GetValue<string>() is { Length: > 0 } detail ? " " + detail : ""));
+            // New warnings as apply reports them (a Long Integer into an Integer, ...), with apply's hint: apply's
+            // report counts each one as a defect too.
             foreach (var group in node["newWarnings"]?.AsArray() ?? [])
                 foreach (var sample in group!["samples"]?.AsArray() ?? [])
-                    Add(sample!["owner"]?.GetValue<string>() ?? "", "warning " + group["id"] + ": " + sample["message"]!.GetValue<string>()
-                        + (sample["detail"]?.GetValue<string>() is { Length: > 0 } wd ? " " + wd : "") + (group["hint"]?.GetValue<string>() is { Length: > 0 } hint ? " Hint: " + hint : ""));
+                    Add(
+                        sample!["owner"]?.GetValue<string>() ?? "",
+                        "warning " + group["id"] + ": " + sample["message"]!.GetValue<string>()
+                        + (sample["detail"]?.GetValue<string>() is { Length: > 0 } wd ? " " + wd : "")
+                            + (group["hint"]?.GetValue<string>() is { Length: > 0 } hint ? " Hint: " + hint : ""));
         }
         catch (Exception e) when (e is CliError { ExitCode: not 2 } or ModelError) { Add("", e.Message); } // exit 2 (bad module, failed self-test) is not a spec problem
         return problems.ToJsonString();
@@ -96,8 +136,13 @@ public static partial class Cli
     internal static int New(string outPath, string? name, string? kind)
     {
         outPath = Path.GetFullPath(outPath);
-        if (File.Exists(outPath)) throw new CliError($"Output already exists: {outPath}. Use a new output path, or delete that file first.", 2);
-        if (Path.GetDirectoryName(outPath) is { Length: > 0 } folder && !Directory.Exists(folder)) throw new CliError($"The folder does not exist: {folder}. Create it first, or give an output path in an existing folder.", 2);
+        if (File.Exists(outPath))
+            throw new CliError(
+                $"Output already exists: {outPath}. Use a new output path, or delete that file first.", 2);
+        if (Path.GetDirectoryName(outPath) is { Length: > 0 } folder && !Directory.Exists(folder))
+            throw new CliError(
+                $"The folder does not exist: {folder}. Create it first, or give an output path in an existing folder.",
+                2);
         var services = Model.Services();
         var segmentation = Enum.Parse<SegmentationKind>(kind ?? "WebResponsive", ignoreCase: true);
         name ??= Path.GetFileNameWithoutExtension(outPath);
@@ -120,7 +165,8 @@ public static partial class Cli
         var plan = InstallCheck(staged, target, allowExisting);
         var result = System.Text.Json.JsonSerializer.SerializeToNode(InstallWrite(plan, plan.Bytes))!.AsObject();
         // The publish, when the project profile says to run it without asking or leaves it to the user (ProfileSteps).
-        if (ProfileSteps.Publish(plan.Target.Contains(' ') ? $"\"{plan.Target}\"" : plan.Target) is { } next) result["next"] = next;
+        if (ProfileSteps.Publish(plan.Target.Contains(' ') ? $"\"{plan.Target}\"" : plan.Target) is { } next)
+            result["next"] = next;
         return Emit(result);
     }
 
@@ -132,14 +178,21 @@ public static partial class Cli
         staged = Path.GetFullPath(staged);
         target = Path.GetFullPath(target);
         if (!File.Exists(staged) || !File.Exists(target)) throw new CliError("Both staged and target must exist.", 2);
-        if (string.Equals(staged, target, StringComparison.OrdinalIgnoreCase)) throw new CliError("Staged and target are the same file.", 2);
+        if (string.Equals(staged, target, StringComparison.OrdinalIgnoreCase))
+            throw new CliError("Staged and target are the same file.", 2);
         // The order is staged first, then target. A target in a staged folder, from a file outside one, is the swapped
         // order: it would copy the real module over the staged change.
-        static bool InStaged(string path) => Path.GetDirectoryName(path)!.Split(Path.DirectorySeparatorChar).Any(p => p.Equals("staged", StringComparison.OrdinalIgnoreCase));
+        static bool InStaged(string path) =>
+            Path.GetDirectoryName(path)!.Split(Path.DirectorySeparatorChar)
+                .Any(p => p.Equals("staged", StringComparison.OrdinalIgnoreCase));
         if (InStaged(target) && !InStaged(staged))
-            throw new CliError($"The arguments look swapped: the target {target} is in a staged folder and the file to install is not. The order is oml install <staged.oml> <target.oml>. Nothing installed.", 2);
+            throw new CliError(
+                $"The arguments look swapped: the target {target} is in a staged folder and the file to install is not. The order is oml install <staged.oml> <target.oml>. Nothing installed.",
+                2);
         if (Model.IsModulePath(target) && !target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
-            throw new CliError($"The target {target} is a backup. Install over the module itself; to go back to a backup, install the backup as the staged file. Nothing installed.", 2);
+            throw new CliError(
+                $"The target {target} is a backup. Install over the module itself; to go back to a backup, install the backup as the staged file. Nothing installed.",
+                2);
         // An OutSystems application's module is never changed: the staged file stays a staged file.
         PlatformGuard.RefuseFile(target);
 
@@ -152,21 +205,25 @@ public static partial class Cli
             if (stagedErrors.Length > 0)
             {
                 // Which staged errors does the target already have (same id and owner path)?
-                StudioGuards.ErrorKey Key(OutSystems.Model.IValidationMessage e) => new(e.Id, Model.OwnerName(e.Owner) ?? "");
+                StudioGuards.ErrorKey Key(OutSystems.Model.IValidationMessage e) =>
+                    new(e.Id, Model.OwnerName(e.Owner) ?? "");
                 var keys = stagedErrors.Select(Key).ToList();
                 var added = keys.Count;
                 try
                 {
                     using var old = Model.Load(target);
-                    added = StudioGuards.SplitErrors(keys, Model.Errors(old, "validate target").Select(Key)).added.Count;
+                    added =
+                        StudioGuards.SplitErrors(keys, Model.Errors(old, "validate target").Select(Key)).added.Count;
                 }
                 catch (Exception e) when (e is CliError or ModelError or IOException or UnauthorizedAccessException) { } // an unreadable target: every staged error counts as new
-                if (StudioGuards.InstallRefusal(stagedErrors.Length, added, allowExisting) is { } refusal) throw new CliError(refusal);
+                if (StudioGuards.InstallRefusal(stagedErrors.Length, added, allowExisting) is { } refusal)
+                    throw new CliError(refusal);
                 existingErrors = Model.Grouped(stagedErrors);
             }
         }
 
-        if (new FileInfo(target).IsReadOnly) throw new CliError($"Target is read-only: {target}. Nothing installed.", 2);
+        if (new FileInfo(target).IsReadOnly)
+            throw new CliError($"Target is read-only: {target}. Nothing installed.", 2);
         return new InstallPlan(staged, target, bytes, validatedHash, existingErrors);
     }
 
@@ -188,7 +245,8 @@ public static partial class Cli
     }
 
     // The write of an install, also used by an apply in place: a backup next to the target (checked by hash), the new
-    // bytes over it (checked against validatedHash), the target restored from the backup on failure. Returns the backup.
+    // bytes over it (checked against validatedHash), the target restored from the backup on failure. Returns the
+    // backup.
     internal static string WriteWithBackup(string target, byte[] bytes, string validatedHash)
     {
         PlatformGuard.RefuseFile(target);   // every write over a module comes here: the last check
@@ -210,16 +268,22 @@ public static partial class Cli
             try
             {
                 File.WriteAllBytes(target, bytes);
-                if (Hash(target) != validatedHash) failure = "the installed hash differs from the validated staged file";
+                if (Hash(target) != validatedHash)
+                    failure = "the installed hash differs from the validated staged file";
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { failure = e.Message; }
             if (failure is null) return;
             // A write that failed before it changed anything (a locked file) leaves the target as it was: say so.
             if (TryHash(target) == targetHash)
-                throw new CliError($"Nothing installed: {failure} The target is unchanged; backup kept at {backup}.", 2);
+                throw new CliError(
+                    $"Nothing installed: {failure} The target is unchanged; backup kept at {backup}.", 2);
             try { File.Copy(backup, target, overwrite: true); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-            { throw new CliError($"Install failed ({failure}), and restoring the backup failed too ({e.Message}). Copy {backup} over {target} by hand.", 2); }
+            {
+                throw new CliError(
+                    $"Install failed ({failure}), and restoring the backup failed too ({e.Message}). Copy {backup} over {target} by hand.",
+                    2);
+            }
             throw new CliError($"Install failed ({failure}). The target was restored from {backup}.");
         });
         return backup;

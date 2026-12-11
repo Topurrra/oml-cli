@@ -16,9 +16,10 @@ namespace OmlCli.Core.Reviews;
 // changed, and every output is a new file.
 static partial class Review
 {
-    // The parts the two copies could not read, each distinct part once, and the warning that counts them as listed (a part that
-    // fails in both copies is one part: it was counted twice, "2 parts" over a list of 1).
-    internal static (Unreadable.Item[]? Parts, string? Warning) UnreadableParts(IEnumerable<Unreadable.Item> before, IEnumerable<Unreadable.Item> after)
+    // The parts the two copies could not read, each distinct part once, and the warning that counts them as listed (a
+    // part that fails in both copies is one part: it was counted twice, "2 parts" over a list of 1).
+    internal static (Unreadable.Item[]? Parts, string? Warning) UnreadableParts(
+        IEnumerable<Unreadable.Item> before, IEnumerable<Unreadable.Item> after)
     {
         var parts = Unreadable.Cap(before.Concat(after).ToList());
         return (parts, parts is not { Length: > 0 } ? null : parts.Length == 1
@@ -29,13 +30,15 @@ static partial class Review
     public const string NotCovered = "Logic bugs are not covered; 0 findings does not mean the code is correct.";
 
     // Texts: changed lines of long text and code, for --md and --out only.
-    internal sealed record Change(string Area, string Kind, string Name, string What, List<string> Details, List<Text>? Texts = null);
+    internal sealed record Change(
+        string Area, string Kind, string Name, string What, List<string> Details, List<Text>? Texts = null);
 
     // The areas a report groups changes by, in report order.
     internal static readonly (string id, string title)[] Areas =
     {
         ("data", "Data model"), ("logic", "Logic"), ("ui", "Screens and UI"), ("integrations", "Integrations"),
-        ("security", "Roles and access"), ("settings", "Settings, timers and processes"), ("references", "References"), ("other", "Other"),
+        ("security", "Roles and access"), ("settings", "Settings, timers and processes"), (
+            "references", "References"), ("other", "Other"),
     };
 
     // Rule numbers of skill/rules.md with a short name for reports.
@@ -51,7 +54,16 @@ static partial class Review
         [7] = "security stays",
     };
 
-    sealed record Request(string Before, string After, string? Md, string? Html, string? Notes, string? Rules, bool MdOverwritten = false, string? Prepare = null, string? Import = null);
+    sealed record Request(
+        string Before,
+        string After,
+        string? Md,
+        string? Html,
+        string? Notes,
+        string? Rules,
+        bool MdOverwritten = false,
+        string? Prepare = null,
+        string? Import = null);
 
     public static int Run(List<string> args)
     {
@@ -62,7 +74,12 @@ static partial class Review
         {
             var findings = ReviewPacket.ReadFindings(import);
             ReviewPacket.Imported? imported = null;
-            var review = Build(request.Before, request.After, request.Rules, (before, after, a, b) => imported = ReviewPacket.Validate(before, after, a, b, findings));
+            var review =
+                Build(
+                    request.Before,
+                    request.After,
+                    request.Rules,
+                    (before, after, a, b) => imported = ReviewPacket.Validate(before, after, a, b, findings));
             TerminalOutput.PrintNode(ReviewPacket.Output(review, imported!, import));
             return 0;
         }
@@ -86,8 +103,13 @@ static partial class Review
     // An earlier review report: an existing .md file whose first line is the report header ("# Review: <module>").
     static bool IsReviewFile(string path)
     {
-        if (!File.Exists(path) || !Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase)) return false;
-        try { using var reader = new StreamReader(path); return reader.ReadLine()?.StartsWith("# Review: ", StringComparison.Ordinal) == true; }
+        if (!File.Exists(path) || !Path.GetExtension(path).Equals(".md", StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            using var reader = new StreamReader(path);
+            return reader.ReadLine()?.StartsWith("# Review: ", StringComparison.Ordinal) == true;
+        }
         catch (IOException) { return false; }
     }
 
@@ -97,12 +119,16 @@ static partial class Review
         var options = new Dictionary<string, string>();
         for (var i = 1; i < args.Count; i++)
         {
-            if (args[i] is "--md" or "--out" or "--notes" or "--rules" or "--prepare" or "--import" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
+            if (args[i] is "--md" or "--out" or "--notes" or "--rules" or "--prepare" or "--import"
+                && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 if (!options.TryAdd(args[i], args[++i])) throw new CliError($"Duplicate option {args[i - 1]}.", 2);
             }
             else if (!args[i].StartsWith("--", StringComparison.Ordinal)) files.Add(args[i]);
-            else throw new CliError("review accepts <before.oml> <after.oml>, --md <file.md>, --out <file.html>, --notes <file.md>, --rules <oml-rules.json>, --prepare <folder> and --import <findings.json>.", 2);
+            else
+                throw new CliError(
+                    "review accepts <before.oml> <after.oml>, --md <file.md>, --out <file.html>, --notes <file.md>, --rules <oml-rules.json>, --prepare <folder> and --import <findings.json>.",
+                    2);
         }
         if (files.Count != 2) throw new CliError("review needs two module files: <before.oml> <after.oml>.", 2);
         foreach (var f in files)
@@ -111,17 +137,31 @@ static partial class Review
             if (!File.Exists(f)) throw new CliError($"File not found: {Path.GetFullPath(f)}", 2);
         }
         if (options.ContainsKey("--prepare") && options.Count > 1)
-            throw new CliError("--prepare writes only the review packet: use it without --md, --out, --notes, --rules and --import.", 2);
+            throw new CliError(
+                "--prepare writes only the review packet: use it without --md, --out, --notes, --rules and --import.",
+                2);
         if (options.ContainsKey("--import") && options.Keys.Any(k => k is not ("--import" or "--rules")))
-            throw new CliError("--import takes only --rules: oml review <before.oml> <after.oml> --import <findings.json> [--rules <oml-rules.json>].", 2);
-        if (options.TryGetValue("--prepare", out var prepare)) return new(Path.GetFullPath(files[0]), Path.GetFullPath(files[1]), null, null, null, null, Prepare: PacketFolder(prepare));
-        if (options.TryGetValue("--import", out var import) && !File.Exists(import)) throw new CliError($"Findings file not found: {Path.GetFullPath(import)}", 2);
+            throw new CliError(
+                "--import takes only --rules: oml review <before.oml> <after.oml> --import <findings.json> [--rules <oml-rules.json>].",
+                2);
+        if (options.TryGetValue("--prepare", out var prepare))
+            return new(
+                Path.GetFullPath(files[0]),
+                Path.GetFullPath(files[1]),
+                null,
+                null,
+                null,
+                null,
+                Prepare: PacketFolder(prepare));
+        if (options.TryGetValue("--import", out var import) && !File.Exists(import))
+            throw new CliError($"Findings file not found: {Path.GetFullPath(import)}", 2);
         var overwritten = false;
         string? Output(string key)
         {
             if (!options.TryGetValue(key, out var value)) return null;
             var full = Path.GetFullPath(value);
-            // --md may replace an earlier review file: an existing .md file only, never a staged .oml or another output.
+            // --md may replace an earlier review file: an existing .md file only, never a staged .oml or another
+            // output.
             if (key == "--md" && IsReviewFile(full)) { overwritten = true; return full; }
             try { CheckInput.NewOutput(full); } catch (CheckInputError e) { throw new CliError(e.Message, 2); }
             return full;
@@ -131,7 +171,14 @@ static partial class Review
             throw new CliError("--md, --out and --notes need different paths.", 2);
         var rules = options.TryGetValue("--rules", out var r) ? Path.GetFullPath(r) : null;
         if (rules is not null && !File.Exists(rules)) throw new CliError($"Rules file not found: {rules}", 2);
-        return new(Path.GetFullPath(files[0]), Path.GetFullPath(files[1]), outputs[0], outputs[1], outputs[2], rules, overwritten,
+        return new(
+            Path.GetFullPath(files[0]),
+            Path.GetFullPath(files[1]),
+            outputs[0],
+            outputs[1],
+            outputs[2],
+            rules,
+            overwritten,
             Import: import is null ? null : Path.GetFullPath(import));
     }
 
@@ -139,20 +186,28 @@ static partial class Review
     static string PacketFolder(string value)
     {
         var full = Path.GetFullPath(value);
-        if (File.Exists(full)) throw new CliError($"--prepare needs a folder, and {full} is a file. Use a new folder path.", 2);
+        if (File.Exists(full))
+            throw new CliError($"--prepare needs a folder, and {full} is a file. Use a new folder path.", 2);
         if (Directory.Exists(full))
         {
             var extra = Directory.EnumerateFileSystemEntries(full).Select(Path.GetFileName)
-                .Where(n => n is not (ReviewPacket.InstructionsFile or ReviewPacket.ChangesFile)).Order(StringComparer.Ordinal).FirstOrDefault();
-            if (extra is not null) throw new CliError($"Packet folder {full} holds other files ({extra}). Use a new or empty folder.", 2);
+                .Where(n => n is not (ReviewPacket.InstructionsFile or ReviewPacket.ChangesFile))
+                    .Order(StringComparer.Ordinal).FirstOrDefault();
+            if (extra is not null)
+                throw new CliError($"Packet folder {full} holds other files ({extra}). Use a new or empty folder.", 2);
         }
-        else if (Path.GetDirectoryName(full) is not { } parent || !Directory.Exists(parent)) throw new CliError($"Output folder does not exist: {Path.GetDirectoryName(full)}", 2);
+        else if (Path.GetDirectoryName(full) is not { } parent || !Directory.Exists(parent))
+            throw new CliError($"Output folder does not exist: {Path.GetDirectoryName(full)}", 2);
         return full;
     }
 
     // The whole report. The self-test and the CLI both use it.
     // with: more work on the two open modules and their snapshots (--import), before the rules run.
-    internal static JsonObject Build(string beforePath, string afterPath, string? rulesPath, Action<IESpace, IESpace, Snapshot, Snapshot>? with = null)
+    internal static JsonObject Build(
+        string beforePath,
+        string afterPath,
+        string? rulesPath,
+        Action<IESpace, IESpace, Snapshot, Snapshot>? with = null)
     {
         var watch = Stopwatch.StartNew();
         CheckInput.Settings settings;
@@ -164,12 +219,18 @@ static partial class Review
         var a = Timings.Measure("readBefore", () => ReviewModel.Read(before));
         var b = Timings.Measure("readAfter", () => ReviewModel.Read(after));
         if (a.Key != b.Key)
-            throw new CliError($"The two files are different modules ({a.Module} and {b.Module}): review compares two versions of one module.", 2);
+            throw new CliError(
+                $"The two files are different modules ({a.Module} and {b.Module}): review compares two versions of one module.",
+                2);
         with?.Invoke(before, after, a, b);
         var kinds = new Dictionary<string, int>(); // Compare counts each changed property by name, for the summary.
         var changes = Timings.Measure("compare", () => Compare(a, b, kinds));
-        var risks = Timings.Measure("risks", () => ProductionRules.ForReview(before).Risks(after).Concat(ReviewRowExclusion.Risks(before, after))
-            .OrderBy(r => r.Info).ThenBy(r => r.Rule).ThenBy(r => r.Element, StringComparer.OrdinalIgnoreCase).ThenBy(r => r.Text, StringComparer.Ordinal).ToList());
+        var risks =
+            Timings.Measure(
+                "risks",
+                () => ProductionRules.ForReview(before).Risks(after).Concat(ReviewRowExclusion.Risks(before, after))
+            .OrderBy(r => r.Info).ThenBy(r => r.Rule).ThenBy(r => r.Element, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(r => r.Text, StringComparer.Ordinal).ToList());
         var skipped = new List<string>();
         var (fresh, resolved) = NewFindings(before, after, settings, skipped);
         var warnings = new List<string>();
@@ -192,7 +253,14 @@ static partial class Review
                 ["name"] = c.Name,
                 ["change"] = c.What,
                 ["details"] = new JsonArray(c.Details.Select(d => (JsonNode?)d).ToArray()),
-                ["texts"] = new JsonArray((c.Texts ?? []).Select(t => (JsonNode?)new JsonObject { ["subject"] = t.Subject, ["lines"] = new JsonArray(t.Lines.Select(l => (JsonNode?)l).ToArray()) }).ToArray()),
+                ["texts"] =
+                    new JsonArray(
+                        (c.Texts ?? []).Select(
+                            t => (JsonNode?)new JsonObject
+                            {
+                                ["subject"] = t.Subject,
+                                ["lines"] = new JsonArray(t.Lines.Select(l => (JsonNode?)l).ToArray())
+                            }).ToArray()),
             }).ToArray()),
             ["newFindings"] = new JsonArray(fresh.Select(f => (JsonNode?)new JsonObject
             {
@@ -205,20 +273,28 @@ static partial class Review
                 ["fix"] = f["fix"]?.DeepClone(),
             }).ToArray()),
             ["skipped"] = new JsonArray(skipped.Select(s => (JsonNode?)s).ToArray()),
-            ["unreadable"] = new JsonArray((unreadable ?? []).Select(u => (JsonNode?)new JsonObject { ["part"] = u.part, ["reason"] = u.reason }).ToArray()),
+            ["unreadable"] =
+                new JsonArray(
+                    (unreadable ?? []).Select(
+                        u => (JsonNode?)new JsonObject { ["part"] = u.part, ["reason"] = u.reason }).ToArray()),
             ["warnings"] = new JsonArray(warnings.Select(s => (JsonNode?)s).ToArray()),
             ["note"] = NotCovered,
             ["elapsedSeconds"] = Math.Round(watch.Elapsed.TotalSeconds, 3),
         };
     }
 
-    // The `oml check` findings of the after module that the before module does not have, and how many of the before module's are gone.
-    static (List<JsonObject> fresh, int resolved) NewFindings(IESpace before, IESpace after, CheckInput.Settings settings, List<string> skipped)
+    // The `oml check` findings of the after module that the before module does not have, and how many of the before
+    // module's are gone.
+    static (List<JsonObject> fresh, int resolved) NewFindings(
+        IESpace before, IESpace after, CheckInput.Settings settings, List<string> skipped)
     {
         List<JsonObject> Findings(IESpace module, string label)
         {
-            var result = CheckRules.Run(module, rule => settings.Rules[rule].Enabled, (rule, key) => settings.Rules[rule].Options[key]);
-            foreach (var (rule, reason) in result.Failures) skipped.Add($"Rule {rule} failed on the {label} module: {reason}");
+            var result =
+                CheckRules.Run(
+                    module, rule => settings.Rules[rule].Enabled, (rule, key) => settings.Rules[rule].Options[key]);
+            foreach (var (rule, reason) in result.Failures) skipped.Add(
+                $"Rule {rule} failed on the {label} module: {reason}");
             return Check.Findings(result.Hits.Concat(CheckRules.Duplicates(result.Flows)), settings, out _);
         }
         var (old, now) = Timings.Measure("check", () => (Findings(before, "before"), Findings(after, "after")));
@@ -232,7 +308,12 @@ static partial class Review
         return (fresh, known.Values.Sum());
     }
 
-    static JsonObject Summary(List<Change> changes, List<ProductionRules.Risk> risks, Dictionary<string, int> kinds, int newFindings, int resolvedFindings) => new()
+    static JsonObject Summary(
+        List<Change> changes,
+        List<ProductionRules.Risk> risks,
+        Dictionary<string, int> kinds,
+        int newFindings,
+        int resolvedFindings) => new()
     {
         ["added"] = changes.Count(c => c.What == "added"),
         ["removed"] = changes.Count(c => c.What == "removed"),
@@ -244,14 +325,26 @@ static partial class Review
         ["newFindings"] = newFindings,
         ["resolvedFindings"] = resolvedFindings,
         ["changes"] = changes.Count,
-        ["byArea"] = new JsonObject(Areas.Where(x => changes.Any(c => c.Area == x.id)).Select(x => KeyValuePair.Create(x.id, (JsonNode?)changes.Count(c => c.Area == x.id)))),
-        ["changeKinds"] = new JsonObject(kinds.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal).Select(k => KeyValuePair.Create(k.Key, (JsonNode?)k.Value))),
+        ["byArea"] =
+            new JsonObject(
+                Areas.Where(x => changes.Any(c => c.Area == x.id))
+                    .Select(x => KeyValuePair.Create(x.id, (JsonNode?)changes.Count(c => c.Area == x.id)))),
+        ["changeKinds"] =
+            new JsonObject(
+                kinds.OrderByDescending(k => k.Value).ThenBy(k => k.Key, StringComparer.Ordinal)
+                    .Select(k => KeyValuePair.Create(k.Key, (JsonNode?)k.Value))),
     };
 
     // A risk in the report. `info` only when it is one: worth a look, not a broken rule.
     static JsonObject Risk(ProductionRules.Risk r)
     {
-        var risk = new JsonObject { ["rule"] = r.Rule, ["ruleName"] = RuleNames.GetValueOrDefault(r.Rule), ["element"] = r.Element, ["text"] = r.Text };
+        var risk = new JsonObject
+        {
+            ["rule"] = r.Rule,
+            ["ruleName"] = RuleNames.GetValueOrDefault(r.Rule),
+            ["element"] = r.Element,
+            ["text"] = r.Text
+        };
         if (r.Info) risk["info"] = true;
         return risk;
     }
@@ -264,11 +357,27 @@ static partial class Review
         {
             ["module"] = full["module"]!.DeepClone(),
             ["summary"] = full["summary"]!.DeepClone(),
-            ["risks"] = new JsonArray(full["risks"]!.AsArray().Select(n => { var risk = n!.DeepClone().AsObject(); risk.Remove("ruleName"); return (JsonNode?)risk; }).ToArray()),
+            ["risks"] =
+                new JsonArray(
+                    full["risks"]!.AsArray()
+                        .Select(
+                            n =>
+                            {
+                                var risk = n!.DeepClone().AsObject();
+                                risk.Remove("ruleName");
+                                return (JsonNode?)risk;
+                            }).ToArray()),
             ["changes"] = new JsonArray(full["changes"]!.AsArray().Select(n =>
             {
                 var c = n!.AsObject();
-                return (JsonNode?)new JsonObject { ["area"] = c["area"]!.DeepClone(), ["kind"] = c["kind"]!.DeepClone(), ["name"] = c["name"]!.DeepClone(), ["change"] = c["change"]!.DeepClone(), ["details"] = c["details"]!.DeepClone() };
+                return (JsonNode?)new JsonObject
+                {
+                    ["area"] = c["area"]!.DeepClone(),
+                    ["kind"] = c["kind"]!.DeepClone(),
+                    ["name"] = c["name"]!.DeepClone(),
+                    ["change"] = c["change"]!.DeepClone(),
+                    ["details"] = c["details"]!.DeepClone()
+                };
             }).ToArray()),
             ["newFindings"] = full["newFindings"]!.DeepClone(),
         };

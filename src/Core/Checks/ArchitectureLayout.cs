@@ -4,13 +4,15 @@ namespace OmlCli.Core.Checks;
 
 // Layered layout of the module view: the same algorithm as Architecture/template.html, so the page and the JSON
 // agree on `layout.crossings`. Keep both in step: tests/architecture-page-check.ps1 compares the two numbers.
-// Bands (End-user, Core, Foundation, Platform) are fixed. Inside a band, intra-band edges give levels (at most MaxLevels;
-// deeper modules join the last level), and a level wider than Cols wraps into rows. An edge between two modules of the
-// same level is drawn as an arc by the page and is not part of the layout. Rows are ranks; an edge that spans several ranks gets one dummy item per skipped rank.
-// Ordering is deterministic: barycenter sweeps down and up, a transpose pass, and the best pass wins.
+// Bands (End-user, Core, Foundation, Platform) are fixed. Inside a band, intra-band edges give levels (at most
+// MaxLevels; deeper modules join the last level), and a level wider than Cols wraps into rows. An edge between two
+// modules of the same level is drawn as an arc by the page and is not part of the layout. Rows are ranks; an edge that
+// spans several ranks gets one dummy item per skipped rank. Ordering is deterministic: barycenter sweeps down and up, a
+// transpose pass, and the best pass wins.
 static class ArchitectureLayout
 {
-    // The module view: the page uses Cols and MaxLevels for it, and 4 columns and 1 level when applications are collapsed.
+    // The module view: the page uses Cols and MaxLevels for it, and 4 columns and 1 level when applications are
+    // collapsed.
     internal const int Cols = 6, MaxLevels = 3, Passes = 12;
     static readonly string[] Layers = ["EndUser", "Core", "Foundation"];
 
@@ -24,18 +26,21 @@ static class ArchitectureLayout
         public int Crossings;
     }
 
-    // Adds the layout object for the module view: every module is a node, and external modules sit in the Platform band.
+    // Adds the layout object for the module view: every module is a node, and external modules sit in the Platform
+    // band.
     internal static JsonObject Compute(JsonObject document)
     {
         var nodes = (document["modules"] as JsonArray ?? []).Select(m => m as JsonObject).Where(m => m is not null)
             .Select(m => (name: Str(m!, "name"), app: Str(m!, "application"), band: Band(m!)))
-            .OrderBy(m => m.band).ThenBy(m => m.app, StringComparer.Ordinal).ThenBy(m => m.name, StringComparer.Ordinal).ToList();
+            .OrderBy(m => m.band).ThenBy(m => m.app, StringComparer.Ordinal).ThenBy(m => m.name, StringComparer.Ordinal)
+                .ToList();
         var index = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < nodes.Count; i++) index.TryAdd(nodes[i].name, i);
         var seen = new HashSet<(int, int)>();
         var pairs = new List<(int, int)>();
         foreach (var e in (document["edges"] as JsonArray ?? []).OfType<JsonObject>())
-            if (index.TryGetValue(Str(e, "from"), out var a) && index.TryGetValue(Str(e, "to"), out var b) && a != b && seen.Add((a, b))) pairs.Add((a, b));
+            if (index.TryGetValue(Str(e, "from"), out var a) && index.TryGetValue(Str(e, "to"), out var b) && a != b
+                && seen.Add((a, b))) pairs.Add((a, b));
         var s = Run(nodes.Select(n => n.band).ToArray(), pairs, Cols, MaxLevels);
         return new JsonObject { ["crossings"] = s.Crossings, ["ranks"] = s.Ranks.Count };
     }
@@ -81,7 +86,9 @@ static class ArchitectureLayout
                 if (--indegree[w] == 0) queue.Add(w);
             }
         }
-        var wide = Enumerable.Range(0, n).GroupBy(v => (long)bands[v] * (n + 1) + Math.Min(level[v], maxLevels - 1)).OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
+        var wide =
+            Enumerable.Range(0, n).GroupBy(v => (long)bands[v] * (n + 1) + Math.Min(level[v], maxLevels - 1))
+                .OrderBy(g => g.Key).Select(g => g.ToList()).ToList();
         var rank1 = new int[n];
         for (var r = 0; r < wide.Count; r++) foreach (var v in wide[r]) rank1[v] = r;
         var linkPairs = pairs.Where(p => rank1[p.a] != rank1[p.b]).ToList();
@@ -118,7 +125,13 @@ static class ArchitectureLayout
         return s2;
     }
 
-    static Structure Build(int n, int[] nodeRank, int rankCount, List<(int a, int b)> pairs, Func<int, double> nodeKey, Func<int, int, double> dummyKey)
+    static Structure Build(
+        int n,
+        int[] nodeRank,
+        int rankCount,
+        List<(int a, int b)> pairs,
+        Func<int, double> nodeKey,
+        Func<int, int, double> dummyKey)
     {
         var s = new Structure { N = n };
         var keys = pairs.Select(p => Math.Min(p.a, p.b) * n + Math.Max(p.a, p.b)).Distinct().Order().ToList();
@@ -138,7 +151,11 @@ static class ArchitectureLayout
                 s.ItemRank.Add(r); s.Up.Add(new()); s.Down.Add(new()); s.Key.Add(dummyKey(key, r));
             }
             chain.Add(bottom);
-            for (var i = 0; i + 1 < chain.Count; i++) { s.Down[chain[i]].Add(chain[i + 1]); s.Up[chain[i + 1]].Add(chain[i]); }
+            for (var i = 0; i + 1 < chain.Count; i++)
+            {
+                s.Down[chain[i]].Add(chain[i + 1]);
+                s.Up[chain[i + 1]].Add(chain[i]);
+            }
             s.Links.Add((key, top, bottom, chain));
         }
         for (var r = 0; r < rankCount; r++) s.Ranks.Add(new());
@@ -209,7 +226,8 @@ static class ArchitectureLayout
         }
     }
 
-    // Crossings of adjacent-rank segments: sorted by upper then lower position, count strict inversions of the lower position.
+    // Crossings of adjacent-rank segments: sorted by upper then lower position, count strict inversions of the lower
+    // position.
     internal static int Count(Structure s)
     {
         var total = 0;

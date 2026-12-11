@@ -25,14 +25,20 @@ static class ReviewReport
     static readonly Regex Special = new(@"[\\`*_\[\]<|~&@]|[#!](?=\d)", RegexOptions.CultureInvariant);
     static string Md(string text) => Special.Replace(text.Replace("\r", "").Replace("\n", " "), m => "\\" + m.Value);
 
-    static string RuleLabel(JsonObject r) => $"{r["rule"]} ({Md(S(r["ruleName"]))}){(r["info"] is not null ? ", info" : "")}";
+    static string RuleLabel(JsonObject r) =>
+        $"{r["rule"]} ({Md(S(r["ruleName"]))}){(r["info"] is not null ? ", info" : "")}";
 
     public static string Markdown(JsonObject d)
     {
         var md = new StringBuilder();
         md.AppendLine(CultureInfo.InvariantCulture, $"# Review: {Md(S(d["module"]))}").AppendLine();
-        md.AppendLine(CultureInfo.InvariantCulture, $"Before: {Md(Path.GetFileName(S(d["before"])))}. After: {Md(Path.GetFileName(S(d["after"])))}.").AppendLine();
-        md.AppendLine(CultureInfo.InvariantCulture, $"**{Counts(d)}.** {Many(N(d, "risks"), "risk")}, {N(d, "info")} to look at. {Many(N(d, "newFindings"), "new check finding")} ({N(d, "resolvedFindings")} resolved).").AppendLine();
+        md.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"Before: {Md(Path.GetFileName(S(d["before"])))}. After: {Md(Path.GetFileName(S(d["after"])))}.")
+                .AppendLine();
+        md.AppendLine(
+            CultureInfo.InvariantCulture,
+            $"**{Counts(d)}.** {Many(N(d, "risks"), "risk")}, {N(d, "info")} to look at. {Many(N(d, "newFindings"), "new check finding")} ({N(d, "resolvedFindings")} resolved).").AppendLine();
         md.AppendLine(CultureInfo.InvariantCulture, $"> {Md(Review.NotCovered)}").AppendLine();
 
         md.AppendLine("## Risks").AppendLine();
@@ -41,7 +47,9 @@ static class ReviewReport
         else
         {
             md.AppendLine("| Rule | Element | What |").AppendLine("|---|---|---|");
-            foreach (var r in risks) md.AppendLine(CultureInfo.InvariantCulture, $"| {RuleLabel(r)} | {Md(S(r["element"]))} | {Md(S(r["text"]))} |");
+            foreach (var r in risks)
+                md.AppendLine(
+                    CultureInfo.InvariantCulture, $"| {RuleLabel(r)} | {Md(S(r["element"]))} | {Md(S(r["text"]))} |");
         }
         md.AppendLine();
 
@@ -55,14 +63,23 @@ static class ReviewReport
             md.AppendLine(CultureInfo.InvariantCulture, $"### {title}").AppendLine();
             foreach (var c in inArea)
             {
-                md.AppendLine(CultureInfo.InvariantCulture, $"- **{Md(S(c["kind"]))} {Md(S(c["name"]))}**: {S(c["change"])}");
-                foreach (var detail in c["details"]!.AsArray()) md.AppendLine(CultureInfo.InvariantCulture, $"  - {Md(S(detail))}");
+                md.AppendLine(
+                    CultureInfo.InvariantCulture, $"- **{Md(S(c["kind"]))} {Md(S(c["name"]))}**: {S(c["change"])}");
+                foreach (var detail in c["details"]!.AsArray())
+                    md.AppendLine(CultureInfo.InvariantCulture, $"  - {Md(S(detail))}");
                 foreach (var text in c["texts"]?.AsArray().Select(t => t!.AsObject()) ?? [])
                 {
                     var lines = text["lines"]!.AsArray().Select(S).ToList();
                     // A fence longer than any run of backticks in the lines, so code never closes it.
-                    var fence = new string('`', Math.Max(3, lines.Select(l => Regex.Matches(l, "`+").Select(m => m.Length).DefaultIfEmpty(0).Max()).DefaultIfEmpty(0).Max() + 1));
-                    md.AppendLine(CultureInfo.InvariantCulture, $"  - Changed lines of {Md(S(text["subject"]))}:").AppendLine();
+                    var fence =
+                        new string(
+                            '`',
+                            Math.Max(
+                                3,
+                                lines.Select(l => Regex.Matches(l, "`+").Select(m => m.Length).DefaultIfEmpty(0).Max())
+                                    .DefaultIfEmpty(0).Max() + 1));
+                    md.AppendLine(CultureInfo.InvariantCulture, $"  - Changed lines of {Md(S(text["subject"]))}:")
+                        .AppendLine();
                     md.AppendLine(CultureInfo.InvariantCulture, $"    {fence}diff");
                     foreach (var line in lines) md.AppendLine("    " + line);
                     md.AppendLine(CultureInfo.InvariantCulture, $"    {fence}").AppendLine();
@@ -77,7 +94,10 @@ static class ReviewReport
         else
         {
             md.AppendLine("| Severity | Rule | Element | Finding |").AppendLine("|---|---|---|---|");
-            foreach (var f in findings) md.AppendLine(CultureInfo.InvariantCulture, $"| {Md(S(f["severity"]))} | {Md(S(f["rule"]))} | {Md(S(f["element"]))} | {Md(S(f["title"]))} |");
+            foreach (var f in findings)
+                md.AppendLine(
+                    CultureInfo.InvariantCulture,
+                    $"| {Md(S(f["severity"]))} | {Md(S(f["rule"]))} | {Md(S(f["element"]))} | {Md(S(f["title"]))} |");
         }
         foreach (var (key, title) in new[] { ("skipped", "Not checked"), ("warnings", "Warnings") })
         {
@@ -89,7 +109,8 @@ static class ReviewReport
         if (d["unreadable"]!.AsArray() is { Count: > 0 } unreadable)
         {
             md.AppendLine().AppendLine("## Parts that could not be read").AppendLine();
-            foreach (var u in unreadable) md.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(u!["part"]))}: {Md(S(u["reason"]))}");
+            foreach (var u in unreadable)
+                md.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(u!["part"]))}: {Md(S(u["reason"]))}");
         }
         md.AppendLine().AppendLine(CultureInfo.InvariantCulture, $"Made by oml review {Md(S(d["omlVersion"]))}.");
         return md.ToString();
@@ -115,10 +136,12 @@ static class ReviewReport
                 "renamed" => $"Renamed {kind} {details[0]["renamed ".Length..]}.",
                 _ => $"Changed {kind} {name}.",
             };
-            // What a tester looks at: the first changes of a changed element, the main part of a new one, nothing for one that is gone.
+            // What a tester looks at: the first changes of a changed element, the main part of a new one, nothing for
+            // one that is gone.
             var useful = S(c["change"]) switch
             {
-                "changed" or "renamed" => details.Where(x => !x.StartsWith("renamed from", StringComparison.Ordinal)).ToList(),
+                "changed" or "renamed" => details.Where(x => !x.StartsWith("renamed from", StringComparison.Ordinal))
+                    .ToList(),
                 "added" => details,
                 _ => []
             };
@@ -135,7 +158,10 @@ static class ReviewReport
         if (findings.Count > 0)
         {
             text.AppendLine().AppendLine("New check findings:").AppendLine();
-            foreach (var f in findings) text.AppendLine(CultureInfo.InvariantCulture, $"- {Md(S(f["title"]))}: {Md(S(f["element"]))} ({Md(S(f["severity"]))})");
+            foreach (var f in findings)
+                text.AppendLine(
+                    CultureInfo.InvariantCulture,
+                    $"- {Md(S(f["title"]))}: {Md(S(f["element"]))} ({Md(S(f["severity"]))})");
         }
         text.AppendLine().AppendLine(Md(Review.NotCovered));
         return text.ToString();

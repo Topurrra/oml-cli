@@ -4,9 +4,9 @@ using OmlCli.Shared;
 
 namespace OmlCli.Core.Models;
 
-// What oml wrote as a staged output: output path, SHA-256 of its bytes, source module. Kept in oml's own folder, never beside
-// the module. apply replaces an existing output only when oml wrote it from the same source, nobody changed it since, and
-// no other staged output was made from it; otherwise it refuses as before and names a free path.
+// What oml wrote as a staged output: output path, SHA-256 of its bytes, source module. Kept in oml's own folder, never
+// beside the module. apply replaces an existing output only when oml wrote it from the same source, nobody changed it
+// since, and no other staged output was made from it; otherwise it refuses as before and names a free path.
 static class StagedRecords
 {
     const int Keep = 1000;   // the newest records stay; older ones go (oldest first), as other caches of oml do
@@ -15,9 +15,12 @@ static class StagedRecords
 
     sealed record Rec(string Output, string Sha256, string Source, DateTime Written);
 
-    static string Key(string path) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToLowerInvariant())))[..16];
+    static string Key(string path) =>
+        Convert.ToHexString(
+            SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Path.GetFullPath(path).ToLowerInvariant())))[..16];
     static string Sha(string file) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(file)));
-    static bool Same(string a, string b) => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+    static bool Same(string a, string b) =>
+        string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
 
     static Rec? Read(string file)
     {
@@ -30,7 +33,10 @@ static class StagedRecords
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(Path.Combine(Dir, Key(output) + ".json"), JsonSerializer.Serialize(new Rec(Path.GetFullPath(output), Sha(output), Path.GetFullPath(source), DateTime.UtcNow)));
+            File.WriteAllText(
+                Path.Combine(Dir, Key(output) + ".json"),
+                JsonSerializer.Serialize(
+                    new Rec(Path.GetFullPath(output), Sha(output), Path.GetFullPath(source), DateTime.UtcNow)));
             var all = new DirectoryInfo(Dir).GetFiles("*.json").OrderByDescending(f => f.LastWriteTimeUtc).ToList();
             foreach (var old in all.Skip(Keep)) BestEffort.DeleteFile(old.FullName);
         }
@@ -40,14 +46,19 @@ static class StagedRecords
     // Null when the existing output may be replaced; else why not.
     public static string? WhyNotReplace(string output, string source)
     {
-        var rec = File.Exists(Path.Combine(Dir, Key(output) + ".json")) ? Read(Path.Combine(Dir, Key(output) + ".json")) : null;
+        var rec =
+            File.Exists(Path.Combine(Dir, Key(output) + ".json")) ? Read(Path.Combine(Dir, Key(output) + ".json"))
+            : null;
         if (rec is null || !Same(rec.Output, output)) return "oml did not write it as a staged output";
-        if (!Same(rec.Source, source)) return $"it is a staged output of another module ({Path.GetFileName(rec.Source)})";
-        if (!string.Equals(Sha(output), rec.Sha256, StringComparison.OrdinalIgnoreCase)) return "it changed since oml wrote it";
+        if (!Same(rec.Source, source))
+            return $"it is a staged output of another module ({Path.GetFileName(rec.Source)})";
+        if (!string.Equals(Sha(output), rec.Sha256, StringComparison.OrdinalIgnoreCase))
+            return "it changed since oml wrote it";
         try
         {
             foreach (var f in new DirectoryInfo(Dir).GetFiles("*.json"))
-                if (Read(f.FullName) is { } child && Same(child.Source, output) && File.Exists(child.Output)) return $"another staged output was made from it ({Path.GetFileName(child.Output)})";
+                if (Read(f.FullName) is { } child && Same(child.Source, output) && File.Exists(child.Output))
+                    return $"another staged output was made from it ({Path.GetFileName(child.Output)})";
         }
         catch (IOException) { } // unreadable staging folder: do not block overwriting
         return null;

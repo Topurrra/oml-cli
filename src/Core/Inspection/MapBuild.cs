@@ -15,8 +15,8 @@ using OutSystems.Model.Types;
 
 namespace OmlCli.Core.Inspection;
 
-// `oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...`: an application map of every module of
-// a project, for agents to query without loading modules (`oml map overview|uses|impact|data|api`, in the launcher).
+// `oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...`: an application map of every module
+// of a project, for agents to query without loading modules (`oml map overview|uses|impact|data|api`, in the launcher).
 // The map holds what Service Studio itself sees: references, the public elements, every flow's calls (actions, REST
 // methods, entity actions, process launches), the uses of actions outside the flows (screen and block expressions,
 // properties), aggregate sources, assignments and argument expressions (the lineage of an API's output into an entity
@@ -30,9 +30,10 @@ static partial class MapBuild
     // ("javascript"); a file read by an older schema is read again, and the map queries call it stale until then.
     // 4: a call to a screen's or block's own action holds that action's path (schema 3 files have none, so a module
     // action and same-named screen actions looked alike).
-    // 5: uses of an action outside the flows (otherUses: expressions on screens and blocks, properties that name it) and
-    // the actions whose uses could not be read (usesUnread); schema 4 left a function used only on a screen unused. Also
-    // the module's own actions (actions), so a copy of a module older than an action is not taken for "nothing uses it".
+    // 5: uses of an action outside the flows (otherUses: expressions on screens and blocks, properties that name it)
+    // and the actions whose uses could not be read (usesUnread); schema 4 left a function used only on a screen unused.
+    // Also the module's own actions (actions), so a copy of a module older than an action is not taken for "nothing
+    // uses it".
     internal const string Schema = "5";
     static readonly Regex ProjectName = new("^[a-z0-9][a-z0-9-]{0,39}$", RegexOptions.CultureInvariant);
 
@@ -44,7 +45,8 @@ static partial class MapBuild
         var folder = Path.Combine(Root, project);
         var projectFile = Path.Combine(folder, "project.json");
         var files = sources.SelectMany(s => Directory.Exists(s)
-                ? Directory.EnumerateFiles(s, "*", SearchOption.AllDirectories).Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oap" or ".oml")
+                ? Directory.EnumerateFiles(s, "*", SearchOption.AllDirectories)
+                    .Where(f => Path.GetExtension(f).ToLowerInvariant() is ".oap" or ".oml")
                 : [s])
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
         if (files.Count == 0) throw new CliError("No .oap or .oml file in the inputs.", 2);
@@ -62,18 +64,32 @@ static partial class MapBuild
             keep.Add(key + ".json");
             var target = Path.Combine(store, key + ".json");
             var hash = Sha(file);
-            // The application oml studio pull wrote for a loose .oml (Architecture.ApplicationHint): a file that moved to
-            // another application, or got one, is read again.
-            var appHint = Path.GetExtension(file).Equals(".oml", StringComparison.OrdinalIgnoreCase) ? Architecture.ApplicationHint(file) : null;
+            // The application oml studio pull wrote for a loose .oml (Architecture.ApplicationHint): a file that moved
+            // to another application, or got one, is read again.
+            var appHint =
+                Path.GetExtension(file).Equals(".oml", StringComparison.OrdinalIgnoreCase)
+                ? Architecture.ApplicationHint(file) : null;
             if (TryReuse(file, target, hash, appFilter, appHint)) { reused.Add(file); continue; }
             var facts = new JsonArray();
-            var result = Architecture.Read([file], apps, null, new Dictionary<string, string>(), visit: (m, app) => facts.Add(Module(m, app)));
-            // A file that could not be read is in failed, with its reason: not said a second time as a "Skipped" warning.
-            warnings.AddRange(result.warnings.Where(w => !result.skipped.Any(x => w == $"Skipped {x.input}: {x.reason}")));
-            // A file no module could be read from stays out of the map (and out of keep), so the next build tries it again.
-            if (facts.Count == 0 && result.skipped.Count > 0) { keep.Remove(key + ".json"); failed.Add((file, result.skipped[0].reason)); continue; }
-            // Some modules read, some not: the map keeps what was read, the file is marked partial and read again next time.
-            foreach (var (input, reason) in result.skipped) failed.Add((input == file ? file : file + "!" + Path.GetFileName(input), reason));
+            var result =
+                Architecture.Read(
+                    [file], apps, null, new Dictionary<string, string>(), visit: (m, app) => facts.Add(Module(m, app)));
+            // A file that could not be read is in failed, with its reason: not said a second time as a "Skipped"
+            // warning.
+            warnings.AddRange(
+                result.warnings.Where(w => !result.skipped.Any(x => w == $"Skipped {x.input}: {x.reason}")));
+            // A file no module could be read from stays out of the map (and out of keep), so the next build tries it
+            // again.
+            if (facts.Count == 0 && result.skipped.Count > 0)
+            {
+                keep.Remove(key + ".json");
+                failed.Add((file, result.skipped[0].reason));
+                continue;
+            }
+            // Some modules read, some not: the map keeps what was read, the file is marked partial and read again next
+            // time.
+            foreach (var (input, reason) in result.skipped) failed.Add(
+                (input == file ? file : file + "!" + Path.GetFileName(input), reason));
             var doc = new JsonObject
             {
                 ["schema"] = Schema,
@@ -94,9 +110,13 @@ static partial class MapBuild
             read.Add(file);
         }
         if (read.Count + reused.Count == 0)
-            throw new CliError("No module could be read: " + string.Join("; ", failed.Select(f => $"{Path.GetFileName(f.file)}: {f.reason}")), 1);
+            throw new CliError(
+                "No module could be read: " + string.Join(
+                    "; ", failed.Select(f => $"{Path.GetFileName(f.file)}: {f.reason}")),
+                1);
         // An input that is gone (or no longer in the inputs) leaves the map.
-        var removed = Directory.EnumerateFiles(store, "*.json").Where(f => !keep.Contains(Path.GetFileName(f))).ToList();
+        var removed =
+            Directory.EnumerateFiles(store, "*.json").Where(f => !keep.Contains(Path.GetFileName(f))).ToList();
         foreach (var f in removed) File.Delete(f);
         WriteProjectInfo(projectFile, project, sources, apps, files.Count, failed);
         RememberProject(project, warnings);
@@ -119,14 +139,18 @@ static partial class MapBuild
     static (string project, List<string> sources, List<string> apps) ParseBuildArgs(List<string> args)
     {
         if (args.Count < 3 || args[2].StartsWith("--", StringComparison.Ordinal))
-            throw new CliError("Usage: oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...", 2);
+            throw new CliError(
+                "Usage: oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...", 2);
         var project = args[2].ToLowerInvariant();
-        if (!ProjectName.IsMatch(project)) throw new CliError($"Project name '{args[2]}': use 1-40 lower-case letters, digits and hyphens, such as falcon.", 2);
+        if (!ProjectName.IsMatch(project))
+            throw new CliError(
+                $"Project name '{args[2]}': use 1-40 lower-case letters, digits and hyphens, such as falcon.", 2);
         var sources = new List<string>();
         var apps = new List<string>();
         for (var i = 3; i < args.Count; i++)
         {
-            if (args[i] is not ("--in" or "--app") || i + 1 >= args.Count) throw new CliError($"map build accepts --in <folder|file> and --app <Name>; got {args[i]}.", 2);
+            if (args[i] is not ("--in" or "--app") || i + 1 >= args.Count)
+                throw new CliError($"map build accepts --in <folder|file> and --app <Name>; got {args[i]}.", 2);
             (args[i] == "--in" ? sources : apps).Add(args[++i]);
         }
         var projectFile = Path.Combine(Root, project, "project.json");
@@ -134,15 +158,25 @@ static partial class MapBuild
         if (sources.Count == 0)
         {
             sources = (previous?["inputs"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
-            if (sources.Count == 0) throw new CliError($"The map '{project}' has no inputs yet. Give --in <folder of the project's .oap files>.", 2);
-            if (apps.Count == 0) apps = (previous?["apps"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
+            if (sources.Count == 0)
+                throw new CliError(
+                    $"The map '{project}' has no inputs yet. Give --in <folder of the project's .oap files>.", 2);
+            if (apps.Count == 0)
+                apps = (previous?["apps"] as JsonArray)?.Select(x => x!.GetValue<string>()).ToList() ?? [];
         }
         sources = sources.Select(Path.GetFullPath).ToList();
-        foreach (var s in sources) if (!Directory.Exists(s) && !File.Exists(s)) throw new CliError($"Not found: {s}", 2);
+        foreach (var s in sources) if (!Directory.Exists(s) && !File.Exists(s))
+            throw new CliError($"Not found: {s}", 2);
         return (project, sources, apps);
     }
 
-    static void WriteProjectInfo(string projectFile, string project, List<string> sources, List<string> apps, int fileCount, List<(string file, string reason)> failed)
+    static void WriteProjectInfo(
+        string projectFile,
+        string project,
+        List<string> sources,
+        List<string> apps,
+        int fileCount,
+        List<(string file, string reason)> failed)
     {
         var info = new JsonObject
         {
@@ -151,9 +185,17 @@ static partial class MapBuild
             ["apps"] = new JsonArray(apps.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
             ["builtAt"] = DateTime.UtcNow.ToString("O"),
             ["files"] = fileCount,
-            // The inputs that could not be read and why (a module OutSystems protects, say): oml studio uses tells "not in the map"
-            // from "its file could not be read", which a pull and a rebuild do not fix.
-            ["failed"] = new JsonArray(failed.Select(f => (JsonNode)new JsonObject { ["file"] = f.file, ["module"] = Path.GetFileNameWithoutExtension(f.file.Split('!')[^1]), ["reason"] = f.reason }).ToArray()),
+            // The inputs that could not be read and why (a module OutSystems protects, say): oml studio uses tells "not
+            // in the map" from "its file could not be read", which a pull and a rebuild do not fix.
+            ["failed"] =
+                new JsonArray(
+                    failed.Select(
+                        f => (JsonNode)new JsonObject
+                        {
+                            ["file"] = f.file,
+                            ["module"] = Path.GetFileNameWithoutExtension(f.file.Split('!')[^1]),
+                            ["reason"] = f.reason
+                        }).ToArray()),
         };
         File.WriteAllText(projectFile, info.ToJsonString(JsonOutput.EscapedIndented));
     }
@@ -164,21 +206,29 @@ static partial class MapBuild
         try
         {
             Directory.CreateDirectory(Path.Combine(Environment.CurrentDirectory, ".oml"));
-            File.WriteAllText(Path.Combine(Environment.CurrentDirectory, ".oml", "map.json"), new JsonObject { ["project"] = project }.ToJsonString() + "\n");
+            File.WriteAllText(
+                Path.Combine(Environment.CurrentDirectory, ".oml", "map.json"),
+                new JsonObject { ["project"] = project }.ToJsonString() + "\n");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { warnings.Add("Could not write .oml/map.json in this folder: give --project <name> to later map commands."); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            warnings.Add("Could not write .oml/map.json in this folder: give --project <name> to later map commands.");
+        }
     }
 
-    // A stored file read from the same bytes, schema, application filter and hint is reused; its stamps follow the file.
+    // A stored file read from the same bytes, schema, application filter and hint is reused; its stamps follow the
+    // file.
     static bool TryReuse(string file, string target, string hash, string appFilter, string? appHint)
     {
         if (!(File.Exists(target) && JsonNode.Parse(File.ReadAllText(target)) is JsonObject old
-            && old["sha256"]?.GetValue<string>() == hash && old["schema"]?.GetValue<string>() == Schema && old["apps"]?.GetValue<string>() == appFilter
+            && old["sha256"]?.GetValue<string>() == hash && old["schema"]?.GetValue<string>() == Schema
+                && old["apps"]?.GetValue<string>() == appFilter
             && old["appHint"]?.GetValue<string>() == appHint && old["partial"] is null)) return false;
         // Same bytes, new write time (a project folder made again, a copy, an extract): the stored stamps follow the
         // file, or every map command would call the map stale for ever.
         var (size, mtime) = (new FileInfo(file).Length, File.GetLastWriteTimeUtc(file).Ticks);
-        if (old["size"]?.GetValue<long>() != size || old["mtime"]?.GetValue<long>() != mtime || old["file"]?.GetValue<string>() != file)
+        if (old["size"]?.GetValue<long>() != size || old["mtime"]?.GetValue<long>() != mtime
+            || old["file"]?.GetValue<string>() != file)
         {
             old["size"] = size; old["mtime"] = mtime; old["file"] = file;
             File.WriteAllText(target, old.ToJsonString());
@@ -186,7 +236,9 @@ static partial class MapBuild
         return true;
     }
 
-    static string Key(string file) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(file.ToLowerInvariant()))).ToLowerInvariant()[..16];
+    static string Key(string file) =>
+        Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(file.ToLowerInvariant())))
+            .ToLowerInvariant()[..16];
 
     static string Sha(string file)
     {
@@ -196,11 +248,14 @@ static partial class MapBuild
 
     static string Name(object? o) => o is null ? "" : Model.NameOf(o) ?? "";
 
-    // A timer's facts; a part the model cannot read is left blank (an action that cannot be read is then no timer use: the
-    // referers of the action keep it as a use outside the flows, see ActionUsesOf).
+    // A timer's facts; a part the model cannot read is left blank (an action that cannot be read is then no timer use:
+    // the referers of the action keep it as a use outside the flows, see ActionUsesOf).
     static JsonObject TimerFact(object t)
     {
-        static string? Read(Func<string?> read) { try { return read(); } catch (Exception e) when (CannotRead(e)) { return null; } }
+        static string? Read(Func<string?> read) { try { return read(); } catch (Exception e) when (CannotRead(e))
+        {
+            return null;
+        } }
         var run = TimerAction(t);
         return new JsonObject
         {
@@ -238,17 +293,20 @@ static partial class MapBuild
         var called = new HashSet<object>(ReferenceEqualityComparer.Instance);
         foreach (var (owner, kind) in Flows(m))
             if (Flow(m, owner, kind, restMethods, actionUses.InFlow, placed, called) is { } f) flows.Add(f);
-        // A call node no flow recorded (its flow is not one Flows() lists, or the node could not be read): its call is kept
-        // with its holder, as a use outside the flows.
+        // A call node no flow recorded (its flow is not one Flows() lists, or the node could not be read): its call is
+        // kept with its holder, as a use outside the flows.
         foreach (var (node, action) in actionUses.CallNodes)
             if (!called.Contains(node)) actionUses.Outside.Add((node, "reference", action));
-        // A node with a use that sits in no flow the map reads (a screen's own aggregate): the use is kept with its screen.
+        // A node with a use that sits in no flow the map reads (a screen's own aggregate): the use is kept with its
+        // screen.
         foreach (var (node, list) in actionUses.InFlow)
             if (!placed.Contains(node))
-                foreach (var (action, type) in list) actionUses.Outside.Add((node, type == "function" ? "expression" : type, action));
+                foreach (var (action, type) in list) actionUses.Outside.Add(
+                    (node, type == "function" ? "expression" : type, action));
 
         var processes = ProcessFacts(m);
-        // actionModule: the module that owns the action the timer runs (this one, or a reference), so uses matches it by both.
+        // actionModule: the module that owns the action the timer runs (this one, or a reference), so uses matches it
+        // by both.
         var timers = new JsonArray(m.Timers.Cast<object>().Select(t => (JsonNode)TimerFact(t)).ToArray());
 
         return new JsonObject
@@ -275,8 +333,20 @@ static partial class MapBuild
             ["flows"] = Sorted(flows, "path"),
             // The module's own actions: a query tells an action this copy of the module lacks (an older copy) from one
             // nothing uses, since an action with nothing in its flow has no flow here.
-            ["actions"] = Sorted(new JsonArray(new[] { ("ServerActions", "ServerAction"), ("ClientActions", "ClientAction"), ("ServiceActions", "ServiceAction") }
-                .SelectMany(x => Items(m, x.Item1).Select(a => (JsonNode)new JsonObject { ["name"] = Name(a), ["kind"] = x.Item2 })).ToArray()), "name"),
+            ["actions"] =
+                Sorted(
+                    new JsonArray(
+                        new[]
+                        {
+                            ("ServerActions", "ServerAction"),
+                            ("ClientActions", "ClientAction"),
+                            ("ServiceActions", "ServiceAction")
+                        }
+                .SelectMany(
+                    x =>
+                        Items(m, x.Item1)
+                            .Select(a => (JsonNode)new JsonObject { ["name"] = Name(a), ["kind"] = x.Item2 }))
+                            .ToArray()), "name"),
             ["otherUses"] = OtherUses(actionUses.Outside),
             ["usesUnread"] = new JsonArray(actionUses.Unread.Select(a => (JsonNode)JsonValue.Create(a)!).ToArray()),
         };
@@ -297,17 +367,43 @@ static partial class MapBuild
                     ["name"] = Name(a),
                     ["verb"] = Reflect.Get(a, "HTTPMethod")?.ToString(),
                     ["url"] = Reflect.Get(a, "URLPath") as string,
-                    ["inputs"] = Params(m, Reflect.Get(a, "InputParameters"), "InputPlacement", Reflect.Get(a, "URLPath") as string),
+                    ["inputs"] =
+                        Params(
+                            m,
+                            Reflect.Get(a, "InputParameters"),
+                            "InputPlacement",
+                            Reflect.Get(a, "URLPath") as string),
                     ["outputs"] = Params(m, Reflect.Get(a, "OutputParameters"), "OutputPlacement", null),
                     ["sampleRequest"] = Clip(Reflect.Get(a, "SampleRequest") as string),
                     ["sampleResponse"] = Clip(Reflect.Get(a, "SampleResponse") as string),
                 });
             }
             // The structures the API brought with it (CrmApiCustomerDto): what its requests and responses hold.
-            var dtos = new JsonArray(((Reflect.Get(integration, "Structures") as System.Collections.IEnumerable)?.Cast<object>() ?? []).OfType<IStructureSignature>()
-                .Select(d => (JsonNode)new JsonObject { ["name"] = Name(d), ["attributes"] = Attributes(m, (Reflect.Get(d, "Attributes") as System.Collections.IEnumerable)?.Cast<object>().OfType<IAttribute>() ?? [], null) }).ToArray());
-            // The model gives an API's methods and structures in no fixed order: by name, as every fact list (see Sorted).
-            consumed.Add(new JsonObject { ["name"] = Name(integration), ["baseUrl"] = Reflect.Get(integration, "BaseURL") as string, ["methods"] = Sorted(methods, "name"), ["structures"] = Sorted(dtos, "name") });
+            var dtos =
+                new JsonArray(
+                    ((Reflect.Get(integration, "Structures") as System.Collections.IEnumerable)?.Cast<object>() ?? [])
+                        .OfType<IStructureSignature>()
+                .Select(
+                    d => (JsonNode)new JsonObject
+                    {
+                        ["name"] = Name(d),
+                        ["attributes"] =
+                            Attributes(
+                                m,
+                                (Reflect.Get(d, "Attributes") as System.Collections.IEnumerable)?.Cast<object>()
+                                    .OfType<IAttribute>() ?? [],
+                                null)
+                    }).ToArray());
+            // The model gives an API's methods and structures in no fixed order: by name, as every fact list (see
+            // Sorted).
+            consumed.Add(
+                new JsonObject
+                {
+                    ["name"] = Name(integration),
+                    ["baseUrl"] = Reflect.Get(integration, "BaseURL") as string,
+                    ["methods"] = Sorted(methods, "name"),
+                    ["structures"] = Sorted(dtos, "name")
+                });
         }
         return consumed;
     }
@@ -332,13 +428,19 @@ static partial class MapBuild
             processes.Add(new JsonObject
             {
                 ["name"] = Name(p),
-                ["launchOn"] = trigger?.Entity is { } e && trigger.Action != EntityActionKind.None ? new JsonObject { ["entity"] = Name(e), ["event"] = trigger.Action.ToString() } : null,
+                ["launchOn"] = trigger?.Entity is { } e && trigger.Action != EntityActionKind.None ? new JsonObject
+                {
+                    ["entity"] = Name(e),
+                    ["event"] = trigger.Action.ToString()
+                } : null,
                 ["launchAction"] = Name(Reflect.Get(p, "LaunchProcessAction")),
                 ["activities"] = Sorted(new JsonArray(p.Nodes.Select(n => (JsonNode)new JsonObject
                 {
                     ["name"] = Name(n),
                     ["kind"] = ElementPaths.Kind(n),
-                    ["startsOn"] = Reflect.Get(n, "StartOn") is ITrigger t && t.Entity is { } te ? Name(te) + " " + t.Action : null,
+                    ["startsOn"] =
+                        Reflect.Get(n, "StartOn") is ITrigger t && t.Entity is { } te ? Name(te) + " " + t.Action
+                        : null,
                     ["process"] = n is OutSystems.Model.Processes.Nodes.IExecuteProcessNode x ? Name(x.Process) : null,
                 }).ToArray()), "name"),
             });
@@ -347,9 +449,15 @@ static partial class MapBuild
     }
 
     // The model lists elements in its load order, which differs between a package and the same module as a file: each
-    // fact list is written in a fixed order (by name or path, ordinal), so the same module gives the same facts every build.
+    // fact list is written in a fixed order (by name or path, ordinal), so the same module gives the same facts every
+    // build.
     static JsonArray Sorted(JsonArray list, string key) => new(list
-        .Select(n => (n, key: (n as JsonObject)?[key] is JsonValue v && v.TryGetValue<string>(out var k) ? k : "", text: n?.ToJsonString() ?? ""))
+        .Select(
+            n =>
+                (
+                    n,
+                    key: (n as JsonObject)?[key] is JsonValue v && v.TryGetValue<string>(out var k) ? k : "",
+                    text: n?.ToJsonString() ?? ""))
         .OrderBy(x => x.key, StringComparer.Ordinal).ThenBy(x => x.text, StringComparer.Ordinal)
         .Select(x => x.n?.DeepClone()).ToArray());
 
@@ -362,19 +470,29 @@ static partial class MapBuild
         if (a.IsMandatory) o["mandatory"] = true;
         if (ReferenceEquals(a, id)) o["identifier"] = true;
         // The name a REST structure uses on the wire ("Name in JSON"), when the build exposes it.
-        foreach (var p in a.GetType().GetProperties().Where(p => p.PropertyType == typeof(string) && p.Name.Contains("Json", StringComparison.OrdinalIgnoreCase)))
+        foreach (var p in a.GetType().GetProperties()
+            .Where(
+                p => p.PropertyType == typeof(string) && p.Name.Contains("Json", StringComparison.OrdinalIgnoreCase)))
             if (p.GetValue(a) is string wire && wire.Length > 0 && wire != a.Name) { o["json"] = wire; break; }
         return (JsonNode)o;
     }).ToArray());
 
-    // in: path, query, body or header. A consumed method keeps path and query inputs in its URL (/credits?CustomerId={CustomerId}).
-    static JsonArray Params(IESpace m, object? list, string placement, string? url) => new((list as System.Collections.IEnumerable)?.Cast<object>().Select(p =>
+    // in: path, query, body or header. A consumed method keeps path and query inputs in its URL
+    // (/credits?CustomerId={CustomerId}).
+    static JsonArray Params(IESpace m, object? list, string placement, string? url) =>
+        new((list as System.Collections.IEnumerable)?.Cast<object>().Select(p =>
     {
-        var o = new JsonObject { ["name"] = Name(p), ["type"] = Model.Describe(m, Reflect.Get(p, "DataType") as ITypeSignature) };
+        var o = new JsonObject
+        {
+            ["name"] = Name(p),
+            ["type"] = Model.Describe(m, Reflect.Get(p, "DataType") as ITypeSignature)
+        };
         if (Reflect.Get(p, placement)?.ToString()?.Replace("Placement", "").ToLowerInvariant() is { } where)
         {
             var wireName = Reflect.Get(p, "OriginalName") as string is { Length: > 0 } w ? w : Name(p);
-            o["in"] = where != "url" ? where : url is not null && url.IndexOf("{" + wireName + "}", StringComparison.Ordinal) is var at and >= 0
+            o["in"] =
+                where != "url" ? where : url is not null
+                && url.IndexOf("{" + wireName + "}", StringComparison.Ordinal) is var at and >= 0
                 && (url.IndexOf('?') < 0 || at < url.IndexOf('?')) ? "path" : "query";
         }
         if (Reflect.Get(p, "OriginalName") is string wire && wire.Length > 0 && wire != Name(p)) o["wire"] = wire;
@@ -391,7 +509,8 @@ static partial class MapBuild
         while (pending.TryPop(out var o))
         {
             if (o is IReference || !seen.Add(o)) continue;
-            if (ElementPaths.Children(o).Any(c => c is IStartNode)) yield return (o, Architecture.ElementKind(o) is var k && k != "Other" ? k : ElementPaths.Kind(o));
+            if (ElementPaths.Children(o).Any(c => c is IStartNode))
+                yield return (o, Architecture.ElementKind(o) is var k && k != "Other" ? k : ElementPaths.Kind(o));
             foreach (var c in o.Children) pending.Push(c);
         }
     }
@@ -400,7 +519,8 @@ static partial class MapBuild
     static object? Parameters(object owner, string property)
     {
         try { return Reflect.Get(owner, property); }
-        catch (Exception e) when ((e as System.Reflection.TargetInvocationException)?.InnerException is NotImplementedException || e is NotImplementedException) { return null; }
+        catch (Exception e) when ((e as System.Reflection.TargetInvocationException)?.InnerException
+            is NotImplementedException || e is NotImplementedException) { return null; }
     }
 
     static string Text(object? expression) => expression is IExpression e ? (e.Text ?? "").Trim() : "";
@@ -413,12 +533,15 @@ static partial class MapBuild
     static object? JavaScriptTarget(IESpace m, IObjectSignature owner, string name)
     {
         bool Named(object a) => string.Equals(Name(a), name, StringComparison.Ordinal);
-        if (owner.Parent is { } holder and not IESpace && Items(holder, "ScreenActions").FirstOrDefault(Named) is { } own) return own;
-        return Items(m, "ClientActions").FirstOrDefault(Named) ?? m.References.SelectMany(r => Items(r, "ClientActions")).FirstOrDefault(Named);
+        if (owner.Parent is { } holder and not IESpace
+            && Items(holder, "ScreenActions").FirstOrDefault(Named) is { } own) return own;
+        return Items(m, "ClientActions").FirstOrDefault(Named)
+            ?? m.References.SelectMany(r => Items(r, "ClientActions")).FirstOrDefault(Named);
     }
 
     // A call's target, and the target's path when it is an action inside a screen or block of this module (a screen
-    // action): names like Refresh repeat across screens, so the map queries match such a call by its path, never by name.
+    // action): names like Refresh repeat across screens, so the map queries match such a call by its path, never by
+    // name.
     static JsonObject Target(JsonObject call, object action)
     {
         call["target"] = Name(action);
@@ -431,22 +554,31 @@ static partial class MapBuild
         return call;
     }
 
-    // The calls a node makes that are not its own Action: functions and references in its expressions, and the $actions of a JavaScript node.
-    static void AddNodeUses(IESpace m, IObjectSignature owner, object node, Dictionary<object, List<(object action, string type)>> nodeUses, HashSet<object> placed, List<JsonObject> uses)
+    // The calls a node makes that are not its own Action: functions and references in its expressions, and the $actions
+    // of a JavaScript node.
+    static void AddNodeUses(
+        IESpace m,
+        IObjectSignature owner,
+        object node,
+        Dictionary<object, List<(object action, string type)>> nodeUses,
+        HashSet<object> placed,
+        List<JsonObject> uses)
     {
         try
         {
             var scripted = new List<object>();
             try
             {
-                if (Reflect.Property(node, "JavaScript") is not null && ElementPaths.Kind(node).Contains("JavaScript", StringComparison.OrdinalIgnoreCase))
+                if (Reflect.Property(node, "JavaScript") is not null
+                    && ElementPaths.Kind(node).Contains("JavaScript", StringComparison.OrdinalIgnoreCase))
                     foreach (var name in JavaScriptSyntax.Actions(Describe.Text(Reflect.Get(node, "JavaScript")) ?? ""))
                         if (JavaScriptTarget(m, owner, name) is { } target) scripted.Add(target);
             }
             catch (Exception e) when (CannotRead(e)) { scripted.Clear(); }
             if (nodeUses.TryGetValue(node, out var used))
             {
-                // A JavaScript node's $actions name is also a referer of the action: it is written once, as "javascript".
+                // A JavaScript node's $actions name is also a referer of the action: it is written once, as
+                // "javascript".
                 foreach (var (action, type) in used)
                     if (type != "reference" || !scripted.Any(t => ReferenceEquals(t, action)))
                         uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = type }, action));
@@ -455,21 +587,42 @@ static partial class MapBuild
             foreach (var target in scripted)
                 uses.Add(Target(new JsonObject { ["node"] = Name(node), ["type"] = "javascript" }, target));
         }
-        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { } // unreadable node uses: skip node
+        catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
+            or InvalidCastException or InvalidOperationException
+            or NotImplementedException) { } // unreadable node uses: skip node
     }
 
-    static void AddCall(IESpace m, IObjectSignature node, object action, Dictionary<object, (string api, string method)> rest, JsonArray calls, HashSet<object> called)
+    static void AddCall(
+        IESpace m,
+        IObjectSignature node,
+        object action,
+        Dictionary<object, (string api, string method)> rest,
+        JsonArray calls,
+        HashSet<object> called)
     {
         var call = new JsonObject { ["node"] = Name(node), ["target"] = Name(action), ["module"] = Owner(action) };
-        if (rest.TryGetValue(action, out var r)) { call["type"] = "rest"; call["api"] = r.api; call["target"] = r.method; call["module"] = Name(m); }
+        if (rest.TryGetValue(action, out var r))
+        {
+            call["type"] = "rest";
+            call["api"] = r.api;
+            call["target"] = r.method;
+            call["module"] = Name(m);
+        }
         else if (action is IObjectSignature { Parent: IEntitySignature entity })
         {
             call["type"] = "entity"; call["entity"] = Name(entity);
             var actionName = Name(action);
-            call["op"] = actionName.StartsWith("CreateOrUpdate", StringComparison.Ordinal) ? "createOrUpdate" : actionName.StartsWith("Create", StringComparison.Ordinal) ? "create"
-                : actionName.StartsWith("Update", StringComparison.Ordinal) ? "update" : actionName.StartsWith("Delete", StringComparison.Ordinal) ? "delete" : "get";
+            call["op"] =
+                actionName.StartsWith("CreateOrUpdate", StringComparison.Ordinal) ? "createOrUpdate"
+                : actionName.StartsWith("Create", StringComparison.Ordinal) ? "create"
+                : actionName.StartsWith("Update", StringComparison.Ordinal) ? "update"
+                    : actionName.StartsWith("Delete", StringComparison.Ordinal) ? "delete" : "get";
         }
-        else if (action is IObjectSignature { Parent: IProcessSignature process }) { call["type"] = "launch"; call["process"] = Name(process); }
+        else if (action is IObjectSignature { Parent: IProcessSignature process })
+        {
+            call["type"] = "launch";
+            call["process"] = Name(process);
+        }
         else call["type"] = "action";
         // The call is kept before its path and arguments are read: ActionUsesOf leaves a call node's own Action
         // to this record, so a path or an argument that cannot be read must never drop the call (the action
@@ -485,11 +638,16 @@ static partial class MapBuild
         try
         {
             // In the called action's parameter order: the model gives a node's arguments in no fixed order.
-            foreach (var arg in ElementPaths.Ordered((Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.OfType<IObjectSignature>() ?? [], node))
+            foreach (var arg in ElementPaths.Ordered(
+                (Reflect.Get(node, "Arguments") as System.Collections.IEnumerable)?.OfType<IObjectSignature>() ?? [],
+                node))
             {
                 string parameter;
                 try { parameter = Name(Reflect.Get(arg, "Parameter")); }
-                catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException) { continue; } // a broken reference
+                catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException)
+                {
+                    continue;
+                } // a broken reference
                 var value = Text(Reflect.Get(arg, "Value"));
                 if (parameter.Length > 0 && value.Length > 0) args[parameter] = value;
             }
@@ -498,14 +656,21 @@ static partial class MapBuild
         if (args.Count > 0) call["args"] = args;
     }
 
-    static JsonObject? Flow(IESpace m, IObjectSignature owner, string kind, Dictionary<object, (string api, string method)> rest, Dictionary<object, List<(object action, string type)>> nodeUses, HashSet<object> placed, HashSet<object> called)
+    static JsonObject? Flow(
+        IESpace m,
+        IObjectSignature owner,
+        string kind,
+        Dictionary<object, (string api, string method)> rest,
+        Dictionary<object, List<(object action, string type)>> nodeUses,
+        HashSet<object> placed,
+        HashSet<object> called)
     {
         var calls = new JsonArray();
         var reads = new JsonArray();
         var assigns = new JsonArray();
-        // Calls that are not call nodes: actions used as functions in the node's expressions ("function") or named by it
-        // otherwise ("reference"), and client actions a JavaScript node calls through $actions ("javascript"). After the
-        // node calls, in node and name order. placed: the nodes whose uses are written here.
+        // Calls that are not call nodes: actions used as functions in the node's expressions ("function") or named by
+        // it otherwise ("reference"), and client actions a JavaScript node calls through $actions ("javascript"). After
+        // the node calls, in node and name order. placed: the nodes whose uses are written here.
         var uses = new List<JsonObject>();
         foreach (var node in ElementPaths.Children(owner).Where(c => c is IFlowNodeSignature))
         {
@@ -514,29 +679,48 @@ static partial class MapBuild
             {
                 if (node is IAssignNode assign)
                 {
-                    foreach (var a in assign.Assignments) assigns.Add(new JsonObject { ["to"] = Text(a.Variable), ["value"] = Text(a.Value) });
+                    foreach (var a in assign.Assignments)
+                        assigns.Add(new JsonObject { ["to"] = Text(a.Variable), ["value"] = Text(a.Value) });
                     continue;
                 }
-                if (Reflect.Property(node, "AsDatabaseAggregate") is not null && Reflect.Get(node, "AsDatabaseAggregate") is { } db)
+                if (Reflect.Property(node, "AsDatabaseAggregate") is not null
+                    && Reflect.Get(node, "AsDatabaseAggregate") is { } db)
                 {
                     // Sources: an unordered collection in the model, so by name.
-                    var sources = (Reflect.Get(db, "Sources") as System.Collections.IEnumerable)?.Cast<object>().Select(s => Name(Reflect.Get(s, "Source"))).Where(s => s.Length > 0).Distinct().Order(StringComparer.Ordinal).ToArray() ?? [];
-                    reads.Add(new JsonObject { ["node"] = Name(node), ["entities"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray()) });
+                    var sources =
+                        (Reflect.Get(db, "Sources") as System.Collections.IEnumerable)?.Cast<object>()
+                            .Select(s => Name(Reflect.Get(s, "Source"))).Where(s => s.Length > 0).Distinct()
+                            .Order(StringComparer.Ordinal).ToArray() ?? [];
+                    reads.Add(
+                        new JsonObject
+                        {
+                            ["node"] = Name(node),
+                            ["entities"] = new JsonArray(sources.Select(s => (JsonNode)JsonValue.Create(s)!).ToArray())
+                        });
                     continue;
                 }
-                if (node is IExecuteServerActionNode or IExecuteClientActionNode && Reflect.Get(node, "Action") is { } action)
+                if (node is IExecuteServerActionNode or IExecuteClientActionNode
+                    && Reflect.Get(node, "Action") is { } action)
                 {
                     AddCall(m, node, action, rest, calls, called);
                 }
             }
-            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException or InvalidCastException or InvalidOperationException or NotImplementedException) { } // unreadable flow node: skip node
+            catch (Exception e) when (e is System.Reflection.TargetInvocationException or NullReferenceException
+                or InvalidCastException or InvalidOperationException
+                or NotImplementedException) { } // unreadable flow node: skip node
         }
-        foreach (var use in uses.OrderBy(u => u["node"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["type"]!.GetValue<string>(), StringComparer.Ordinal)
-                     .ThenBy(u => u["module"]!.GetValue<string>(), StringComparer.Ordinal).ThenBy(u => u["target"]!.GetValue<string>(), StringComparer.Ordinal))
+        foreach (var use in uses.OrderBy(u => u["node"]!.GetValue<string>(), StringComparer.Ordinal)
+            .ThenBy(u => u["type"]!.GetValue<string>(), StringComparer.Ordinal)
+                     .ThenBy(u => u["module"]!.GetValue<string>(), StringComparer.Ordinal)
+                         .ThenBy(u => u["target"]!.GetValue<string>(), StringComparer.Ordinal))
             calls.Add(use);
         if (calls.Count == 0 && reads.Count == 0 && assigns.Count == 0) return null;
-        // Its parameters, so a wrapper action (an API call behind a server action in another module) passes the lineage on.
-        static JsonArray Names(object? list) => new(((list as System.Collections.IEnumerable)?.Cast<object>() ?? []).Select(p => Name(p)).Where(n => n.Length > 0).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
+        // Its parameters, so a wrapper action (an API call behind a server action in another module) passes the lineage
+        // on.
+        static JsonArray Names(object? list) =>
+            new(
+                ((list as System.Collections.IEnumerable)?.Cast<object>() ?? []).Select(p => Name(p))
+                    .Where(n => n.Length > 0).Select(n => (JsonNode)JsonValue.Create(n)!).ToArray());
         return new JsonObject
         {
             ["path"] = CheckRules.PathOf(owner),

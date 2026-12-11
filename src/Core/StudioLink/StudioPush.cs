@@ -22,7 +22,8 @@ static class StudioPush
         ("script", "Scripts", "JavaScript"),
     ];
 
-    // The texts to set in the open module, and every other difference (any one of them means the file cannot be pushed).
+    // The texts to set in the open module, and every other difference (any one of them means the file cannot be
+    // pushed).
     internal static (List<TextEdit> edits, List<string> other) Differences(IESpace open, IESpace file)
     {
         var (a, b) = (ReviewModel.Read(open), ReviewModel.Read(file));
@@ -32,29 +33,39 @@ static class StudioPush
         foreach (var c in changes)
         {
             var pushable = c.What == "changed" && Texts.Any(t => t.kind == c.Kind);
-            if (!pushable) { other.Add(c.What == "changed" ? $"{c.Kind} {c.Name}: {string.Join("; ", c.Details)}" : $"{c.Kind} {c.Name} {c.What}"); continue; }
+            if (!pushable)
+            {
+                other.Add(
+                    c.What == "changed" ? $"{c.Kind} {c.Name}: {string.Join("; ", c.Details)}"
+                        : $"{c.Kind} {c.Name} {c.What}");
+                continue;
+            }
             foreach (var d in c.Details.Where(d => !IsTextDetail(d))) other.Add($"{c.Kind} {c.Name}: {d}");
         }
         var edits = new List<TextEdit>();
         if (WebUi.IsTraditional(file))
         {
-            if (changes.Count > 0) other.Add("a Traditional Web module: only Reactive and Mobile modules are changed this way");
+            if (changes.Count > 0)
+                other.Add("a Traditional Web module: only Reactive and Mobile modules are changed this way");
             return (edits, other);
         }
         foreach (var (kind, collection, property) in Texts)
             foreach (var now in Content.Items(file, collection))
             {
                 if (Model.NameOf(now) is not { } name) continue; // nothing to address an edit by
-                if (Content.Items(open, collection).FirstOrDefault(x => Model.NameOf(x) == name) is not { } was) continue; // an added one is in `other`
+                if (Content.Items(open, collection).FirstOrDefault(x => Model.NameOf(x) == name) is not { } was)
+                    continue; // an added one is in `other`
                 var text = Reflect.Get(now, property) as string ?? "";
-                if ((Reflect.Get(was, property) as string ?? "") != text) edits.Add(new(collection, kind, name, property, text));
+                if ((Reflect.Get(was, property) as string ?? "") != text)
+                    edits.Add(new(collection, kind, name, property, text));
             }
         return (edits, other);
     }
 
     // Review's detail lines for a text property: "style sheet changed (...)", "JavaScript added (...)".
     static bool IsTextDetail(string detail) =>
-        detail.StartsWith("style sheet ", StringComparison.Ordinal) || detail.StartsWith("JavaScript ", StringComparison.Ordinal);
+        detail.StartsWith("style sheet ", StringComparison.Ordinal)
+            || detail.StartsWith("JavaScript ", StringComparison.Ordinal);
 
     // Model API code that sets each whole text. Whole texts, not Replace anchors: an anchor with a line ending that
     // differs in the open module silently matches nothing. Service Studio refuses code that names `System`, so the
@@ -62,7 +73,10 @@ static class StudioPush
     internal static string Code(IEnumerable<TextEdit> edits)
     {
         var code = new StringBuilder("eSpace => {\n");
-        foreach (var e in edits) code.Append(CultureInfo.InvariantCulture, $"    eSpace.{e.Collection}.Named({Literal(e.Name)}).{e.Property} = {Literal(e.Text)};\n");
+        foreach (var e in edits)
+            code.Append(
+                CultureInfo.InvariantCulture,
+                $"    eSpace.{e.Collection}.Named({Literal(e.Name)}).{e.Property} = {Literal(e.Text)};\n");
         return code.Append('}').ToString();
     }
 
@@ -70,7 +84,8 @@ static class StudioPush
 
     // After the edit: the edit-session file must hold exactly the file's texts; returns the ones that differ.
     internal static List<string> Mismatches(IESpace edited, IEnumerable<TextEdit> edits) =>
-        edits.Where(e => Content.Items(edited, e.Collection).FirstOrDefault(x => Model.NameOf(x) == e.Name) is not { } item
+        edits.Where(
+            e => Content.Items(edited, e.Collection).FirstOrDefault(x => Model.NameOf(x) == e.Name) is not { } item
                          || (Reflect.Get(item, e.Property) as string ?? "") != e.Text)
              .Select(e => $"{e.Kind} {e.Name}").ToList();
 
@@ -81,18 +96,24 @@ static class StudioPush
         $"Service Studio's MCP cannot load a file into an open module. Close '{module}' in Service Studio and run again (oml then opens the file), " +
         $"or run 'oml publish {module}' to publish the open copy as it is.";
 
-    // The hashes of the module's saved versions, newest first. Service Studio compares the server's hash with this list:
-    // a file whose list lacks it is older than the server ("A concurrent publication was detected").
+    // The hashes of the module's saved versions, newest first. Service Studio compares the server's hash with this
+    // list: a file whose list lacks it is older than the server ("A concurrent publication was detected").
     internal static List<string> History(IESpace module)
     {
         var oml = module.GetType().GetProperty("Oml")?.GetValue(module);
-        var versions = oml?.GetType().GetMethod("GetVersions", Type.EmptyTypes)?.Invoke(oml, null) as System.Xml.Linq.XElement;
+        var versions =
+            oml?.GetType().GetMethod("GetVersions", Type.EmptyTypes)?.Invoke(oml, null) as System.Xml.Linq.XElement;
         return versions?.Elements().Select(v => v.Attribute("GeneralHash")?.Value).OfType<string>().ToList() ?? [];
     }
 
-    // Null when the file holds the open module's last saved version, or when that cannot be told. An edit-session copy's
-    // own save is the newest entry of its list and was never on the server, so it does not count.
-    internal static string? StaleBase(string module, string? openHash, IReadOnlyList<string> openHistory, string? fileHash, IReadOnlyList<string> fileHistory)
+    // Null when the file holds the open module's last saved version, or when that cannot be told. An edit-session
+    // copy's own save is the newest entry of its list and was never on the server, so it does not count.
+    internal static string? StaleBase(
+        string module,
+        string? openHash,
+        IReadOnlyList<string> openHistory,
+        string? fileHash,
+        IReadOnlyList<string> fileHistory)
     {
         if (fileHistory.Count == 0) return null;
         var last = openHistory.FirstOrDefault(h => h != openHash);
@@ -105,7 +126,8 @@ static class StudioPush
     internal static string ReplaceWithBackup(string target, string copy)
     {
         var backup = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}.bak");
-        for (var n = 1; File.Exists(backup); n++) backup = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}-{n}.bak");
+        for (var n = 1; File.Exists(backup); n++)
+            backup = string.Create(CultureInfo.InvariantCulture, $"{target}.{DateTime.Now:yyyyMMdd-HHmmss}-{n}.bak");
         File.Copy(target, backup);
         File.Copy(copy, target, overwrite: true);
         return backup;
@@ -115,18 +137,24 @@ static class StudioPush
     internal static List<string> ConsumersInFolder(string file, string module)
     {
         var found = new List<string>();
-        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*.oml").Where(p => !string.Equals(p, file, StringComparison.OrdinalIgnoreCase)))
+        foreach (var path in Directory.EnumerateFiles(Path.GetDirectoryName(file)!, "*.oml")
+            .Where(p => !string.Equals(p, file, StringComparison.OrdinalIgnoreCase)))
             try
             {
                 using var m = Model.Load(path);
                 if (m.References.Any(r => r.Name == module)) found.Add(((OutSystems.Model.Applications.IModule)m).Name);
             }
-            catch (Exception e) when (e is CliError or InvalidOperationException or InvalidDataException or IOException) { }   // an unreadable module cannot be a consumer
+            catch (Exception e) when (e is CliError or InvalidOperationException or InvalidDataException
+                or IOException) { }   // an unreadable module cannot be a consumer
         return found;
     }
 
-    // Service Studio's publish messages say "Upload Skipped" when the server already has this version: nothing new deployed.
+    // Service Studio's publish messages say "Upload Skipped" when the server already has this version: nothing new
+    // deployed.
     internal static bool UploadSkipped(System.Text.Json.Nodes.JsonNode? result) =>
         result?["messages"] is System.Text.Json.Nodes.JsonArray messages
-        && messages.Any(m => m is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s) && s.Contains("skipped", StringComparison.OrdinalIgnoreCase));
+        && messages.Any(
+            m =>
+                m is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s)
+                && s.Contains("skipped", StringComparison.OrdinalIgnoreCase));
 }

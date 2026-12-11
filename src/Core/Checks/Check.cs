@@ -23,7 +23,8 @@ static class Check
         catch (CheckInputError e) { throw new CliError(e.Message, 2); }
         if (request.InitRules is { } rulesOut) return InitRules(rulesOut);
         var scan = Scan(request, watch);
-        var (findings, ignored, skipped, timings, architecture) = (scan.Findings, scan.Ignored, scan.Skipped, scan.Timings, scan.Architecture);
+        var (findings, ignored, skipped, timings, architecture) =
+            (scan.Findings, scan.Ignored, scan.Skipped, scan.Timings, scan.Architecture);
         var baseline = request.Baseline;
         if (baseline is not null)
             foreach (var f in findings)
@@ -80,8 +81,9 @@ static class Check
         document["html"] = request.Html;
         document["json"] = request.Json;
         if (Timings.Enabled) document["timings"] = Timings.Report();
-        // With --by-rule, what an agent reads on stdout leaves out the options that were not given (team, rules, baseline, layers,
-        // html, json are null then); a zero or an empty list stays, it says "none". The report files keep the full document, as does --pretty.
+        // With --by-rule, what an agent reads on stdout leaves out the options that were not given (team, rules,
+        // baseline, layers, html, json are null then); a zero or an empty list stays, it says "none". The report files
+        // keep the full document, as does --pretty.
         if (!JsonOutput.Pretty && !request.Flat) { DropNulls(document); DropNulls(document["input"]!.AsObject()); }
         if (!request.Flat) CheckShape.ByRule(document);
         TerminalOutput.PrintNode(document);
@@ -89,10 +91,12 @@ static class Check
         // A gate must not pass on a partial check: anything skipped is an input error.
         if (skipped.Count > 0) return 2;
         // With a baseline, only new findings fail the run: teams can adopt the check without fixing old debt first.
-        return findings.Any(f => Rank(Text(f, "severity")) <= Rank(failOn) && (baseline is null || Text(f, "status") == "new")) ? 1 : 0;
+        return findings.Any(
+            f => Rank(Text(f, "severity")) <= Rank(failOn) && (baseline is null || Text(f, "status") == "new")) ? 1 : 0;
     }
 
-    sealed record Scanned(List<JsonObject> Findings, int Ignored, JsonArray Skipped, JsonArray Timings, Architecture.Result Architecture);
+    sealed record Scanned(
+        List<JsonObject> Findings, int Ignored, JsonArray Skipped, JsonArray Timings, Architecture.Result Architecture);
 
     // Reads the request's modules once and runs the rules: the findings of `check` and of `check --diff`.
     static Scanned Scan(CheckInput.Request request, Stopwatch watch)
@@ -109,7 +113,8 @@ static class Check
         try
         {
             var overrides = Architecture.ReadOverrides(request.Layers);
-            architecture = Architecture.Read(request.Sources, request.Apps, request.TeamLabel, overrides, (module, application) =>
+            architecture =
+                Architecture.Read(request.Sources, request.Apps, request.TeamLabel, overrides, (module, application) =>
             {
                 var moduleWatch = Stopwatch.StartNew();
                 var result = CheckRules.Run(module, Enabled, Option);
@@ -118,8 +123,20 @@ static class Check
                 var name = Model.NameOf(module);
                 // A rule that fails is reported, not hidden: its findings for this module are missing.
                 foreach (var (rule, reason) in result.Failures)
-                    skipped.Add(new JsonObject { ["module"] = name, ["rule"] = rule, ["reason"] = $"Rule {rule} failed on module {name}: {reason}" });
-                timings.Add(new JsonObject { ["name"] = name, ["application"] = application, ["seconds"] = Math.Round(moduleWatch.Elapsed.TotalSeconds, 3) });
+                    skipped.Add(
+                        new JsonObject
+                        {
+                            ["module"] = name,
+                            ["rule"] = rule,
+                            ["reason"] = $"Rule {rule} failed on module {name}: {reason}"
+                        });
+                timings.Add(
+                    new JsonObject
+                    {
+                        ["name"] = name,
+                        ["application"] = application,
+                        ["seconds"] = Math.Round(moduleWatch.Elapsed.TotalSeconds, 3)
+                    });
             }, extraRules: Architecture.MoreRules.Any(Enabled));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
@@ -128,14 +145,16 @@ static class Check
             skipped.Add(new JsonObject { ["input"] = input, ["reason"] = $"Not checked: {input}: {reason}" });
         if (timings.Count == 0)
             throw new CliError("No module was checked. " + string.Join(" ", architecture.warnings.DefaultIfEmpty(
-                "No .oml module matched the input" + (request.Apps.Count > 0 ? " and the --app filter" : "") + ". Extensions (.xif) are not checked.")), 2);
+                "No .oml module matched the input" + (request.Apps.Count > 0 ? " and the --app filter" : "")
+                    + ". Extensions (.xif) are not checked.")), 2);
         hits.AddRange(CheckRules.Duplicates(prints));
         // Module graph rules come from `oml architecture` and need at least two modules.
         if (timings.Count >= 2)
             foreach (var f in architecture.document["findings"]!.AsArray())
             {
                 var id = f!["id"]!.GetValue<string>();
-                if (CheckCatalog.All.FirstOrDefault(x => x.Id == id) is not { SeveralModules: true } || !Enabled(id)) continue;
+                if (CheckCatalog.All.FirstOrDefault(x => x.Id == id) is not { SeveralModules: true } || !Enabled(id))
+                    continue;
                 var modules = f["modules"]!.AsArray().Select(x => x!.GetValue<string>()).ToArray();
                 hits.Add(new(id, modules[0], string.Join(", ", modules.Skip(1)), f["detail"]!.GetValue<string>()));
             }
@@ -146,11 +165,13 @@ static class Check
 
     // `oml check --diff <before.oml> <after.oml>`: the findings that one change fixed and introduced, per rule.
     // A finding is the same in both when rule and element are equal (the detail text when the element is empty);
-    // the same key twice is counted twice. The module name is not compared: each file holds one module, and a renamed copy must still match. Exit 0 when nothing is introduced, 1 when something is, 2 on an input error
-    // or when a rule or module was skipped (a partial check cannot prove anything).
+    // the same key twice is counted twice. The module name is not compared: each file holds one module, and a renamed
+    // copy must still match. Exit 0 when nothing is introduced, 1 when something is, 2 on an input error or when a rule
+    // or module was skipped (a partial check cannot prove anything).
     static int Diff(List<string> args, Stopwatch watch)
     {
-        const string usage = "check --diff needs <before.oml> <after.oml> and accepts --rules <oml-rules.json> and --by-rule.";
+        const string usage =
+            "check --diff needs <before.oml> <after.oml> and accepts --rules <oml-rules.json> and --by-rule.";
         var files = new List<string>();
         string? rulesFile = null;
         var flat = true;
@@ -159,7 +180,8 @@ static class Check
             if (args[i] is "--diff" or "--flat") continue;
             else if (args[i] == "--all-rules") allRules = true;
             else if (args[i] == "--by-rule") flat = false;
-            else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) rulesFile = Path.GetFullPath(args[++i]);
+            else if (args[i] == "--rules" && rulesFile is null && i + 1 < args.Count
+                && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) rulesFile = Path.GetFullPath(args[++i]);
             else if (!args[i].StartsWith("--", StringComparison.Ordinal)) files.Add(args[i]);
             else throw new CliError(usage, 2);
         if (files.Count != 2) throw new CliError(usage, 2);
@@ -171,11 +193,15 @@ static class Check
         CheckInput.Settings settings;
         try { settings = CheckInput.ReadSettings(rulesFile, allRules); }
         catch (CheckInputError e) { throw new CliError(e.Message, 2); }
-        Scanned Read(string file) => Scan(new([Path.GetFullPath(file)], [], null, null, null, null, rulesFile, null, null, null, settings, null), watch);
+        Scanned Read(string file) =>
+            Scan(
+                new([Path.GetFullPath(file)], [], null, null, null, null, rulesFile, null, null, null, settings, null),
+                watch);
         var (before, after) = (Read(files[0]), Read(files[1]));
 
         // An empty element is told apart by its detail.
-        string Key(JsonObject f) => CheckInput.Key(Text(f, "rule"), "", Text(f, "element").Length > 0 ? Text(f, "element") : Text(f, "detail"));
+        string Key(JsonObject f) =>
+            CheckInput.Key(Text(f, "rule"), "", Text(f, "element").Length > 0 ? Text(f, "element") : Text(f, "detail"));
         // Findings of `from` that `other` does not have, each key as often as it is missing.
         List<JsonObject> Missing(List<JsonObject> from, List<JsonObject> other, out int common)
         {
@@ -201,7 +227,10 @@ static class Check
         var rules = new JsonArray();
         foreach (var rule in CheckCatalog.All.Select(x => x.Id))
         {
-            var (gone, added) = (fixedFindings.Where(f => Text(f, "rule") == rule).ToList(), introduced.Where(f => Text(f, "rule") == rule).ToList());
+            var (gone, added) =
+                (
+                    fixedFindings.Where(f => Text(f, "rule") == rule).ToList(),
+                    introduced.Where(f => Text(f, "rule") == rule).ToList());
             if (gone.Count + added.Count == 0) continue;
             rules.Add(new JsonObject
             {
@@ -212,11 +241,17 @@ static class Check
                 ["introducedFindings"] = Shape(added)
             });
         }
-        var skipped = new JsonArray(before.Skipped.Concat(after.Skipped).Select(n => n!.DeepClone()).ToArray<JsonNode?>());
+        var skipped =
+            new JsonArray(before.Skipped.Concat(after.Skipped).Select(n => n!.DeepClone()).ToArray<JsonNode?>());
         var document = new JsonObject
         {
             ["rules"] = rules,
-            ["summary"] = new JsonObject { ["fixed"] = fixedFindings.Count, ["introduced"] = introduced.Count, ["unchanged"] = unchanged },
+            ["summary"] = new JsonObject
+            {
+                ["fixed"] = fixedFindings.Count,
+                ["introduced"] = introduced.Count,
+                ["unchanged"] = unchanged
+            },
             ["before"] = Path.GetFullPath(files[0]),
             ["after"] = Path.GetFullPath(files[1]),
         };
@@ -227,15 +262,24 @@ static class Check
         return skipped.Count > 0 ? 2 : introduced.Count > 0 ? 1 : 0;
     }
 
-    // Hits as report findings, sorted: the team's severities, without the ignored ones (counted). `oml review` uses it too.
-    internal static List<JsonObject> Findings(IEnumerable<CheckRules.Hit> hits, CheckInput.Settings settings, out int ignored)
+    // Hits as report findings, sorted: the team's severities, without the ignored ones (counted). `oml review` uses it
+    // too.
+    internal static List<JsonObject> Findings(
+        IEnumerable<CheckRules.Hit> hits, CheckInput.Settings settings, out int ignored)
     {
         var findings = new List<JsonObject>();
         ignored = 0;
         foreach (var hit in hits)
         {
             var rule = CheckCatalog.All.Single(x => x.Id == hit.Rule);
-            if (settings.Ignores.Any(i => (i.Rule == "*" || i.Rule == hit.Rule) && (i.Match.IsMatch(hit.Element) || i.Match.IsMatch(hit.Module + "/" + hit.Element)))) { ignored++; continue; }
+            if (settings.Ignores.Any(
+                i =>
+                    (i.Rule == "*" || i.Rule == hit.Rule)
+                    && (i.Match.IsMatch(hit.Element) || i.Match.IsMatch(hit.Module + "/" + hit.Element))))
+                    {
+                        ignored++;
+                        continue;
+                    }
             findings.Add(new JsonObject
             {
                 ["rule"] = rule.Id,
@@ -244,14 +288,17 @@ static class Check
                 ["title"] = rule.Title,
                 ["module"] = hit.Module,
                 ["element"] = hit.Element,
-                ["detail"] = rule.SeveralModules ? hit.Note : hit.Note is null ? rule.Detail : hit.Note + " " + rule.Detail,
+                ["detail"] =
+                    rule.SeveralModules ? hit.Note : hit.Note is null ? rule.Detail : hit.Note + " " + rule.Detail,
                 ["fix"] = rule.Fix,
                 ["aiMentorName"] = hit.AiMentorName ?? rule.AiMentorName,
             });
         }
         return findings.OrderBy(f => Rank(Text(f, "severity"))).ThenBy(f => Text(f, "rule"), StringComparer.Ordinal)
-            .ThenBy(f => Text(f, "module"), StringComparer.OrdinalIgnoreCase).ThenBy(f => Text(f, "module"), StringComparer.Ordinal)
-            .ThenBy(f => Text(f, "element"), StringComparer.Ordinal).ThenBy(f => Text(f, "detail"), StringComparer.Ordinal).ToList();
+            .ThenBy(f => Text(f, "module"), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(f => Text(f, "module"), StringComparer.Ordinal)
+            .ThenBy(f => Text(f, "element"), StringComparer.Ordinal)
+                .ThenBy(f => Text(f, "detail"), StringComparer.Ordinal).ToList();
     }
 
     static void DropNulls(JsonObject o)
@@ -279,10 +326,17 @@ static class Check
             ["aiMentorName"] = x.AiMentorName,
             ["enabled"] = x.Default,
             ["severity"] = x.Severity,
-            ["options"] = new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
+            ["options"] =
+                new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
         });
         // "allRules": true turns on every rule that is on in the catalog; a rule's own "enabled" still wins.
-        var document = new JsonObject { ["schema"] = 1, ["allRules"] = false, ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()), ["ignore"] = new JsonArray() };
+        var document = new JsonObject
+        {
+            ["schema"] = 1,
+            ["allRules"] = false,
+            ["rules"] = new JsonArray(rules.ToArray<JsonNode?>()),
+            ["ignore"] = new JsonArray()
+        };
         try { Write(path, document.ToJsonString(JsonOutput.EscapedIndented)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError(e.Message, 2); }
         return Cli.Emit(new { written = path, rules = CheckCatalog.All.Length });

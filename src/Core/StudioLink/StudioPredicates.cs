@@ -10,11 +10,12 @@ namespace OmlCli.Core.StudioLink;
 // passes nothing, so there the list alone decides.
 static class StudioPredicates
 {
-    // Set only by the tests (tests/OmlCli.Tests, PlatformPredicatesTests): makes the predicates unreadable, so the list alone
-    // decides (the fallback).
+    // Set only by the tests (tests/OmlCli.Tests, PlatformPredicatesTests): makes the predicates unreadable, so the list
+    // alone decides (the fallback).
     internal static bool Off;
 
-    sealed record Predicates(MethodInfo Parse, (string name, MethodInfo method)[] Application, (string name, MethodInfo method)[] Module);
+    sealed record Predicates(
+        MethodInfo Parse, (string name, MethodInfo method)[] Application, (string name, MethodInfo method)[] Module);
 
     static readonly Lazy<(Predicates? api, string? reason)> predicates = new(Find);
 
@@ -28,9 +29,12 @@ static class StudioPredicates
                 ?? throw new MissingMemberException("OutSystems.ObjectKeys.ObjectKey");
             var parse = keyType.GetMethod("Parse", BindingFlags.Public | BindingFlags.Static, [typeof(string)])
                 ?? throw new MissingMethodException("ObjectKey.Parse(string)");
-            (string, MethodInfo)[] Bind(string[] names) => names.Select(n => (n, constants.GetMethod(n, BindingFlags.Public | BindingFlags.Static, [keyType])
+            (string, MethodInfo)[] Bind(string[] names) =>
+                names.Select(n => (n, constants.GetMethod(n, BindingFlags.Public | BindingFlags.Static, [keyType])
                 ?? throw new MissingMethodException(n))).ToArray();
-            return (new Predicates(parse, Bind(PlatformApps.ApplicationPredicates), Bind(PlatformApps.ModulePredicates)), null);
+            return (
+                new Predicates(parse, Bind(PlatformApps.ApplicationPredicates), Bind(PlatformApps.ModulePredicates)),
+                null);
         }
         catch (Exception e) { return (null, e.Message); }   // reflection into Service Studio throws many types; the reason is kept for Unavailable
     }

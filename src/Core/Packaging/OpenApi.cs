@@ -22,13 +22,15 @@ static class OpenApi
     internal static JsonObject Obj(params (string key, object? value)[] fields)
     {
         var result = new JsonObject();
-        foreach (var (key, value) in fields) result[key] = value is JsonNode node ? node : JsonSerializer.SerializeToNode(value);
+        foreach (var (key, value) in fields) result[key] =
+            value is JsonNode node ? node : JsonSerializer.SerializeToNode(value);
         return result;
     }
     internal static JsonArray Array(IEnumerable<JsonNode> nodes) => new(nodes.ToArray());
     static string Description(string? value) => string.IsNullOrWhiteSpace(value) ? Placeholder("description") : value;
     static string Pointer(string value) => value.Replace("~", "~0").Replace("/", "~1");
-    internal static JsonObject Ref(string category, string name) => Obj(("$ref", "#/components/" + category + "/" + Pointer(name)));
+    internal static JsonObject Ref(string category, string name) =>
+        Obj(("$ref", "#/components/" + category + "/" + Pointer(name)));
 
     public static int Run(List<string> args)
     {
@@ -37,8 +39,10 @@ static class OpenApi
         for (var i = 2; i < args.Count; i++)
         {
             var option = args[i];
-            if (option is not ("--api" or "--out" or "--server") || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
-                throw new CliError("openapi accepts --api <name>, --out <file.json|folder>, and repeated --server <url>.", 2);
+            if (option is not ("--api" or "--out" or "--server") || i + 1 >= args.Count
+                || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                throw new CliError(
+                    "openapi accepts --api <name>, --out <file.json|folder>, and repeated --server <url>.", 2);
             var value = args[++i];
             if (option == "--server") servers.Add(value);
             else if (option == "--api" && api is null) api = value;
@@ -54,22 +58,33 @@ static class OpenApi
     internal static Report Write(IESpace module, string? name, string? output, IReadOnlyList<string> servers)
     {
         // The module lists its integrations in a different order in every process: the files come in name order.
-        var apis = Inspect.ByName(module.Integrations.OfType<IRestService>().Where(a => ReferenceEquals(a.GetESpace(), module))).ToList();
+        var apis =
+            Inspect.ByName(
+                module.Integrations.OfType<IRestService>().Where(a => ReferenceEquals(a.GetESpace(), module))).ToList();
         if (name is not null)
         {
             var selected = apis.Where(a => a.Name == name).ToList();
-            if (selected.Count == 0) throw new CliError($"Unknown REST API '{name}'. Available APIs: {string.Join(", ", apis.Select(a => a.Name).DefaultIfEmpty("(none)"))}.", 2);
+            if (selected.Count == 0)
+                throw new CliError(
+                    $"Unknown REST API '{name}'. Available APIs: {string.Join(", ", apis.Select(a => a.Name).DefaultIfEmpty("(none)"))}.",
+                    2);
             apis = selected;
         }
-        var fileOutput = output is not null && !Directory.Exists(output) && Path.GetExtension(output).Equals(".json", StringComparison.OrdinalIgnoreCase);
-        if (fileOutput && apis.Count != 1) throw new CliError("--out <file.json> requires exactly one API; use a folder or --api.", 2);
+        var fileOutput =
+            output is not null && !Directory.Exists(output)
+            && Path.GetExtension(output).Equals(".json", StringComparison.OrdinalIgnoreCase);
+        if (fileOutput && apis.Count != 1)
+            throw new CliError("--out <file.json> requires exactly one API; use a folder or --api.", 2);
         var pending = new List<(string path, JsonObject document, int operations)>();
         foreach (var api in apis)
         {
             var filename = ((IModule)module).Name + "." + api.Name + ".openapi.json";
-            if (filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) throw new CliError("Module/API name cannot be used as an output filename.", 2);
+            if (filename.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new CliError("Module/API name cannot be used as an output filename.", 2);
             var path = Path.GetFullPath(fileOutput ? output! : Path.Combine(output ?? ".", filename));
-            if (File.Exists(path)) throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2);
+            if (File.Exists(path))
+                throw new CliError(
+                    $"Output already exists: {path}. Use a new output path, or delete that file first.", 2);
             var document = new Generator(module).Generate(api, servers);
             pending.Add((path, document, api.Actions.Count()));
         }
@@ -85,8 +100,12 @@ static class OpenApi
                 writer.Write(document.ToJsonString(JsonOutput.RelaxedIndented).Replace("\r\n", "\n") + "\n");
             }
             catch (IOException) when (File.Exists(path))
-            { throw new CliError($"Output already exists: {path}. Use a new output path, or delete that file first.", 2); }
-            report.files.Add(new(path, operations, document["components"]!["schemas"]!.AsObject().Count, Placeholders(document)));
+            {
+                throw new CliError(
+                    $"Output already exists: {path}. Use a new output path, or delete that file first.", 2);
+            }
+            report.files.Add(
+                new(path, operations, document["components"]!["schemas"]!.AsObject().Count, Placeholders(document)));
         }
         return report;
     }
@@ -107,7 +126,8 @@ static class OpenApi
             foreach (var operation in path.Value!.AsObject())
             {
                 ContentExamples(operation.Value?["requestBody"]?["content"]);
-                foreach (var response in operation.Value!["responses"]!.AsObject()) ContentExamples(response.Value?["content"]);
+                foreach (var response in operation.Value!["responses"]!.AsObject())
+                    ContentExamples(response.Value?["content"]);
             }
         void Walk(JsonNode? node, string path, bool example)
         {
@@ -116,7 +136,8 @@ static class OpenApi
                 foreach (var p in obj) Walk(p.Value, path.Length == 0 ? p.Key : path + "." + p.Key, example);
             else if (node is JsonArray array)
                 for (var i = 0; i < array.Count; i++) Walk(array[i], path + "[" + i + "]", example);
-            else if (example || node is JsonValue v && v.TryGetValue<string>(out var s) && s.Contains(Fill, StringComparison.Ordinal)) result.Add(path);
+            else if (example || node is JsonValue v && v.TryGetValue<string>(out var s)
+                && s.Contains(Fill, StringComparison.Ordinal)) result.Add(path);
         }
         Walk(document, "", false);
         return result;
@@ -135,7 +156,8 @@ static class OpenApi
         }
         string TypeName(ITypeSignature type) => type switch
         { IEntitySignature e => e.Name, IStructureSignature s => s.Name, _ => Model.NameOf(type) ?? "Record" };
-        string Owner(ITypeSignature type) => Refs.All(module).FirstOrDefault(p => ReferenceEquals(p.element, type)).owner ?? ((IModule)module).Name;
+        string Owner(ITypeSignature type) =>
+            Refs.All(module).FirstOrDefault(p => ReferenceEquals(p.element, type)).owner ?? ((IModule)module).Name;
 
         public JsonObject Generate(IRestService api, IReadOnlyList<string> servers)
         {
@@ -147,12 +169,15 @@ static class OpenApi
         void NameSchemas(IRestService api)
         {
             foreach (var action in api.Actions)
-                foreach (var p in action.InputParameters.Cast<IParameterSignature>().Concat(action.OutputParameters)) Discover(p.DataType);
+                foreach (var p in action.InputParameters.Cast<IParameterSignature>().Concat(action.OutputParameters))
+                    Discover(p.DataType);
             var used = new HashSet<string>(StringComparer.Ordinal) { "OutSystemsError" };
-            foreach (var type in records.OrderBy(TypeName, StringComparer.Ordinal).ThenBy(Owner, StringComparer.Ordinal))
+            foreach (var type in records.OrderBy(TypeName, StringComparer.Ordinal)
+                .ThenBy(Owner, StringComparer.Ordinal))
             {
                 var name = TypeName(type);
-                if (name == "OutSystemsError" || records.Count(t => TypeName(t) == name) > 1) name = Owner(type) + "." + name;
+                if (name == "OutSystemsError" || records.Count(t => TypeName(t) == name) > 1)
+                    name = Owner(type) + "." + name;
                 var candidate = name;
                 for (var suffix = 2; !used.Add(candidate); suffix++) candidate = name + "." + suffix;
                 names[type] = candidate;
@@ -163,14 +188,23 @@ static class OpenApi
                 ("StatusCode", Obj(("type", "integer"), ("format", "int32"))))));
         }
 
-        static readonly (string code, string description)[] ErrorCodes = [("400", "Bad Request"), ("401", "Unauthorized"), ("403", "Forbidden"), ("404", "Not Found"), ("500", "Internal Server Error")];
+        static readonly (string code, string description)[] ErrorCodes =
+            [
+                ("400", "Bad Request"),
+                ("401", "Unauthorized"),
+                ("403", "Forbidden"),
+                ("404", "Not Found"),
+                ("500", "Internal Server Error")];
 
         static JsonObject ErrorResponses(IRestService api)
         {
             var responses = new JsonObject();
             foreach (var (code, description) in ErrorCodes)
                 if (code != "401" || api.Authentication != Authentication.None)
-                    responses[code] = Obj(("description", description), ("content", Obj(("application/json", Obj(("schema", Ref("schemas", "OutSystemsError")))))));
+                    responses[code] =
+                        Obj(
+                            ("description", description),
+                            ("content", Obj(("application/json", Obj(("schema", Ref("schemas", "OutSystemsError")))))));
             return responses;
         }
 
@@ -193,15 +227,23 @@ static class OpenApi
                 foreach (var p in action.InputParameters.Where(p => p.ReceiveIn != ReceiveIn.Body))
                 {
                     var wire = string.IsNullOrEmpty(p.ReceiveAs) ? p.Name : p.ReceiveAs;
-                    var location = p.ReceiveIn == ReceiveIn.Header ? "header" : path.Contains("{" + wire + "}", StringComparison.Ordinal) ? "path" : "query";
+                    var location =
+                        p.ReceiveIn == ReceiveIn.Header ? "header"
+                        : path.Contains("{" + wire + "}", StringComparison.Ordinal) ? "path" : "query";
                     // Some modules keep the internal name in URLPath while ReceiveAs supplies a wire alias.
                     if (location == "query" && path.Contains("{" + p.Name + "}", StringComparison.Ordinal))
-                    { path = path.Replace("{" + p.Name + "}", "{" + wire + "}", StringComparison.Ordinal); location = "path"; }
-                    parameters.Add(Obj(("name", wire), ("in", location), ("required", location == "path" || p.IsMandatory),
+                    {
+                        path = path.Replace("{" + p.Name + "}", "{" + wire + "}", StringComparison.Ordinal);
+                        location = "path";
+                    }
+                    parameters.Add(
+                        Obj(("name", wire), ("in", location), ("required", location == "path" || p.IsMandatory),
                         ("description", Description(p.Description)), ("schema", Schema(p.DataType))));
                 }
-                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(path, @"\{([^{}]+)\}"))
-                    if (!parameters.Any(p => (string?)p!["in"] == "path" && (string?)p["name"] == match.Groups[1].Value))
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(
+                    path, @"\{([^{}]+)\}"))
+                    if (!parameters.Any(
+                        p => (string?)p!["in"] == "path" && (string?)p["name"] == match.Groups[1].Value))
                         throw new CliError($"{api.Name}.{action.Name}: path token '{match.Value}' has no URL input.");
                 if (parameters.Count > 0) op["parameters"] = parameters;
                 if (bodies.Count > 0)
@@ -212,17 +254,21 @@ static class OpenApi
                 // O11 exposed REST uses 200 by default, including methods without a response body.
                 // Runtime SetStatusCode / OnResponse callbacks can override this; they are not signature metadata.
                 var success = Obj(("description", "Success"));
-                if (outputs.Count > 0) success["content"] = Content(Body(outputs), Media(outputs.Select(p => p.DataType)));
+                if (outputs.Count > 0)
+                    success["content"] = Content(Body(outputs), Media(outputs.Select(p => p.DataType)));
                 var headers = new JsonObject();
                 foreach (var p in action.OutputParameters.Where(p => p.SendIn == SendIn.Header))
-                    headers[string.IsNullOrEmpty(p.SendAs) ? p.Name : p.SendAs] = Obj(("description", Description(p.Description)), ("schema", Schema(p.DataType)));
+                    headers[string.IsNullOrEmpty(p.SendAs) ? p.Name : p.SendAs] =
+                        Obj(("description", Description(p.Description)), ("schema", Schema(p.DataType)));
                 if (headers.Count > 0) success["headers"] = headers;
                 var operationResponses = Obj(("200", success));
                 foreach (var (code, _) in ErrorCodes)
-                    if (code != "401" || api.Authentication != Authentication.None) operationResponses[code] = Ref("responses", code);
+                    if (code != "401" || api.Authentication != Authentication.None)
+                        operationResponses[code] = Ref("responses", code);
                 op["responses"] = operationResponses;
                 if (paths[path] is null) paths[path] = new JsonObject();
-                if (paths[path]![verb] is not null) throw new CliError($"Duplicate REST operation {verb.ToUpperInvariant()} {path} in {api.Name}.");
+                if (paths[path]![verb] is not null)
+                    throw new CliError($"Duplicate REST operation {verb.ToUpperInvariant()} {path} in {api.Name}.");
                 paths[path]![verb] = op;
             }
             return paths;
@@ -233,8 +279,10 @@ static class OpenApi
         {
             var basePath = api.BaseURL;
             if (string.IsNullOrWhiteSpace(basePath)) basePath = "/" + ((IModule)module).Name + "/rest/" + api.Name;
-            else if (basePath.StartsWith("/rest/", StringComparison.OrdinalIgnoreCase)) basePath = "/" + ((IModule)module).Name + basePath;
-            if (Uri.TryCreate(basePath, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https") basePath = uri.AbsolutePath;
+            else if (basePath.StartsWith("/rest/", StringComparison.OrdinalIgnoreCase))
+                basePath = "/" + ((IModule)module).Name + basePath;
+            if (Uri.TryCreate(basePath, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+                basePath = uri.AbsolutePath;
             return basePath.StartsWith('/') ? basePath : "/" + basePath;
         }
 
@@ -242,9 +290,20 @@ static class OpenApi
         {
             var basePath = BasePath(api);
             var serverNodes = servers.Count > 0 ? Array(servers.Select(s => Obj(("url", s))))
-                : new JsonArray(Obj(("url", "https://<FILL: hostname>" + basePath), ("description", Placeholder("environment name"))));
-            var info = Obj(("title", api.Name), ("description", Description(api.Description)), ("version", Placeholder("version")));
-            info["contact"] = Obj(("name", Placeholder("contact name")), ("email", Placeholder("contact email")), ("url", Placeholder("contact URL")));
+                : new JsonArray(
+                    Obj(
+                        ("url", "https://<FILL: hostname>" + basePath),
+                        ("description", Placeholder("environment name"))));
+            var info =
+                Obj(
+                    ("title", api.Name),
+                    ("description", Description(api.Description)),
+                    ("version", Placeholder("version")));
+            info["contact"] =
+                Obj(
+                    ("name", Placeholder("contact name")),
+                    ("email", Placeholder("contact email")),
+                    ("url", Placeholder("contact URL")));
             info["license"] = Obj(("name", Placeholder("license name")), ("url", Placeholder("license URL")));
             info["termsOfService"] = Placeholder("terms of service URL");
             var document = Obj(("openapi", "3.0.3"), ("info", info), ("servers", serverNodes), ("paths", paths),
@@ -253,7 +312,8 @@ static class OpenApi
                 ("externalDocs", Obj(("url", Placeholder("external documentation URL")))));
             if (api.Authentication == Authentication.Basic)
             {
-                document["components"]!["securitySchemes"] = Obj(("basicAuth", Obj(("type", "http"), ("scheme", "basic"))));
+                document["components"]!["securitySchemes"] =
+                    Obj(("basicAuth", Obj(("type", "http"), ("scheme", "basic"))));
                 document["security"] = new JsonArray(Obj(("basicAuth", new JsonArray())));
             }
             else
@@ -261,7 +321,11 @@ static class OpenApi
                 document["x-oml-authentication"] = api.Authentication.ToString();
                 if (api.Authentication == Authentication.Custom)
                 {
-                    document["components"]!["securitySchemes"] = Obj(("customAuth", Obj(("type", "apiKey"), ("name", Placeholder("header name")), ("in", "header"))));
+                    document["components"]!["securitySchemes"] =
+                        Obj(
+                            (
+                                "customAuth",
+                                Obj(("type", "apiKey"), ("name", Placeholder("header name")), ("in", "header"))));
                     document["security"] = new JsonArray(Obj(("customAuth", new JsonArray())));
                 }
             }
@@ -269,7 +333,8 @@ static class OpenApi
         }
 
         // Exposed REST has no RequestFormat/ResponseFormat property. Text uses its plain text wire representation.
-        string Media(IEnumerable<ITypeSignature> types) => types.Count() == 1 && ReferenceEquals(types.First(), module.TextType) ? "text/plain" : "application/json";
+        string Media(IEnumerable<ITypeSignature> types) =>
+            types.Count() == 1 && ReferenceEquals(types.First(), module.TextType) ? "text/plain" : "application/json";
         JsonObject Body<T>(IReadOnlyList<T> parameters) where T : IParameterSignature
         {
             if (parameters.Count == 1) return Schema(parameters[0].DataType);
@@ -277,7 +342,8 @@ static class OpenApi
             foreach (var p in parameters) properties[p.Name] = Schema(p.DataType);
             return Obj(("type", "object"), ("properties", properties));
         }
-        JsonObject Content(JsonObject schema, string media) => Obj((media, Obj(("schema", schema), ("example", Example(schema, new HashSet<string>())))));
+        JsonObject Content(JsonObject schema, string media) =>
+            Obj((media, Obj(("schema", schema), ("example", Example(schema, new HashSet<string>())))));
         JsonObject Record(IRecordTypeSignature type)
         {
             var properties = new JsonObject();
@@ -287,15 +353,19 @@ static class OpenApi
                 var schema = Schema(attr.DataType);
                 var description = attr.Description;
                 if (!string.IsNullOrEmpty(description)) schema = Annotate(schema, "description",
-                    JsonValue.Create(schema["description"] is { } typeDescription ? description + "\n\n" + typeDescription.GetValue<string>() : description)!);
+                    JsonValue.Create(
+                        schema["description"] is { } typeDescription
+                            ? description + "\n\n" + typeDescription.GetValue<string>() : description)!);
                 if (attr.Length is > 0 && (string?)schema["type"] == "string") schema["maxLength"] = attr.Length.Value;
-                if (Literal(attr.DefaultValue?.Text, schema) is { } literal) schema = Annotate(schema, "default", literal);
+                if (Literal(attr.DefaultValue?.Text, schema) is { } literal)
+                    schema = Annotate(schema, "default", literal);
                 properties[attr.Name] = schema;
                 if (attr.IsMandatory) required.Add(attr.Name);
             }
             var result = Obj(("type", "object"), ("properties", properties));
             if (required.Count > 0) result["required"] = JsonSerializer.SerializeToNode(required);
-            var desc = type is IEntitySignature e ? e.Description : type is IStructureSignature s ? s.Description : null;
+            var desc =
+                type is IEntitySignature e ? e.Description : type is IStructureSignature s ? s.Description : null;
             if (!string.IsNullOrEmpty(desc)) result["description"] = desc;
             return result;
         }
@@ -315,14 +385,25 @@ static class OpenApi
                 if (!inner.Replace("\"\"", "").Contains('"')) return JsonValue.Create(inner.Replace("\"\"", "\""));
             }
             if ((string?)schema["type"] == "boolean" && bool.TryParse(text, out var b)) return JsonValue.Create(b);
-            if ((string?)schema["type"] == "integer" && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i)) return JsonValue.Create(i);
-            if ((string?)schema["type"] == "number" && decimal.TryParse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var d)) return JsonValue.Create(d);
+            if ((string?)schema["type"] == "integer"
+                && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var i))
+                    return JsonValue.Create(i);
+            if ((string?)schema["type"] == "number"
+                && decimal.TryParse(
+                    text,
+                    NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint,
+                    CultureInfo.InvariantCulture,
+                    out var d)) return JsonValue.Create(d);
             return null;
         }
         JsonObject Schema(ITypeSignature type)
         {
             if (type is IListType list) return Obj(("type", "array"), ("items", Schema(list.ElementType)));
-            if (type is IIdentifierType id) return Obj(("type", "integer"), ("format", "int64"), ("description", "Identifier of " + (id.Entity?.Name ?? Model.Describe(module, type))));
+            if (type is IIdentifierType id)
+                return Obj(
+                    ("type", "integer"),
+                    ("format", "int64"),
+                    ("description", "Identifier of " + (id.Entity?.Name ?? Model.Describe(module, type))));
             if (names.TryGetValue(type, out var name)) return Ref("schemas", name);
             var label = Model.Describe(module, type);
             return label switch
@@ -330,7 +411,8 @@ static class OpenApi
                 "Text" or "Phone Number" or "Text Identifier" => Obj(("type", "string")),
                 "Email" => Obj(("type", "string"), ("format", "email")),
                 "Integer" => Obj(("type", "integer"), ("format", "int32")),
-                "Long Integer" or "Integer Identifier" or "Long Integer Identifier" => Obj(("type", "integer"), ("format", "int64")),
+                "Long Integer" or "Integer Identifier" or "Long Integer Identifier" => Obj(
+                    ("type", "integer"), ("format", "int64")),
                 "Decimal" or "Currency" => Obj(("type", "number"), ("format", "double")),
                 "Boolean" => Obj(("type", "boolean")),
                 "Date" => Obj(("type", "string"), ("format", "date")),
@@ -362,7 +444,13 @@ static class OpenApi
             {
                 "integer" or "number" => JsonValue.Create(0)!,
                 "boolean" => JsonValue.Create(true)!,
-                _ => JsonValue.Create((string?)schema["format"] switch { "date" => "2026-01-01", "date-time" => "2026-01-01T00:00:00Z", _ => schema.ContainsKey("pattern") ? "00:00:00" : Placeholder("example") })!,
+                _ => JsonValue.Create(
+                    (string?)schema["format"] switch
+                    {
+                        "date" => "2026-01-01",
+                        "date-time" => "2026-01-01T00:00:00Z",
+                        _ => schema.ContainsKey("pattern") ? "00:00:00" : Placeholder("example")
+                    })!,
             };
         }
     }

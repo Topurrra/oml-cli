@@ -9,11 +9,12 @@ using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Core.Inspection;
 
-// `oml query <module.oml> "<ModelQL>"`: read-only questions on a module's model graph, such as Root { Entities { Name } }.
-// ModelQL is GraphQL over the Model API (OutSystems.ModelQL). Offline it runs through Service Studio's oml-tool.exe
-// (runtimes\win-x64, one JSON-RPC line in and out per process, Service Studio may be closed); --live asks Service Studio's
-// MCP tool runQuery on the open module instead. The query engine compiles @filter conditions as C#, so a condition is
-// held to a small safe subset before anything runs (Refusal). oml-tool's code-execution verb is never enabled.
+// `oml query <module.oml> "<ModelQL>"`: read-only questions on a module's model graph, such as Root { Entities { Name }
+// }. ModelQL is GraphQL over the Model API (OutSystems.ModelQL). Offline it runs through Service Studio's oml-tool.exe
+// (runtimes\win-x64, one JSON-RPC line in and out per process, Service Studio may be closed); --live asks Service
+// Studio's MCP tool runQuery on the open module instead. The query engine compiles @filter conditions as C#, so a
+// condition is held to a small safe subset before anything runs (Refusal). oml-tool's code-execution verb is never
+// enabled.
 static class ModelQuery
 {
     // No default limit: a query answers whole. --limit and --max-chars cut the lists only when they are given.
@@ -92,8 +93,12 @@ static class ModelQuery
         if (shaped.Cuts.Count > 0)
         {
             report["limit"] = shaped.Limit;
-            report["cut"] = new JsonArray(shaped.Cuts.Select(c => (JsonNode?)new JsonObject { ["path"] = c.Path, ["total"] = c.Total }).ToArray());
-            report["next"] = $"Lists were cut to {shaped.Limit} items. Narrow a list with (name: \"X\"), limit: N or @filter, or pass --limit.";
+            report["cut"] =
+                new JsonArray(
+                    shaped.Cuts.Select(c => (JsonNode?)new JsonObject { ["path"] = c.Path, ["total"] = c.Total })
+                        .ToArray());
+            report["next"] =
+                $"Lists were cut to {shaped.Limit} items. Narrow a list with (name: \"X\"), limit: N or @filter, or pass --limit.";
         }
         if (Timings.Enabled) report["timings"] = Timings.Report();
         TerminalOutput.PrintNodeRaw(report);
@@ -107,7 +112,8 @@ static class ModelQuery
     {
         var tool = ToolPath();
         if (!File.Exists(tool))
-            throw new CliError($"oml-tool.exe was not found at {tool}. It comes with recent Service Studio 11 builds (runtimes\\win-x64). " +
+            throw new CliError(
+                $"oml-tool.exe was not found at {tool}. It comes with recent Service Studio 11 builds (runtimes\\win-x64). " +
                                "Update or reinstall Service Studio 11 in its standard folder, or use --live with the module open in Service Studio.", 2);
         var request = new JsonObject
         {
@@ -138,12 +144,15 @@ static class ModelQuery
         if (!stdout.Wait(TimeSpan.FromSeconds(TimeoutSeconds)))
         {
             try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
-            throw new CliError($"oml-tool did not answer in {TimeoutSeconds} s. Try a smaller query, or check that {module} opens in Service Studio.", 2);
+            throw new CliError(
+                $"oml-tool did not answer in {TimeoutSeconds} s. Try a smaller query, or check that {module} opens in Service Studio.",
+                2);
         }
         if (!process.WaitForExit(10000)) try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
         var line = stdout.Result;
         if (string.IsNullOrWhiteSpace(line))
-            throw new CliError($"oml-tool gave no answer (exit {(process.HasExited ? process.ExitCode : -1)}): {LastLine(stderr)}", 2);
+            throw new CliError(
+                $"oml-tool gave no answer (exit {(process.HasExited ? process.ExitCode : -1)}): {LastLine(stderr)}", 2);
         try { return JsonNode.Parse(line) ?? new JsonObject(); }
         catch (JsonException) { throw new CliError($"oml-tool answered text instead of JSON: {Short(line)}", 2); }
     }
@@ -162,11 +171,15 @@ static class ModelQuery
         if (response["error"] is { } error)
         {
             var message = error["message"]?.ToString() ?? error.ToJsonString();
-            if (error["code"]?.ToString() == "-32601") throw new CliError($"This oml-tool has no runQuery ({message}). Use --live with Service Studio open.", 2);
+            if (error["code"]?.ToString() == "-32601")
+                throw new CliError(
+                    $"This oml-tool has no runQuery ({message}). Use --live with Service Studio open.", 2);
             throw new QueryError(message);
         }
         var result = response["result"] ?? response;
-        JsonNode? document = result["queryResponse"] is JsonValue text && text.TryGetValue<string>(out var json) ? JsonNode.Parse(json) : result;
+        JsonNode? document =
+            result["queryResponse"] is JsonValue text && text.TryGetValue<string>(out var json) ? JsonNode.Parse(json)
+            : result;
         if (document?["errors"] is JsonArray { Count: > 0 } errors && document["data"] is null)
             throw new QueryError(string.Join(" ", errors.Select(e => e?["message"]?.ToString())));
         return document?["data"] ?? throw new CliError($"runQuery returned no data: {Short(result.ToJsonString())}", 2);
@@ -181,7 +194,8 @@ static class ModelQuery
             return $"{field.Groups[2].Value} has no field {field.Groups[1].Value}. List its fields: oml query {where} --fields {field.Groups[2].Value}";
         if (message.Contains("condition", StringComparison.OrdinalIgnoreCase))
             return "Write the @filter condition in C# over _ (the object): @filter(condition: \"_.Name.StartsWith(\\\"Get\\\")\").";
-        if (message.Contains("parsing", StringComparison.OrdinalIgnoreCase) || message.Contains("Expected", StringComparison.Ordinal))
+        if (message.Contains("parsing", StringComparison.OrdinalIgnoreCase)
+            || message.Contains("Expected", StringComparison.Ordinal))
             return $"ModelQL is GraphQL without the outer braces, starting at Root: {Example}";
         return $"Check the field names with oml query {where} --fields ESpace (Root is the ESpace).";
     }
@@ -189,7 +203,8 @@ static class ModelQuery
     // GraphQL introspection of one type, printed as "Name: Type (arguments)" lines.
     static string FieldsQuery(string type)
     {
-        if (!Regex.IsMatch(type, "^[A-Za-z_][A-Za-z0-9_]*$")) throw new CliError($"--fields takes a type name such as ESpace, Entity or IEntity, not '{type}'.", 2);
+        if (!Regex.IsMatch(type, "^[A-Za-z_][A-Za-z0-9_]*$"))
+            throw new CliError($"--fields takes a type name such as ESpace, Entity or IEntity, not '{type}'.", 2);
         return $"__type(name: \"{type}\") {{ name kind fields {{ name args {{ name }} type {{ name kind ofType {{ name kind ofType {{ name kind ofType {{ name }} }} }} }} }} possibleTypes {{ name }} }}";
     }
 
@@ -210,7 +225,9 @@ static class ModelQuery
             "NON_NULL" => TypeName(n["ofType"]),
             _ => (string?)n["name"] ?? "",
         };
-        var fields = (t["fields"] as JsonArray ?? new JsonArray()).Select(f => f!).Where(f => (string?)f["name"] is not ("_dummy" or "type_"))
+        var fields =
+            (t["fields"] as JsonArray ?? new JsonArray()).Select(f => f!)
+                .Where(f => (string?)f["name"] is not ("_dummy" or "type_"))
             .Select(f =>
             {
                 var args = (f["args"] as JsonArray ?? new JsonArray()).Select(a => (string?)a?["name"]).ToList();
@@ -228,17 +245,20 @@ static class ModelQuery
         return 0;
     }
 
-    // The module's own collections (Entities, Structures, Integrations, SiteProperties ...) are sets: the query engine lists
-    // them in a different order in every process. They are put in name order (ignoring case, then exact, then by content).
-    // Lists below them (an entity's Attributes) have an order in the model and stay as the engine gives them.
+    // The module's own collections (Entities, Structures, Integrations, SiteProperties ...) are sets: the query engine
+    // lists them in a different order in every process. They are put in name order (ignoring case, then exact, then by
+    // content). Lists below them (an entity's Attributes) have an order in the model and stay as the engine gives them.
     static void StableOrder(JsonNode data)
     {
         if (data["Root"] is not JsonObject root) return;
         foreach (var (key, value) in root.ToList())
         {
-            if (value is not JsonArray { Count: > 1 } list || !list.All(i => i is JsonObject o && o["Name"] is JsonValue v && v.TryGetValue<string>(out _))) continue;
+            if (value is not JsonArray { Count: > 1 } list
+                || !list.All(i => i is JsonObject o && o["Name"] is JsonValue v && v.TryGetValue<string>(out _)))
+                    continue;
             var sorted = list.Select(i => (Node: i!.DeepClone(), Name: (string)i["Name"]!, Text: i.ToJsonString()))
-                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal).ThenBy(p => p.Text, StringComparer.Ordinal)
+                .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal)
+                    .ThenBy(p => p.Text, StringComparer.Ordinal)
                 .Select(p => p.Node).ToList();
             list.Clear();
             foreach (var item in sorted) list.Add(item);
@@ -270,7 +290,8 @@ static class ModelQuery
     {
         var longest = 0;
         if (node is JsonObject o)
-            foreach (var (k, v) in o.ToList()) longest = Math.Max(longest, CapLists(v, limit, path.Length == 0 ? k : path + "." + k, cuts));
+            foreach (var (k, v) in o.ToList()) longest =
+                Math.Max(longest, CapLists(v, limit, path.Length == 0 ? k : path + "." + k, cuts));
         else if (node is JsonArray a)
         {
             longest = a.Count;
@@ -284,9 +305,10 @@ static class ModelQuery
         return longest;
     }
 
-    // The query engine compiles a @filter condition into a C# predicate and runs it in the tool's process, so any C# would run.
-    // Only a small subset passes: the object `_` and its properties, literals, comparisons and logic, and a few string methods.
-    // An @ofType type name is compiled too, so it must be a plain name. Returns why a query is refused, or null.
+    // The query engine compiles a @filter condition into a C# predicate and runs it in the tool's process, so any C#
+    // would run. Only a small subset passes: the object `_` and its properties, literals, comparisons and logic, and a
+    // few string methods. An @ofType type name is compiled too, so it must be a plain name. Returns why a query is
+    // refused, or null.
     public static string? Refusal(string query)
     {
         var tokens = new List<(char kind, string text)>(); // n name, s string, p punctuation
@@ -297,7 +319,8 @@ static class ModelQuery
             if (c == '#') { while (i < query.Length && query[i] is not ('\n' or '\r')) i++; continue; }
             if (c == '"')
             {
-                if (query.AsSpan(i).StartsWith("\"\"\"")) return "Block strings (\"\"\") are not supported in oml query: use a normal \"...\" string.";
+                if (query.AsSpan(i).StartsWith("\"\"\""))
+                    return "Block strings (\"\"\") are not supported in oml query: use a normal \"...\" string.";
                 var (value, end, error) = GraphQlString(query, i);
                 if (error is not null) return error;
                 tokens.Add(('s', value!));
@@ -312,7 +335,12 @@ static class ModelQuery
                 continue;
             }
             if (c == '$') return "Variables ($name) are not supported in oml query: write the values in the query.";
-            if (char.IsAsciiDigit(c) || c == '-') { while (i < query.Length && (char.IsAsciiLetterOrDigit(query[i]) || query[i] is '.' or '-' or '+')) i++; tokens.Add(('n', "0")); continue; }
+            if (char.IsAsciiDigit(c) || c == '-')
+            {
+                while (i < query.Length && (char.IsAsciiLetterOrDigit(query[i]) || query[i] is '.' or '-' or '+')) i++;
+                tokens.Add(('n', "0"));
+                continue;
+            }
             if ("{}()[]:@!=|&.".Contains(c)) { tokens.Add(('p', c.ToString())); i++; continue; }
             return $"oml query does not read the character '{c}' in a query.";
         }
@@ -358,7 +386,12 @@ static class ModelQuery
                 case 'r': sb.Append('\r'); break;
                 case 't': sb.Append('\t'); break;
                 case 'u':
-                    if (j + 4 < s.Length && int.TryParse(s.AsSpan(j + 1, 4), System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out var code))
+                    if (j + 4 < s.Length
+                        && int.TryParse(
+                            s.AsSpan(j + 1, 4),
+                            System.Globalization.NumberStyles.HexNumber,
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            out var code))
                     { sb.Append((char)code); j += 4; break; }
                     return (null, 0, "oml query reads \\u escapes only as \\uXXXX (four hex digits).");
                 default: return (null, 0, $"Unknown escape \\{s[j]} in a query string.");
@@ -368,8 +401,42 @@ static class ModelQuery
     }
 
     static readonly HashSet<string> Methods = new(StringComparer.Ordinal)
-        { "StartsWith", "EndsWith", "Contains", "Equals", "ToLower", "ToUpper", "ToLowerInvariant", "ToUpperInvariant", "Trim", "ToString" };
-    static readonly string[] Operators = ["==", "!=", "<=", ">=", "&&", "||", "??", "?.", "<", ">", "!", "+", "-", "*", "/", "%", "?", ":", ".", "(", ")", ","];
+        {
+            "StartsWith",
+            "EndsWith",
+            "Contains",
+            "Equals",
+            "ToLower",
+            "ToUpper",
+            "ToLowerInvariant",
+            "ToUpperInvariant",
+            "Trim",
+            "ToString"
+        };
+    static readonly string[] Operators =
+        [
+            "==",
+            "!=",
+            "<=",
+            ">=",
+            "&&",
+            "||",
+            "??",
+            "?.",
+            "<",
+            ">",
+            "!",
+            "+",
+            "-",
+            "*",
+            "/",
+            "%",
+            "?",
+            ":",
+            ".",
+            "(",
+            ")",
+            ","];
 
     // Why a C# condition is outside the safe subset, or null when it is inside.
     public static string? ConditionRefusal(string condition)
@@ -426,12 +493,16 @@ static class ModelQuery
             var call = k + 1 < tokens.Count && tokens[k + 1] == ('o', "(");
             if (kind == 'o' && text == "(") depth++;
             if (kind == 'o' && text == ")" && --depth < 0) return "the parentheses do not match.";
-            if (kind == 'o' && text is "." or "?." && (k + 1 >= tokens.Count || tokens[k + 1].kind != 'i')) return "a dot must be followed by a name.";
-            if (kind == 'o' && text == "(" && k > 0 && tokens[k - 1].kind == 'i' && !afterDotAt(tokens, k - 1)) return "only methods of _ can be called.";
+            if (kind == 'o' && text is "." or "?." && (k + 1 >= tokens.Count || tokens[k + 1].kind != 'i'))
+                return "a dot must be followed by a name.";
+            if (kind == 'o' && text == "(" && k > 0 && tokens[k - 1].kind == 'i' && !afterDotAt(tokens, k - 1))
+                return "only methods of _ can be called.";
             if (kind != 'i') continue;
-            if (!afterDot && text is not ("_" or "true" or "false" or "null")) return $"'{text}' is not allowed: start every name at _ (the object).";
+            if (!afterDot && text is not ("_" or "true" or "false" or "null"))
+                return $"'{text}' is not allowed: start every name at _ (the object).";
             if (afterDot && call && !Methods.Contains(text)) return $"the method {text} is not allowed.";
-            if (afterDot && text is "GetType" or "Assembly" or "Invoke" or "DynamicInvoke") return $"'{text}' is not allowed.";
+            if (afterDot && text is "GetType" or "Assembly" or "Invoke" or "DynamicInvoke")
+                return $"'{text}' is not allowed.";
         }
         if (depth != 0) return "the parentheses do not match.";
         return null;

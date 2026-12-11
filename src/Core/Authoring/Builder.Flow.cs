@@ -32,21 +32,30 @@ partial class Builder
         public Dictionary<int, object> HandlerEnds { get; } = [];
     }
 
-    void Flow(object action, List<JsonElement> spec, string label, object? after = null, string connector = "Target", object? successor = null, bool connectEntry = true)
+    void Flow(
+        object action,
+        List<JsonElement> spec,
+        string label,
+        object? after = null,
+        string connector = "Target",
+        object? successor = null,
+        bool connectEntry = true)
     {
         var flow = FlowIndex(action, label, after, connector, successor);
         foreach (var original in spec) FlowBuildNode(flow, original);
 
-        // A comment annotates the node that follows it in the list (as a code comment does the line below it): the layout
-        // puts a new comment left of that node, on its row.
+        // A comment annotates the node that follows it in the list (as a code comment does the line below it): the
+        // layout puts a new comment left of that node, on its row.
         for (var i = 0; i < flow.Built.Count; i++)
-            if (flow.Built[i].kind == "comment" && flow.Built.Skip(i + 1).FirstOrDefault(b => b.kind != "comment") is { node: { } next })
+            if (flow.Built[i].kind == "comment"
+                && flow.Built.Skip(i + 1).FirstOrDefault(b => b.kind != "comment") is { node: { } next })
                 FlowLayout.Annotate(flow.Built[i].node, next);
 
         // Connectors: Target reads back null (skill §6.4), so wire every one explicitly.
         if (connectEntry && flow.Start is not null) targets.Add(($"{label}.flow", () =>
         {
-            var entry = flow.Built.TakeWhile(b => b.kind != "exceptionhandler").FirstOrDefault(b => b.kind != "comment").node;
+            var entry =
+                flow.Built.TakeWhile(b => b.kind != "exceptionhandler").FirstOrDefault(b => b.kind != "comment").node;
             Connect(flow.After ?? flow.Start, connector, entry ?? successor ?? FlowEnd(flow));
         }
             ));
@@ -67,14 +76,18 @@ partial class Builder
                     ?? NewNode(action, typeof(IStartNode), "Start");
         var named = flow.Nodes.Where(n => Model.NameOf(n) is not null).GroupBy(n => Model.NameOf(n)!).ToList();
         // "End" is worked out by FlowEnd (which End the inserted flow reaches), never taken from a label.
-        flow.ByName = named.Where(g => g.Count() == 1 && !(g.Key == "End" && g.Single() is IEndNode)).ToDictionary(g => g.Key, g => g.Single());
+        flow.ByName =
+            named.Where(g => g.Count() == 1 && !(g.Key == "End" && g.Single() is IEndNode))
+                .ToDictionary(g => g.Key, g => g.Single());
         flow.Ambiguous = named.Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
         if (flow.Start is not null) flow.ByName.TryAdd("Start", flow.Start);
         // The model stores no name on an End node: after a save a flow with a handler has several Ends, all "End".
         // "End" means the End reached from where this flow is inserted: the main path's, or the handler's in a handler.
         // Worked out now, while the connectors around the insertion are still in place.
         flow.Ends = flow.Nodes.OfType<IEndNode>().Cast<object>().ToList();
-        flow.NearestEnd = flow.Ends.Count > 0 && action is IObjectSignature flowOwner && (after ?? flow.Start) is { } origin ? NearestEnd(flowOwner, origin) : null;
+        flow.NearestEnd =
+            flow.Ends.Count > 0 && action is IObjectSignature flowOwner && (after ?? flow.Start) is { } origin
+            ? NearestEnd(flowOwner, origin) : null;
         return flow;
     }
 
@@ -90,7 +103,9 @@ partial class Builder
     static object? FlowMainEnd(FlowState flow)
     {
         if (flow.Action is not IObjectSignature owner) return flow.Ends.FirstOrDefault();
-        var handlers = flow.Nodes.OfType<IExceptionHandlerNode>().Select(h => NearestEnd(owner, h)).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance);
+        var handlers =
+            flow.Nodes.OfType<IExceptionHandlerNode>().Select(h => NearestEnd(owner, h)).OfType<object>()
+                .ToHashSet(ReferenceEqualityComparer.Instance);
         return flow.Ends.FirstOrDefault(x => !handlers.Contains(x));
     }
 
@@ -104,8 +119,12 @@ partial class Builder
         // name. A label is not a name: such nodes are not kept by name, so two of them in one flow do not clash, and
         // they are linked by their Kind[index] paths. An End or Start without a name keeps today's meaning.
         var hasName = n.TryGetProperty("name", out var nm) && nm.ValueKind == JsonValueKind.String;
-        var unnamed = !hasName && !kind.Equals("end", StringComparison.OrdinalIgnoreCase) && !kind.Equals("start", StringComparison.OrdinalIgnoreCase);
-        var autoLabel = !unnamed ? null : kind.Equals("assign", StringComparison.OrdinalIgnoreCase) ? AssignLabel(n) ?? KindLabel(kind) : KindLabel(kind);
+        var unnamed =
+            !hasName && !kind.Equals("end", StringComparison.OrdinalIgnoreCase)
+            && !kind.Equals("start", StringComparison.OrdinalIgnoreCase);
+        var autoLabel =
+            !unnamed ? null : kind.Equals("assign", StringComparison.OrdinalIgnoreCase) ? AssignLabel(n)
+            ?? KindLabel(kind) : KindLabel(kind);
         var name = hasName ? nm.GetString()! : autoLabel ?? kind;
         var where = $"{flow.Label}/{name}";
         try
@@ -128,12 +147,21 @@ partial class Builder
             if (type == typeof(ITriggerNode)) TriggerBlock(action);
             if (!unnamed && (flow.ByName.ContainsKey(name) || flow.Ambiguous.Contains(name))
                 && !(name == "End" && type == typeof(IEndNode)))
-                throw new ModelError($"node name '{name}' already exists in this flow{(flow.ByName.GetValueOrDefault(name) is IObjectSignature held ? ": " + NameClash.Describe(held) : "")}");
+                throw new ModelError(
+                    $"node name '{name}' already exists in this flow{(flow.ByName.GetValueOrDefault(name) is IObjectSignature held ? ": " + NameClash.Describe(held) : "")}");
             // An "End" node reuses the action's existing End, which bare flows and implicit ends also use.
             var node = name == "End" && type == typeof(IEndNode)
-                ? FlowEnd(flow) : NewNode(action, type, unnamed && callee is null && !kind.Equals("assign", StringComparison.OrdinalIgnoreCase) ? name.Replace(" ", "") : name);
-            if (Reflect.Property(node, "Label", writable: true) is { } labelProperty) labelProperty.SetValue(node, name);
-            if (!unnamed && (Reflect.Property(node, "Name", true) is not null || Reflect.Property(node, "Label", true) is not null)
+                ? FlowEnd(flow)
+                    : NewNode(
+                        action,
+                        type,
+                        unnamed && callee is null && !kind.Equals("assign", StringComparison.OrdinalIgnoreCase)
+                            ? name.Replace(" ", "") : name);
+            if (Reflect.Property(node, "Label", writable: true) is { } labelProperty)
+                labelProperty.SetValue(node, name);
+            if (!unnamed
+                && (Reflect.Property(node, "Name", true) is not null
+                || Reflect.Property(node, "Label", true) is not null)
                 && !ReferenceEquals(node, flow.ByName.GetValueOrDefault(name)) && !Fresh(node, name, where)) return;
             if (!unnamed) flow.ByName[name] = node;
             else if (callee is not null)
@@ -141,7 +169,11 @@ partial class Builder
                 // A call without a name is still linked by its action's name (the model may number a second one); the
                 // same name twice is ambiguous.
                 name = Model.NameOf(node) ?? name;
-                if (!flow.ByName.ContainsKey(name) && !flow.Ambiguous.Contains(name)) { flow.ByName[name] = node; flow.Calls.Add(name); }
+                if (!flow.ByName.ContainsKey(name) && !flow.Ambiguous.Contains(name))
+                {
+                    flow.ByName[name] = node;
+                    flow.Calls.Add(name);
+                }
                 else if (flow.Calls.Contains(name)) { flow.ByName.Remove(name); flow.Ambiguous.Add(name); }
             }
             flow.Built.Add((n, node, name, kind.ToLowerInvariant()));
@@ -153,7 +185,8 @@ partial class Builder
         }
     }
 
-    // Everything a built node takes from its spec besides its name and place: variables, arguments, assignments, queries, properties.
+    // Everything a built node takes from its spec besides its name and place: variables, arguments, assignments,
+    // queries, properties.
     void FlowNodeDetails(object action, object node, JsonElement n, string kind, object? callee, string where)
     {
         if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase))
@@ -190,11 +223,17 @@ partial class Builder
         var ajax = node is IAjaxRefreshNode;
         if (ajax)
         {
-            var widgetName = n.TryGetProperty("widget", out var wn) && wn.ValueKind == JsonValueKind.String ? wn.GetString()!
-                : throw new ModelError("ajaxRefresh requires widget: the name of a widget or block instance of this screen to refresh");
+            var widgetName =
+                n.TryGetProperty("widget", out var wn) && wn.ValueKind == JsonValueKind.String ? wn.GetString()!
+                : throw new ModelError(
+                    "ajaxRefresh requires widget: the name of a widget or block instance of this screen to refresh");
             Defer(node, ($"{where}.widget", () => AjaxTarget(node, widgetName)));
         }
-        foreach (var p in n.EnumerateObject().Where(p => !FlowKeys.Contains(p.Name) && !(node is ITriggerNode && p.Name == "event") && !(ajax && p.Name == "widget")))
+        foreach (var p in n.EnumerateObject()
+            .Where(
+                p =>
+                    !FlowKeys.Contains(p.Name) && !(node is ITriggerNode && p.Name == "event")
+                    && !(ajax && p.Name == "widget")))
             Queue(where, m, node, p.Name, p.Value);
         CheckLogicNode(action, node, n, kind, where);
     }
@@ -207,7 +246,10 @@ partial class Builder
     // outside a For Each is "Ambiguous paths to End". A new whole flow shares its End.
     object FlowFinish(FlowState flow, int handlerRegion, bool explicitEnd = false)
     {
-        if (handlerRegion < 0) return explicitEnd ? (flow.After is not null ? NewNode(flow.Action, typeof(IEndNode), "End") : FlowEnd(flow)) : flow.Successor ?? FlowEnd(flow);
+        if (handlerRegion < 0)
+            return explicitEnd
+                ? (flow.After is not null ? NewNode(flow.Action, typeof(IEndNode), "End") : FlowEnd(flow))
+                : flow.Successor ?? FlowEnd(flow);
         if (!flow.HandlerEnds.TryGetValue(handlerRegion, out var end))
             flow.HandlerEnds[handlerRegion] = end = NewNode(flow.Action, typeof(IEndNode), "HandlerEnd");
         return end;
@@ -237,18 +279,25 @@ partial class Builder
             return;
         }
         if (Reflect.Property(node, "CycleTarget") is not null)
-            Connect(node, "CycleTarget", Resolve(Named("cycle") ?? throw new ModelError($"{name}: 'cycle' target required")));
-        if (Reflect.Property(node, "Target") is not null || IsAssert(node)) Connect(node, "Target", Resolve(Named("next")));
+            Connect(
+                node,
+                "CycleTarget",
+                Resolve(Named("cycle") ?? throw new ModelError($"{name}: 'cycle' target required")));
+        if (Reflect.Property(node, "Target") is not null || IsAssert(node))
+            Connect(node, "Target", Resolve(Named("next")));
     }
 
     object FlowTarget(FlowState flow, int i, int handlerRegion, string name, string? target) =>
         target is null ? (flow.Built.Skip(i + 1).SkipWhile(b => b.kind == "comment").FirstOrDefault() is var following
-                && following.node is not null && following.kind != "exceptionhandler" ? following.node : FlowFinish(flow, handlerRegion))
+                && following.node is not null && following.kind != "exceptionhandler" ? following.node
+                    : FlowFinish(flow, handlerRegion))
         : target == "End" ? FlowFinish(flow, handlerRegion, explicitEnd: true)
         : flow.Ambiguous.Contains(target) ? throw new ModelError($"ambiguous node target '{target}'")
         : flow.ByName.TryGetValue(target, out var t) ? t is IExceptionHandlerNode or ICommentNode
             ? throw new ModelError($"{name}: cannot connect to an exception handler or comment") : t
-        : SpecIndexed(flow, target) ?? NodeAtPath(flow.Action, target) ?? throw new ModelError($"{name}: no node named '{target}'{(target.Contains('[') ? "" : " (a node without a name of its own is linked by its path, as describe prints it: ForEach[1])")}");
+        : SpecIndexed(flow, target) ?? NodeAtPath(flow.Action, target)
+            ?? throw new ModelError(
+                $"{name}: no node named '{target}'{(target.Contains('[') ? "" : " (a node without a name of its own is linked by its path, as describe prints it: ForEach[1])")}");
 
     // Kind[n] among the nodes this flow list builds, counted in the order the spec lists them, when the flow
     // has no other node of that kind: the model's own child order changes from one load to the next, so two
@@ -257,7 +306,8 @@ partial class Builder
     {
         var match = System.Text.RegularExpressions.Regex.Match(target, @"^(\w+)\[(\d+)\]$");
         if (!match.Success) return null;
-        bool Same(object o) => string.Equals(ElementPaths.Kind(o), match.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
+        bool Same(object o) =>
+            string.Equals(ElementPaths.Kind(o), match.Groups[1].Value, StringComparison.OrdinalIgnoreCase);
         var ours = flow.Built.Select(b => b.node).Where(o => o is not null && Same(o)).ToList();
         var all = ElementPaths.Children((IObjectSignature)flow.Action).Count(c => Same(c));
         var index = int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture);

@@ -37,8 +37,9 @@ static partial class FlowLayout
         Steps steps;
         readonly bool snap;
         // Figures (fan, comb): a Switch with at least this many cases (Otherwise not counted). Measured on loop and End
-        // flows of 3 to 8 cases: drawn the usual way, a 3- or 4-case Switch in a loop already has lines through nodes or
-        // crossings, the fan none; with Ends both drawings are clean. No human flow measured has a Switch of 3 or more.
+        // flows of 3 to 8 cases: drawn the usual way, a 3- or 4-case Switch in a loop already has lines through nodes
+        // or crossings, the fan none; with Ends both drawings are clean. No human flow measured has a Switch of 3 or
+        // more.
         internal const int FigureCases = 3;
         readonly bool figures;
         readonly List<(int to, string kind)>[] outs;
@@ -57,12 +58,15 @@ static partial class FlowLayout
             for (var i = 0; i < n; i++) ix[nodes[i]] = i;
             outs = new List<(int to, string kind)>[n];
             for (var i = 0; i < n; i++)
-                outs[i] = Edges(nodes[i]).Where(e => ix.ContainsKey(e.target)).Select(e => (ix[e.target], e.kind)).Distinct().ToList();
+                outs[i] =
+                    Edges(nodes[i]).Where(e => ix.ContainsKey(e.target)).Select(e => (ix[e.target], e.kind)).Distinct()
+                        .ToList();
             isIf = nodes.Select(x => x is L.IIfNode).ToArray();
             isLoop = nodes.Select(x => x is IForEachNode).ToArray();
             label = nodes.Select(x => LabelWidth(LabelOf(x))).ToArray();
             // Roots: Start, then handlers, then the rest; a depth-first walk from them finds the loop returns.
-            roots.AddRange(Enumerable.Range(0, n).OrderBy(i => IsStart(nodes[i]) ? 0 : nodes[i] is IExceptionHandlerNode ? 1 : 2)
+            roots.AddRange(
+                Enumerable.Range(0, n).OrderBy(i => IsStart(nodes[i]) ? 0 : nodes[i] is IExceptionHandlerNode ? 1 : 2)
                 .ThenBy(i => Model.NameOf(nodes[i]) ?? nodes[i].GetType().Name, StringComparer.Ordinal)
                 .ThenBy(i => Key(nodes[i]), StringComparer.Ordinal));
             var state = new int[n];
@@ -104,8 +108,8 @@ static partial class FlowLayout
 
         public int Order(IFlowNode node) => order[ix[node]];
 
-        // Shared Ends far from a path that reaches them: two or more columns or three or more rows away, by cell. With the
-        // paths that should get their own End (all far ones but the nearest when none is near).
+        // Shared Ends far from a path that reaches them: two or more columns or three or more rows away, by cell. With
+        // the paths that should get their own End (all far ones but the nearest when none is near).
         public List<(IFlowNode end, List<IFlowNode> far)> FarEnds()
         {
             var result = new List<(IFlowNode, List<IFlowNode>)>();
@@ -123,7 +127,8 @@ static partial class FlowLayout
             }
             return result;
         }
-        public bool IsBack(IFlowNode a, IFlowNode b) => ix.TryGetValue(a, out var i) && ix.TryGetValue(b, out var j) && back.Contains((i, j));
+        public bool IsBack(IFlowNode a, IFlowNode b) =>
+            ix.TryGetValue(a, out var i) && ix.TryGetValue(b, out var j) && back.Contains((i, j));
 
         // The developer's gap between the main flow and the handlers, in columns.
         public int HandlerGap(Steps s)
@@ -152,7 +157,8 @@ static partial class FlowLayout
             {
                 var need = Math.Max(s.C, minGap.GetValueOrDefault(k));
                 foreach (var ((c, r), a) in occ)
-                    if (c == k - 1 && !reserved.Contains((c, r)) && !reserved.Contains((k, r)) && occ.TryGetValue((k, r), out var b))
+                    if (c == k - 1 && !reserved.Contains((c, r)) && !reserved.Contains((k, r))
+                        && occ.TryGetValue((k, r), out var b))
                         need = Math.Max(need, Math.Ceiling(((label[a] + label[b]) / 2 + 8) * Px / Grid) * Grid);
                 colX[k] = colX[k - 1] + need;
             }
@@ -169,13 +175,14 @@ static partial class FlowLayout
         }
 
         // Links that cross, or pass over a node's icon, are rare after the rules above (a loop return from deep in a
-        // body, a Switch in a loop). Repair them by moving one end of an offending link to a free cell nearby, while that
-        // lowers the count.
+        // body, a Switch in a loop). Repair them by moving one end of an offending link to a free cell nearby, while
+        // that lowers the count.
         void Repair()
         {
             var links = new List<(int a, int b)>();
             for (var i = 0; i < n; i++)
-                foreach (var (t, _) in Edges(nodes[i]).Where(e => ix.ContainsKey(e.target)).Select(e => (ix[e.target], e.kind)).Distinct())
+                foreach (var (t, _) in Edges(nodes[i]).Where(e => ix.ContainsKey(e.target))
+                    .Select(e => (ix[e.target], e.kind)).Distinct())
                     if (t != i) links.Add((i, t));
             if (links.Count == 0 || links.Count > 400) return;
             var half = IconPx / 2 * Px;
@@ -183,13 +190,16 @@ static partial class FlowLayout
             var pinned = fig.Keys.Concat(fig.Values.Select(f => f.anchor)).Concat(shaped).ToHashSet();   // a fan, lobes, a ring stay whole
             bool Cross((double x, double y) a, (double x, double y) b, (double x, double y) c, (double x, double y) d)
             {
-                static double Ccw((double x, double y) p, (double x, double y) q, (double x, double y) r) => (r.y - p.y) * (q.x - p.x) - (q.y - p.y) * (r.x - p.x);
+                static double Ccw((double x, double y) p, (double x, double y) q, (double x, double y) r) =>
+                    (r.y - p.y) * (q.x - p.x) - (q.y - p.y) * (r.x - p.x);
                 double d1 = Ccw(c, d, a), d2 = Ccw(c, d, b), d3 = Ccw(a, b, c), d4 = Ccw(a, b, d);
-                return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0) && Math.Abs(d1) > 1e-6 && Math.Abs(d2) > 1e-6 && Math.Abs(d3) > 1e-6 && Math.Abs(d4) > 1e-6;
+                return (d1 > 0) != (d2 > 0) && (d3 > 0) != (d4 > 0) && Math.Abs(d1) > 1e-6 && Math.Abs(d2) > 1e-6
+                    && Math.Abs(d3) > 1e-6 && Math.Abs(d4) > 1e-6;
             }
             bool Over((double x, double y) a, (double x, double y) b, (double x, double y) c)
             {
-                double x0 = c.x - half, x1 = c.x + half, y0 = c.y - half, y1 = c.y + half, dx = b.x - a.x, dy = b.y - a.y, t0 = 0, t1 = 1;
+                double x0 = c.x - half, x1 = c.x + half, y0 = c.y - half, y1 = c.y + half, dx = b.x - a.x, dy =
+                    b.y - a.y, t0 = 0, t1 = 1;
                 foreach (var (p, q) in new[] { (-dx, a.x - x0), (dx, x1 - a.x), (-dy, a.y - y0), (dy, y1 - a.y) })
                 {
                     if (p == 0) { if (q < 0) return false; continue; }
@@ -212,7 +222,11 @@ static partial class FlowLayout
                         if (Cross(P(a), P(b), P(c), P(d))) { count++; ends.UnionWith([a, b, c, d]); }
                     }
                     for (var k = 0; k < n; k++)
-                        if (k != a && k != b && cell[k] is not null && Over(P(a), P(b), P(k))) { count++; ends.UnionWith([a, b]); }
+                        if (k != a && k != b && cell[k] is not null && Over(P(a), P(b), P(k)))
+                        {
+                            count++;
+                            ends.UnionWith([a, b]);
+                        }
                 }
                 return (count, ends);
             }
@@ -220,7 +234,8 @@ static partial class FlowLayout
             for (var round = 0; round < 12 && bad > 0; round++)
             {
                 (int node, (int c, int r) to, int count, int cost)? best = null;
-                foreach (var v in offenders.Where(v => !IsStart(nodes[v]) && cell[v] is not null && !pinned.Contains(v)).OrderBy(v => v))
+                foreach (var v in offenders.Where(v => !IsStart(nodes[v]) && cell[v] is not null && !pinned.Contains(v))
+                    .OrderBy(v => v))
                 {
                     var from = cell[v]!.Value;
                     for (var dc = -1; dc <= 2; dc++)
@@ -232,7 +247,9 @@ static partial class FlowLayout
                             var (count, _) = Defects();
                             occ.Remove(to); occ[from] = v; cell[v] = from;
                             var cost = Math.Abs(dc) + Math.Abs(dr);
-                            if (count < bad && (best is null || count < best.Value.count || (count == best.Value.count && cost < best.Value.cost)))
+                            if (count < bad
+                                && (best is null || count < best.Value.count
+                                || (count == best.Value.count && cost < best.Value.cost)))
                                 best = (v, to, count, cost);
                         }
                 }
@@ -249,7 +266,8 @@ static partial class FlowLayout
         {
             var count = 0;
             for (var i = 0; i < n; i++)
-                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && cell[i] is null) count++;
+                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && cell[i] is null)
+                    count++;
             return count;
         }
 
@@ -257,22 +275,30 @@ static partial class FlowLayout
         bool Leaves(int b, int stop)
         {
             for (var i = 0; i < n; i++)
-                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && fwd[i].Count == 0 && !backOut[i]
-                    && (ElementPaths.Kind(nodes[i]) is var k && ((nodes[i] is L.IEndNode && k != "UpdateScreen") || k.Contains("Destination") || k.Contains("Redirect") || k.Contains("ExternalSite"))))
+                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && fwd[i].Count == 0
+                    && !backOut[i]
+                    && (ElementPaths.Kind(nodes[i]) is var k
+                        && ((nodes[i] is L.IEndNode && k != "UpdateScreen") || k.Contains("Destination")
+                        || k.Contains("Redirect") || k.Contains("ExternalSite"))))
                     return true;
             return false;
         }
 
-        // The developer's side branch of an If (an edit keeps it when the rules cannot tell): If -> its target on the right.
+        // The developer's side branch of an If (an edit keeps it when the rules cannot tell): If -> its target on the
+        // right.
         readonly Dictionary<int, int> prefer = new();
-        public void Prefer(IFlowNode @if, IFlowNode target) { if (ix.TryGetValue(@if, out var a) && ix.TryGetValue(target, out var b)) prefer[a] = b; }
+        public void Prefer(IFlowNode @if, IFlowNode target)
+        {
+            if (ix.TryGetValue(@if, out var a) && ix.TryGetValue(target, out var b)) prefer[a] = b;
+        }
 
         // Every way out of the branch is a Raise (an error exit).
         bool RaisesOnly(int b, int stop)
         {
             var any = false;
             for (var i = 0; i < n; i++)
-                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && fwd[i].Count == 0 && !backOut[i])
+                if ((i == b || reach[b][i]) && !(stop >= 0 && (i == stop || reach[stop][i])) && fwd[i].Count == 0
+                    && !backOut[i])
                 {
                     if (nodes[i] is not L.IRaiseExceptionNode) return false;
                     any = true;
@@ -309,7 +335,10 @@ static partial class FlowLayout
                 journal.Add(i);
                 return (c, r);
             }
-            while (occ.ContainsKey((c, r)) || (wide && occ.ContainsKey((c + 1, r)))) { if (dir == Dir.Down) r++; else c++; }
+            while (occ.ContainsKey((c, r)) || (wide && occ.ContainsKey((c + 1, r))))
+            {
+                if (dir == Dir.Down) r++; else c++;
+            }
             cell[i] = (c, r);
             occ[(c, r)] = i;
             journal.Add(i);

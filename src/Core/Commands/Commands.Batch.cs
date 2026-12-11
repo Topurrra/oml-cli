@@ -16,19 +16,34 @@ public static partial class Cli
         optional ??= [];
         string text;
         try { text = File.ReadAllText(indexPath); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new CliError($"Cannot read the {command} index: {e.Message}", 2); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new CliError($"Cannot read the {command} index: {e.Message}", 2);
+        }
         JsonNode? document;
-        try { document = JsonNode.Parse(text, null, new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }); }
+        try
+        {
+            document =
+                JsonNode.Parse(
+                    text,
+                    null,
+                    new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+        }
         catch (JsonException e) { throw new CliError($"Invalid {command} index JSON: {e.Message}", 2); }
         var list = document as JsonArray ?? (document as JsonObject)?["items"] as JsonArray;
         var sample = string.Join(", ", keys.Select(k => $"\"{k}\": \"...\""));
-        if (list is null || list.Count == 0) throw new CliError($"The {command} index must be {{\"items\": [{{{sample}}}, ...]}}: a non-empty list.", 2);
+        if (list is null || list.Count == 0)
+            throw new CliError($"The {command} index must be {{\"items\": [{{{sample}}}, ...]}}: a non-empty list.", 2);
         var items = new List<JsonObject>();
         for (var i = 0; i < list.Count; i++)
         {
-            if (list[i] is not JsonObject item) throw new CliError($"Item {i + 1} of the {command} index must be an object with {string.Join(", ", keys)}.", 2);
+            if (list[i] is not JsonObject item)
+                throw new CliError(
+                    $"Item {i + 1} of the {command} index must be an object with {string.Join(", ", keys)}.", 2);
             if (item.Select(p => p.Key).FirstOrDefault(k => !keys.Contains(k)) is { } unknown)
-                throw new CliError($"Item {i + 1} of the {command} index has the unknown key '{unknown}'. Keys: {string.Join(", ", keys)}.", 2);
+                throw new CliError(
+                    $"Item {i + 1} of the {command} index has the unknown key '{unknown}'. Keys: {string.Join(", ", keys)}.",
+                    2);
             foreach (var key in keys.Except(optional))
                 if (item[key] is null) throw new CliError($"Item {i + 1} of the {command} index has no '{key}'.", 2);
             items.Add(item);
@@ -41,8 +56,14 @@ public static partial class Cli
     {
         var node = item[key];
         var values = node is JsonArray a && many ? a.ToList() : [node];
-        var paths = values.Select(v => v is JsonValue j && j.TryGetValue<string>(out var s) && s.Trim().Length > 0 ? Path.GetFullPath(s, folder) : null).ToList();
-        if (paths.Count == 0 || paths.Any(p => p is null)) throw new CliError($"Item {number} of the index: '{key}' must be a path{(many ? " or a list of paths" : "")}.", 2);
+        var paths =
+            values.Select(
+                v =>
+                    v is JsonValue j && j.TryGetValue<string>(out var s) && s.Trim().Length > 0
+                    ? Path.GetFullPath(s, folder) : null).ToList();
+        if (paths.Count == 0 || paths.Any(p => p is null))
+            throw new CliError(
+                $"Item {number} of the index: '{key}' must be a path{(many ? " or a list of paths" : "")}.", 2);
         return paths!.ToList()!;
     }
 
@@ -50,7 +71,8 @@ public static partial class Cli
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var p in paths)
-            if (!seen.Add(p)) throw new CliError($"The {what} {p} appears twice in the index. Give each item its own path.", 2);
+            if (!seen.Add(p))
+                throw new CliError($"The {what} {p} appears twice in the index. Give each item its own path.", 2);
     }
 
     static int? CmdApplyBatch(List<string> args)
@@ -58,21 +80,31 @@ public static partial class Cli
         if (args.Count != 3 || args[1] != "--batch") return null;
         var index = Path.GetFullPath(args[2]);
         var folder = Path.GetDirectoryName(index)!;
-        // An item without "staged" changes its source in place (Apply.InPlaceAllowed), as oml apply without a staged path.
-        var plan = ReadBatchIndex(index, "apply", ["source", "spec", "staged"], optional: ["staged"]).Select((item, i) =>
-            (source: BatchPaths(item, "source", folder, i + 1)[0], specs: BatchPaths(item, "spec", folder, i + 1, many: true),
+        // An item without "staged" changes its source in place (Apply.InPlaceAllowed), as oml apply without a staged
+        // path.
+        var plan =
+            ReadBatchIndex(index, "apply", ["source", "spec", "staged"], optional: ["staged"]).Select((item, i) =>
+            (source: BatchPaths(item, "source", folder, i + 1)[0], specs: BatchPaths(
+                item, "spec", folder, i + 1, many: true),
              staged: item["staged"] is null ? null : BatchPaths(item, "staged", folder, i + 1)[0])).ToList();
-        if (plan.Any(p => p.staged is null) && !Apply.InPlaceAllowed) throw new CliError("An item without \"staged\" changes its module itself. " + Apply.InPlaceRefused, 2);
+        if (plan.Any(p => p.staged is null) && !Apply.InPlaceAllowed)
+            throw new CliError("An item without \"staged\" changes its module itself. " + Apply.InPlaceRefused, 2);
         BatchRefuseDuplicates(plan.Select(p => p.staged).OfType<string>(), "staged file");
         BatchRefuseDuplicates(plan.Where(p => p.staged is null).Select(p => p.source), "module changed in place");
         // A staged file that is also a source or a spec would be read after another item wrote it, or hide a clash; so
         // would a module changed in place that another item reads.
-        var inputs = new HashSet<string>(plan.SelectMany(p => p.specs.Append(p.source)), StringComparer.OrdinalIgnoreCase);
+        var inputs =
+            new HashSet<string>(plan.SelectMany(p => p.specs.Append(p.source)), StringComparer.OrdinalIgnoreCase);
         if (plan.Select(p => p.staged).OfType<string>().FirstOrDefault(inputs.Contains) is { } clash)
-            throw new CliError($"The staged file {clash} is also a source or a spec in the index. Give it its own path.", 2);
-        var readOnly = new HashSet<string>(plan.SelectMany(p => p.specs).Concat(plan.Where(p => p.staged is not null).Select(p => p.source)), StringComparer.OrdinalIgnoreCase);
+            throw new CliError(
+                $"The staged file {clash} is also a source or a spec in the index. Give it its own path.", 2);
+        var readOnly =
+            new HashSet<string>(
+                plan.SelectMany(p => p.specs).Concat(plan.Where(p => p.staged is not null).Select(p => p.source)),
+                StringComparer.OrdinalIgnoreCase);
         if (plan.Where(p => p.staged is null).Select(p => p.source).FirstOrDefault(readOnly.Contains) is { } shared)
-            throw new CliError($"The module {shared} is changed in place by one item and read by another. Give it one item.", 2);
+            throw new CliError(
+                $"The module {shared} is changed in place by one item and read by another. Give it one item.", 2);
 
         var results = new JsonArray();
         int saved = 0, failed = 0, newErrors = 0, newWarnings = 0, created = 0, changed = 0;
@@ -84,7 +116,11 @@ public static partial class Cli
             foreach (var (source, specs, staged) in plan)
             {
                 Model.TrimShared();
-                var entry = staged is null ? new JsonObject { ["source"] = source } : new JsonObject { ["source"] = source, ["staged"] = staged };
+                var entry = staged is null ? new JsonObject { ["source"] = source } : new JsonObject
+                {
+                    ["source"] = source,
+                    ["staged"] = staged
+                };
                 try
                 {
                     var (code, report) = Apply.Execute(source, specs, staged, null);
@@ -97,7 +133,11 @@ public static partial class Cli
                     created += (shaped["created"] as JsonArray)?.Count ?? 0;
                     changed += (shaped["changed"] as JsonArray)?.Count ?? 0;
                     // `next` is said once for the batch: a per-item copy costs about 60 tokens per module.
-                    foreach (var (k, v) in shaped.ToArray()) { shaped.Remove(k); if (k is not ("staged" or "next")) entry[k] = v; }
+                    foreach (var (k, v) in shaped.ToArray())
+                    {
+                        shaped.Remove(k);
+                        if (k is not ("staged" or "next")) entry[k] = v;
+                    }
                 }
                 catch (Exception e) when (e is not OutOfMemoryException)
                 {
@@ -112,20 +152,28 @@ public static partial class Cli
         {
             items = results,
             summary = new { items = plan.Count, saved, failed, newErrors, newWarnings, created, changed },
-            next = saved > 0 ? (plan.Any(p => p.staged is not null) ? "Run oml review <source> <staged> --md <new .md> for each saved staged item and show it; " + ProfileSteps.Install("oml install --batch <index.json with staged and target>") : "")
-                               + (plan.Any(p => p.staged is null) ? (plan.Any(p => p.staged is not null) ? " " : "") + "Items without staged were changed in place: oml review <backup> <source> shows each change." : "")
+            next = saved > 0
+                ? (plan.Any(p => p.staged is not null)
+                ? "Run oml review <source> <staged> --md <new .md> for each saved staged item and show it; "
+                + ProfileSteps.Install("oml install --batch <index.json with staged and target>") : "")
+                               + (plan.Any(p => p.staged is null)
+                                   ? (plan.Any(p => p.staged is not null) ? " " : "")
+                                   + "Items without staged were changed in place: oml review <backup> <source> shows each change." : "")
                                + (Authorship.Name is null && created + changed > 0 ? " " + Authorship.Ask : "") : null,
         });
         return failed > 0 ? 1 : 0;
     }
 
-    // All or nothing on the checks: every item is checked first, and one refusal stops the whole batch before any write.
+    // All or nothing on the checks: every item is checked first, and one refusal stops the whole batch before any
+    // write.
     static int? InstallBatch(string indexPath, bool allowExisting)
     {
         var index = Path.GetFullPath(indexPath);
         var folder = Path.GetDirectoryName(index)!;
         var items = ReadBatchIndex(index, "install", ["staged", "target"]).Select((item, i) =>
-            (staged: BatchPaths(item, "staged", folder, i + 1)[0], target: BatchPaths(item, "target", folder, i + 1)[0])).ToList();
+            (
+                staged: BatchPaths(item, "staged", folder, i + 1)[0],
+                target: BatchPaths(item, "target", folder, i + 1)[0])).ToList();
         BatchRefuseDuplicates(items.Select(i => i.target), "target");
         BatchRefuseDuplicates(items.Select(i => i.staged), "staged file");
         var staged = new HashSet<string>(items.Select(i => i.staged), StringComparer.OrdinalIgnoreCase);
@@ -137,7 +185,10 @@ public static partial class Cli
         foreach (var (s, t) in items)
         {
             try { plans.Add(InstallCheck(s, t, allowExisting) with { Bytes = [] }); } // keep the hash; the bytes are read again at the write
-            catch (Exception e) when (e is CliError or ModelError) { refused.Add(new JsonObject { ["staged"] = s, ["target"] = t, ["error"] = e.Message }); }
+            catch (Exception e) when (e is CliError or ModelError)
+            {
+                refused.Add(new JsonObject { ["staged"] = s, ["target"] = t, ["error"] = e.Message });
+            }
         }
         if (refused.Count > 0)
         {
@@ -162,20 +213,26 @@ public static partial class Cli
             {
                 var bytes = File.ReadAllBytes(plan.Staged);
                 if (Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) != plan.Hash)
-                    throw new CliError($"The staged file changed after the checks: {plan.Staged}. Nothing installed for this item.", 2);
-                foreach (var (k, v) in JsonSerializer.SerializeToNode(InstallWrite(plan, bytes))!.AsObject().ToArray()) entry[k] = v?.DeepClone();
+                    throw new CliError(
+                        $"The staged file changed after the checks: {plan.Staged}. Nothing installed for this item.",
+                        2);
+                foreach (var (k, v) in JsonSerializer.SerializeToNode(InstallWrite(plan, bytes))!.AsObject()
+                    .ToArray()) entry[k] = v?.DeepClone();
                 installed++;
             }
             catch (Exception e) when (e is not OutOfMemoryException) // earlier items are already installed: always print the summary
             {
                 failure = true;
-                entry["error"] = e is CliError or ModelError or IOException or UnauthorizedAccessException ? e.Message : $"{e.GetType().Name}: {e.Message}";
+                entry["error"] =
+                    e is CliError or ModelError or IOException or UnauthorizedAccessException ? e.Message
+                    : $"{e.GetType().Name}: {e.Message}";
             }
         }
         Emit(new
         {
             items = results,
-            summary = new { items = plans.Count, installed, failed = failure ? 1 : 0, skipped = results.Count(r => r!["skipped"] is not null) },
+            summary = new { items = plans.Count, installed, failed = failure ? 1
+                : 0, skipped = results.Count(r => r!["skipped"] is not null) },
             next = installed > 0 ? ProfileSteps.Publish("<each installed target>") : null
         });
         return failure ? 1 : 0;

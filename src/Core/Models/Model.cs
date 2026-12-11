@@ -21,7 +21,8 @@ static class Model
 
     static IModelServices? services;
 
-    public static IModelServices Services() => services is null ? Timings.Measure("serviceStudioInit", InitServices) : warmPending ? WarmServices() : services;
+    public static IModelServices Services() =>
+        services is null ? Timings.Measure("serviceStudioInit", InitServices) : warmPending ? WarmServices() : services;
 
     // A warm worker started Service Studio before its first command. The first command after WarmBegin that needs the
     // model still gets the lines the start-up wrote on stderr, as in a fresh process (Timings reports the phase as 0).
@@ -61,9 +62,17 @@ static class Model
 
         // Init logs before any default logger exists, so register no-op providers under the default id first.
         var providers = OutSystems.Model.DependenciesProviders.Providers.Instance;
-        var defaultId = typeof(OutSystems.Model.DependenciesProviders.Providers).GetMethod("Get")!.GetParameters()[0].DefaultValue as string;
-        providers.Register((OutSystems.Model.DependenciesProviders.ILoggersProvider)NoOp.For(typeof(OutSystems.Model.DependenciesProviders.ILoggersProvider)), defaultId!);
-        providers.Register((OutSystems.Model.DependenciesProviders.ITracerProvider)NoOp.For(typeof(OutSystems.Model.DependenciesProviders.ITracerProvider)), defaultId!);
+        var defaultId =
+            typeof(OutSystems.Model.DependenciesProviders.Providers).GetMethod("Get")!.GetParameters()[0]
+                .DefaultValue as string;
+        providers.Register(
+            (OutSystems.Model.DependenciesProviders.ILoggersProvider)NoOp.For(
+                typeof(OutSystems.Model.DependenciesProviders.ILoggersProvider)),
+            defaultId!);
+        providers.Register(
+            (OutSystems.Model.DependenciesProviders.ITracerProvider)NoOp.For(
+                typeof(OutSystems.Model.DependenciesProviders.ITracerProvider)),
+            defaultId!);
 
         var framework = context.LoadFromAssemblyName(new AssemblyName("ServiceStudio.Framework"));
         framework.GetType("ServiceStudio.Model.API.V1.ModelAPIRuntimeImplementation", throwOnError: true)!
@@ -74,34 +83,52 @@ static class Model
 
         // The headless runtime registers no plugins: load the Reactive widget and integration plugins ourselves.
         var plugins = WidgetPlugins
-            .Where(p => File.Exists(Path.Combine(ServiceStudioDir, "Plugins", "ServiceStudio", $"ServiceStudio.Plugin.{p}.dll")))
+            .Where(
+                p =>
+                    File.Exists(
+                        Path.Combine(ServiceStudioDir, "Plugins", "ServiceStudio", $"ServiceStudio.Plugin.{p}.dll")))
             .Select(p => context.LoadFromAssemblyName(new AssemblyName($"ServiceStudio.Plugin.{p}"))).ToArray();
         using (context.EnterContextualReflection())
         {
             // Each plugin widget class registers its concrete type through a nested Kind singleton when that
             // class is initialised; Service Studio's start-up does this, headless nothing does.
-            foreach (var kind in plugins.SelectMany(LoadableTypes).Where(t => t.Name == "Kind" && t.DeclaringType is not null))
+            foreach (var kind in plugins.SelectMany(LoadableTypes)
+                .Where(t => t.Name == "Kind" && t.DeclaringType is not null))
             {
                 try
                 {
                     _ = kind.GetField("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
                           ?? kind.GetProperty("Instance", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
                 }
-                catch (Exception e) { Console.Error.WriteLine($"skipped widget kind {kind.DeclaringType!.Name}: {(e.InnerException ?? e).Message}"); }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine(
+                        $"skipped widget kind {kind.DeclaringType!.Name}: {(e.InnerException ?? e).Message}");
+                }
             }
             // Service Studio discovers descriptors at start-up; headless nothing does, so register them here.
             foreach (var type in plugins.SelectMany(LoadableTypes)
-                         .Where(t => !t.IsAbstract && typeof(ServiceStudio.PluginAPI.Descriptors.CustomObjectDescriptor).IsAssignableFrom(t)
+                         .Where(
+                             t =>
+                                 !t.IsAbstract
+                                 && typeof(ServiceStudio.PluginAPI.Descriptors.CustomObjectDescriptor).IsAssignableFrom(
+                                     t)
                                      && t.GetConstructor(Type.EmptyTypes) is not null))
             {
                 try
                 {
                     // A descriptor's constructor registers it; register explicitly only if it did not.
-                    var descriptor = (ServiceStudio.PluginAPI.Descriptors.CustomObjectDescriptor)Activator.CreateInstance(type)!;
-                    if (PluginProvider.Implementations.All(d => d.GetType() != type)) PluginProvider.RegisterImplementation(descriptor);
+                    var descriptor =
+                        (ServiceStudio.PluginAPI.Descriptors.CustomObjectDescriptor)Activator.CreateInstance(type)!;
+                    if (PluginProvider.Implementations.All(d => d.GetType() != type))
+                        PluginProvider.RegisterImplementation(descriptor);
                 }
                 catch (TargetInvocationException e) when (e.InnerException is ArgumentException) { } // same key shipped by two plugins
-                catch (Exception e) { Console.Error.WriteLine($"skipped widget descriptor {type.Name}: {(e.InnerException ?? e).Message}"); }
+                catch (Exception e)
+                {
+                    Console.Error.WriteLine(
+                        $"skipped widget descriptor {type.Name}: {(e.InnerException ?? e).Message}");
+                }
             }
         }
         return services;
@@ -124,7 +151,8 @@ static class Model
     // The file each module was loaded from, for a message that names the next call (oml find --in <its folder>).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IESpace, string> loadedFrom = new();
     internal static string? FileOf(IESpace module) => loadedFrom.TryGetValue(module, out var file) ? file : null;
-    // The SHA-256 (hex) of the bytes each module was loaded from: the read store is written for those bytes only (ReadStoreBuild.Refresh).
+    // The SHA-256 (hex) of the bytes each module was loaded from: the read store is written for those bytes only
+    // (ReadStoreBuild.Refresh).
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IESpace, string> loadedSha = new();
     internal static string? ShaOf(IESpace module) => loadedSha.TryGetValue(module, out var sha) ? sha : null;
 
@@ -138,26 +166,34 @@ static class Model
             loadedSha.AddOrUpdate(module, Sha256(bytes));
             return module;
         }
-        // A module OutSystems protects (OutSystems Sample Data and other modules of its own): Service Studio's model refuses
-        // it outside Service Studio. A known limit, not a bug: a plain error (exit 2), and check, map build and oml watch skip it.
-        // The model throws InvalidOperationException (ServiceStudio.Presenter's CheckOpenPermissions, read in Service Studio
-        // 11.55's assemblies: a header that does not allow ModuleOperations.Load); one wrapped by reflection is taken too.
+        // A module OutSystems protects (OutSystems Sample Data and other modules of its own): Service Studio's model
+        // refuses it outside Service Studio. A known limit, not a bug: a plain error (exit 2), and check, map build and
+        // oml watch skip it. The model throws InvalidOperationException (ServiceStudio.Presenter's
+        // CheckOpenPermissions, read in Service Studio 11.55's assemblies: a header that does not allow
+        // ModuleOperations.Load); one wrapped by reflection is taken too.
         catch (Exception e) when (e is not CliError && RefusalOf(e) is not null)
         { throw new CliError(ProtectedModuleMessage, 2); }
         catch (InvalidDataException e)
         {
-            if (IsPackage(path)) throw new CliError($"{path} is {PackageKind(path!)}, not a module. {PackageNext(path!)}", 2);
-            var other = Path.GetExtension(path ?? "").ToLowerInvariant() is ".xif" ? " It is an extension: read it with oml extension inspect." : "";
-            throw new CliError($"Cannot read {path ?? "the module"}: it is not a valid .oml module ({e.Message}).{other}", 2);
+            if (IsPackage(path))
+                throw new CliError($"{path} is {PackageKind(path!)}, not a module. {PackageNext(path!)}", 2);
+            var other =
+                Path.GetExtension(path ?? "").ToLowerInvariant() is ".xif"
+                ? " It is an extension: read it with oml extension inspect." : "";
+            throw new CliError(
+                $"Cannot read {path ?? "the module"}: it is not a valid .oml module ({e.Message}).{other}", 2);
         }
     }
 
-    // Service Studio's words when it refuses a protected module, and what oml says instead (it starts with them, so a caller that
-    // matches them, such as oml watch or the launcher's guard, still does). --test-refuse-load <text> (tests only): a file whose name
-    // contains that text is refused the same way, so the paths that meet such a module can be tested without OutSystems' own files.
+    // Service Studio's words when it refuses a protected module, and what oml says instead (it starts with them, so a
+    // caller that matches them, such as oml watch or the launcher's guard, still does). --test-refuse-load <text>
+    // (tests only): a file whose name contains that text is refused the same way, so the paths that meet such a module
+    // can be tested without OutSystems' own files.
     internal const string ProtectedRefusal = "Load is not allowed for this module";
-    internal static bool IsProtectedRefusal(string message) => message.Contains(ProtectedRefusal, StringComparison.OrdinalIgnoreCase);
-    internal const string ProtectedModuleMessage = ProtectedRefusal + ": Service Studio's model does not open this module outside Service Studio "
+    internal static bool IsProtectedRefusal(string message) =>
+        message.Contains(ProtectedRefusal, StringComparison.OrdinalIgnoreCase);
+    internal const string ProtectedModuleMessage =
+        ProtectedRefusal + ": Service Studio's model does not open this module outside Service Studio "
         + "(OutSystems protects some of its own modules, such as those of OutSystems Sample Data), so oml cannot read it. This is not a bug in oml. "
         + "Open it in Service Studio. To list the referenced elements your own module uses from it, run: oml inspect <your module.oml> --only references.";
     // The model's refusal in the exception or one it wraps (TargetInvocationException, an inner exception), else null.
@@ -178,22 +214,27 @@ static class Model
     }
 
     // An application (.oap) or solution (.osp) package holds several modules; no module command reads it directly.
-    internal static bool IsPackage(string? path) => Path.GetExtension(path ?? "").ToLowerInvariant() is ".oap" or ".osp";
+    internal static bool IsPackage(string? path) =>
+        Path.GetExtension(path ?? "").ToLowerInvariant() is ".oap" or ".osp";
     internal static string PackageKind(string path) =>
-        Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase) ? "a solution package (.osp)" : "an application package (.oap)";
+        Path.GetExtension(path).Equals(".osp", StringComparison.OrdinalIgnoreCase) ? "a solution package (.osp)"
+            : "an application package (.oap)";
 
-    // What to do with a package where a module is expected: the exact commands, with a folder named after the package next to it.
+    // What to do with a package where a module is expected: the exact commands, with a folder named after the package
+    // next to it.
     internal static string PackageNext(string path)
     {
         // The path as it was given (shorter for the agent than the full path), with / so every shell takes it.
         var file = path.Replace('\\', '/');
-        var folder = (Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir.Replace('\\', '/') + "/" : "") + Path.GetFileNameWithoutExtension(path);
+        var folder =
+            (Path.GetDirectoryName(path) is { Length: > 0 } dir ? dir.Replace('\\', '/') + "/" : "")
+            + Path.GetFileNameWithoutExtension(path);
         static string Q(string p) => p.Contains(' ') ? "\"" + p + "\"" : p;
         return $"Extract its modules as .oml files: oml app extract {Q(file)} {Q(folder)}, then use them: oml inspect --in {Q(folder)}, oml describe {Q(folder + "/<Module>.oml")} <Element>. oml app list {Q(file)} shows what it holds.";
     }
 
-    // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length (a hit is then checked
-    // by the SHA-256 of the file's bytes), so the next
+    // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length (a hit is then
+    // checked by the SHA-256 of the file's bytes), so the next
     // command on the same file skips the load. A file that changed on disk (an `apply` output is a new file) reloads.
     // Code that changes a module must use Load or Take, never Borrow.
     public static bool ShareModules;
@@ -256,9 +297,10 @@ static class Model
 
     static string Sha256(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
 
-    // After `apply` in place wrote `bytes` over `path`: the module opened from those bytes becomes the shared copy of the
-    // file, so the next command of an `oml batch` (or oml mcp, a warm worker) reads it without loading the file again, as a
-    // staged output already is (Borrow). A later reader still checks the file's SHA-256 against these bytes.
+    // After `apply` in place wrote `bytes` over `path`: the module opened from those bytes becomes the shared copy of
+    // the file, so the next command of an `oml batch` (or oml mcp, a warm worker) reads it without loading the file
+    // again, as a staged output already is (Borrow). A later reader still checks the file's SHA-256 against these
+    // bytes.
     public static void Share(string path, byte[] bytes, IESpace module)
     {
         if (!ShareModules) return;
@@ -276,12 +318,13 @@ static class Model
     // A shared module stays open for the next command; any other module is closed now.
     public static void Release(IESpace module)
     {
-        if (!shared.Any(s => ReferenceEquals(s.module, module)) && !pending.Any(p => ReferenceEquals(p.Value.module, module))) Timings.Measure("close", module.Dispose);
+        if (!shared.Any(s => ReferenceEquals(s.module, module))
+            && !pending.Any(p => ReferenceEquals(p.Value.module, module))) Timings.Measure("close", module.Dispose);
     }
 
     // Chained steps of one `oml batch` (apply A -> B, then apply B -> C): the staged output B that only the next step
-    // reads is not written. Its module stays open (a pending output) and the next apply takes it; B is written, with its
-    // staged record, only if no step took it (the chain broke), when the run ends. DeferOutputs is set by the run.
+    // reads is not written. Its module stays open (a pending output) and the next apply takes it; B is written, with
+    // its staged record, only if no step took it (the chain broke), when the run ends. DeferOutputs is set by the run.
     public static readonly HashSet<string> DeferOutputs = new(StringComparer.OrdinalIgnoreCase);
     // Outputs the next step took from memory: these files are never written.
     public static readonly HashSet<string> Held = new(StringComparer.OrdinalIgnoreCase);
@@ -289,7 +332,8 @@ static class Model
 
     public static bool ShouldDefer(string output) => ShareModules && DeferOutputs.Contains(Path.GetFullPath(output));
 
-    public static void Hold(string output, string source, IESpace module) => pending[Path.GetFullPath(output)] = (module, source);
+    public static void Hold(string output, string source, IESpace module) => pending[Path.GetFullPath(output)] =
+        (module, source);
 
     static IESpace? TakePending(string path)
     {
@@ -334,7 +378,11 @@ static class Model
     // A module file: <name>.oml, or a backup that install, apply in place and publish leave (<name>.oml.<time>.bak).
     internal static bool IsModulePath(string path) =>
         Path.GetExtension(path).Equals(".oml", StringComparison.OrdinalIgnoreCase)
-        || System.Text.RegularExpressions.Regex.IsMatch(path, @"\.oml\.\d{8}-\d{6}(-\d+)?\.bak$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        || System.Text.RegularExpressions.Regex.IsMatch(
+            path,
+            @"\.oml\.\d{8}-\d{6}(-\d+)?\.bak$",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase
+                | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     public static void Save(IESpace module, string path, string phase = "save") =>
         Timings.Measure(phase, () => ((IModule)module).Save(path, false));
@@ -351,7 +399,10 @@ static class Model
         All(module, phase).Where(m => m.Type == ValidationMessageType.Warning).ToArray();
 
     // inStudio (optional): whether Service Studio shows the same message; null entries are left out of the output.
-    public static object[] Grouped(IEnumerable<IValidationMessage> errors, Func<IValidationMessage, bool?>? inStudio = null, string? module = null) =>
+    public static object[] Grouped(
+        IEnumerable<IValidationMessage> errors,
+        Func<IValidationMessage, bool?>? inStudio = null,
+        string? module = null) =>
         errors.GroupBy(e => e.Id)
             // `hint` (the fix from warnings.md) only when known, so --pretty shows no "hint": null.
             .Select(g => WarningTable.Hint(g.Key) is { } hint
@@ -362,7 +413,8 @@ static class Model
     // Read now: apply closes the reopened module before its report is written, and a closed module has no owner names.
     // The same message and detail at several places is one sample: the first owner, then `count` and `alsoAt` (all the
     // other owners), so twenty identical messages cost one entry, not twenty near-copies.
-    static object[] Samples(IEnumerable<IValidationMessage> group, Func<IValidationMessage, bool?>? inStudio, string? module) =>
+    static object[] Samples(
+        IEnumerable<IValidationMessage> group, Func<IValidationMessage, bool?>? inStudio, string? module) =>
         group.GroupBy(e => (e.Message, e.Detail)).Select(same =>
         {
             var e = same.First();
@@ -373,7 +425,11 @@ static class Model
             if (ModulePrefixFix(e) is { } fix) sample["fix"] = fix;
             if (inStudio?.Invoke(e) is { } flag) sample["inStudio"] = flag;
             var count = same.Count();
-            if (count > 1) { sample["count"] = count; sample["alsoAt"] = same.Skip(1).Select(x => OwnerName(x.Owner)).ToArray(); }
+            if (count > 1)
+            {
+                sample["count"] = count;
+                sample["alsoAt"] = same.Skip(1).Select(x => OwnerName(x.Owner)).ToArray();
+            }
             return (object)sample;
         }).ToArray();
 
@@ -389,7 +445,8 @@ static class Model
         while (o is not null && o is not IESpace) o = o.Parent;
         if (o is not IESpace space) return null;
         var isModule = ((IModule)space).Name == word || space.References.Any(r => r.Name == word);
-        return isModule ? $"'{word}' is a module name. An expression names an element without its module: write Entity.Attribute, not {word}.Entity.Attribute." : null;
+        return isModule
+            ? $"'{word}' is a module name. An expression names an element without its module: write Entity.Attribute, not {word}.Entity.Attribute." : null;
     }
 
     internal static string? ModuleName(IObjectSignature? o)
@@ -414,23 +471,34 @@ static class Model
         if (FieldMappings.Is(o)) return FieldMappings.Field(o); // the target field names a per-field mapping
         foreach (var p in NameProperties.GetOrAdd(o.GetType(), type =>
                  {
-                     var named = NamePropertyNames.SelectMany(property => Reflect.Interfaces(o).Select(i => i.GetProperty(property)))
+                     var named =
+                         NamePropertyNames.SelectMany(
+                             property => Reflect.Interfaces(o).Select(i => i.GetProperty(property)))
                          .OfType<PropertyInfo>().Where(p => p.PropertyType == typeof(string)).ToArray();
-                     // A Service Studio object without a public model interface (a test case, an assert node): its own Name or Label.
-                     return named.Length > 0 || !HiddenKinds.Any(k => type.FullName!.StartsWith(k, StringComparison.Ordinal)) ? named
-                         : NamePropertyNames.Select(property => type.GetProperty(property)).OfType<PropertyInfo>().Where(p => p.PropertyType == typeof(string)).ToArray();
+                     // A Service Studio object without a public model interface (a test case, an assert node): its own
+                     // Name or Label.
+                     return named.Length > 0
+                         || !HiddenKinds.Any(k => type.FullName!.StartsWith(k, StringComparison.Ordinal)) ? named
+                         : NamePropertyNames.Select(property => type.GetProperty(property)).OfType<PropertyInfo>()
+                             .Where(p => p.PropertyType == typeof(string)).ToArray();
                  }))
         {
             try { if (p.GetValue(o) is string { Length: > 0 } name) return name; }
             catch (TargetInvocationException) { }   // a getter of a proxy may throw: try the next name property
         }
-        return o is OutSystems.Model.Logic.Nodes.IStartNode ? "Start" : o is OutSystems.Model.Logic.Nodes.IEndNode ? "End" : null;
+        return o is OutSystems.Model.Logic.Nodes.IStartNode ? "Start" : o is OutSystems.Model.Logic.Nodes.IEndNode
+            ? "End" : null;
     }
 
     // The Name and Label properties NameOf reads, per concrete type, in the order it reads them.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<Type, PropertyInfo[]> NameProperties = new();
     // Service Studio classes oml builds that have no public model type: test cases and their nodes, entity diagrams.
-    static readonly string[] HiddenKinds = ["ServiceStudio.Model.TestFlows+", "ServiceStudio.Model.TestNodes+", "ServiceStudio.Model.Flows+EntityDiagram", "ServiceStudio.Model.Nodes+DiagramEntity"];
+    static readonly string[] HiddenKinds =
+        [
+            "ServiceStudio.Model.TestFlows+",
+            "ServiceStudio.Model.TestNodes+",
+            "ServiceStudio.Model.Flows+EntityDiagram",
+            "ServiceStudio.Model.Nodes+DiagramEntity"];
 
     static readonly (string name, Func<IESpace, ITypeSignature> get)[] BasicTypes =
     {
@@ -439,7 +507,8 @@ static class Model
         ("Date", m => m.DateType), ("Time", m => m.TimeType), ("Phone Number", m => m.PhoneNumberType),
         ("Email", m => m.EmailType), ("Binary Data", m => m.BinaryDataType), ("Currency", m => m.CurrencyType),
         ("Object", m => m.ObjectType),
-        ("Long Integer Identifier", m => m.LongIntegerIdentifierType), ("Integer Identifier", m => m.IntegerIdentifierType),
+        ("Long Integer Identifier", m => m.LongIntegerIdentifierType), (
+            "Integer Identifier", m => m.IntegerIdentifierType),
         ("Text Identifier", m => m.TextIdentifierType),
     };
 
@@ -450,7 +519,8 @@ static class Model
         IListType list => "List of " + Describe(module, list.ElementType),
         IEntitySignature e => e.Name,
         IStructureSignature s => s.Name,
-        _ => BasicTypes.FirstOrDefault(b => ReferenceEquals(b.get(module), type)).name ?? NameOf(type) ?? type.GetType().Name,
+        _ => BasicTypes.FirstOrDefault(b => ReferenceEquals(b.get(module), type)).name ?? NameOf(type)
+            ?? type.GetType().Name,
     };
 
     // Accepts the names Service Studio shows: "Text", "Long Integer", "Order Identifier", "List of OrderDto", "Order".
@@ -470,21 +540,29 @@ static class Model
         var isId = spec.EndsWith(" Identifier", StringComparison.OrdinalIgnoreCase);
         var name = isId ? spec[..^" Identifier".Length] : spec;
         // Same rules as element names: "Module.Entity" qualifies, ambiguity across references is refused.
-        var records = Refs.All(module).Where(c => c.element is IEntitySignature || (!isId && c.element is IStructureSignature))
+        var records =
+            Refs.All(module).Where(c => c.element is IEntitySignature || (!isId && c.element is IStructureSignature))
             .Select(c => (c.owner, element: (ITypeSignature)c.element))
             // A consumed REST API's structures: "MistralChatRequest", or "Mistral.MistralChatRequest".
-            .Concat(isId ? [] : RestModel.Structures(module).Select(s => (owner: s.client, element: (ITypeSignature)s.structure))).ToList();
+            .Concat(
+                isId ? []
+                    : RestModel.Structures(module).Select(s => (owner: s.client, element: (ITypeSignature)s.structure)))
+                        .ToList();
         var record = Refs.Pick(module, name, isId ? "entity" : "entity or structure", records, missingIsNull: true);
         // A freshly created entity has no IdentifierType yet; its Id attribute already carries the type.
-        if (isId) return record is IEntitySignature entity ? (ITypeSignature?)entity.IdentifierType ?? entity.IdentifierAttribute?.DataType : null;
+        if (isId)
+            return record is IEntitySignature entity ? (ITypeSignature?)entity.IdentifierType
+                ?? entity.IdentifierAttribute?.DataType : null;
         return record ?? SystemStructure(module, name);
     }
 
-    // A structure the platform puts in every module of the kind (Reactive: Attachment, for email attachments). It is in no list of
-    // the public model, only among the module's structure types.
+    // A structure the platform puts in every module of the kind (Reactive: Attachment, for email attachments). It is in
+    // no list of the public model, only among the module's structure types.
     static ITypeSignature? SystemStructure(IESpace module, string name) =>
         Reflect.Get(module, "StructureTypes") is System.Collections.IEnumerable types
-            ? types.Cast<object>().FirstOrDefault(t => t.GetType().Name == "SystemStructure" && NameOf(t) == name) as ITypeSignature : null;
+            ? types.Cast<object>()
+                .FirstOrDefault(t => t.GetType().Name == "SystemStructure" && NameOf(t) == name) as ITypeSignature
+                : null;
 
     // Resolve for callers that report problems instead of throwing: ambiguity and unknown types become a problem.
     public static ITypeSignature? Resolve(IESpace module, string spec, List<string> problems, string where)
@@ -503,7 +581,8 @@ class CliError(string message, int exitCode = 1) : Exception(message)
     public int ExitCode { get; } = exitCode;
 }
 
-// A module that may be shared with the next command of an `oml batch`; disposing it closes it only when it is not shared.
+// A module that may be shared with the next command of an `oml batch`; disposing it closes it only when it is not
+// shared.
 readonly struct Borrowed(IESpace module) : IDisposable
 {
     public IESpace Module => module;

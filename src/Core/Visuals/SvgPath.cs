@@ -15,7 +15,15 @@ static class SvgPath
         public double Y => Kind == 'A' ? P[6] : P[^1];
     }
 
-    static int Count(char c) => char.ToUpperInvariant(c) switch { 'M' or 'L' or 'T' => 2, 'H' or 'V' => 1, 'C' => 6, 'S' or 'Q' => 4, 'A' => 7, _ => 0 };
+    static int Count(char c) => char.ToUpperInvariant(c) switch
+    {
+        'M' or 'L' or 'T' => 2,
+        'H' or 'V' => 1,
+        'C' => 6,
+        'S' or 'Q' => 4,
+        'A' => 7,
+        _ => 0
+    };
 
     // Null when the data is not valid path data; the caller then keeps the attribute unchanged.
     internal static List<Seg>? Parse(string d)
@@ -43,7 +51,8 @@ static class SvgPath
                 var ed = 0; while (i < d.Length && char.IsAsciiDigit(d[i])) { i++; ed++; }
                 if (ed == 0) i = e;
             }
-            return double.TryParse(d.AsSpan(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && double.IsFinite(v);
+            return double.TryParse(d.AsSpan(start, i - start), NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                && double.IsFinite(v);
         }
         Skip();
         while (i < d.Length)
@@ -101,7 +110,8 @@ static class SvgPath
         var r = Math.Round(v, decimals, MidpointRounding.AwayFromZero);
         if (r == 0) return "0";
         var s = r.ToString("0." + new string('#', Math.Max(1, decimals)), CultureInfo.InvariantCulture);
-        if (s.StartsWith("0.", StringComparison.Ordinal)) s = s[1..]; else if (s.StartsWith("-0.", StringComparison.Ordinal)) s = "-" + s[2..];
+        if (s.StartsWith("0.", StringComparison.Ordinal)) s = s[1..];
+        else if (s.StartsWith("-0.", StringComparison.Ordinal)) s = "-" + s[2..];
         return s;
     }
 
@@ -118,7 +128,13 @@ static class SvgPath
         public static int Length(string[] nums, bool afterNumber, bool prevDot)
         {
             var len = 0; var open = afterNumber; var dot = prevDot;
-            foreach (var n in nums) { if (open && !(n[0] == '-' || (n[0] == '.' && dot))) len++; len += n.Length; open = true; dot = n.Contains('.'); }
+            foreach (var n in nums)
+            {
+                if (open && !(n[0] == '-' || (n[0] == '.' && dot))) len++;
+                len += n.Length;
+                open = true;
+                dot = n.Contains('.');
+            }
             return len;
         }
         public bool Open => numberOpen;
@@ -150,9 +166,16 @@ static class SvgPath
                     break;
                 case 'C':
                     if (lastKind == 'C' && R(2 * cx - lcx) == p[0] && R(2 * cy - lcy) == p[1])
-                    { options.Add(('S', [p[2], p[3], p[4], p[5]])); options.Add(('s', [D(p[2], cx), D(p[3], cy), D(p[4], cx), D(p[5], cy)])); }
+                    {
+                        options.Add(('S', [p[2], p[3], p[4], p[5]]));
+                        options.Add(('s', [D(p[2], cx), D(p[3], cy), D(p[4], cx), D(p[5], cy)]));
+                    }
                     else
-                    { options.Add(('C', p)); options.Add(('c', [D(p[0], cx), D(p[1], cy), D(p[2], cx), D(p[3], cy), D(p[4], cx), D(p[5], cy)])); }
+                    {
+                        options.Add(('C', p));
+                        options.Add(
+                            ('c', [D(p[0], cx), D(p[1], cy), D(p[2], cx), D(p[3], cy), D(p[4], cx), D(p[5], cy)]));
+                    }
                     break;
                 case 'Q':
                     if (lastKind == 'Q' && R(2 * cx - lcx) == p[0] && R(2 * cy - lcy) == p[1])
@@ -170,9 +193,16 @@ static class SvgPath
             char bestLetter = ' '; string[] bestNums = []; var bestOmit = false; var bestCost = int.MaxValue;
             foreach (var (letter, nums) in options)
             {
-                var text = nums.Select((v, k) => s.Kind == 'A' && k is 3 or 4 ? (v == 0 ? "0" : "1") : Num(v, s.Kind == 'A' && k == 2 ? Math.Max(decimals, 3) : decimals)).ToArray();
-                // A repeated command needs no letter; pairs after M/m are implicit L/l. M and z always take their letter.
-                var omit = (letter == lastLetter && letter is not ('M' or 'm' or 'z')) || (lastLetter == 'M' && letter == 'L') || (lastLetter == 'm' && letter == 'l');
+                var text =
+                    nums.Select(
+                        (v, k) =>
+                            s.Kind == 'A' && k is 3 or 4 ? (v == 0 ? "0" : "1")
+                            : Num(v, s.Kind == 'A' && k == 2 ? Math.Max(decimals, 3) : decimals)).ToArray();
+                // A repeated command needs no letter; pairs after M/m are implicit L/l. M and z always take their
+                // letter.
+                var omit =
+                    (letter == lastLetter && letter is not ('M' or 'm' or 'z')) || (lastLetter == 'M' && letter == 'L')
+                    || (lastLetter == 'm' && letter == 'l');
                 var cost = omit ? Writer.Length(text, w.Open, w.Dot) : 1 + Writer.Length(text, false, false);
                 if (cost < bestCost) (bestLetter, bestNums, bestOmit, bestCost) = (letter, text, omit, cost);
             }

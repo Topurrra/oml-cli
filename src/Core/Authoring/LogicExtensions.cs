@@ -8,18 +8,29 @@ using OutSystems.Model.UI;
 namespace OmlCli.Core.Authoring;
 
 record ModuleVariableSpec(string Name, string Type = "Text", string? Default = null, bool? IsSecure = null);
-record OnExceptionSpec(string Name = "OnException", string Flow = "MainFlow", List<JsonElement>? Nodes = null, List<VarSpec>? Locals = null);
+record OnExceptionSpec(
+    string Name = "OnException",
+    string Flow = "MainFlow",
+    List<JsonElement>? Nodes = null,
+    List<VarSpec>? Locals = null);
 
 partial class Builder
 {
-    static readonly string[] SystemEventNames = ["OnApplicationReady", "OnApplicationResume", "OnSessionStart", "OnBeginWebRequest"];
+    static readonly string[] SystemEventNames =
+        ["OnApplicationReady", "OnApplicationResume", "OnSessionStart", "OnBeginWebRequest"];
 
     public void LogicExtensions(Spec spec)
     {
         ModuleVariables(spec.ClientVariables, true);
         ModuleVariables(spec.SessionVariables, false);
         foreach (var (handler, i) in OnExceptions(spec.OnException).Select((h, i) => (h, i)))
-            Try(spec.OnException?.ValueKind == JsonValueKind.Array ? $"onException[{i}]" : "onException", () => ExceptionAction(handler ?? throw new ModelError("an onException entry must be an object { name, flow, locals, nodes }")));
+            Try(
+                spec.OnException?.ValueKind == JsonValueKind.Array ? $"onException[{i}]" : "onException",
+                () =>
+                    ExceptionAction(
+                        handler
+                            ?? throw new ModelError(
+                                "an onException entry must be an object { name, flow, locals, nodes }")));
         if (spec.GlobalExceptionHandler is { } name) Try("globalExceptionHandler", () =>
         {
             if (WebUi.IsTraditional(m) || m.Kind.ToString() == "Service")
@@ -29,9 +40,11 @@ partial class Builder
             {
                 if (!m.ClientActions.Any(a => ReferenceEquals(a, found)))
                     throw new ModelError("expected an OnException action or module client action");
-                found = (IObjectSignature)ExceptionAction(new OnExceptionSpec("Handle" + Model.NameOf(found), Nodes: new()
+                found =
+                    (IObjectSignature)ExceptionAction(new OnExceptionSpec("Handle" + Model.NameOf(found), Nodes: new()
                 {
-                    JsonSerializer.SerializeToElement(new { kind = "exceptionHandler", name = "OnAllExceptions", exception = "AllExceptions" }),
+                    JsonSerializer.SerializeToElement(
+                        new { kind = "exceptionHandler", name = "OnAllExceptions", exception = "AllExceptions" }),
                     JsonSerializer.SerializeToElement(new { kind = "execute", action = name })
                 }));
             }
@@ -44,17 +57,36 @@ partial class Builder
                 .SingleOrDefault(n => n.Equals(key, StringComparison.OrdinalIgnoreCase))
                 ?? throw new ModelError($"unknown system event '{key}'");
             var client = property is "OnApplicationReady" or "OnApplicationResume";
-            var wanted = client ? typeof(OutSystems.Model.Logic.IClientActionSignature) : typeof(OutSystems.Model.Logic.IServerActionSignature);
+            var wanted =
+                client ? typeof(OutSystems.Model.Logic.IClientActionSignature)
+                : typeof(OutSystems.Model.Logic.IServerActionSignature);
             var target = Refs.Find(m, destination, wanted);
             if (Reflect.Get(m, property) is { } old)
             {
                 // The same handler again is the same spec applied again; another one is a change of an existing flow.
-                var calls = Elements(Reflect.Get(old, "Nodes")).Where(n => n is not OutSystems.Model.Logic.Nodes.IStartNode and not OutSystems.Model.Logic.Nodes.IEndNode).ToList();
-                if (calls.Count == 1 && Reflect.Get(calls[0], "Action") is { } action && Equals(action, target)) { existing.Add("system event " + property); return; }
-                throw new ModelError($"{property} already exists and does not just call {destination}; edit its flow instead (edits insertNodes, set)");
+                var calls =
+                    Elements(Reflect.Get(old, "Nodes"))
+                        .Where(
+                            n =>
+                                n is not OutSystems.Model.Logic.Nodes.IStartNode
+                                and not OutSystems.Model.Logic.Nodes.IEndNode).ToList();
+                if (calls.Count == 1 && Reflect.Get(calls[0], "Action") is { } action && Equals(action, target))
+                {
+                    existing.Add("system event " + property);
+                    return;
+                }
+                throw new ModelError(
+                    $"{property} already exists and does not just call {destination}; edit its flow instead (edits insertNodes, set)");
             }
             var ev = Reflect.Call(m, "Create" + property)!;
-            flows.Add((property, () => Flow(ev, new() { JsonSerializer.SerializeToElement(new { kind = "execute", action = destination }) }, property)));
+            flows.Add(
+                (
+                    property,
+                    () =>
+                        Flow(
+                            ev,
+                            new() { JsonSerializer.SerializeToElement(new { kind = "execute", action = destination }) },
+                            property)));
             created.Add("system event " + property);
         });
     }
@@ -66,7 +98,8 @@ partial class Builder
         {
             if (Elements(Reflect.Get(m, collection)).FirstOrDefault(v => Model.NameOf(v) == s.Name) is { } found)
             {
-                ReuseVariable(collection, found, s, Reuse.Item(Raw, client ? "clientVariables" : "sessionVariables", s.Name));
+                ReuseVariable(
+                    collection, found, s, Reuse.Item(Raw, client ? "clientVariables" : "sessionVariables", s.Name));
                 existing.Add(collection + " " + s.Name);
                 return;
             }
@@ -76,7 +109,10 @@ partial class Builder
             var type = Model.Resolve(m, s.Type) ?? throw new ModelError(Model.UnknownType(s.Type));
             Reflect.Property(variable, "DataType", true)!.SetValue(variable, type);
             if (s.IsSecure is { } secure) Write(m, variable, "IsSecure", secure);
-            if (s.Default is { } value) Defer(variable, (collection + "." + s.Name + ".default", () => Reflect.Call(variable, "SetDefaultValue", value)));
+            if (s.Default is { } value)
+                Defer(
+                    variable,
+                    (collection + "." + s.Name + ".default", () => Reflect.Call(variable, "SetDefaultValue", value)));
             created.Add(collection + " " + s.Name);
         });
     }
@@ -100,7 +136,9 @@ partial class Builder
             throw new ModelError("onException requires a module with UI flows (Reactive, Mobile or Traditional Web)");
         // Traditional Web UI flows have the same OnException handler slot as Reactive ones.
         var web = WebUi.IsTraditional(m);
-        object? flow = web ? m.WebFlows.FirstOrDefault(f => f.Name == s.Flow) : m.MobileFlows.FirstOrDefault(f => f.Name == s.Flow);
+        object? flow =
+            web ? m.WebFlows.FirstOrDefault(f => f.Name == s.Flow)
+            : m.MobileFlows.FirstOrDefault(f => f.Name == s.Flow);
         if (flow is null)
         {
             flow = web ? m.CreateWebFlow(s.Flow, services.NewKey()) : m.CreateMobileFlow(s.Flow, services.NewKey());
@@ -110,7 +148,8 @@ partial class Builder
         var handler = Reflect.Get(flow, "OnExceptionHandler");
         if (handler is not null)
         {
-            if (Model.NameOf(handler) != s.Name) throw new ModelError($"flow {s.Flow} already has an exception handler");
+            if (Model.NameOf(handler) != s.Name)
+                throw new ModelError($"flow {s.Flow} already has an exception handler");
             existing.Add("onException " + s.Name);
             return handler;
         }
@@ -126,7 +165,8 @@ partial class Builder
         if (spec.TryGetProperty("attributeSelection", out var attributes))
             Defer(node, (where + ".attributeSelection", () =>
             {
-                foreach (var attribute in attributes.EnumerateArray()) Reflect.Call(node, "AddAttributeSelection", attribute.GetString());
+                foreach (var attribute in attributes.EnumerateArray())
+                    Reflect.Call(node, "AddAttributeSelection", attribute.GetString());
             }
             ));
         if (node is IExceptionHandlerNode)
@@ -136,12 +176,14 @@ partial class Builder
             {
                 var exception = Reflect.Get(node, "Exception");
                 if (exception is not null && Elements(Reflect.Get(action, "Nodes"))
-                    .Count(n => n is IExceptionHandlerNode && ReferenceEquals(Reflect.Get(n, "Exception"), exception)) > 1)
+                    .Count(
+                        n => n is IExceptionHandlerNode && ReferenceEquals(Reflect.Get(n, "Exception"), exception)) > 1)
                     throw new ModelError("only one handler per exception is allowed in an action");
             }
             ));
         }
         if (kind.Equals("sendEmail", StringComparison.OrdinalIgnoreCase) && !spec.TryGetProperty("email", out _))
-            throw new ModelError("sendEmail requires email: an existing Email screen name; this node does not create an Email screen");
+            throw new ModelError(
+                "sendEmail requires email: an existing Email screen name; this node does not create an Email screen");
     }
 }

@@ -6,11 +6,11 @@ using OutSystems.Model.Enumerations;
 
 namespace OmlCli.Core.Commands;
 
-// The compatibility probe: instead of a hardcoded list of known builds, every Service Studio build is checked once, on this
-// machine, by running the real apply path on a throwaway module (data model, flows with an aggregate, if, for each, generated
-// CRUD call and raise, a client action, a block, and a screen with widgets, events and a table), reading it back, and
-// finding the Service Studio types oml reaches by name. A build that passes is remembered. The full engine tests that need
-// Service Studio live in tests/OmlCli.Tests/WithStudio.
+// The compatibility probe: instead of a hardcoded list of known builds, every Service Studio build is checked once, on
+// this machine, by running the real apply path on a throwaway module (data model, flows with an aggregate, if, for
+// each, generated CRUD call and raise, a client action, a block, and a screen with widgets, events and a table),
+// reading it back, and finding the Service Studio types oml reaches by name. A build that passes is remembered. The
+// full engine tests that need Service Studio live in tests/OmlCli.Tests/WithStudio.
 static class SelfTest
 {
     static readonly string Store = Path.GetFullPath(Locations.SelfTestRecord);   // absolute: the run changes the working folder
@@ -78,13 +78,15 @@ static class SelfTest
     // no profile, so the commands.* gate and every setting read are the defaults; false gives it back.
     public static Action<bool>? Isolate => Cli.Isolate;
 
-    // What carries a setting or changes what a command decides or writes: the mirrors of approvals, switches, flow layout,
-    // expression strictness and the author (the launcher sets them from the project's profile on every run,
+    // What carries a setting or changes what a command decides or writes: the mirrors of approvals, switches, flow
+    // layout, expression strictness and the author (the launcher sets them from the project's profile on every run,
     // ProjectConfig.ApplyEnvironment).
     internal static readonly string[] IsolatedMirrors =
     [
-        InternalEnv.Author, InternalEnv.AutoApproveInstall, InternalEnv.AutoApproveDeletes, InternalEnv.AutoApproveData, InternalEnv.AutoApprovePublish,
-        InternalEnv.AutoApproveReferences, InternalEnv.CommandsOff, InternalEnv.FlowLayoutKeep, InternalEnv.StrictExpressions,
+        InternalEnv.Author, InternalEnv.AutoApproveInstall, InternalEnv.AutoApproveDeletes, InternalEnv
+            .AutoApproveData, InternalEnv.AutoApprovePublish,
+        InternalEnv.AutoApproveReferences, InternalEnv.CommandsOff, InternalEnv.FlowLayoutKeep, InternalEnv
+            .StrictExpressions,
     ];
 
     public static bool Passed(string build) =>
@@ -129,7 +131,9 @@ static class SelfTest
         if (code != 0)
         {
             Cli.Emit(report);
-            throw new CliError($"Self-test failed on Service Studio {build}; the model API changed in a way the CLI does not handle yet. See the report above.", 2);
+            throw new CliError(
+                $"Self-test failed on Service Studio {build}; the model API changed in a way the CLI does not handle yet. See the report above.",
+                2);
         }
     }
 
@@ -140,7 +144,9 @@ static class SelfTest
         var limit = Limit;
         var task = Task.Run(Run);
         if (!task.Wait(limit))
-            throw new CliError(Abandoned = $"The self-test on Service Studio {build} did not finish in {limit.TotalSeconds:0} s. oml {Server} keeps running, but it refuses "
+            throw new CliError(
+                Abandoned =
+                    $"The self-test on Service Studio {build} did not finish in {limit.TotalSeconds:0} s. oml {Server} keeps running, but it refuses "
                 + $"model commands until you restart it. If Service Studio was just updated, open it once, wait until it has started, close it, and restart oml {Server}. "
                 + "If it stops again, run oml doctor --text and report the output.", 2);
         return task.GetAwaiter().GetResult();
@@ -153,11 +159,12 @@ static class SelfTest
         Directory.CreateDirectory(dir);
         var failures = new List<string>();
         var limit = Limit;
-        using var watchdog = new System.Threading.Timer(_ => Abandon(build, limit), null, limit, Timeout.InfiniteTimeSpan);
-        // The self-test checks oml's engine, so it runs on oml's defaults whatever the project, the person or the machine
-        // set: no project profile (the launcher ignores .oml/oml-config.json while Isolate is on), none of the variables
-        // that carry a setting (below), and a working folder that is empty. Restored in the finally. A build is recorded
-        // as checked whichever project ran the test, because no project's settings take part in it.
+        using var watchdog =
+            new System.Threading.Timer(_ => Abandon(build, limit), null, limit, Timeout.InfiniteTimeSpan);
+        // The self-test checks oml's engine, so it runs on oml's defaults whatever the project, the person or the
+        // machine set: no project profile (the launcher ignores .oml/oml-config.json while Isolate is on), none of the
+        // variables that carry a setting (below), and a working folder that is empty. Restored in the finally. A build
+        // is recorded as checked whichever project ran the test, because no project's settings take part in it.
         var store = Store;
         var savedMirrors = IsolatedMirrors.ToDictionary(v => v, InternalEnv.Get);
         var folder = Environment.CurrentDirectory;
@@ -169,7 +176,8 @@ static class SelfTest
         {
             var services = Model.Services();
             var blank = Path.Combine(dir, "blank.oml");
-            using (var module = services.CreateESpace(SegmentationKind.CrossDevice, "OmlSelfTest", "", false, services.NewKey()))
+            using (var module =
+                services.CreateESpace(SegmentationKind.CrossDevice, "OmlSelfTest", "", false, services.NewKey()))
                 Model.Save(module, blank);
 
             var spec = Path.Combine(dir, "spec.json");
@@ -189,7 +197,10 @@ static class SelfTest
         finally
         {
             running = false;
-            try { Directory.SetCurrentDirectory(folder); } catch (IOException) { Directory.SetCurrentDirectory(Path.GetTempPath()); }
+            try { Directory.SetCurrentDirectory(folder); } catch (IOException)
+            {
+                Directory.SetCurrentDirectory(Path.GetTempPath());
+            }
             Isolate?.Invoke(false);
             foreach (var (v, value) in savedMirrors) InternalEnv.Set(v, value);
             BestEffort.DeleteFolder(dir);
@@ -222,7 +233,10 @@ static class SelfTest
         if (ElementPaths.Resolve(built, "MainFlow/Orders/CaptionText") is not OutSystems.Model.UI.IWidgetSignature)
             failures.Add("added widget missing after reopen");
         // A Button/Link seeds its own Text; spec children must replace it, not render after it ("linkGo").
-        static IEnumerable<IObjectSignature> Walk(IObjectSignature o) => new[] { o }.Concat(ElementPaths.Children(o).SelectMany(Walk));
+        static IEnumerable<IObjectSignature> Walk(IObjectSignature o) => new[]
+        {
+            o
+        }.Concat(ElementPaths.Children(o).SelectMany(Walk));
         foreach (var button in Walk(built).Where(o => ElementPaths.Kind(o) == "Button"))
             if (Walk(button).Count(o => ElementPaths.Kind(o) == "Text") != 1)
                 failures.Add("a Button kept its seeded Text next to the spec's children");
@@ -232,16 +246,25 @@ static class SelfTest
             failures.Add("screen Orders missing after reopen");
     }
 
-    // The Service Studio types oml reaches by name, not through the compiled API, so a build that renamed one fails here and
-    // not in the middle of a command: the model implementation's own (framework), then the REST service plugin's.
+    // The Service Studio types oml reaches by name, not through the compiled API, so a build that renamed one fails
+    // here and not in the middle of a command: the model implementation's own (framework), then the REST service
+    // plugin's.
     static readonly string[] FrameworkTypes =
     [
-        "ServiceStudio.Model.API.ModelFactory", "ServiceStudio.Model.AbstractObject", "ServiceStudio.Model.PluginExtensions",
-        "ServiceStudio.Model.Signatures.References", "ServiceStudio.Model.Links+Sequence", "ServiceStudio.Model.Flows+EntityDiagram",
-        "ServiceStudio.Model.Nodes+DiagramEntity", "ServiceStudio.Model.TestFlows+TestCase", "ServiceStudio.Model.TestNodes+Assert",
+        "ServiceStudio.Model.API.ModelFactory",
+            "ServiceStudio.Model.AbstractObject",
+            "ServiceStudio.Model.PluginExtensions",
+        "ServiceStudio.Model.Signatures.References",
+            "ServiceStudio.Model.Links+Sequence",
+            "ServiceStudio.Model.Flows+EntityDiagram",
+        "ServiceStudio.Model.Nodes+DiagramEntity",
+            "ServiceStudio.Model.TestFlows+TestCase",
+            "ServiceStudio.Model.TestNodes+Assert",
     ];
     static readonly string[] RestServiceTypes =
-        ["ServiceStudio.Plugin.RESTService.RestServiceDescriptor", "ServiceStudio.Plugin.RESTService.RestServiceCallbackActionFlowDescriptor"];
+        [
+            "ServiceStudio.Plugin.RESTService.RestServiceDescriptor",
+            "ServiceStudio.Plugin.RESTService.RestServiceCallbackActionFlowDescriptor"];
 
     static IEnumerable<string> MissingNamedTypes(System.Reflection.Assembly framework)
     {

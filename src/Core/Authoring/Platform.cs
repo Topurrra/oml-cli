@@ -17,7 +17,14 @@ partial class Builder
         var name = RequiredName(spec);
         if (Elements(Reflect.Get(m, collection)).FirstOrDefault(e => Model.NameOf(e) == name) is { } found)
         {
-            if (collection == "Processes") { if (spec.EnumerateObject().Count() > 1) NotChanged($"{Kind(collection)} {name}", "settings and activities", "edits on its flow (insertNodes, set, delete)"); }
+            if (collection == "Processes")
+            {
+                if (spec.EnumerateObject().Count() > 1)
+                    NotChanged(
+                        $"{Kind(collection)} {name}",
+                        "settings and activities",
+                        "edits on its flow (insertNodes, set, delete)");
+            }
             else ReusePlatform(collection, found, spec);
             existing.Add($"{collection} {name}");
             return null;
@@ -45,7 +52,8 @@ partial class Builder
         {
             if (PlatformElement("SiteProperties", "CreateSiteProperty", s, false) is not { } property) return;
             var typeName = s.TryGetProperty("type", out var type) ? type.GetString()! : "Text";
-            if (Model.Resolve(m, typeName) is not IBasicType basic) throw new ModelError($"site properties need a basic type, got '{typeName}'");
+            if (Model.Resolve(m, typeName) is not IBasicType basic)
+                throw new ModelError($"site properties need a basic type, got '{typeName}'");
             Reflect.Property(property, "DataType", true)!.SetValue(property, basic);
             foreach (var p in s.EnumerateObject().Where(p => p.Name is not ("name" or "type" or "default")))
                 if (p.Name == "multiTenant") Write(m, property, "IsMultiTenant", p.Value.GetBoolean() ? "Yes" : "No");
@@ -53,7 +61,9 @@ partial class Builder
             if (s.TryGetProperty("default", out var value)) defaults.Add((property, value.GetString()!));
         });
         foreach (var (property, value) in defaults)
-            Try($"site property {Model.NameOf(property)}.default", () => Reflect.Call(property, "SetDefaultValue", value));
+            Try(
+                $"site property {Model.NameOf(property)}.default",
+                () => Reflect.Call(property, "SetDefaultValue", value));
     }
 
     public void PlatformLogic(Spec spec)
@@ -70,7 +80,13 @@ partial class Builder
                         ?? throw new ModelError($"no module server action '{p.Value.GetString()}'");
                     Reflect.Property(timer, "Action", true)!.SetValue(timer, action);
                 }
-                else Queue($"timer {RequiredName(s)}", m, timer, p.Name == "timeout" ? "TimeoutInMinutes" : p.Name, p.Value);
+                else
+                    Queue(
+                        $"timer {RequiredName(s)}",
+                        m,
+                        timer,
+                        p.Name == "timeout" ? "TimeoutInMinutes" : p.Name,
+                        p.Value);
             }
         });
         foreach (var s in spec.Processes ?? new()) Try($"process {RequiredName(s)}", () => Process(s));
@@ -80,7 +96,9 @@ partial class Builder
     {
         // Adapted from OutSystems/outsystems11-mcp examples/SetScreenAccess.cs (MIT).
         var roles = Reflect.Get(owner, "Roles") ?? throw new ModelError("element has no role access collection");
-        var wanted = (access.Roles ?? new()).Select(name => Refs.Find(m, name, typeof(OutSystems.Model.Logic.IRoleSignature))).ToList();
+        var wanted =
+            (access.Roles ?? new()).Select(name => Refs.Find(m, name, typeof(OutSystems.Model.Logic.IRoleSignature)))
+                .ToList();
         if (access.Anonymous) wanted.Add(Reflect.Get(m, "AnonymousRole")!);
         if (access.Registered) wanted.Add(Reflect.Get(m, "RegisteredRole")!);
         foreach (var role in Elements(roles).ToList()) Reflect.Call(roles, "Remove", role);
@@ -92,31 +110,46 @@ partial class Builder
             && t.Name.Equals($"I{kind}Node", StringComparison.OrdinalIgnoreCase))
         ?? throw new ModelError($"unknown process node kind '{kind}'");
 
-    static readonly string[] ProcessCallbacks = ["onProcessStart", "onActivityOpen", "onActivityStart", "onActivityReady", "onActivityClose", "onActivitySkip"];
+    static readonly string[] ProcessCallbacks =
+        ["onProcessStart", "onActivityOpen", "onActivityStart", "onActivityReady", "onActivityClose", "onActivitySkip"];
     static readonly string[] NodeCallbacks = ["onOpen", "onReady", "onStart", "onClose", "onSkip"];
 
-    // A process or process node callback: { "locals": [...], "flow": [...] } or the flow array alone. The model creates it (CreateOnProcessStart,
-    // CreateOnClose, ...); a second apply reuses the one there.
+    // A process or process node callback: { "locals": [...], "flow": [...] } or the flow array alone. The model creates
+    // it (CreateOnProcessStart, CreateOnClose, ...); a second apply reuses the one there.
     void Callback(object owner, string key, JsonElement value, string where)
     {
         var property = char.ToUpperInvariant(key[0]) + key[1..];
-        if (Reflect.Property(owner, property) is null) throw new ModelError($"{key} is not a callback of this element (process: {string.Join(", ", ProcessCallbacks)}; nodes: {string.Join(", ", NodeCallbacks)})");
-        var callback = Reflect.Get(owner, property) ?? Reflect.Call(owner, "Create" + property) ?? throw new ModelError($"the model did not create {key} on this build");
-        var flow = value.ValueKind == JsonValueKind.Array ? value : value.TryGetProperty("flow", out var f) ? f : default;
+        if (Reflect.Property(owner, property) is null)
+            throw new ModelError(
+                $"{key} is not a callback of this element (process: {string.Join(", ", ProcessCallbacks)}; nodes: {string.Join(", ", NodeCallbacks)})");
+        var callback =
+            Reflect.Get(owner, property) ?? Reflect.Call(owner, "Create" + property)
+            ?? throw new ModelError($"the model did not create {key} on this build");
+        var flow =
+            value.ValueKind == JsonValueKind.Array ? value : value.TryGetProperty("flow", out var f) ? f : default;
         if (value.ValueKind == JsonValueKind.Object && value.TryGetProperty("locals", out var locals))
-            Variables(callback, "CreateLocalVariable", JsonSerializer.Deserialize<List<VarSpec>>(locals.GetRawText(), JsonOutput.CaseInsensitive)!, where);
+            Variables(
+                callback,
+                "CreateLocalVariable",
+                JsonSerializer.Deserialize<List<VarSpec>>(locals.GetRawText(), JsonOutput.CaseInsensitive)!,
+                where);
         var body = flow.ValueKind == JsonValueKind.Array ? flow.EnumerateArray().ToList() : new();
-        foreach (var node in Elements(Reflect.Get(callback, "Nodes")).OfType<IObjectSignature>().Where(n => n is not OutSystems.Model.Logic.Nodes.IStartNode).ToList()) node.Delete();
+        foreach (var node in Elements(Reflect.Get(callback, "Nodes")).OfType<IObjectSignature>()
+            .Where(n => n is not OutSystems.Model.Logic.Nodes.IStartNode).ToList()) node.Delete();
         flows.Add((where, () => Flow(callback, body, where)));
     }
 
-    // An entity event that launches a process, or closes or starts a node: "Order" (Create) or { "entity": "Order", "event": "Update" }.
+    // An entity event that launches a process, or closes or starts a node: "Order" (Create) or { "entity": "Order",
+    // "event": "Update" }.
     void Trigger(object owner, string property, JsonElement value, string where)
     {
         var trigger = Reflect.Get(owner, property) ?? throw new ModelError($"{where}: no {property} on this build");
         var (entityName, evt) = value.ValueKind == JsonValueKind.String ? (value.GetString()!, "Create")
-            : (value.GetProperty("entity").GetString()!, value.TryGetProperty("event", out var e) ? e.GetString()! : "Create");
-        if (evt is not ("Create" or "Update")) throw new ModelError($"{where}: {property} event must be Create or Update, not '{evt}'");
+            : (
+                value.GetProperty("entity").GetString()!,
+                value.TryGetProperty("event", out var e) ? e.GetString()! : "Create");
+        if (evt is not ("Create" or "Update"))
+            throw new ModelError($"{where}: {property} event must be Create or Update, not '{evt}'");
         Write(m, trigger, "Entity", entityName);
         Write(m, trigger, "Action", evt);
     }
