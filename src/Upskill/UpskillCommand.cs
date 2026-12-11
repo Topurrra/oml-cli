@@ -104,40 +104,12 @@ static class UpskillCommand
                     ["matchedNames"] = new JsonArray(names.Select(n => (JsonNode)n).ToArray()),
                     ["folders"] = new JsonArray(history.MatchedFolders.Select(f => (JsonNode)f).ToArray())
                 },
-            ["sources"] = new JsonArray(history.Sources.Select(s => (JsonNode)new JsonObject
-            {
-                ["harness"] = s.Harness,
-                ["path"] = s.Path,
-                ["files"] = s.Files,
-                ["sessions"] = s.Sessions,
-                ["prompts"] = s.Prompts,
-                ["calls"] = s.Calls,
-                ["from"] = s.From is { } f ? Day(f) : null,
-                ["to"] = s.To is { } t ? Day(t) : null,
-                ["note"] = s.Note,
-            }).ToArray()),
-            ["missing"] =
-                new JsonArray(
-                    history.Missing.Select(m =>
-                        (JsonNode)new JsonObject
-                        {
-                            ["harness"] = m.Harness,
-                            ["looked"] = new JsonArray(m.Looked.Select(l => (JsonNode)l).ToArray()),
-                            ["why"] = m.Why
-                        }).ToArray()),
+            ["sources"] = SourcesReport(history),
+            ["missing"] = MissingReport(history),
             ["prompts"] = counts.Prompts,
             ["patterns"] = counts.Patterns,
             ["oml"] = oml,
-            ["limits"] = new JsonObject
-            {
-                ["examples"] = options.Examples,
-                ["top"] = options.Top == int.MaxValue ? JsonValue.Create("all") : JsonValue.Create(options.Top),
-                ["exampleChars"] = options.ExampleChars == 0 ? JsonValue.Create("whole")
-                    : JsonValue.Create(options.ExampleChars),
-                ["longOutputChars"] = options.LongChars,
-                ["note"] =
-                    "Counts are whole. Only the example lists (--examples) and the top lists (--top) are limited, and each says how many exist. Examples are redacted for secrets, never for meaning: describe a prompt that carries a customer's words, never quote it.",
-            },
+            ["limits"] = LimitsReport(options),
         };
         if (history.Notes.Count > 0)
             report["notes"] = new JsonArray(history.Notes.Select(n => (JsonNode)UpskillRedact.Text(n)).ToArray());
@@ -170,6 +142,37 @@ static class UpskillCommand
         TerminalOutput.PrintNode(report);
         return 0;
     }
+
+    static JsonArray SourcesReport(UHistory history) => new(history.Sources.Select(s => (JsonNode)new JsonObject
+    {
+        ["harness"] = s.Harness,
+        ["path"] = s.Path,
+        ["files"] = s.Files,
+        ["sessions"] = s.Sessions,
+        ["prompts"] = s.Prompts,
+        ["calls"] = s.Calls,
+        ["from"] = s.From is { } f ? Day(f) : null,
+        ["to"] = s.To is { } t ? Day(t) : null,
+        ["note"] = s.Note,
+    }).ToArray());
+
+    static JsonArray MissingReport(UHistory history) => new(history.Missing.Select(m => (JsonNode)new JsonObject
+    {
+        ["harness"] = m.Harness,
+        ["looked"] = new JsonArray(m.Looked.Select(l => (JsonNode)l).ToArray()),
+        ["why"] = m.Why
+    }).ToArray());
+
+    static JsonObject LimitsReport(UOptions options) => new()
+    {
+        ["examples"] = options.Examples,
+        ["top"] = options.Top == int.MaxValue ? JsonValue.Create("all") : JsonValue.Create(options.Top),
+        ["exampleChars"] = options.ExampleChars == 0 ? JsonValue.Create("whole")
+            : JsonValue.Create(options.ExampleChars),
+        ["longOutputChars"] = options.LongChars,
+        ["note"] =
+            "Counts are whole. Only the example lists (--examples) and the top lists (--top) are limited, and each says how many exist. Examples are redacted for secrets, never for meaning: describe a prompt that carries a customer's words, never quote it.",
+    };
 
     // Oml's own record: the usage log, the data of oml learn
 

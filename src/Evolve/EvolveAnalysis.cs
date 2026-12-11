@@ -145,18 +145,7 @@ sealed class EvolveAnalysis
 
     public JsonObject Report(JsonArray? effects)
     {
-        var commands = Rows.GroupBy(r => r.Cmd).Select(g => (g.Key, Stats: Evidence.StatsOf(g)))
-            .Where(x => x.Stats.Failures > 0)
-            .OrderByDescending(x => x.Stats.Failures).ThenBy(x => x.Key, StringComparer.Ordinal)
-            .Select(x =>
-                (JsonNode)new JsonObject
-                {
-                    ["command"] = "oml " + x.Key,
-                    ["count"] = x.Stats.Count,
-                    ["failures"] = x.Stats.Failures,
-                    ["failureRate"] = x.Stats.FailureRate,
-                    ["medianTurns"] = Turns(x.Stats)
-                }).ToArray();
+        var commands = FailingCommands();
         var report = new JsonObject
         {
             ["files"] = new JsonArray(Files.Select(f => (JsonNode)JsonValue.Create(f)!).ToArray()),
@@ -211,22 +200,7 @@ sealed class EvolveAnalysis
                             ["count"] = d.Rows.Count,
                             ["evidence"] = Cites(d.Rows)
                         }).ToArray()),
-            ["memory"] = Store is null ? null : new JsonObject
-            {
-                ["store"] = Store,
-                ["live"] = Live.Count,
-                ["traps"] = Live.Count(r => r.Kind == "trap"),
-                ["decisions"] = Live.Count(r => r.Kind == "decision"),
-                ["prefs"] = Live.Count(r => r.Kind == "pref"),
-                ["answers"] = Live.Count(r => r.Kind == "answer"),
-                ["ignoredTraps"] = new JsonArray(IgnoredTraps.Select(t => (JsonNode)new JsonObject
-                {
-                    ["id"] = t.Trap.Seq,
-                    ["text"] = MemorySecrets.Mask(t.Trap.Text),
-                    ["hitsSince"] = t.Rows.Count,
-                    ["evidence"] = Cites(t.Rows),
-                }).ToArray()),
-            },
+            ["memory"] = Store is null ? null : MemoryReport(Store),
             ["checks"] =
                 new JsonArray(
                     CheckRules.Select(c =>
@@ -244,6 +218,36 @@ sealed class EvolveAnalysis
             : "Run 'oml learn propose' to turn this into proposals. Nothing changes until a person runs 'oml learn accept <id>'.";
         return report;
     }
+
+    JsonNode[] FailingCommands() => Rows.GroupBy(r => r.Cmd).Select(g => (g.Key, Stats: Evidence.StatsOf(g)))
+        .Where(x => x.Stats.Failures > 0)
+        .OrderByDescending(x => x.Stats.Failures).ThenBy(x => x.Key, StringComparer.Ordinal)
+        .Select(x =>
+            (JsonNode)new JsonObject
+            {
+                ["command"] = "oml " + x.Key,
+                ["count"] = x.Stats.Count,
+                ["failures"] = x.Stats.Failures,
+                ["failureRate"] = x.Stats.FailureRate,
+                ["medianTurns"] = Turns(x.Stats)
+            }).ToArray();
+
+    JsonObject MemoryReport(string store) => new()
+    {
+        ["store"] = store,
+        ["live"] = Live.Count,
+        ["traps"] = Live.Count(r => r.Kind == "trap"),
+        ["decisions"] = Live.Count(r => r.Kind == "decision"),
+        ["prefs"] = Live.Count(r => r.Kind == "pref"),
+        ["answers"] = Live.Count(r => r.Kind == "answer"),
+        ["ignoredTraps"] = new JsonArray(IgnoredTraps.Select(t => (JsonNode)new JsonObject
+        {
+            ["id"] = t.Trap.Seq,
+            ["text"] = MemorySecrets.Mask(t.Trap.Text),
+            ["hitsSince"] = t.Rows.Count,
+            ["evidence"] = Cites(t.Rows),
+        }).ToArray()),
+    };
 
     // Before and after each accepted proposal, for the commands it is about: failure rate and median turns. A proposal
     // that did not lower the failure rate is marked "no effect" (or "worse") with the undo command.

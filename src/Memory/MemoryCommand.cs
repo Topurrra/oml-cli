@@ -5,7 +5,7 @@ using OmlCli.Evolve;
 using OmlCli.Project;
 using OmlCli.Shared.Search;
 using OmlCli.Shared.Terminal;
-
+using OmlMemory.Models;
 
 namespace OmlCli.Memory;
 
@@ -225,20 +225,7 @@ static partial class MemoryCommand
         CheckFields(text, why, module, elements, tags, src);
 
         var store = OpenStore(folder);
-        MemRecord? target = null;
-        if (supersedes >= 0)
-        {
-            var state = store.Load(useIndex: true);
-            target = store.ReadAt(supersedes)
-                ?? throw new CommandException($"No record {supersedes} to supersede.", 1,
-                    "List the records with: oml memory list --all");
-            if (target.Kind == MemoryFormat.Retract)
-                throw new CommandException($"Record {supersedes} is a retraction. Nothing to supersede.", 1);
-            if (state.Replaced.TryGetValue(supersedes, out var by))
-                throw new CommandException(
-                    $"Record {supersedes} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.",
-                    1, $"Supersede the current one instead. See: oml memory history {supersedes}");
-        }
+        var target = supersedes >= 0 ? SupersedeTarget(store, supersedes) : null;
         kind ??= target?.Kind ?? "fact";
         module ??= "";
         // The engine writes the record (the file lock, the cut-short last frame, the duplicate, contradiction and
@@ -261,6 +248,31 @@ static partial class MemoryCommand
             });
             return 0;
         }
+        Print(AddReport(result, kind, module, text, supersedes, target, repaired));
+        return 0;
+    }
+
+    // The record a new one replaces: it must exist, be a record and not be replaced already.
+    static MemRecord SupersedeTarget(MemStore store, int supersedes)
+    {
+        var state = store.Load(useIndex: true);
+        var target = store.ReadAt(supersedes)
+            ?? throw new CommandException($"No record {supersedes} to supersede.", 1,
+                "List the records with: oml memory list --all");
+        if (target.Kind == MemoryFormat.Retract)
+            throw new CommandException($"Record {supersedes} is a retraction. Nothing to supersede.", 1);
+        if (state.Replaced.TryGetValue(supersedes, out var by))
+            throw new CommandException(
+                $"Record {supersedes} is already {(by.ByKind == MemoryFormat.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                1, $"Supersede the current one instead. See: oml memory history {supersedes}");
+        return target;
+    }
+
+    // What `memory add` prints for a record that was written: its id, and a notice for a contradiction or a near-copy.
+    static Dictionary<string, object?> AddReport(MemoryAddResult result, string kind, string module, string text,
+        int supersedes, MemRecord? target, (long, string)? repaired)
+    {
+        var record = result.Record;
         var clashes = result.Contradicts;
         var similar = result.Similar;
         var report = new Dictionary<string, object?>
@@ -291,8 +303,7 @@ static partial class MemoryCommand
                 report["hint"] =
                     $"A record with almost the same words exists. If the new one replaces it, run: oml memory retract {similar[0].Seq} --why \"replaced by {record.Seq}\". Next time use --supersedes. If both are needed, do nothing.";
         }
-        Print(report);
-        return 0;
+        return report;
     }
 
     // Sizes, forms and secrets of a new record: refused before anything is written, with the fix in the message. Shared

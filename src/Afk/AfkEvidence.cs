@@ -139,15 +139,7 @@ static partial class AfkEvidence
             AddSource(sources, name, status, note, count);
 
         // The usage log first: it says when the session started and what it did.
-        var rows = new List<UsageLog.Row>();
-        if (Evidence.LoggedFile() is not { } logFile)
-            Source("usage", "missing",
-                "No usage log (usage.log is off, or nothing logged yet): the session is read from the files it touched only.");
-        else
-        {
-            rows = Evidence.Load(File.Exists(logFile + ".1") ? [logFile + ".1", logFile] : [logFile], null);
-            Source("usage", "ok", null, rows.Count);
-        }
+        var rows = ReadUsage(Source);
         var (since, basis) = SessionWindow(o, now, rows);
 
         var inWindow = rows.Where(r => r.Ts >= since).ToList();
@@ -163,22 +155,7 @@ static partial class AfkEvidence
         foreach (var m in inWindow.Select(r => r.Module).Where(m => !string.IsNullOrEmpty(m)))
             touchedModules.Add(Path.GetFileNameWithoutExtension(m!));
 
-        // The modules to read.
-        var files = ModuleFiles(root, o);
-        var modules = new ConcurrentBag<JsonObject>();
-        var items = new ConcurrentBag<Item>();
-        var notices = new ConcurrentBag<JsonObject>();
-        var skipModules = o.Has("--no-check");
-        if (files.Count == 0)
-            Source("modules", "missing",
-                "No .oml module found in the project folder. Pass --module <file.oml>, or export one with oml pull.");
-        else Source("modules", "ok", null, files.Count);
-        var rules = Path.Combine(root, "oml-rules.json");
-
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = ParallelChildren }, file =>
-            ReadModule(root, file, rules, skipModules, touchedModules, modules, items, notices, sources));
-
-        CollectBrowserResults(root, folder, o, items, notices, sources);
+        var (modules, items, notices) = ReadModules(root, folder, o, touchedModules, sources, Source);
 
         var (traps, recent) = ReadMemory(root, since, sources);
         var teamRules = ReadTeamRules(root, sources);
@@ -228,6 +205,44 @@ static partial class AfkEvidence
         if (cluster is not null) doc["clusterWarning"] = cluster;
         doc["next"] = Next(doc, date);
         return doc;
+    }
+
+    static List<UsageLog.Row> ReadUsage(Action<string, string, string?, int?> source)
+    {
+        if (Evidence.LoggedFile() is not { } logFile)
+        {
+            source("usage", "missing",
+                "No usage log (usage.log is off, or nothing logged yet): the session is read from the files it touched only.",
+                null);
+            return [];
+        }
+        var rows = Evidence.Load(File.Exists(logFile + ".1") ? [logFile + ".1", logFile] : [logFile], null);
+        source("usage", "ok", null, rows.Count);
+        return rows;
+    }
+
+    // Every module of the project, read in parallel (each by a child oml), then the browser results beside them.
+    static (ConcurrentBag<JsonObject> Modules, ConcurrentBag<Item> Items, ConcurrentBag<JsonObject> Notices)
+        ReadModules(string root, string folder, ParsedOptions o, HashSet<string> touchedModules,
+            ConcurrentBag<JsonObject> sources, Action<string, string, string?, int?> source)
+    {
+        var files = ModuleFiles(root, o);
+        var modules = new ConcurrentBag<JsonObject>();
+        var items = new ConcurrentBag<Item>();
+        var notices = new ConcurrentBag<JsonObject>();
+        var skipModules = o.Has("--no-check");
+        if (files.Count == 0)
+            source("modules", "missing",
+                "No .oml module found in the project folder. Pass --module <file.oml>, or export one with oml pull.",
+                null);
+        else source("modules", "ok", null, files.Count);
+        var rules = Path.Combine(root, "oml-rules.json");
+
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = ParallelChildren }, file =>
+            ReadModule(root, file, rules, skipModules, touchedModules, modules, items, notices, sources));
+
+        CollectBrowserResults(root, folder, o, items, notices, sources);
+        return (modules, items, notices);
     }
 
     static void AddSource(ConcurrentBag<JsonObject> sources, string name, string status, string? note = null,

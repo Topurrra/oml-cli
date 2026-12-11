@@ -139,13 +139,7 @@ static partial class QaCache
         Uri? baseUrl = root.TryGetProperty("baseUrl", out var b) && b.GetString() is { } bt
             && Uri.TryCreate(bt.EndsWith('/') ? bt : bt + "/", UriKind.Absolute, out var bu) ? bu : null;
         var context = new Context(script, baseUrl, false);
-        if (!File.Exists(recordingFile)) throw new QaUsage($"No recording file at {recordingFile}.");
-        JsonNode? given;
-        try { given = JsonNode.Parse(File.ReadAllText(recordingFile)); }
-        catch (JsonException e) { throw new QaUsage($"{recordingFile} is not valid JSON: {e.Message}"); }
-        var list = given as JsonArray ?? given?["actions"] as JsonArray
-            ?? throw new QaUsage(
-                $"{recordingFile}: give the recorder's JSON ({{\"start\": ..., \"actions\": [...]}}, from window.__omlRecording.take()).");
+        var (given, list) = ReadRecording(recordingFile);
         var notes = new List<string>();
         var truncated = given?["truncated"]?.GetValue<bool>() == true;
         if (truncated)
@@ -171,6 +165,43 @@ static partial class QaCache
             pending = Stub(context, context.Key(n, instruction, name, route, "cdp"), n, instruction, name, route,
                 "cdp");
         }
+        var actions = StoreActions(list, pending, recordingFile, notes, ref truncated);
+        pending["actions"] = actions;
+        pending["truncated"] = truncated;
+        pending["source"] = "recorder";
+        pending["recorded"] = DateTime.Now.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
+        var file = context.PendingFile(pending["key"]!.GetValue<string>());
+        Write(file, pending);
+        return QaCommand.Prune(new JsonObject
+        {
+            ["saved"] = "pending",
+            ["file"] = file,
+            ["step"] = n,
+            ["actions"] = actions.Count,
+            ["truncated"] = truncated ? true : null,
+            ["notes"] = new JsonArray([.. notes.Select(x => (JsonNode)x)]),
+            ["next"] = truncated
+                ? "This recording never replays. Split the agent step into smaller ones and record each."
+                : $"oml browser run {script}: oml replays the actions in its own browser and saves the recording when the next check passes.",
+        });
+    }
+
+    static (JsonNode? Given, JsonArray List) ReadRecording(string recordingFile)
+    {
+        if (!File.Exists(recordingFile)) throw new QaUsage($"No recording file at {recordingFile}.");
+        JsonNode? given;
+        try { given = JsonNode.Parse(File.ReadAllText(recordingFile)); }
+        catch (JsonException e) { throw new QaUsage($"{recordingFile} is not valid JSON: {e.Message}"); }
+        var list = given as JsonArray ?? given?["actions"] as JsonArray
+            ?? throw new QaUsage(
+                $"{recordingFile}: give the recorder's JSON ({{\"start\": ..., \"actions\": [...]}}, from window.__omlRecording.take()).");
+        return (given, list);
+    }
+
+    // The recorder's actions as the cache stores them, with a note and a truncated recording for what cannot replay.
+    static JsonArray StoreActions(JsonArray list, JsonObject pending, string recordingFile, List<string> notes,
+        ref bool truncated)
+    {
         var actions = new JsonArray();
         foreach (var item in list)
         {
@@ -204,24 +235,7 @@ static partial class QaCache
                     a["key"]?.GetValue<string>(), a["secret"]?.GetValue<bool>() == true, notes, ref truncated));
             if (a["tooLong"] is not null) actions[^1]!["value"] = null;
         }
-        pending["actions"] = actions;
-        pending["truncated"] = truncated;
-        pending["source"] = "recorder";
-        pending["recorded"] = DateTime.Now.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
-        var file = context.PendingFile(pending["key"]!.GetValue<string>());
-        Write(file, pending);
-        return QaCommand.Prune(new JsonObject
-        {
-            ["saved"] = "pending",
-            ["file"] = file,
-            ["step"] = n,
-            ["actions"] = actions.Count,
-            ["truncated"] = truncated ? true : null,
-            ["notes"] = new JsonArray([.. notes.Select(x => (JsonNode)x)]),
-            ["next"] = truncated
-                ? "This recording never replays. Split the agent step into smaller ones and record each."
-                : $"oml browser run {script}: oml replays the actions in its own browser and saves the recording when the next check passes.",
-        });
+        return actions;
     }
 
     // `oml browser recorder`

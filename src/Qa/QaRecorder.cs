@@ -82,23 +82,8 @@ static class QaRecorder
                 step["allowDestructive"] = true;
             steps.Add(step);
             Console.Error.WriteLine($"  click {target}");
-            try
-            {
-                // The click is seen when the button goes down; the app acts when it comes up. Give it that moment to
-                // start its screen change, then the ready wait sees the transition (UiaPage.ScreenSettled).
-                await Task.Delay(400);
-                await browser.WaitReady(15_000);
-                var now = Screen(new Uri(await browser.Url()));
-                var expect = new JsonObject();
-                if (now != screen) { expect["screen"] = screen = now; touched.Clear(); }
-                var feedback = (await browser.Helper("feedback")).EnumerateArray().FirstOrDefault();
-                if (feedback.ValueKind == JsonValueKind.Object)
-                    expect["feedback"] = feedback.GetProperty("type").GetString();
-                if (expect.Count > 0) step["expect"] = expect;
-                values = await Look(browser);
-            }
-            catch (Exception e) when (e is QaFailure or CdpException) { } // the window closed, or the screen did not
-            // settle: keep the click
+            try { (screen, values) = await Settled(browser, step, screen, touched); }
+            catch (Exception e) when (e is QaFailure or CdpException) { } // window closed or screen did not settle
         }
 
         var qa = new JsonObject { ["baseUrl"] = baseUrl.AbsoluteUri, ["steps"] = steps };
@@ -107,6 +92,25 @@ static class QaRecorder
         await File.WriteAllTextAsync(file, header + qa.ToJsonString(JsonOutput.EscapedIndented) + "\n");
         TerminalOutput.PrintObject(new { file, steps = steps.Count, engine = browser.Mode, engineNote = note, notes });
         return 0;
+    }
+
+    // After a click: waits for the screen to settle, then adds what the click did (a new screen, a feedback message) to
+    // its step as "expect". Returns the screen the browser is on now and the fields as they are.
+    static async Task<(string Screen, Dictionary<string, Field> Values)> Settled(IQaEngine browser, JsonObject step,
+        string screen, HashSet<string> touched)
+    {
+        // The click is seen when the button goes down; the app acts when it comes up. Give it that moment to
+        // start its screen change, then the ready wait sees the transition (UiaPage.ScreenSettled).
+        await Task.Delay(400);
+        await browser.WaitReady(15_000);
+        var now = Screen(new Uri(await browser.Url()));
+        var expect = new JsonObject();
+        if (now != screen) { expect["screen"] = screen = now; touched.Clear(); }
+        var feedback = (await browser.Helper("feedback")).EnumerateArray().FirstOrDefault();
+        if (feedback.ValueKind == JsonValueKind.Object)
+            expect["feedback"] = feedback.GetProperty("type").GetString();
+        if (expect.Count > 0) step["expect"] = expect;
+        return (screen, await Look(browser));
     }
 
     static string Screen(Uri u)

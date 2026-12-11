@@ -237,27 +237,7 @@ static partial class QaExpect
             case "selected": return new(Flag("selected"), "selected", States());
             case "expanded": return new(Flag("expanded"), "expanded", States());
             case "focused": return new(Flag("focused"), "focused", States());
-            case "checked":
-            {
-                var want = o.ValueKind == JsonValueKind.Object && o.TryGetProperty("is", out var i) ? i
-                    : JsonSerializer.SerializeToElement(true);
-                var wanted = want.ValueKind == JsonValueKind.String && want.GetString() == "mixed" ? "mixed"
-                    : want.ValueKind switch
-                    {
-                        JsonValueKind.True => "true",
-                        JsonValueKind.False => "false",
-                        _ => throw new QaUsage("expect checked: \"is\" is true, false or \"mixed\"."),
-                    };
-                var now = Str("checked");
-                return new(now == wanted, wanted switch { "true" => "checked", "false" => "unchecked", _ => "mixed" },
-                    now switch
-                    {
-                        "true" => "checked",
-                        "false" => "unchecked",
-                        "mixed" => "mixed",
-                        _ => "not a checkbox, radio button or switch"
-                    });
-            }
+            case "checked": return CheckedReading(o, Str("checked"));
             case "editable":
             {
                 if (!f.TryGetProperty("readonly", out var ro)
@@ -273,18 +253,7 @@ static partial class QaExpect
                     "no empty state (it is not a form control)");
                 return new(em.GetBoolean(), "empty", em.GetBoolean() ? "empty" : "not empty");
             }
-            case "inViewport":
-            {
-                var share = f.GetProperty("viewport").GetProperty("share").GetDouble();
-                var any = f.GetProperty("viewport").GetProperty("any").GetBoolean();
-                double? ratio = o.ValueKind == JsonValueKind.Object && o.TryGetProperty("ratio", out var r)
-                    ? (r.ValueKind == JsonValueKind.Number && r.GetDouble() is >= 0 and <= 1 ? r.GetDouble()
-                        : throw new QaUsage("expect inViewport: \"ratio\" is a number from 0 to 1.")) : null;
-                var holds = any && (ratio is null or 0 || share > ratio.Value - 1e-9);
-                return new(holds, ratio is null or 0 ? "inside the viewport"
-                    : $"at least {ratio} of its box inside the viewport", !any ? "outside the viewport"
-                    : $"{Math.Round(share, 3)} of its box inside the viewport");
-            }
+            case "inViewport": return ViewportReading(o, f);
             case "role":
             {
                 var want = o.TryGetProperty("is", out var i) && i.ValueKind == JsonValueKind.String ? i.GetString()!
@@ -293,20 +262,7 @@ static partial class QaExpect
                 return new(string.Equals(now, want, StringComparison.OrdinalIgnoreCase), $"role {QaRunner.Quote(want)}",
                     now is null ? "no role" : $"role {QaRunner.Quote(now)}");
             }
-            case "attribute":
-            {
-                var name = o.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!
-                    : throw new QaUsage(
-                        "expect attribute: give {\"target\": ..., \"name\": \"aria-live\", \"value\": \"polite\"} (value or matches optional).");
-                var now = f.TryGetProperty("attribute", out var a) && a.ValueKind == JsonValueKind.String
-                    ? a.GetString() : null;
-                if (now is null) return new(false, Described(name, o), $"attribute {QaRunner.Quote(name)} absent");
-                var problem = o.TryGetProperty("value", out var val) || o.TryGetProperty("matches", out _)
-                    ? Condition(key, Fold(now), o.TryGetProperty("value", out val)
-                        ? JsonSerializer.SerializeToElement(new { equals = val.ToString() }) : o) : null;
-                return new(problem is null, Described(name, o),
-                    $"attribute {QaRunner.Quote(name)} {QaRunner.Quote(now)}");
-            }
+            case "attribute": return AttributeReading(key, o, f);
             case "accessibleName":
             case "accessibleDescription":
             {
@@ -320,6 +276,54 @@ static partial class QaExpect
             }
         }
         throw new QaUsage($"expect: unknown key {key}.");
+    }
+
+    static Reading CheckedReading(JsonElement o, string? now)
+    {
+        var want = o.ValueKind == JsonValueKind.Object && o.TryGetProperty("is", out var i) ? i
+            : JsonSerializer.SerializeToElement(true);
+        var wanted = want.ValueKind == JsonValueKind.String && want.GetString() == "mixed" ? "mixed"
+            : want.ValueKind switch
+            {
+                JsonValueKind.True => "true",
+                JsonValueKind.False => "false",
+                _ => throw new QaUsage("expect checked: \"is\" is true, false or \"mixed\"."),
+            };
+        return new(now == wanted, wanted switch { "true" => "checked", "false" => "unchecked", _ => "mixed" },
+            now switch
+            {
+                "true" => "checked",
+                "false" => "unchecked",
+                "mixed" => "mixed",
+                _ => "not a checkbox, radio button or switch"
+            });
+    }
+
+    static Reading ViewportReading(JsonElement o, JsonElement f)
+    {
+        var share = f.GetProperty("viewport").GetProperty("share").GetDouble();
+        var any = f.GetProperty("viewport").GetProperty("any").GetBoolean();
+        double? ratio = o.ValueKind == JsonValueKind.Object && o.TryGetProperty("ratio", out var r)
+            ? (r.ValueKind == JsonValueKind.Number && r.GetDouble() is >= 0 and <= 1 ? r.GetDouble()
+                : throw new QaUsage("expect inViewport: \"ratio\" is a number from 0 to 1.")) : null;
+        var holds = any && (ratio is null or 0 || share > ratio.Value - 1e-9);
+        return new(holds, ratio is null or 0 ? "inside the viewport"
+            : $"at least {ratio} of its box inside the viewport", !any ? "outside the viewport"
+            : $"{Math.Round(share, 3)} of its box inside the viewport");
+    }
+
+    static Reading AttributeReading(string key, JsonElement o, JsonElement f)
+    {
+        var name = o.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString()!
+            : throw new QaUsage(
+                "expect attribute: give {\"target\": ..., \"name\": \"aria-live\", \"value\": \"polite\"} (value or matches optional).");
+        var now = f.TryGetProperty("attribute", out var a) && a.ValueKind == JsonValueKind.String
+            ? a.GetString() : null;
+        if (now is null) return new(false, Described(name, o), $"attribute {QaRunner.Quote(name)} absent");
+        var problem = o.TryGetProperty("value", out var val) || o.TryGetProperty("matches", out _)
+            ? Condition(key, Fold(now), o.TryGetProperty("value", out val)
+                ? JsonSerializer.SerializeToElement(new { equals = val.ToString() }) : o) : null;
+        return new(problem is null, Described(name, o), $"attribute {QaRunner.Quote(name)} {QaRunner.Quote(now)}");
     }
 
     static string Fold(string s) => Regex.Replace(s, @"\s+", " ").Trim();
