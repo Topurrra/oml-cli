@@ -10,6 +10,9 @@ using OutSystems.Model.Enumerations;
 
 namespace OmlCli.Tests.WithStudio;
 
+// Inside the namespace, so it wins over the launcher's namespace OmlCli.Cli.
+using Cli = OmlCli.Core.Commands.Cli;
+
 // The tests that run oml's engine on Service Studio's model (they were the product's self-test). They share the model, the
 // working folder and process-wide statics, so they run one after the other and beside no other test.
 [CollectionDefinition(Name, DisableParallelization = true)]

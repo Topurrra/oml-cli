@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlCli.Project;
 using OmlCli.Shared.Terminal;
+using OmlCli.Skills;
 
 namespace OmlCli.Plugin;
 

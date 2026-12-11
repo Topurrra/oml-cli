@@ -5,6 +5,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Cli;
+using OmlCli.Mcp;
 using OmlCli.Project;
 using OmlCli.Shared.Terminal;
 

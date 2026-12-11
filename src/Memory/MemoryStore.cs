@@ -1,3 +1,4 @@
+using OmlCli.Cli;
 using OmlCli.Shared;
 using OmlMemory.Adapters.OutSystems;
 using OmlMemory.Engine;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
+using OmlCli.Cli;
 using OmlCli.Memory;
 using OmlCli.Project;
 using OmlCli.Shared.Terminal;

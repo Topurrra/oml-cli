@@ -1,4 +1,6 @@
 using System.Globalization;
+using OmlCli.Cli;
+using OmlCli.Mcp;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Project;

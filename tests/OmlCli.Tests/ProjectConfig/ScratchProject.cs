@@ -1,3 +1,4 @@
+using OmlCli.Mcp;
 using OmlCli.Project;
 namespace OmlCli.Tests.ProjectConfigTests;
 

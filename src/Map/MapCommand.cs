@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Cli;
 using OmlCli.Shared.Terminal;
+using OmlCli.Studio;
 
 namespace OmlCli.Map;
 

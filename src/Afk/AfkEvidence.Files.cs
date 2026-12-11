@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Cli;
 using OmlCli.Evolve;
 using OmlCli.Shared;
 using OmlCli.Shared.Checks;

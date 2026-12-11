@@ -6,6 +6,9 @@ using OmlCli.Shared;
 
 namespace OmlCli.Tests.WithStudio;
 
+// Inside the namespace, so it wins over the launcher's namespace OmlCli.Cli.
+using Cli = OmlCli.Core.Commands.Cli;
+
 [Collection(StudioCollection.Name)]
 public sealed class StudioCompareTests(StudioFixture studio) : StudioTest(studio)
 {

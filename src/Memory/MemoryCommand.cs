@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using OmlCli.Cli;
 using OmlCli.Evolve;
 using OmlCli.Project;
 using OmlCli.Shared.Search;

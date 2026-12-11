@@ -7,6 +7,9 @@ using OmlCli.Shared.Studio;
 
 namespace OmlCli.Tests.Core;
 
+// Inside the namespace, so it wins over the launcher's namespace OmlCli.Cli.
+using Cli = OmlCli.Core.Commands.Cli;
+
 // Publish order and batch publish: pure functions and a fake publisher, so nothing here talks to Service Studio.
 public class PublishOrderTests
 {

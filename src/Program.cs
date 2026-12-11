@@ -2,13 +2,18 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json;
+using OmlCli.Cli;
 using OmlCli.Context;
+using OmlCli.Docs;
 using OmlCli.Map;
+using OmlCli.Mcp;
 using OmlCli.Memory;
 using OmlCli.Project;
 using OmlCli.Shared.Search;
 using OmlCli.Shared.Studio;
 using OmlCli.Shared.Terminal;
+using OmlCli.Skills;
+using OmlCli.Specs;
 using OmlCli.Warm;
 
 namespace OmlCli;

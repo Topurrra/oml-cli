@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using OmlCli.Shared;
+using OmlCli.Studio;
 
 namespace OmlCli.Tests.Studio;
 

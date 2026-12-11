@@ -1,3 +1,5 @@
+using OmlCli.Cli;
+using OmlCli.Docs;
 using OmlCli.Evolve;
 using OmlCli.Shared.Search;
 

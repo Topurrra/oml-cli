@@ -1,4 +1,5 @@
 using OmlCli.Shared.Terminal;
+using OmlCli.Skills;
 namespace OmlCli.Project;
 
 // `oml project refresh [--dir <project>] [--dry-run]`: brings one project up to date with the installed oml, in one

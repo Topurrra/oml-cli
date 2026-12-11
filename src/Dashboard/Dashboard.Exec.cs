@@ -4,11 +4,15 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Afk;
+using OmlCli.Cli;
+using OmlCli.Docs;
 using OmlCli.Evolve;
 using OmlCli.Map;
 using OmlCli.Memory;
 using OmlCli.Project;
 using OmlCli.Shared.Terminal;
+using OmlCli.Specs;
+using OmlCli.Studio;
 using OmlCli.Upskill;
 
 namespace OmlCli;

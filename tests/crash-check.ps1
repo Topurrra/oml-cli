@@ -1,5 +1,5 @@
 # An oml process that hits an unhandled exception reports it the oml way and ends, and never starts Service Studio's crash
-# handler (src/CrashGuard.cs): Service Studio's own handler lives in ServiceStudio.Presenter.dll and starts
+# handler (src/Cli/CrashGuard.cs): Service Studio's own handler lives in ServiceStudio.Presenter.dll and starts
 # "ServiceStudio.exe -recoverCrash ..." (a window on the person's desktop, and a crash report to OutSystems).
 # `oml crash-test` (hidden, Core side: Service Studio's assemblies are loaded) makes a module with `oml new` in a temporary
 # folder, loads it, then throws on a background thread. Checked: exit code 4 (oml's crash code; 1 is findings, 2 usage), one

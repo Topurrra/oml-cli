@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Cli;
 using OmlCli.Project;
 using OmlCli.Shared;
 using OmlCli.Shared.Terminal;

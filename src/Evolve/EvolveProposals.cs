@@ -3,7 +3,9 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Cli;
 using OmlCli.Shared.Checks;
+using OmlCli.Skills;
 
 namespace OmlCli.Evolve;
 

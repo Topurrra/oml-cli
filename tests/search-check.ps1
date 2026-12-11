@@ -141,7 +141,7 @@ Write-Host 'ok   search semantic: gated by default, off (variable or profile) is
 # a command entry is first in 1 of the 7 changed queries, the others moved with the index statistics. This is the
 # release number. Do not tune on blind4.
 # commands: 40 plain requests a command answers ("check this module" -> oml check). Measured before the command words in
-# src/DocSearch.cs: 0.361/0.556/0.484; after: 0.778/0.972/0.870 (tune MRR -0.001, held 0, blind2 0, blind3 -0.003, blind4
+# src/Docs/DocSearch.cs: 0.361/0.556/0.484; after: 0.778/0.972/0.870 (tune MRR -0.001, held 0, blind2 0, blind3 -0.003, blind4
 # +0.003) on the first 36; with the 4 oml browser requests 0.750/0.925/0.847. It was tuned on, so it is not blind.
 # Scoring a command on its name and its curated words only (the usage line's description is shown, not scored, so a
 # word in it cannot pull the command into an unrelated query): commands 0.725/0.950/0.840 after adding words to 3
@@ -322,7 +322,7 @@ foreach ($q in 'convert png to svg', 'make a favicon ico', 'optimize svg file si
 }
 $r = Run 'image', '--help'
 if ($r.Exit -ne 0 -or $r.Text -notmatch '--to ico' -or $r.Text -notmatch '--mode trace') { Fail "oml image --help: exit $($r.Exit), $($r.Text)" }
-# A command entry is scored on its name and the curated words in src/DocSearch.cs only, never on the free text of its
+# A command entry is scored on its name and the curated words in src/Docs/DocSearch.cs only, never on the free text of its
 # usage line: 'canonical' is only in the description of oml expression, and the words of an unrelated question must not
 # bring a command into the top 3 ('turns' once put oml learn third for this one).
 $h = @((Search 'canonical').hits)

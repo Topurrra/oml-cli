@@ -1,20 +1,20 @@
 using System.Text.Json.Nodes;
-using OmlCli;
 using OmlCli.Core.Checks;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Reviews;
 using OmlCli.Core.Specs;
 using OmlCli.Menu;
+using OmlCli.Migrate;
 using OmlCli.Shared.Search;
-using static OmlCli.Migrate;
+using static OmlCli.Migrate.Migrate;
 
 namespace OmlCli.Tests.Migrate;
 
 // Inside the namespace, so they win over the same names in namespace OmlCli.
-using Item = OmlCli.Migrate.Item;
-using Screen = OmlCli.Migrate.Screen;
+using Item = OmlCli.Migrate.Migrate.Item;
+using Screen = OmlCli.Migrate.Migrate.Screen;
 
-// The pure decisions of src/Migrate.cs and src/MigratePlan.cs over hand-written JSON: producer map, calls, the plan with its specs and
+// The pure decisions of src/Migrate/Migrate.cs and src/Migrate/MigratePlan.cs over hand-written JSON: producer map, calls, the plan with its specs and
 // wrappers, status, themes and images, and the whole plan over canned answers of the child processes. tests/migrate-check.ps1 runs the
 // refusals of the real command. In the collection of ScreenTranslatorTests, which changes a static table of the translator for a while.
 [Collection("migrate")]
