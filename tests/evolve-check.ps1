@@ -146,8 +146,8 @@ try {
   Push-Location $quiet
   $Now = '2026-10-08T00:00:00Z'
   $g =Join-Path $root 'golden'; New-Item -ItemType Directory $g | Out-Null
-  $report = Json evolve report --file $sample --dir $g
-  $propose = Json evolve propose --file $sample --dir $g
+  $report = Json learn report --file $sample --dir $g
+  $propose = Json learn propose --file $sample --dir $g
   $actual = [ordered]@{
     report = $report | Select-Object -Property * -ExcludeProperty files
     proposals = @($propose.proposals | ForEach-Object { [ordered]@{ id = $_.id; kind = $_.kind; title = $_.title; lines = $_.lines } })
@@ -162,7 +162,7 @@ try {
 
   # 7. Evidence citations, no secret and no injected text anywhere in what propose wrote.
   foreach ($p2 in $propose.proposals) {
-    $full = Json evolve show $p2.id --dir $g
+    $full = Json learn show $p2.id --dir $g
     foreach ($line in $full.lines) { Require (@($line.evidence).Count -ge 1 -and $line.text -match 'usage line|memory #|check reports|oml memory add') "propose: line without evidence: $($line.text)" }
   }
   $written = (Get-ChildItem -Recurse -File (Join-Path $g '.oml') | ForEach-Object { Get-Content $_.FullName -Raw }) -join "`n"
@@ -174,31 +174,31 @@ try {
   # 8. accept, reject, undo; a rejected proposal is not made again.
   $p = Project 'accept'
   $Now = '2026-10-05T12:00:00Z'
-  $first = Json evolve propose --file $sample --dir $p
+  $first = Json learn propose --file $sample --dir $p
   $mem = ($first.proposals | Where-Object kind -eq 'memory' | Select-Object -First 1).id
   $skill = ($first.proposals | Where-Object title -like '*evolved-browser*').id
   $rej = ($first.proposals | Where-Object title -like '*evolved-apply*').id
   Require ($mem -and $skill -and $rej) "accept: proposals missing $($first.proposals | ConvertTo-Json -Compress -Depth 4)"
-  $a = Json evolve accept $mem --dir $p; Require ($LASTEXITCODE -eq 0 -and @($a.records).Count -eq 1) "accept memory: $($a | ConvertTo-Json -Compress)"
+  $a = Json learn accept $mem --dir $p; Require ($LASTEXITCODE -eq 0 -and @($a.records).Count -eq 1) "accept memory: $($a | ConvertTo-Json -Compress)"
   $trap = (Json memory list --kind trap --dir $p).records | Where-Object id -eq $a.records[0]
   Require ($trap.text -like 'oml *fails with:*') 'accept memory: the trap record'
-  $a = Json evolve accept $skill --dir $p; Require ($LASTEXITCODE -eq 0 -and $a.skill -eq 'evolved-browser') "accept skill: $($a | ConvertTo-Json -Compress)"
+  $a = Json learn accept $skill --dir $p; Require ($LASTEXITCODE -eq 0 -and $a.skill -eq 'evolved-browser') "accept skill: $($a | ConvertTo-Json -Compress)"
   Require (((Json skills).skills | Where-Object name -eq 'evolved-browser')) 'accept skill: not installed'
-  $again = Json evolve accept $skill --dir $p; Require ($LASTEXITCODE -eq 1) 'accept: twice'
-  Json evolve reject $rej --why "known already" --dir $p | Out-Null
+  $again = Json learn accept $skill --dir $p; Require ($LASTEXITCODE -eq 1) 'accept: twice'
+  Json learn reject $rej --why "known already" --dir $p | Out-Null
   $Now = '2026-10-08T00:00:00Z'
-  $second = Json evolve propose --file $sample --dir $p
+  $second = Json learn propose --file $sample --dir $p
   Require (-not ($second.proposals.id -contains $rej) -and -not ($second.proposals.title -like '*evolved-apply*') -and -not ($second.proposals.title -like '*evolved-browser*')) "reject: proposed again $($second.proposals.title -join ' | ')"
   # Measuring: oml browser failed more after the skill was accepted (2026-10-05T12:00Z): "worse", with the undo command.
-  $rep = Json evolve report --file $sample --dir $p
+  $rep = Json learn report --file $sample --dir $p
   $effect = $rep.accepted | Where-Object id -eq $skill
   Require ($effect.verdict -eq 'worse' -and $effect.hint -like "*oml learn undo $skill*") "effect: $($effect | ConvertTo-Json -Compress -Depth 4)"
-  $h = Json evolve history --file $sample --dir $p
+  $h = Json learn history --file $sample --dir $p
   Require (@($h.accepted).Count -eq 2 -and $h.rejected -ge 1) 'history'
-  Json evolve undo $skill --dir $p | Out-Null; Json evolve undo $mem --dir $p | Out-Null
+  Json learn undo $skill --dir $p | Out-Null; Json learn undo $mem --dir $p | Out-Null
   Require (-not ((Json skills).skills | Where-Object name -eq 'evolved-browser')) 'undo skill'
   Require (((Json memory list --all --dir $p).records | Where-Object id -eq $a.records).status -ne 'live') 'undo memory'
-  Require ((Json evolve history --dir $p --file $sample).accepted.undoneAt.Count -eq 2) 'undo: history'
+  Require ((Json learn history --dir $p --file $sample).accepted.undoneAt.Count -eq 2) 'undo: history'
   Write-Host 'ok   evolve: accept installs and writes, reject is remembered, report marks a worse change, undo takes it back'
 
   # 9. --maintainer patches docs as diffs and never rules.md, even when the state file is edited to point at it.
@@ -207,19 +207,19 @@ try {
   Copy-Item (Join-Path $repoRoot 'skill\rules.md') (Join-Path $repo 'skill')
   Copy-Item (Join-Path $repoRoot 'skill\reference\troubleshooting.md'), (Join-Path $repoRoot 'skill\reference\memory.md') (Join-Path $repo 'skill\reference')
   $rulesHash = (Get-FileHash (Join-Path $repo 'skill\rules.md')).Hash
-  $m = Json evolve propose --maintainer --repo $repo --file $sample --dir $repo
+  $m = Json learn propose --maintainer --repo $repo --file $sample --dir $repo
   Require (@($m.proposals).Count -ge 1 -and -not ($m.proposals.target -match 'rules\.md')) 'maintainer: proposals'
-  foreach ($x in $m.proposals) { Require ((Get-Content (Json evolve show $x.id --dir $repo).diffFile -Raw) -match '(?m)^\+\+\+ b/skill/reference/') 'maintainer: unified diff' }
+  foreach ($x in $m.proposals) { Require ((Get-Content (Json learn show $x.id --dir $repo).diffFile -Raw) -match '(?m)^\+\+\+ b/skill/reference/') 'maintainer: unified diff' }
   $id = $m.proposals[0].id
   $troubleHash = (Get-FileHash (Join-Path $repo 'skill\reference\troubleshooting.md')).Hash
-  Json evolve accept $id --dir $repo | Out-Null; Require ((Get-FileHash (Join-Path $repo 'skill\reference\troubleshooting.md')).Hash -ne $troubleHash) 'maintainer: accept'
-  Json evolve undo $id --dir $repo | Out-Null; Require ((Get-FileHash (Join-Path $repo 'skill\reference\troubleshooting.md')).Hash -eq $troubleHash) 'maintainer: undo restores the file'
+  Json learn accept $id --dir $repo | Out-Null; Require ((Get-FileHash (Join-Path $repo 'skill\reference\troubleshooting.md')).Hash -ne $troubleHash) 'maintainer: accept'
+  Json learn undo $id --dir $repo | Out-Null; Require ((Get-FileHash (Join-Path $repo 'skill\reference\troubleshooting.md')).Hash -eq $troubleHash) 'maintainer: undo restores the file'
   $statePath = Join-Path $repo '.oml\evolve\state.json'
   $state = Get-Content $statePath -Raw | ConvertFrom-Json
   $other = $m.proposals[1].id
   $state.proposals.$other.apply.file = (Join-Path $repo 'skill\rules.md')
   $state | ConvertTo-Json -Depth 20 | Set-Content $statePath
-  $refused = Json evolve accept $other --dir $repo
+  $refused = Json learn accept $other --dir $repo
   Require ($LASTEXITCODE -ne 0 -and $refused.error -match 'rules\.md') "maintainer: rules.md accepted: $($refused | ConvertTo-Json -Compress)"
   Require ((Get-FileHash (Join-Path $repo 'skill\rules.md')).Hash -eq $rulesHash) 'maintainer: rules.md changed'
   Write-Host 'ok   evolve --maintainer: unified diffs under skill/reference, accept and undo, rules.md never patched'
