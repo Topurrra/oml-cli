@@ -104,8 +104,14 @@ public static class StubGenerator
         var fn = functionName ?? (IsIdentifier(t.Name) ? t.Name : SanitizeName(t.Name));
         var schemaJson = SchemaJsonFor(t);
         using var doc = JsonDocument.Parse(schemaJson);
-        var root = doc.RootElement;
+        var (ordered, odd, extra) = ReadParams(doc.RootElement);
+        var signature = Signature(fn, ordered, extra);
+        var text = DefText(fn, signature, t, ordered, odd);
+        return new ToolStub(fn, signature, text, ordered.Select(static p => p.Name).ToArray(), schemaJson);
+    }
 
+    private static (List<Param> Ordered, List<Param> Odd, bool Extra) ReadParams(JsonElement root)
+    {
         var required = new HashSet<string>(StringComparer.Ordinal);
         var all = new List<Param>();
         var open = false;
@@ -133,7 +139,11 @@ public static class StubGenerator
         var odd = all.Where(static p => !IsIdentifier(p.Name)).ToList();
         var ordered = good.Where(static p => p.Required).Concat(good.Where(static p => !p.Required)).ToList();
         var extra = open || odd.Count > 0;
+        return (ordered, odd, open || odd.Count > 0);
+    }
 
+    private static string Signature(string fn, List<Param> ordered, bool extra)
+    {
         var sig = new StringBuilder();
         sig.Append(fn).Append('(');
         var first = true;
@@ -152,9 +162,11 @@ public static class StubGenerator
         }
 
         sig.Append(") -> dict");
-        var signature = sig.ToString();
+        return sig.ToString();
+    }
 
-        // Docstring.
+    private static string DefText(string fn, string signature, ToolDescriptor t, List<Param> ordered, List<Param> odd)
+    {
         var lines = new List<string>();
         if (!string.Equals(fn, t.Name, StringComparison.Ordinal))
             lines.Add(
@@ -201,8 +213,7 @@ public static class StubGenerator
 
             text.Append("\n    \"\"\"");
         }
-
-        return new ToolStub(fn, signature, text.ToString(), ordered.Select(static p => p.Name).ToArray(), schemaJson);
+        return text.ToString();
     }
 
     /// <summary>Stubs for many tools, grouped by namespace in first-seen order, ready to paste into a prompt.</summary>

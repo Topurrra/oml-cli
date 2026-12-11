@@ -61,23 +61,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                 run = run with { Completed = false, ResultJson = null, Error = reportError };
 
             var scrubbedLogs = ScrubOutput(run.Logs, gateway, "stdout", options.EnableSecretFirewall);
-            string? cutLogs = null;
-            int? droppedLogs = null;
-            if (!string.IsNullOrEmpty(scrubbedLogs))
-            {
-                if (options.MaxLogChars > 0 && scrubbedLogs.Length > options.MaxLogChars)
-                {
-                    var half = Math.Max(64, options.MaxLogChars / 2);
-                    var head = SafePrefix(scrubbedLogs, half);
-                    var tail = SafeSuffix(scrubbedLogs, half);
-                    cutLogs = head + "\n...[cut]...\n" + tail;
-                    droppedLogs = scrubbedLogs.Length - (head.Length + tail.Length);
-                }
-                else
-                {
-                    cutLogs = scrubbedLogs;
-                }
-            }
+            var (cutLogs, droppedLogs) = CutLogs(scrubbedLogs, options.MaxLogChars);
 
             if (!string.IsNullOrEmpty(cutLogs))
             {
@@ -110,13 +94,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                     LogsDroppedChars: droppedLogs,
                     StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
                     // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
-                    Stats: new ExecutionStats(
-                        gateway.ToolCalls,
-                        gateway.Replayed,
-                        gateway.Reused,
-                        gateway.ToolResultBytes,
-                        Math.Round(sw.Elapsed.TotalMilliseconds, 3),
-                        run.Isolation),
+                    Stats: StatsOf(gateway, sw, run.Isolation),
                     Warnings: errWarnings.Length > 0 ? errWarnings : null,
                     ExitCode: ExitCodes.Failed), gateway.RunOutJson);
             }
@@ -142,13 +120,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                 Logs: cutLogs,
                 LogsDroppedChars: droppedLogs,
                 // C1: run.Isolation = guest isolation level actually used (null for the in-process DSL).
-                Stats: new ExecutionStats(
-                    gateway.ToolCalls,
-                    gateway.Replayed,
-                    gateway.Reused,
-                    gateway.ToolResultBytes,
-                    Math.Round(sw.Elapsed.TotalMilliseconds, 3),
-                    run.Isolation),
+                Stats: StatsOf(gateway, sw, run.Isolation),
                 Warnings: okWarnings.Length > 0 ? okWarnings : null,
                 ExitCode: ExitCodes.Ok), gateway.RunOutJson);
         }
@@ -169,12 +141,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                 log.ExecutionId,
                 Error: err,
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                Stats: new ExecutionStats(
-                    gateway.ToolCalls,
-                    gateway.Replayed,
-                    gateway.Reused,
-                    gateway.ToolResultBytes,
-                    Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                Stats: StatsOf(gateway, sw),
                 ExitCode: ExitCodes.Failed);
         }
         catch (PauseExecutionException pause)
@@ -188,12 +155,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                 log.ExecutionId,
                 Pending: pending,
                 StandingApprovals: standingApprovals.Count > 0 ? standingApprovals.ToArray() : null,
-                Stats: new ExecutionStats(
-                    gateway.ToolCalls,
-                    gateway.Replayed,
-                    gateway.Reused,
-                    gateway.ToolResultBytes,
-                    Math.Round(sw.Elapsed.TotalMilliseconds, 3)),
+                Stats: StatsOf(gateway, sw),
                 Hint: $"Run 'omlcodemode approve {log.ExecutionId}' to continue, or 'omlcodemode reject {log.ExecutionId}' to refuse.",
                 ExitCode: ExitCodes.Paused);
         }
@@ -213,6 +175,28 @@ public sealed partial class CodeModeRuntime : IDisposable
                 ExitCode: ex.ExitCode);
         }
     }
+
+    private static (string? Cut, int? Dropped) CutLogs(string scrubbedLogs, int maxLogChars)
+    {
+        if (string.IsNullOrEmpty(scrubbedLogs))
+        {
+            return (null, null);
+        }
+
+        if (maxLogChars > 0 && scrubbedLogs.Length > maxLogChars)
+        {
+            var half = Math.Max(64, maxLogChars / 2);
+            var head = SafePrefix(scrubbedLogs, half);
+            var tail = SafeSuffix(scrubbedLogs, half);
+            return (head + "\n...[cut]...\n" + tail, scrubbedLogs.Length - (head.Length + tail.Length));
+        }
+
+        return (scrubbedLogs, null);
+    }
+
+    private static ExecutionStats StatsOf(HostGatewaySession gateway, Stopwatch sw, string? isolation = null) =>
+        new(gateway.ToolCalls, gateway.Replayed, gateway.Reused, gateway.ToolResultBytes,
+            Math.Round(sw.Elapsed.TotalMilliseconds, 3), isolation);
 
     private string ScrubOutput(string text, HostGatewaySession gateway, string location, bool enableFirewall)
     {

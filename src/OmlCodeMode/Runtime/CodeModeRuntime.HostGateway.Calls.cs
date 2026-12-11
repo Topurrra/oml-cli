@@ -52,28 +52,7 @@ public sealed partial class CodeModeRuntime : IDisposable
             // Replay recorded call deterministically if already present in this execution
             if (_replayBySeq is not null && _replayBySeq.TryGetValue(seq, out var recorded))
             {
-                if (!string.Equals(recorded.Tool, toolPath, StringComparison.Ordinal) ||
-                    !string.Equals(recorded.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
-                {
-                    throw CodemodeException.ReplayDivergence(
-                        $"Program diverged at seq {seq}: recorded {recorded.Tool}({recorded.ArgsJson}), got {toolPath}({canonArgs}).");
-                }
-
-                Replayed++;
-                if (recorded.Kind is "call_denied" or "call_failed")
-                {
-                    var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
-                    var defaultMsg =
-                        recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
-                    var replayKind = recorded.ErrorType ?? defaultKind;
-                    throw new ToolFailureException(
-                        replayKind,
-                        ToolFailureException.StripKindPrefix(replayKind, recorded.ErrorMessage ?? defaultMsg));
-                }
-
-                var repRes = recorded.ResultJson ?? "null";
-                ToolResultBytes += repRes.Length;
-                return repRes;
+                return ReplayCall(seq, toolPath, canonArgs, recorded);
             }
 
             if (!_liveAllowed)
@@ -87,6 +66,69 @@ public sealed partial class CodeModeRuntime : IDisposable
                 throw CodemodeException.CallLimitExceeded($"Execution exceeded max_calls ({_opts.MaxCalls}).");
             }
 
+            var decision = EvaluateCallPolicy(seq, toolPath, canonArgs);
+
+            // Prefix reuse from prior execution (only when policy allows, never reusing another execution's ask
+            // approvals)
+            if (!_reuseDiverged && _reuseBySeq is not null)
+            {
+                if (TryReuseCall(seq, toolPath, canonArgs, decision) is { } reusedResult)
+                {
+                    return reusedResult;
+                }
+            }
+
+            var dot = toolPath.IndexOf('.');
+            if (dot <= 0 || dot >= toolPath.Length - 1
+                || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
+            {
+                var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
+                _reuseDiverged = true;
+                ToolCalls++;
+                _log?.Append(new LogEntry
+                {
+                    Kind = "call_failed",
+                    Seq = seq,
+                    Tool = toolPath,
+                    ArgsJson = canonArgs,
+                    ErrorType = tf.Kind,
+                    ErrorMessage = tf.Detail,
+                    Rule = decision.RuleName,
+                });
+                throw tf;
+            }
+
+            return await LiveCallAsync(toolPath, canonArgs, seq, decision, connector, dot, ct);
+        }
+
+        private string ReplayCall(int seq, string toolPath, string canonArgs, LogEntry recorded)
+        {
+            if (!string.Equals(recorded.Tool, toolPath, StringComparison.Ordinal) ||
+                !string.Equals(recorded.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
+            {
+                throw CodemodeException.ReplayDivergence(
+                    $"Program diverged at seq {seq}: recorded {recorded.Tool}({recorded.ArgsJson}), got {toolPath}({canonArgs}).");
+            }
+
+            Replayed++;
+            if (recorded.Kind is "call_denied" or "call_failed")
+            {
+                var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
+                var defaultMsg =
+                    recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
+                var replayKind = recorded.ErrorType ?? defaultKind;
+                throw new ToolFailureException(
+                    replayKind,
+                    ToolFailureException.StripKindPrefix(replayKind, recorded.ErrorMessage ?? defaultMsg));
+            }
+
+            var repRes = recorded.ResultJson ?? "null";
+            ToolResultBytes += repRes.Length;
+            return repRes;
+        }
+
+        private PolicyDecision EvaluateCallPolicy(int seq, string toolPath, string canonArgs)
+        {
             var decision = _rt._policy.Evaluate(toolPath, _standingApprovals, _approvedSeqs, seq, argsJson: canonArgs);
             if (decision.Action == PolicyAction.Deny)
             {
@@ -119,74 +161,60 @@ public sealed partial class CodeModeRuntime : IDisposable
                 throw new PauseExecutionException(toolPath, seq, canonArgs, decision.RuleName);
             }
 
-            // Prefix reuse from prior execution (only when policy allows, never reusing another execution's ask
-            // approvals)
-            if (!_reuseDiverged && _reuseBySeq is not null)
-            {
-                if (_reuseBySeq.TryGetValue(seq, out var reusedEntry) &&
-                    reusedEntry.Kind == "call" &&
-                    string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
-                    string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
-                {
-                    var reusedResult =
-                        _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
-                    if (reusedResult.Length > _opts.MaxValueBytes)
-                    {
-                        var tf =
-                            new ToolFailureException(
-                                "ValueTooLarge",
-                                $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
-                        _reuseDiverged = true;
-                        _log?.Append(new LogEntry
-                        {
-                            Kind = "call_failed",
-                            Seq = seq,
-                            Tool = toolPath,
-                            ArgsJson = canonArgs,
-                            ErrorType = tf.Kind,
-                            ErrorMessage = tf.Detail,
-                            Rule = decision.RuleName,
-                        });
-                        throw tf;
-                    }
+            return decision;
+        }
 
-                    Reused++;
-                    ToolResultBytes += reusedResult.Length;
+        private string? TryReuseCall(int seq, string toolPath, string canonArgs, PolicyDecision decision)
+        {
+            if (_reuseBySeq!.TryGetValue(seq, out var reusedEntry) &&
+                reusedEntry.Kind == "call" &&
+                string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
+                string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
+            {
+                var reusedResult =
+                    _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
+                if (reusedResult.Length > _opts.MaxValueBytes)
+                {
+                    var tf =
+                        new ToolFailureException(
+                            "ValueTooLarge",
+                            $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                    _reuseDiverged = true;
                     _log?.Append(new LogEntry
                     {
-                        Kind = "call",
+                        Kind = "call_failed",
                         Seq = seq,
                         Tool = toolPath,
                         ArgsJson = canonArgs,
-                        ResultJson = reusedResult,
-                        Rule = $"{decision.RuleName}:reused",
+                        ErrorType = tf.Kind,
+                        ErrorMessage = tf.Detail,
+                        Rule = decision.RuleName,
                     });
-                    return reusedResult;
+                    throw tf;
                 }
 
-                _reuseDiverged = true;
-            }
-
-            var dot = toolPath.IndexOf('.');
-            if (dot <= 0 || dot >= toolPath.Length - 1
-                || !_rt._connectors.TryGetValue(toolPath[..dot], out var connector))
-            {
-                var tf = new ToolFailureException("UnknownTool", $"No connector registered for '{toolPath}'.");
-                _reuseDiverged = true;
-                ToolCalls++;
+                Reused++;
+                ToolResultBytes += reusedResult.Length;
                 _log?.Append(new LogEntry
                 {
-                    Kind = "call_failed",
+                    Kind = "call",
                     Seq = seq,
                     Tool = toolPath,
                     ArgsJson = canonArgs,
-                    ErrorType = tf.Kind,
-                    ErrorMessage = tf.Detail,
-                    Rule = decision.RuleName,
+                    ResultJson = reusedResult,
+                    Rule = $"{decision.RuleName}:reused",
                 });
-                throw tf;
+                return reusedResult;
             }
 
+            _reuseDiverged = true;
+            return null;
+        }
+
+        private async Task<string> LiveCallAsync(
+            string toolPath, string canonArgs, int seq, PolicyDecision decision, IConnector connector, int dot,
+            CancellationToken ct)
+        {
             // Guest arguments are passed verbatim — host ${ENV} substitution NEVER applies to guest arguments.
             string safeResult;
             try

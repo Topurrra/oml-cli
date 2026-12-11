@@ -43,19 +43,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                             $"Program diverged at seq {seq}: recorded {recorded.Tool}({recorded.ArgsJson}), got {toolPath}({canonArgs}).");
                     }
 
-                    var isFailure = recorded.Kind is "call_denied" or "call_failed";
-                    var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
-                    var defaultMsg =
-                        recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
-                    slots[i] = new BatchSlot(
-                        seq, toolPath, canonArgs, "replay", BatchKind.Replay,
-                        Result: isFailure ? null : (recorded.ResultJson ?? "null"),
-                        Failure: isFailure
-                            ? new ToolFailureException(
-                                recorded.ErrorType ?? defaultKind,
-                                ToolFailureException.StripKindPrefix(
-                                    recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg))
-                            : null);
+                    slots[i] = ReplayBatchSlot(seq, toolPath, canonArgs, recorded);
                     continue;
                 }
 
@@ -105,43 +93,7 @@ public sealed partial class CodeModeRuntime : IDisposable
                     string.Equals(reusedEntry.Tool, toolPath, StringComparison.Ordinal) &&
                     string.Equals(reusedEntry.ArgsJson ?? "{}", canonArgs, StringComparison.Ordinal))
                 {
-                    var reusedResult =
-                        _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
-                    if (reusedResult.Length > _opts.MaxValueBytes)
-                    {
-                        var tf =
-                            new ToolFailureException(
-                                "ValueTooLarge",
-                                $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
-                        slots[i] = new BatchSlot(
-                            seq, toolPath, canonArgs, decision.RuleName, BatchKind.Reused,
-                            Failure: tf,
-                            LogEntryToWrite: new LogEntry
-                            {
-                                Kind = "call_failed",
-                                Seq = seq,
-                                Tool = toolPath,
-                                ArgsJson = canonArgs,
-                                ErrorType = tf.Kind,
-                                ErrorMessage = tf.Detail,
-                                Rule = decision.RuleName,
-                            });
-                    }
-                    else
-                    {
-                        slots[i] = new BatchSlot(
-                            seq, toolPath, canonArgs, $"{decision.RuleName}:reused", BatchKind.Reused,
-                            Result: reusedResult,
-                            LogEntryToWrite: new LogEntry
-                            {
-                                Kind = "call",
-                                Seq = seq,
-                                Tool = toolPath,
-                                ArgsJson = canonArgs,
-                                ResultJson = reusedResult,
-                                Rule = $"{decision.RuleName}:reused",
-                            });
-                    }
+                    slots[i] = ReuseBatchSlot(seq, toolPath, canonArgs, decision, reusedEntry);
                     continue;
                 }
 
@@ -196,12 +148,76 @@ public sealed partial class CodeModeRuntime : IDisposable
                 throw new PauseExecutionException(pendingAsks.ToArray());
             }
 
+            await DispatchLiveBatchAsync(slots, ct);
+            return CommitBatch(slots);
+        }
+
+        private static BatchSlot ReplayBatchSlot(int seq, string toolPath, string canonArgs, LogEntry recorded)
+        {
+            var isFailure = recorded.Kind is "call_denied" or "call_failed";
+            var defaultKind = recorded.Kind == "call_denied" ? "PolicyDenied" : "ToolError";
+            var defaultMsg =
+                recorded.Kind == "call_denied" ? "Denied during original run." : "Failed during original run.";
+            return new BatchSlot(
+                seq, toolPath, canonArgs, "replay", BatchKind.Replay,
+                Result: isFailure ? null : (recorded.ResultJson ?? "null"),
+                Failure: isFailure
+                    ? new ToolFailureException(
+                        recorded.ErrorType ?? defaultKind,
+                        ToolFailureException.StripKindPrefix(
+                            recorded.ErrorType ?? defaultKind, recorded.ErrorMessage ?? defaultMsg))
+                    : null);
+        }
+
+        private BatchSlot ReuseBatchSlot(int seq, string toolPath, string canonArgs, PolicyDecision decision, LogEntry reusedEntry)
+        {
+            var reusedResult =
+                _rt.ScrubOutput(reusedEntry.ResultJson ?? "null", this, toolPath, _opts.EnableSecretFirewall);
+            if (reusedResult.Length > _opts.MaxValueBytes)
+            {
+                var tf =
+                    new ToolFailureException(
+                        "ValueTooLarge",
+                        $"Result size ({reusedResult.Length} bytes) exceeds limit ({_opts.MaxValueBytes}).");
+                return new BatchSlot(
+                    seq, toolPath, canonArgs, decision.RuleName, BatchKind.Reused,
+                    Failure: tf,
+                    LogEntryToWrite: new LogEntry
+                    {
+                        Kind = "call_failed",
+                        Seq = seq,
+                        Tool = toolPath,
+                        ArgsJson = canonArgs,
+                        ErrorType = tf.Kind,
+                        ErrorMessage = tf.Detail,
+                        Rule = decision.RuleName,
+                    });
+            }
+            else
+            {
+                return new BatchSlot(
+                    seq, toolPath, canonArgs, $"{decision.RuleName}:reused", BatchKind.Reused,
+                    Result: reusedResult,
+                    LogEntryToWrite: new LogEntry
+                    {
+                        Kind = "call",
+                        Seq = seq,
+                        Tool = toolPath,
+                        ArgsJson = canonArgs,
+                        ResultJson = reusedResult,
+                        Rule = $"{decision.RuleName}:reused",
+                    });
+            }
+        }
+
+        private async Task DispatchLiveBatchAsync(BatchSlot[] slots, CancellationToken ct)
+        {
             // Phase 2: Bounded parallel dispatch for live calls
             var concurrency = Math.Max(1, _opts.MaxParallelCalls);
             using var gate = new SemaphoreSlim(concurrency, concurrency);
-            var liveTasks = new List<Task>(n);
+            var liveTasks = new List<Task>(slots.Length);
 
-            for (var i = 0; i < n; i++)
+            for (var i = 0; i < slots.Length; i++)
             {
                 if (slots[i].Kind != BatchKind.Live || slots[i].Failure is not null || slots[i].Connector is null)
                     continue;
@@ -284,12 +300,13 @@ public sealed partial class CodeModeRuntime : IDisposable
             {
                 await Task.WhenAll(liveTasks);
             }
+        }
 
-            // Phase 3: Ordered commit to ExecutionLog and counters in deterministic seq order, returning per-call
-            // outcomes
-            var outcomes = new BatchCallOutcome[n];
+        private BatchCallOutcome[] CommitBatch(BatchSlot[] slots)
+        {
+            var outcomes = new BatchCallOutcome[slots.Length];
 
-            for (var i = 0; i < n; i++)
+            for (var i = 0; i < slots.Length; i++)
             {
                 var slot = slots[i];
                 switch (slot.Kind)

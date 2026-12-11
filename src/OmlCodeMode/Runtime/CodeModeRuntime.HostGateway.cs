@@ -219,36 +219,8 @@ public sealed partial class CodeModeRuntime : IDisposable
             // normalizing (NormalizeJson would unquote a string value).
             var value = _rt.ScrubOutput(valueRaw, this, "step " + name, _opts.EnableSecretFirewall);
             var state = _rt.ScrubOutput(stateRaw, this, "state", _opts.EnableSecretFirewall);
-            string? failure = null;
-            string? failureKind = null;
-            if (value.Length > _opts.MaxValueBytes)
-            {
-                failureKind = "ValueTooLarge";
-                failure = $"Step '{name}' result is {value.Length} bytes; the limit is {_opts.MaxValueBytes}.";
-            }
-            else if (state.Length > _opts.MaxValueBytes)
-            {
-                failureKind = "StateTooLarge";
-                failure =
-                    $"state is {state.Length} bytes; the limit is {_opts.MaxValueBytes}. Keep state small; step results can hold the data.";
-            }
-
-            using var ms = new MemoryStream();
-            using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
-            {
-                w.WriteStartObject();
-                w.WriteNumber("from", from);
-                w.WriteString("name", name);
-                if (failure is null && state != "{}")
-                {
-                    w.WritePropertyName("state");
-                    w.WriteRawValue(state);
-                }
-
-                w.WriteEndObject();
-            }
-
-            var logged = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+            var (failureKind, failure) = StepSizeFailure(name, value, state);
+            var logged = StepPutLogJson(from, name, state, failure is not null);
             if (failure is not null)
             {
                 _log?.Append(new LogEntry
@@ -274,6 +246,40 @@ public sealed partial class CodeModeRuntime : IDisposable
                 Rule = "steps",
             });
             return "null";
+        }
+        private (string? Kind, string? Message) StepSizeFailure(string name, string value, string state)
+        {
+            if (value.Length > _opts.MaxValueBytes)
+            {
+                return ("ValueTooLarge", $"Step '{name}' result is {value.Length} bytes; the limit is {_opts.MaxValueBytes}.");
+            }
+
+            if (state.Length > _opts.MaxValueBytes)
+            {
+                return ("StateTooLarge",
+                    $"state is {state.Length} bytes; the limit is {_opts.MaxValueBytes}. Keep state small; step results can hold the data.");
+            }
+
+            return (null, null);
+        }
+
+        private static string StepPutLogJson(int from, string name, string state, bool failed)
+        {
+            using var ms = new MemoryStream();
+            using (var w = new Utf8JsonWriter(ms, GuestJson.WriterOptions))
+            {
+                w.WriteStartObject();
+                w.WriteNumber("from", from);
+                w.WriteString("name", name);
+                if (!failed && state != "{}")
+                {
+                    w.WritePropertyName("state");
+                    w.WriteRawValue(state);
+                }
+
+                w.WriteEndObject();
+            }
+            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
         }
 
         /// <summary>What the guest reported at the end of the run (the <c>report</c> of its <c>done</c> frame, see <see
