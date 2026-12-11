@@ -12,8 +12,8 @@ Rules for oml work:
 
 For each task, in order:
 1. Write specs/<feature>/oml/<task id>.json.
-2. Run `oml apply <source.oml> <change file> <staged.oml>`. It validates the file and the module. Do not validate twice.
-3. Read the summary. `needsApproval` (rules 3, 5, 6) or a `PublicServerAction` warning the plan did not name (rule 7): stop, tell the person what and why, and wait. On a clear yes run the same command again with `--user-approved` and a new staged path. A no to a public action: remove `"public"` from the change file and apply again.
+2. Run `oml apply <source.oml> <change file> <staged.oml>` (for a task that builds on an earlier task, pass the latest `<staged.oml>` as the input, and pass it to `oml spec check --module` if you check first). It validates the file and the module; do not validate twice.
+3. Read the summary. `needsApproval` (rules 3, 5, 6): `oml apply` stops; tell the person what and why, wait, and on a clear yes run the same command again with `--user-approved` and a new staged path. `PublicServerAction` warning (rule 7): `oml apply` saves with a warning; if the plan did not name it, ask the person, and on a no remove `"public"` from the change file and apply again.
 4. `breaking` lists consumers of a public element. Put them in the final report.
 5. Tick the task in tasks.md only after the apply succeeds.
 
