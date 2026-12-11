@@ -57,7 +57,9 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>One scoped BM25F candidate (a class, so the cold path uses shared generic code).</summary>
-    private sealed class ScopedMatch(MemoryRecord rec, int[] tf0, int[] tf1, int[] tf2, int len0, int len1, int len2, double exactBonus, int matchedDistinct)
+    private sealed class ScopedMatch(
+        MemoryRecord rec, int[] tf0, int[] tf1, int[] tf2, int len0, int len1, int len2, double exactBonus,
+        int matchedDistinct)
     {
         public MemoryRecord Rec { get; } = rec;
         public int[] Tf0 { get; } = tf0;
@@ -71,7 +73,9 @@ public sealed partial class OmlMemoryEngine
         public double Score { get; set; }
     }
 
-    /// <summary>The tokens of one word: how many, and the query-term index of each one that matches the query.</summary>
+    /// <summary>
+    /// The tokens of one word: how many, and the query-term index of each one that matches the query.
+    /// </summary>
     private sealed class WordMatch(int count, int[] queryIdx)
     {
         public int Count { get; } = count;
@@ -109,7 +113,8 @@ public sealed partial class OmlMemoryEngine
 
         var qLower = opts.Exact ? query.Trim().ToLowerInvariant() : "";
         var qRawWords = opts.Exact && m > 1
-            ? TextAnalyzer.Words(query, mode).Select(static w => w.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray()
+            ? TextAnalyzer.Words(query, mode).Select(static w => w.ToLowerInvariant())
+                .Distinct(StringComparer.Ordinal).ToArray()
             : [];
 
         var df = new int[m];
@@ -177,8 +182,8 @@ public sealed partial class OmlMemoryEngine
                     wordLookup = wordCache.GetAlternateLookup<ReadOnlySpan<char>>();
                 }
 
-                // Text with letters the script rules act on (Greek and beyond: CJK, Georgian) takes the analyzer's own word
-                // scan; Latin and Cyrillic text keeps the span fast path below, which gives the same words.
+                // Text with letters the script rules act on (Greek and beyond: CJK, Georgian) takes the analyzer's own
+                // word scan; Latin and Cyrillic text keeps the span fast path below, which gives the same words.
                 if (mode != AnalyzerMode.None && text.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
                 {
                     foreach (var w in TextAnalyzer.Words(text, mode))
@@ -205,7 +210,8 @@ public sealed partial class OmlMemoryEngine
                 for (var i = 0; i <= text.Length; i++)
                 {
                     var c = i < text.Length ? text[i] : ' ';
-                    var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+                    var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length &&
+                                char.IsLetterOrDigit(text[i + 1]);
                     if (char.IsLetterOrDigit(c) || inner)
                     {
                         if (start < 0) start = i;
@@ -333,7 +339,9 @@ public sealed partial class OmlMemoryEngine
                 }
             }
 
-            matched.Add(new ScopedMatch(rec, (int[])scratchTf0.Clone(), (int[])scratchTf1.Clone(), (int[])scratchTf2.Clone(), l0, l1, l2, exactBonus, distinctHit));
+            matched.Add(new ScopedMatch(
+                rec, (int[])scratchTf0.Clone(), (int[])scratchTf1.Clone(), (int[])scratchTf2.Clone(), l0, l1, l2,
+                exactBonus, distinctHit));
         }
 
         if (matched.Count == 0) return ([], true);
@@ -355,9 +363,12 @@ public sealed partial class OmlMemoryEngine
             for (var qi = 0; qi < m; qi++)
             {
                 double normTf = 0;
-                if (c.Tf0[qi] > 0) normTf += opts.TitleWeight * c.Tf0[qi] / (1.0 - opts.TitleB + opts.TitleB * (c.Len0 / avg0));
-                if (c.Tf1[qi] > 0) normTf += opts.KeysWeight * c.Tf1[qi] / (1.0 - opts.KeysB + opts.KeysB * (c.Len1 / avg1));
-                if (c.Tf2[qi] > 0) normTf += opts.BodyWeight * c.Tf2[qi] / (1.0 - opts.BodyB + opts.BodyB * (c.Len2 / avg2));
+                if (c.Tf0[qi] > 0)
+                    normTf += opts.TitleWeight * c.Tf0[qi] / (1.0 - opts.TitleB + opts.TitleB * (c.Len0 / avg0));
+                if (c.Tf1[qi] > 0)
+                    normTf += opts.KeysWeight * c.Tf1[qi] / (1.0 - opts.KeysB + opts.KeysB * (c.Len1 / avg1));
+                if (c.Tf2[qi] > 0)
+                    normTf += opts.BodyWeight * c.Tf2[qi] / (1.0 - opts.BodyB + opts.BodyB * (c.Len2 / avg2));
                 if (normTf > 0)
                 {
                     score += idf[qi] * ((normTf * (k1 + 1.0)) / (normTf + k1));
@@ -387,7 +398,8 @@ public sealed partial class OmlMemoryEngine
         var qTerms = TextAnalyzer.Terms(query, true, mode).ToArray();
         if (qTerms.Length == 0)
         {
-            qTerms = TextAnalyzer.Words(query, mode).Select(w => TextAnalyzer.Norm(w, mode)).Where(static w => w.Length > 0).ToArray();
+            qTerms = TextAnalyzer.Words(query, mode).Select(w => TextAnalyzer.Norm(w, mode))
+                .Where(static w => w.Length > 0).ToArray();
         }
 
         if (qTerms.Length == 0) return 0.0;
@@ -444,9 +456,9 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Query expansion along entity links, for a query that names no known entity: the entities of the best hits seed the
-    /// graph's activation, and the records it reaches that the direct pass did not find join the list, scored below the
-    /// best direct hit by <see cref="MemoryOptions.ExpansionWeight"/>. Records already found keep their score.
+    /// Query expansion along entity links, for a query that names no known entity: the entities of the best hits seed
+    /// the graph's activation, and the records it reaches that the direct pass did not find join the list, scored below
+    /// the best direct hit by <see cref="MemoryOptions.ExpansionWeight"/>. Records already found keep their score.
     /// </summary>
     private void ExpandAlongEntities(
         List<(MemoryRecord Record, double Score, string Snippet)> scored,
@@ -467,14 +479,17 @@ public sealed partial class OmlMemoryEngine
         var activation = _graph.SpreadActivation(
             [],
             seeds,
-            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind) ? rec : null,
+            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind)
+                ? rec
+                : null,
             trapIntent: false);
         if (activation.Count == 0) return;
 
         var have = new HashSet<int>(scored.Select(static s => s.Record.Seq));
         var maxGraph = Math.Max(1e-9, activation.Values.Max());
         var added = 0;
-        foreach (var (seq, raw) in activation.OrderByDescending(static kv => kv.Value).ThenByDescending(static kv => kv.Key))
+        foreach (var (seq, raw) in activation.OrderByDescending(static kv => kv.Value)
+                     .ThenByDescending(static kv => kv.Key))
         {
             if (added >= _options.ExpansionMax) break;
             if (have.Contains(seq) || !_liveBySeq.TryGetValue(seq, out var rec)) continue;

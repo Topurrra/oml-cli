@@ -28,7 +28,10 @@ public sealed partial class OmlMemoryEngine
         var walPath = MemoryWalStore.WalPathOf(full);
         if (File.Exists(walPath) && !overwriteExistingWal)
         {
-            throw new MemoryException($"WAL store already exists at '{walPath}'.", 1, "Pass overwriteExistingWal: true to replace it.");
+            throw new MemoryException(
+                $"WAL store already exists at '{walPath}'.",
+                1,
+                "Pass overwriteExistingWal: true to replace it.");
         }
 
         var (records, rawProblems, total, tailBytes) = legacy.Scan();
@@ -92,7 +95,8 @@ public sealed partial class OmlMemoryEngine
                         // "id" and "supersedesId" are the stable references; "seq" and "supersedes" are the
                         // local numbers at export time, kept for readers of the old format and for humans.
                         w.WriteString("id", ids[ri]);
-                        if (r.Supersedes >= 0 && idBySeq.TryGetValue(r.Supersedes, out var supId)) w.WriteString("supersedesId", supId);
+                        if (r.Supersedes >= 0 && idBySeq.TryGetValue(r.Supersedes, out var supId))
+                            w.WriteString("supersedesId", supId);
                         w.WriteNumber("seq", r.Seq);
                         w.WriteString("timestampUtc", r.TimestampUtc);
                         w.WriteString("kind", r.Kind);
@@ -108,8 +112,14 @@ public sealed partial class OmlMemoryEngine
                         w.WriteStartArray("tags");
                         foreach (var t in r.Tags) w.WriteStringValue(t);
                         w.WriteEndArray();
-                        if (r.ValidFrom is { } vf) w.WriteString("validFrom", vf.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-                        if (r.ValidUntil is { } vu) w.WriteString("validUntil", vu.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+                        if (r.ValidFrom is { } vf)
+                            w.WriteString(
+                                "validFrom",
+                                vf.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+                        if (r.ValidUntil is { } vu)
+                            w.WriteString(
+                                "validUntil",
+                                vu.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
                         w.WriteString("text", r.Text);
                         w.WriteString("why", r.Why);
                         w.WriteEndObject();
@@ -146,7 +156,10 @@ public sealed partial class OmlMemoryEngine
     /// of an id wins), ordered by timestamp, with local record numbers assigned on import and every
     /// reference remapped. Returns the number of records written.
     /// </summary>
-    public static int MergeJsonl(IReadOnlyList<string> jsonlPaths, string targetDirectory, bool overwriteExistingWal = false)
+    public static int MergeJsonl(
+        IReadOnlyList<string> jsonlPaths,
+        string targetDirectory,
+        bool overwriteExistingWal = false)
     {
         ArgumentNullException.ThrowIfNull(jsonlPaths);
         if (jsonlPaths.Count == 0) throw new MemoryException("Give at least one JSONL file to merge.", 2);
@@ -163,7 +176,11 @@ public sealed partial class OmlMemoryEngine
         public int NewSeq { get; set; } = -1;
     }
 
-    private static int ImportJsonlCore(IReadOnlyList<string> jsonlPaths, string targetDirectory, bool overwriteExistingWal, bool mergeByTimestamp)
+    private static int ImportJsonlCore(
+        IReadOnlyList<string> jsonlPaths,
+        string targetDirectory,
+        bool overwriteExistingWal,
+        bool mergeByTimestamp)
     {
         ArgumentException.ThrowIfNullOrEmpty(targetDirectory);
 
@@ -171,7 +188,10 @@ public sealed partial class OmlMemoryEngine
         var walPath = MemoryWalStore.WalPathOf(fullDir);
         if (File.Exists(walPath) && !overwriteExistingWal)
         {
-            throw new MemoryException($"WAL store already exists at '{walPath}'.", 1, "Pass overwriteExistingWal: true to replace it.");
+            throw new MemoryException(
+                $"WAL store already exists at '{walPath}'.",
+                1,
+                "Pass overwriteExistingWal: true to replace it.");
         }
 
         // Parse everything first: a bad file must not destroy an existing store.
@@ -193,7 +213,10 @@ public sealed partial class OmlMemoryEngine
 
         // Order: a single file keeps its own order; a merge orders by timestamp (ties: file, then position).
         var ordered = mergeByTimestamp
-            ? lines.OrderBy(static l => l.Record.TimestampUtc, StringComparer.Ordinal).ThenBy(static l => l.File).ThenBy(static l => l.Position).ToList()
+            ? lines.OrderBy(static l => l.Record.TimestampUtc, StringComparer.Ordinal)
+                .ThenBy(static l => l.File)
+                .ThenBy(static l => l.Position)
+                .ToList()
             : lines;
 
         // A record must come after the record it replaces: pull a target forward when timestamps (clock skew) disagree.
@@ -241,7 +264,8 @@ public sealed partial class OmlMemoryEngine
             var r = l.Record;
             r.Seq = l.NewSeq;
             // an unresolved reference, a self reference or a cycle is dropped instead of pointing at a wrong record
-            r.Supersedes = l.SupersedesId is { } sid && byId.TryGetValue(sid, out var t) && t.NewSeq >= 0 && t.NewSeq < l.NewSeq ? t.NewSeq : -1;
+            r.Supersedes = l.SupersedesId is { } sid && byId.TryGetValue(sid, out var t) &&
+                t.NewSeq >= 0 && t.NewSeq < l.NewSeq ? t.NewSeq : -1;
             // keep the id in the WAL only when it differs from the content-derived one
             r.StableId = string.Equals(l.Id, StableRecordIds.Derive(r), StringComparison.Ordinal) ? "" : l.Id;
             records.Add(r);
@@ -272,10 +296,16 @@ public sealed partial class OmlMemoryEngine
             using var doc = JsonDocument.Parse(trimmed);
             var root = doc.RootElement;
             var entities = root.TryGetProperty("entities", out var entEl) && entEl.ValueKind == JsonValueKind.Array
-                ? entEl.EnumerateArray().Select(static x => x.GetString() ?? "").Where(static s => s.Length > 0).ToArray()
+                ? entEl.EnumerateArray()
+                    .Select(static x => x.GetString() ?? "")
+                    .Where(static s => s.Length > 0)
+                    .ToArray()
                 : [];
             var tags = root.TryGetProperty("tags", out var tagEl) && tagEl.ValueKind == JsonValueKind.Array
-                ? tagEl.EnumerateArray().Select(static x => x.GetString() ?? "").Where(static s => s.Length > 0).ToArray()
+                ? tagEl.EnumerateArray()
+                    .Select(static x => x.GetString() ?? "")
+                    .Where(static s => s.Length > 0)
+                    .ToArray()
                 : [];
 
             DateTime? vf = root.TryGetProperty("validFrom", out var vfEl) && vfEl.ValueKind == JsonValueKind.String
@@ -285,22 +315,40 @@ public sealed partial class OmlMemoryEngine
                 ? DateTime.Parse(vuEl.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal)
                 : null;
 
-            explicitIds.Add(root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? idEl.GetString() : null);
-            supIds.Add(root.TryGetProperty("supersedesId", out var sidEl) && sidEl.ValueKind == JsonValueKind.String ? sidEl.GetString() : null);
-            oldSeqs.Add(root.TryGetProperty("seq", out var seqEl) && seqEl.ValueKind == JsonValueKind.Number ? seqEl.GetInt32() : parsed.Count);
-            oldSupersedes.Add(root.TryGetProperty("supersedes", out var supEl) && supEl.ValueKind == JsonValueKind.Number ? supEl.GetInt32() : -1);
+            explicitIds.Add(
+                root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
+                    ? idEl.GetString()
+                    : null);
+            supIds.Add(
+                root.TryGetProperty("supersedesId", out var sidEl) && sidEl.ValueKind == JsonValueKind.String
+                    ? sidEl.GetString()
+                    : null);
+            oldSeqs.Add(
+                root.TryGetProperty("seq", out var seqEl) && seqEl.ValueKind == JsonValueKind.Number
+                    ? seqEl.GetInt32()
+                    : parsed.Count);
+            oldSupersedes.Add(
+                root.TryGetProperty("supersedes", out var supEl) && supEl.ValueKind == JsonValueKind.Number
+                    ? supEl.GetInt32()
+                    : -1);
 
             parsed.Add(new MemoryRecord
             {
                 Seq = root.TryGetProperty("seq", out var sqEl) ? sqEl.GetInt32() : parsed.Count,
-                TimestampUtc = root.TryGetProperty("timestampUtc", out var tsEl) ? tsEl.GetString() ?? LegacyLogFormat.NowIso() : LegacyLogFormat.NowIso(),
-                Kind = root.TryGetProperty("kind", out var kEl) ? kEl.GetString() ?? MemoryKinds.Fact : MemoryKinds.Fact,
+                TimestampUtc = root.TryGetProperty("timestampUtc", out var tsEl)
+                    ? tsEl.GetString() ?? LegacyLogFormat.NowIso()
+                    : LegacyLogFormat.NowIso(),
+                Kind = root.TryGetProperty("kind", out var kEl)
+                    ? kEl.GetString() ?? MemoryKinds.Fact
+                    : MemoryKinds.Fact,
                 Confidence = root.TryGetProperty("confidence", out var cEl) ? cEl.GetInt32() : 80,
                 Supersedes = root.TryGetProperty("supersedes", out var suEl) ? suEl.GetInt32() : -1,
                 Source = root.TryGetProperty("source", out var srEl) ? srEl.GetString() ?? "agent" : "agent",
                 Method = root.TryGetProperty("method", out var mEl) ? mEl.GetString() ?? "add" : "add",
                 Scope = root.TryGetProperty("scope", out var scEl) ? scEl.GetString() ?? "" : "",
-                ScopeTier = root.TryGetProperty("scopeTier", out var stEl) ? (MemoryScopeTier)stEl.GetInt32() : MemoryScopeTier.Project,
+                ScopeTier = root.TryGetProperty("scopeTier", out var stEl)
+                    ? (MemoryScopeTier)stEl.GetInt32()
+                    : MemoryScopeTier.Project,
                 Entities = entities,
                 Tags = tags,
                 ValidFrom = vf,
@@ -320,8 +368,16 @@ public sealed partial class OmlMemoryEngine
         for (var i = 0; i < parsed.Count; i++)
         {
             var supId = supIds[i];
-            if (supId is null && oldSupersedes[i] >= 0 && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq)) supId = viaSeq;
-            result.Add(new JsonlLine { Record = parsed[i], Id = ids[i], SupersedesId = supId, File = fileIndex, Position = i });
+            if (supId is null && oldSupersedes[i] >= 0 && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq))
+                supId = viaSeq;
+            result.Add(new JsonlLine
+            {
+                Record = parsed[i],
+                Id = ids[i],
+                SupersedesId = supId,
+                File = fileIndex,
+                Position = i
+            });
         }
 
         return result;

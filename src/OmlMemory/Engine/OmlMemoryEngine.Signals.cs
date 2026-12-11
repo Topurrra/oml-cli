@@ -8,8 +8,8 @@ public sealed partial class OmlMemoryEngine
     /// <summary>
     /// Margin features of a finished recall and a calibrated chance that the store holds the answer
     /// (<see cref="MemoryRecallSignals.AnswerProbability"/>). Opt-in and separate from <see cref="Recall"/>, so a plain
-    /// recall pays nothing for it: it re-reads the hits, counts each query term once in the index and, with an embedder,
-    /// embeds the query and the top hit.
+    /// recall pays nothing for it: it re-reads the hits, counts each query term once in the index and, with an
+    /// embedder, embeds the query and the top hit.
     /// </summary>
     public MemoryRecallSignals ExplainRecall(string query, MemoryRecallResult result)
     {
@@ -65,7 +65,8 @@ public sealed partial class OmlMemoryEngine
         }
 
         var gap = hits.Count > 1 && top.Score > 0 ? Math.Clamp((top.Score - hits[1].Score) / top.Score, 0, 1) : 1.0;
-        return new MemoryRecallSignals(qTerms.Length, topCov, anyCov, missIdf, cos, gap, AnswerChance(topCov, anyCov, missIdf, cos, gap));
+        return new MemoryRecallSignals(
+            qTerms.Length, topCov, anyCov, missIdf, cos, gap, AnswerChance(topCov, anyCov, missIdf, cos, gap));
     }
 
     /// <summary>Hits whose terms count for <see cref="MemoryRecallSignals.AnyCoverage"/>.</summary>
@@ -85,11 +86,11 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Logistic model over the margin features, fitted (class-balanced, L2) on the LongMemEval-S dev split (even question
-    /// ids, 13 abstention of 252 questions, blink and potion turn records) and checked on the odd ids (RESULTS.md, M9).
-    /// Of the five features only the missing-term rarity and the cosine carried weight that held up: the coverages and the
-    /// gap added nothing on held-out. Balanced classes: 0.5 means even odds, not the base rate of unanswerable questions.
-    /// Without an embedder the cosine is 0 and the chance is lower than with one.
+    /// Logistic model over the margin features, fitted (class-balanced, L2) on the LongMemEval-S dev split (even
+    /// question ids, 13 abstention of 252 questions, blink and potion turn records) and checked on the odd ids
+    /// (RESULTS.md, M9). Of the five features only the missing-term rarity and the cosine carried weight that held
+    /// up: the coverages and the gap added nothing on held-out. Balanced classes: 0.5 means even odds, not the base
+    /// rate of unanswerable questions. Without an embedder the cosine is 0 and the chance is lower than with one.
     /// </summary>
     internal static double AnswerChance(double topCov, double anyCov, double missIdf, double cos, double gap)
     {

@@ -42,7 +42,8 @@ internal static partial class MemorySnapshotCodec
 
             var recCount = state.Records.Count;
             var indexEntries = new List<(int Seq, long RelOffset, int BlobLength)>(recCount);
-            var scopeDirEntries = new List<(string Scope, long RelOffset, int ByteLength, int LiveCount)>(byScope.Count);
+            var scopeDirEntries =
+                new List<(string Scope, long RelOffset, int ByteLength, int LiveCount)>(byScope.Count);
 
             using var dataMs = new MemoryStream(Math.Max(256, recCount * 160));
             using var dataW = new BinaryWriter(dataMs, Encoding.UTF8, leaveOpen: true);
@@ -69,7 +70,8 @@ internal static partial class MemorySnapshotCodec
                 if (rec.Kind != MemoryKinds.Retract && !state.Replaced.ContainsKey(rec.Seq))
                 {
                     var fullEnts = MemoryGraphIndex.ExtractEntities(rec);
-                    if (fullEnts.Length == rec.Entities.Length && fullEnts.SequenceEqual(rec.Entities, StringComparer.Ordinal))
+                    if (fullEnts.Length == rec.Entities.Length
+                        && fullEnts.SequenceEqual(rec.Entities, StringComparer.Ordinal))
                     {
                         dataW.Write((byte)0);
                     }
@@ -193,7 +195,12 @@ internal static partial class MemorySnapshotCodec
                     p += 16;
                 }
 
-                using var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 65536);
+                using var fs = new FileStream(
+                    tmp,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 65536);
                 fs.Write(metaBytes, 0, metaLen);
                 fs.Write(dataMs.GetBuffer(), 0, dataLen);
                 fs.Write(idxBytes, 0, idxBytesLen);

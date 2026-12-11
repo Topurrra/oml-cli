@@ -50,9 +50,19 @@ public sealed partial class OmlMemoryEngine
             throw new MemoryException($"Memory kind must be one of: {string.Join(", ", MemoryKinds.AllAddKinds)}.", 2);
         }
 
-        var cleanEntities = (entities ?? []).Where(static e => !string.IsNullOrWhiteSpace(e)).Select(static e => e.Trim()).Distinct(StringComparer.Ordinal).ToArray();
-        var cleanTags = (tags ?? []).Where(static t => !string.IsNullOrWhiteSpace(t)).Select(static t => t.Trim().ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
-        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source).Replace(' ', '-').Replace(',', '-');
+        var cleanEntities = (entities ?? [])
+            .Where(static e => !string.IsNullOrWhiteSpace(e))
+            .Select(static e => e.Trim())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var cleanTags = (tags ?? [])
+            .Where(static t => !string.IsNullOrWhiteSpace(t))
+            .Select(static t => t.Trim().ToLowerInvariant())
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source)
+            .Replace(' ', '-')
+            .Replace(',', '-');
         var cleanScope = scope is null ? null : scope.Trim();
 
         if (confidence is < 0 or > 100)
@@ -98,11 +108,14 @@ public sealed partial class OmlMemoryEngine
 
                     if (_replaced.TryGetValue(supersedes, out var by))
                     {
-                        throw new MemoryException($"Record {supersedes} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.", 1);
+                        throw new MemoryException(
+                            $"Record {supersedes} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                            1);
                     }
                 }
 
-                var resolvedKind = cleanKind ?? (target is not null && !IsLegacyTombstone(target) ? target.Kind : MemoryKinds.Fact);
+                var resolvedKind = cleanKind
+                    ?? (target is not null && !IsLegacyTombstone(target) ? target.Kind : MemoryKinds.Fact);
                 var resolvedScope = cleanScope ?? "";
 
                 if (_lazyFromSnap)
@@ -117,7 +130,10 @@ public sealed partial class OmlMemoryEngine
                     }
                 }
 
-                if (target is null && _dedupIndex.TryGetValue((resolvedScope.ToLowerInvariant(), NormText(cleanText)), out var existingSeq) &&
+                if (target is null &&
+                    _dedupIndex.TryGetValue(
+                        (resolvedScope.ToLowerInvariant(), NormText(cleanText)),
+                        out var existingSeq) &&
                     GetLiveRecord(existingSeq) is { } same &&
                     IsLiveAt(same, now))
                 {
@@ -142,7 +158,9 @@ public sealed partial class OmlMemoryEngine
                 var record = new MemoryRecord
                 {
                     Seq = seq,
-                    TimestampUtc = timestampUtc is { } eventTime ? LegacyLogFormat.FormatIso(eventTime) : LegacyLogFormat.NowIso(),
+                    TimestampUtc = timestampUtc is { } eventTime
+                        ? LegacyLogFormat.FormatIso(eventTime)
+                        : LegacyLogFormat.NowIso(),
                     Kind = resolvedKind,
                     Confidence = confidence,
                     Supersedes = supersedes,
@@ -199,7 +217,9 @@ public sealed partial class OmlMemoryEngine
             throw new MemoryException($"--why holds what looks like a secret ({secret}).", 2);
         }
 
-        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source).Replace(' ', '-').Replace(',', '-');
+        var cleanSource = LegacyLogFormat.Sanitize(string.IsNullOrWhiteSpace(source) ? "agent" : source)
+            .Replace(' ', '-')
+            .Replace(',', '-');
 
         return _wal.WithLock(() =>
         {
@@ -225,7 +245,9 @@ public sealed partial class OmlMemoryEngine
 
                 if (_replaced.TryGetValue(seq, out var by))
                 {
-                    throw new MemoryException($"Record {seq} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.", 1);
+                    throw new MemoryException(
+                        $"Record {seq} is already {(by.ByKind == MemoryKinds.Retract ? "retracted" : "superseded")} by record {by.By}.",
+                        1);
                 }
 
                 var nextSeq = _nextExpectedSeq;
@@ -307,7 +329,10 @@ public sealed partial class OmlMemoryEngine
                     }
                 }
 
-                if (_dedupIndex.TryGetValue((superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)), out var dseq) && dseq == superseded.Seq)
+                if (_dedupIndex.TryGetValue(
+                        (superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)),
+                        out var dseq) &&
+                    dseq == superseded.Seq)
                 {
                     _dedupIndex.Remove((superseded.Scope.ToLowerInvariant(), NormText(superseded.Text)));
                 }
@@ -425,10 +450,13 @@ public sealed partial class OmlMemoryEngine
                 _liveBySeq.TryGetValue(id, out var r) &&
                 r.Kind is not (MemoryKinds.Log or MemoryKinds.Answer) &&
                 IsLiveAt(r, now) &&
-                (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
+                (scope.Length == 0 || r.Scope.Length == 0 ||
+                    string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
 
             candidates = sr.Hits
-                .Select(h => int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && _liveBySeq.TryGetValue(id, out var r) ? r : null)
+                .Select(h =>
+                    int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
+                    _liveBySeq.TryGetValue(id, out var r) ? r : null)
                 .OfType<MemoryRecord>();
         }
         else if (scope.Length > 0)
@@ -450,7 +478,9 @@ public sealed partial class OmlMemoryEngine
         // The built-in detector compares prepared texts: the new text is tokenized once, each record's tokens come
         // from the analysis cache (same result as Classify(text, r.Text), which tokenizes both on every pair).
         var detector = _options.ContradictionDetector;
-        var mine = ReferenceEquals(detector, LexicalContradictionDetector.Instance) ? new LexicalContradictionDetector.PreparedText(text) : null;
+        var mine = ReferenceEquals(detector, LexicalContradictionDetector.Instance)
+            ? new LexicalContradictionDetector.PreparedText(text)
+            : null;
         // Only a pair with crossed antonym words or a negation on one side can be a contradiction: a record whose
         // signature rules both out is skipped before the full test (same clashes, same order). Only on the scan of the
         // whole scope: the search path checks 8 candidates, where making their signatures costs more than it saves
@@ -501,12 +531,17 @@ public sealed partial class OmlMemoryEngine
                     }
                 }
                 else if (!LexicalContradictionDetector.PassesEarlyExits(mine, tokens) ||
-                         (an.NoteEarlyPass() && !LexicalContradictionDetector.PolaritySignature.MayContradict(mySig, an.Polarity)))
+                         (an.NoteEarlyPass() &&
+                          !LexicalContradictionDetector.PolaritySignature.MayContradict(mySig, an.Polarity)))
                 {
                     continue;
                 }
 
-                relation = LexicalContradictionDetector.Classify(mine, new LexicalContradictionDetector.PreparedText(r.Text, new HashSet<string>(tokens, StringComparer.Ordinal)));
+                relation = LexicalContradictionDetector.Classify(
+                    mine,
+                    new LexicalContradictionDetector.PreparedText(
+                        r.Text,
+                        new HashSet<string>(tokens, StringComparer.Ordinal)));
             }
             else
             {
@@ -554,10 +589,13 @@ public sealed partial class OmlMemoryEngine
                 _liveBySeq.TryGetValue(id, out var r) &&
                 r.Kind != MemoryKinds.Log &&
                 IsLiveAt(r, now) &&
-                (scope.Length == 0 || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
+                (scope.Length == 0 || r.Scope.Length == 0 ||
+                    string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)));
 
             pool = sr.Hits
-                .Select(h => int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && _liveBySeq.TryGetValue(id, out var r) ? r : null)
+                .Select(h =>
+                    int.TryParse(h.Document.Id, NumberStyles.None, CultureInfo.InvariantCulture, out var id) &&
+                    _liveBySeq.TryGetValue(id, out var r) ? r : null)
                 .OfType<MemoryRecord>();
         }
         else if (scope.Length > 0)
@@ -582,7 +620,8 @@ public sealed partial class OmlMemoryEngine
         // integers as building the union set), each record's terms from the analysis cache.
         var tier = useSearch ? 0 : ScanTier(scope);
         var similar = tier > 0
-            ? (tier == 2 ? SimilarFromTable(scope, mine, supersedes, clashSeqs, now) : null) ?? ScanSimilarById(pool, mine)
+            ? (tier == 2 ? SimilarFromTable(scope, mine, supersedes, clashSeqs, now) : null)
+                ?? ScanSimilarById(pool, mine)
             : SimilarByStrings(pool, mine);
         if (!useSearch && ScanCandidates(scope) >= ScanMinCandidates) NoteBigScan(scope);
 
@@ -594,8 +633,13 @@ public sealed partial class OmlMemoryEngine
             .ToList();
     }
 
-    /// <summary>The similar loop of <c>FindSimilar</c> on string sets (the search path's 8 candidates; the reference for the id scans).</summary>
-    private List<(MemoryRecord Record, double Share)> SimilarByStrings(IEnumerable<MemoryRecord> pool, HashSet<string> mine)
+    /// <summary>
+    /// The similar loop of <c>FindSimilar</c> on string sets (the search path's 8 candidates; the reference for the
+    /// id scans).
+    /// </summary>
+    private List<(MemoryRecord Record, double Share)> SimilarByStrings(
+        IEnumerable<MemoryRecord> pool,
+        HashSet<string> mine)
     {
         var similar = new List<(MemoryRecord Record, double Share)>();
         foreach (var r in pool)

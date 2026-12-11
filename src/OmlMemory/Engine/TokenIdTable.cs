@@ -3,28 +3,37 @@ using OmlMemory.Contradiction;
 namespace OmlMemory.Engine;
 
 /// <summary>
-/// Distinct words (claim tokens or search terms) numbered 0, 1, 2 ..., so that the add-time scans compare a new text with
-/// each record by array reads instead of string-set lookups: the new text's words are stamped in <see cref="Marks"/>, and a
-/// record's words (its ids) are counted by reading the stamp. A table belongs to one engine and is used only under the
-/// engine's write lock (the add path); a record's ids carry the table's <see cref="Generation"/>, so they are made again
-/// after the table starts over. The arrays are fields (not properties) and are replaced when the table grows: read them
-/// again after anything that can intern.
+/// Distinct words (claim tokens or search terms) numbered 0, 1, 2 ..., so that the add-time scans compare a new text
+/// with each record by array reads instead of string-set lookups: the new text's words are stamped in
+/// <see cref="Marks"/>, and a record's words (its ids) are counted by reading the stamp. A table belongs to one engine
+/// and is used only under the engine's write lock (the add path); a record's ids carry the table's
+/// <see cref="Generation"/>, so they are made again after the table starts over. The arrays are fields (not properties)
+/// and are replaced when the table grows: read them again after anything that can intern.
 /// </summary>
 internal sealed class TokenIdTable(bool claimTokens)
 {
-    /// <summary>The table starts over (ids are given out again) when it holds this many words at the start of a scan.</summary>
+    /// <summary>
+    /// The table starts over (ids are given out again) when it holds this many words at the start of a scan.
+    /// </summary>
     internal int ResetAt = 100_000;
 
     private readonly Dictionary<string, int> _ids = new(StringComparer.Ordinal);
     private int _stamp;
 
-    /// <summary>The stamp (scan number) each id was last marked with. Stamps start at 1, so a fresh array reads as unmarked.</summary>
+    /// <summary>
+    /// The stamp (scan number) each id was last marked with. Stamps start at 1, so a fresh array reads as unmarked.
+    /// </summary>
     internal int[] Marks = new int[256];
 
-    /// <summary>Per id: <see cref="LexicalContradictionDetector.TokenFunction"/> and <see cref="LexicalContradictionDetector.TokenPolarity"/> (claim tokens only).</summary>
+    /// <summary>
+    /// Per id: <see cref="LexicalContradictionDetector.TokenFunction"/> and
+    /// <see cref="LexicalContradictionDetector.TokenPolarity"/> (claim tokens only).
+    /// </summary>
     internal byte[] Flags = claimTokens ? new byte[256] : [];
 
-    /// <summary>Per id: the antonym pair sides the word is, bit i of A = word A of pair i (claim tokens only).</summary>
+    /// <summary>
+    /// Per id: the antonym pair sides the word is, bit i of A = word A of pair i (claim tokens only).
+    /// </summary>
     internal ulong[] SideA = claimTokens ? new ulong[256] : [];
 
     internal ulong[] SideB = claimTokens ? new ulong[256] : [];

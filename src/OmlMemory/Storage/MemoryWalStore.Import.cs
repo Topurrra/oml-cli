@@ -30,13 +30,21 @@ public sealed partial class MemoryWalStore
         {
             if (File.Exists(store.WalPath) && !overwrite)
             {
-                throw new MemoryException($"WAL store already exists at '{store.WalPath}'.", 1, "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+                throw new MemoryException(
+                    $"WAL store already exists at '{store.WalPath}'.",
+                    1,
+                    "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
             }
 
             var temp = store.WalPath + ".import-" + Guid.NewGuid().ToString("N")[..12] + ".tmp";
             try
             {
-                using (var fs = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 65536))
+                using (var fs = new FileStream(
+                    temp,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 65536))
                 {
                     var hdr = new byte[HeaderBytes];
                     Magic.CopyTo(hdr, 0);
@@ -57,7 +65,8 @@ public sealed partial class MemoryWalStore
 
                 if (overwrite)
                 {
-                    // Stale caches go first: a crash after this point leaves the old WAL with no cache, which is rebuilt.
+                    // Stale caches go first: a crash after this point leaves the old WAL with no cache, which is
+                    // rebuilt.
                     if (File.Exists(store.SnapshotPath)) File.Delete(store.SnapshotPath);
                     if (File.Exists(store.GraphPath)) File.Delete(store.GraphPath);
                     if (File.Exists(store.SealPath)) File.Delete(store.SealPath);
@@ -71,7 +80,10 @@ public sealed partial class MemoryWalStore
                 }
                 catch (IOException) when (!overwrite && File.Exists(store.WalPath))
                 {
-                    throw new MemoryException($"WAL store already exists at '{store.WalPath}'.", 1, "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+                    throw new MemoryException(
+                        $"WAL store already exists at '{store.WalPath}'.",
+                        1,
+                        "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
                 }
             }
             finally
@@ -87,7 +99,10 @@ public sealed partial class MemoryWalStore
     /// Turns a legacy scan into WAL records for every place 0..total-1: readable records keep their number,
     /// every unreadable one (also trailing ones) becomes a non-live tombstone that says why.
     /// </summary>
-    internal static List<MemoryRecord> LegacyToWalRecords(List<MemoryRecord> records, List<LegacyMemoryStore.Problem> problems, int total)
+    internal static List<MemoryRecord> LegacyToWalRecords(
+        List<MemoryRecord> records,
+        List<LegacyMemoryStore.Problem> problems,
+        int total)
     {
         var bySeq = new Dictionary<int, MemoryRecord>(records.Count);
         foreach (var r in records) bySeq[r.Seq] = r;

@@ -199,7 +199,9 @@ public static partial class MemoryContextCompressor
             ? Math.Round(Math.Max(0.0, 1.0 - (compressedTokens / (double)rawTokens)), 4)
             : 0.0;
 
-        var allIncludedRecords = included.Select(static i => i.Entry.Primary).Concat(chosenTraps.Select(static t => t.Trap));
+        var allIncludedRecords = included
+            .Select(static i => i.Entry.Primary)
+            .Concat(chosenTraps.Select(static t => t.Trap));
         var retention = ComputeEntityRetention(allIncludedRecords, context);
 
         var cited = included.SelectMany(static i => i.Entry.MergedSeqs)
@@ -325,7 +327,9 @@ public static partial class MemoryContextCompressor
     public static int EstimateRawJsonTokens(MemoryRecallResult recall)
     {
         var sb = new StringBuilder(512);
-        sb.Append("{\"notice\":\"").Append(recall.Notice).Append("\",\"query\":\"").Append(recall.Query).Append("\",\"hits\":[");
+        sb.Append("{\"notice\":\"").Append(recall.Notice)
+            .Append("\",\"query\":\"").Append(recall.Query)
+            .Append("\",\"hits\":[");
         foreach (var h in recall.Hits)
         {
             var r = h.Record;
@@ -379,7 +383,8 @@ public static partial class MemoryContextCompressor
                 for (var j = i + 1; j < hits.Count; j++)
                 {
                     if (used[j]) continue;
-                    if (!string.Equals(hits[i].Record.Scope, hits[j].Record.Scope, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(hits[i].Record.Scope, hits[j].Record.Scope, StringComparison.OrdinalIgnoreCase))
+                        continue;
 
                     var sim = Jaccard(hitTerms[i], hitTerms[j]);
                     if (sim >= 0.75)

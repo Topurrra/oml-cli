@@ -16,7 +16,8 @@ namespace OmlMemory.Engine;
 
 /// <summary>
 /// Phase 1 persistent cognitive memory engine backed by a variable-length hash-chained WAL
-/// (<see cref="MemoryWalStore"/>) and <see cref="IncrementalSearchStore"/> (<c>OML2</c> mmap + optional Model2Vec hybrid RRF).
+/// (<see cref="MemoryWalStore"/>) and <see cref="IncrementalSearchStore"/> (<c>OML2</c> mmap + optional Model2Vec
+/// hybrid RRF).
 /// </summary>
 public sealed partial class OmlMemoryEngine : IMemoryEngine
 {
@@ -66,7 +67,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
     }
     private readonly List<MemoryRecord> _liveTraps = [];
-    // The seqs in _liveTraps, so "already listed?" is a lookup instead of a scan of the list (hydration was quadratic in traps).
+    // The seqs in _liveTraps, so "already listed?" is a lookup instead of a scan of the list (hydration was quadratic
+    // in traps).
     private readonly HashSet<int> _liveTrapsListed = [];
     private readonly HashSet<int> _liveTrapSeqs = [];
     private readonly HashSet<string> _hydratedScopes = new(StringComparer.OrdinalIgnoreCase);
@@ -85,10 +87,14 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     // Records in _liveBySeq with a validity window (ValidFrom or ValidUntil): while there are none, every live record
     // is live at any time, which lets a global recall skip the per-document live filter (see CanSkipLiveFilter).
     private int _boundedLiveCount;
-    // Live records of kind "episode" (kept with CountBounded): more than half of the live records makes the store chat-shaped (MemoryOptions.Rerank auto).
+    // Live records of kind "episode" (kept with CountBounded): more than half of the live records makes the store
+    // chat-shaped (MemoryOptions.Rerank auto).
     private int _episodeLiveCount;
 
-    /// <summary>True when more than half of the live records are of kind "episode" (a chat import); read after the records are loaded (a global recall loads them).</summary>
+    /// <summary>
+    /// True when more than half of the live records are of kind "episode" (a chat import); read after the records are
+    /// loaded (a global recall loads them).
+    /// </summary>
     public bool IsChatShaped
     {
         get
@@ -107,7 +113,8 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
         }
     }
 
-    private bool RerankActive => _options.Rerank ?? (_liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count);
+    private bool RerankActive =>
+        _options.Rerank ?? (_liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count);
     private int _unflushedTailCount;
 
     private byte[] _lastHash = new byte[16];

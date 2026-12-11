@@ -84,7 +84,8 @@ internal static class MemoryGraphCodec
         }
         catch
         {
-            // Broad on purpose: any failure on a damaged or truncated cache file means "no snapshot", and the caller rebuilds from the WAL.
+            // Broad on purpose: any failure on a damaged or truncated cache file means "no snapshot", and the caller
+            // rebuilds from the WAL.
             return false;
         }
     }
