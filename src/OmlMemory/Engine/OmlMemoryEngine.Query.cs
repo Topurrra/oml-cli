@@ -17,7 +17,8 @@ namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
 {
-    public IReadOnlyList<(MemoryRecord Record, string Status)> List(string? scope = null, string? kind = null, bool includeAll = false, int top = 200)
+    public IReadOnlyList<(MemoryRecord Record, string Status)> List(
+        string? scope = null, string? kind = null, bool includeAll = false, int top = 200)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _rwLock.EnterReadLock();
@@ -42,7 +43,8 @@ public sealed partial class OmlMemoryEngine
             {
                 return _allRecords
                     .Where(r =>
-                        (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
+                        (scope is null || r.Scope.Length == 0 ||
+                         string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
                         (kind is null || string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase)))
                     .Take(top)
                     .Select(r => (MaskRecord(r, _options.Redactor), StatusOf(r, now)))
@@ -193,7 +195,9 @@ public sealed partial class OmlMemoryEngine
             else
             {
                 traps = _liveTraps
-                    .Where(r => IsLiveAt(r, now) && (scope is null || r.Scope.Length == 0 || string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
+                    .Where(r => IsLiveAt(r, now) &&
+                                (scope is null || r.Scope.Length == 0 ||
+                                 string.Equals(r.Scope, scope, StringComparison.OrdinalIgnoreCase)))
                     .ToList();
             }
 
@@ -222,12 +226,15 @@ public sealed partial class OmlMemoryEngine
                     .ToArray();
 
                 var shared = TrapTerms(t.Text)
-                    .Where(term => term.Length >= 3 && !term.All(char.IsDigit) && !ignore.Contains(term) && cmdWords.Contains(term))
+                    .Where(term => term.Length >= 3 && !term.All(char.IsDigit) && !ignore.Contains(term) &&
+                                   cmdWords.Contains(term))
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
 
                 if (matchedEntities.Length == 0 && shared.Length < 2) continue;
-                found.Add(new TrapMatch(MaskRecord(t, _options.Redactor), matchedEntities.Concat(shared).ToArray(), matchedEntities.Length * 10 + shared.Length));
+                found.Add(new TrapMatch(
+                    MaskRecord(t, _options.Redactor), matchedEntities.Concat(shared).ToArray(),
+                    matchedEntities.Length * 10 + shared.Length));
             }
 
             return found

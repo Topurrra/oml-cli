@@ -15,16 +15,19 @@ internal static class QueryFocus
     private static readonly HashSet<string> Frame = new(StringComparer.OrdinalIgnoreCase)
     {
         // question words and auxiliaries
-        "what", "what's", "whats", "which", "who", "who's", "whom", "whose", "when", "where", "where's", "why", "how", "how's",
-        "do", "does", "did", "is", "are", "was", "were", "can", "could", "would", "will", "should", "shall", "may", "might",
+        "what", "what's", "whats", "which", "who", "who's", "whom", "whose", "when", "where", "where's", "why", "how",
+        "how's",
+        "do", "does", "did", "is", "are", "was", "were", "can", "could", "would", "will", "should", "shall", "may",
+        "might",
         "you", "your", "you've", "you'd",
         // request frame
-        "recommend", "recommends", "recommended", "recommendation", "recommendations", "suggest", "suggests", "suggestion",
-        "suggestions", "advice", "advise", "tip", "tips", "idea", "ideas", "any", "some", "please", "think", "know",
-        "tell", "give", "help", "me",
+        "recommend", "recommends", "recommended", "recommendation", "recommendations", "suggest", "suggests",
+        "suggestion", "suggestions", "advice", "advise", "tip", "tips", "idea", "ideas", "any", "some", "please",
+        "think", "know", "tell", "give", "help", "me",
     };
 
-    /// <summary>Words that make a query a request for advice; only such a query is rewritten (see <see cref="Rewrite"/>).</summary>
+    /// <summary>Words that make a query a request for advice; only such a query is rewritten (see
+    /// <see cref="Rewrite"/>).</summary>
     private static readonly HashSet<string> RequestWords = new(StringComparer.OrdinalIgnoreCase)
     {
         "recommend", "recommends", "recommendation", "recommendations", "suggest", "suggestion", "suggestions",

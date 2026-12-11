@@ -6,14 +6,15 @@ using OmlSearch.Text;
 namespace OmlMemory.Engine;
 
 /// <summary>
-/// Per-candidate features of the learned reranker (M15). Everything is computable on any text and store: the fused score and
-/// rank, own BM25 and query-term coverage over the candidate pool, dense cosine, name/speaker/number match, the chat-layout
-/// signals (session, neighbours) and the record's age and kind. Each feature is an integer 0..255 so the tree splits are
-/// 8-bit and the model is the same everywhere. The one function serves the engine and the bench dump, so training and
-/// inference cannot drift apart.
+/// Per-candidate features of the learned reranker (M15). Everything is computable on any text and store: the fused
+/// score and rank, own BM25 and query-term coverage over the candidate pool, dense cosine, name/speaker/number match,
+/// the chat-layout signals (session, neighbours) and the record's age and kind. Each feature is an integer 0..255 so
+/// the tree splits are 8-bit and the model is the same everywhere. The one function serves the engine and the bench
+/// dump, so training and inference cannot drift apart.
 /// M16: the same numbers, computed from a <see cref="RerankCache"/> (term ids, token ids) instead of tokenising and
-/// embedding every candidate again, without LINQ and with arrays instead of per-candidate collections. Every floating point
-/// expression is the one of M15, in the same order, so the features are equal (a test compares both on random pools).
+/// embedding every candidate again, without LINQ and with arrays instead of per-candidate collections. Every floating
+/// point expression is the one of M15, in the same order, so the features are equal (a test compares both on random
+/// pools).
 /// </summary>
 internal static class RerankFeatures
 {
@@ -22,8 +23,8 @@ internal static class RerankFeatures
     public static readonly string[] Names =
     [
         "fusedNorm", "fusedRank", "cos", "cosNorm", "cosRank", "bm25Norm", "bm25Rank", "cover", "idfCover", "missIdf",
-        "matchIdf", "bigram", "len", "hasNames", "speaker", "nameCover", "hasNums", "numCover", "sessShare", "sessCount",
-        "sessBest", "prevNorm", "nextNorm", "seedDist", "age", "qtype",
+        "matchIdf", "bigram", "len", "hasNames", "speaker", "nameCover", "hasNums", "numCover", "sessShare",
+        "sessCount", "sessBest", "prevNorm", "nextNorm", "seedDist", "age", "qtype",
     ];
 
     // Kind and injected flag ride in the low bits of qtype's neighbours: kept as separate columns below.
@@ -33,19 +34,21 @@ internal static class RerankFeatures
     public const int FHasEmb = 29;
     public const int Total = 30;
 
-    private static readonly string[] Kinds = ["episode", "fact", "decision", "pref", "trap", "log", "glossary", "answer"];
+    private static readonly string[] Kinds =
+        ["episode", "fact", "decision", "pref", "trap", "log", "glossary", "answer"];
 
-    private static readonly string[] QuestionWords = ["what", "when", "where", "who", "which", "how", "why", "did", "does", "is", "would", "are"];
+    private static readonly string[] QuestionWords =
+        ["what", "when", "where", "who", "which", "how", "why", "did", "does", "is", "would", "are"];
 
     private static short Q(double x) => (short)Math.Clamp((int)Math.Round(x * 255.0), 0, 255);
 
     private static short QRank(int rank, int n) => (short)Math.Clamp(rank * 255 / Math.Max(1, n - 1), 0, 255);
 
     /// <summary>
-    /// Fills <paramref name="feat"/> (recs.Count x <see cref="Total"/>). Candidates must be sorted by fused score, best first;
-    /// <paramref name="injected"/> marks records added from outside the search list (their fused score is 0). A shared
-    /// <paramref name="cache"/> keeps the records' analysis between calls (the engine passes its own); without one the call
-    /// uses a throwaway cache and gives the same features.
+    /// Fills <paramref name="feat"/> (recs.Count x <see cref="Total"/>). Candidates must be sorted by fused score, best
+    /// first; <paramref name="injected"/> marks records added from outside the search list (their fused score is 0). A
+    /// shared <paramref name="cache"/> keeps the records' analysis between calls (the engine passes its own); without
+    /// one the call uses a throwaway cache and gives the same features.
     /// </summary>
     public static void Compute(
         string query,
@@ -179,7 +182,10 @@ internal static class RerankFeatures
                 var hit = 0;
                 for (var i = 0; i + 1 < terms.Length; i++)
                 {
-                    if (qiAt[i] >= 0 && qiAt[i + 1] >= 0 && qPairs.Contains(((long)terms[i] << 32) | (uint)terms[i + 1])) hit++;
+                    if (qiAt[i] >= 0
+                        && qiAt[i + 1] >= 0
+                        && qPairs.Contains(((long)terms[i] << 32) | (uint)terms[i + 1]))
+                        hit++;
                 }
 
                 bigram[c] = Math.Min(1.0, hit / (double)qPairs.Count);
@@ -363,7 +369,14 @@ internal static class RerankFeatures
         return max;
     }
 
-    private static double Neighbour(Dictionary<int, int> bySeq, int[] tsOf, double[] fused, double fMax, int seq, int ts, int d)
+    private static double Neighbour(
+        Dictionary<int, int> bySeq,
+        int[] tsOf,
+        double[] fused,
+        double fMax,
+        int seq,
+        int ts,
+        int d)
     {
         return bySeq.TryGetValue(seq + d, out var j) && tsOf[j] == ts ? fused[j] / fMax : 0;
     }

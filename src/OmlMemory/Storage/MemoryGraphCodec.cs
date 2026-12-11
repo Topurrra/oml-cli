@@ -84,7 +84,8 @@ internal static class MemoryGraphCodec
         }
         catch
         {
-            // Broad on purpose: any failure on a damaged or truncated cache file means "no snapshot", and the caller rebuilds from the WAL.
+            // Broad on purpose: any failure on a damaged or truncated cache file means "no snapshot", and the caller
+            // rebuilds from the WAL.
             return false;
         }
     }
@@ -148,14 +149,7 @@ internal static class MemoryGraphCodec
         catch
         {
             // Broad on purpose: the snapshot is an optional cache, a failed write must never fail the caller.
-            if (File.Exists(tmp))
-            {
-                try { File.Delete(tmp); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-                {
-                    // Best effort: a leftover tmp file is overwritten by the next write.
-                }
-            }
+            BestEffort.DeleteFile(tmp);
         }
     }
 }

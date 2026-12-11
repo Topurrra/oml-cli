@@ -8,13 +8,15 @@ namespace OmlMemory.Storage;
 
 public sealed partial class MemoryWalStore
 {
-    public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes, byte[] LastHash) Scan()
+    public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes,
+        byte[] LastHash) Scan()
     {
         var d = ScanDetailed();
         return (d.Records, d.Problems, d.Total, d.TailBytes, d.LastHash);
     }
 
-    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes, byte[] LastHash, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead) ScanDetailed()
+    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int Total, long TailBytes,
+        byte[] LastHash, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead) ScanDetailed()
     {
         var records = new List<MemoryRecord>();
         var problems = new List<(int Seq, string Reason)>();
@@ -39,7 +41,8 @@ public sealed partial class MemoryWalStore
         if (ver != FormatVersion)
         {
             problems.Add((0, $"unsupported WAL version {ver}"));
-            return (records, problems, 0, buf.Length - HeaderBytes, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
+            return (
+                records, problems, 0, buf.Length - HeaderBytes, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
         }
 
         var pos = HeaderBytes;
@@ -57,7 +60,8 @@ public sealed partial class MemoryWalStore
 
             var payloadSpan = buf.AsSpan(pos + 4, (int)payloadLen);
             var storedHash = buf.AsSpan(pos + 4 + (int)payloadLen, HashBytes);
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
+            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
+                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
 
             if (trailerLen != payloadLen)
             {
@@ -86,7 +90,9 @@ public sealed partial class MemoryWalStore
 
             if (record.Seq != expectedSeq)
             {
-                problems.Add((expectedSeq, $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
+                problems.Add((
+                    expectedSeq,
+                    $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
             }
             else if (!computedHash.AsSpan().SequenceEqual(storedHash))
             {
@@ -110,7 +116,8 @@ public sealed partial class MemoryWalStore
         return (records, problems, expectedSeq, tailBytes, prevHash, lastFrameOffset, prevOfLastHash, framesRead);
     }
 
-    public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes, byte[] LastHash, long ValidEndOffset) ScanFrom(
+    public (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes,
+        byte[] LastHash, long ValidEndOffset) ScanFrom(
         long startOffset,
         int startSeq,
         ReadOnlySpan<byte> startPrevHash)
@@ -119,7 +126,9 @@ public sealed partial class MemoryWalStore
         return (d.Records, d.Problems, d.EndSeq, d.TailBytes, d.LastHash, d.ValidEndOffset);
     }
 
-    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes, byte[] LastHash, long ValidEndOffset, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead) ScanFromDetailed(
+    internal (List<MemoryRecord> Records, List<(int Seq, string Reason)> Problems, int EndSeq, long TailBytes,
+        byte[] LastHash, long ValidEndOffset, long LastFrameOffset, byte[] PrevOfLastHash, int FramesRead)
+        ScanFromDetailed(
         long startOffset,
         int startSeq,
         ReadOnlySpan<byte> startPrevHash)
@@ -166,7 +175,8 @@ public sealed partial class MemoryWalStore
 
             var payloadSpan = buf.AsSpan(pos + 4, (int)payloadLen);
             var storedHash = buf.AsSpan(pos + 4 + (int)payloadLen, HashBytes);
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
+            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
+                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
             if (trailerLen != payloadLen)
             {
                 break;
@@ -194,7 +204,9 @@ public sealed partial class MemoryWalStore
 
             if (record.Seq != expectedSeq)
             {
-                problems.Add((expectedSeq, $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
+                problems.Add((
+                    expectedSeq,
+                    $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
             }
             else if (!computedHash.AsSpan().SequenceEqual(storedHash))
             {
@@ -215,12 +227,17 @@ public sealed partial class MemoryWalStore
         }
 
         long tailBytes = buf.Length - pos;
-        return (records, problems, expectedSeq, tailBytes, prevHash, startOffset + pos, lastFrameOffset, prevOfLastHash, framesRead);
+        return (
+            records, problems, expectedSeq, tailBytes, prevHash, startOffset + pos, lastFrameOffset, prevOfLastHash,
+            framesRead);
 
-        (List<MemoryRecord>, List<(int Seq, string Reason)>, int, long, byte[], long, long, byte[], int) ScanFullForTailCompat()
+        (List<MemoryRecord>, List<(int Seq, string Reason)>, int, long, byte[], long, long, byte[], int)
+            ScanFullForTailCompat()
         {
             var full = ScanDetailed();
-            return (full.Records, full.Problems, full.Total, full.TailBytes, full.LastHash, totalLen - full.TailBytes, full.LastFrameOffset, full.PrevOfLastHash, full.FramesRead);
+            return (
+                full.Records, full.Problems, full.Total, full.TailBytes, full.LastHash, totalLen - full.TailBytes,
+                full.LastFrameOffset, full.PrevOfLastHash, full.FramesRead);
         }
     }
 }

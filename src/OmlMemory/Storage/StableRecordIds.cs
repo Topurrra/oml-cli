@@ -24,8 +24,12 @@ internal static class StableRecordIds
             .Append(r.Confidence.ToString(CultureInfo.InvariantCulture)).Append(Sep)
             .Append(r.Source).Append(Sep).Append(r.Method).Append(Sep).Append(r.Scope).Append(Sep)
             .Append(((int)r.ScopeTier).ToString(CultureInfo.InvariantCulture)).Append(Sep)
-            .Append(r.ValidFrom is { } vf ? vf.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture) : "-").Append(Sep)
-            .Append(r.ValidUntil is { } vu ? vu.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture) : "-").Append(Sep);
+            .Append(r.ValidFrom is { } vf
+                ? vf.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture)
+                : "-").Append(Sep)
+            .Append(r.ValidUntil is { } vu
+                ? vu.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture)
+                : "-").Append(Sep);
         foreach (var e in r.Entities) sb.Append(e).Append('\u001e');
         sb.Append(Sep);
         foreach (var t in r.Tags) sb.Append(t).Append('\u001e');

@@ -13,14 +13,15 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     private const double MinSubjectOverlap = 0.2;
     private const double EntailOverlap = 0.6;
 
-    /// <summary>Longest text (distinct tokens) still treated as one claim; longer texts never contradict by words alone.</summary>
+    /// <summary>Longest text (distinct tokens) still treated as one claim; longer texts never contradict by words
+    /// alone.</summary>
     internal const int MaxClaimTokens = 48;
 
     private static readonly HashSet<string> FunctionWords = new(StringComparer.Ordinal)
     {
-        "the", "is", "are", "was", "were", "be", "been", "to", "of", "in", "on", "at", "for", "and", "or", "it", "we", "he",
-        "she", "they", "you", "my", "me", "an", "as", "by", "do", "does", "did", "this", "that", "with", "from", "has",
-        "have", "had", "if", "so", "up", "its",
+        "the", "is", "are", "was", "were", "be", "been", "to", "of", "in", "on", "at", "for", "and", "or", "it", "we",
+        "he", "she", "they", "you", "my", "me", "an", "as", "by", "do", "does", "did", "this", "that", "with", "from",
+        "has", "have", "had", "if", "so", "up", "its",
     };
 
     /// <summary>
@@ -62,7 +63,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     /// </summary>
     private static readonly (string A, string B)[] ScriptAntonymWords =
     [
-        // Georgian: on/off (enabled/disabled), open/closed, public/private, alive/dead, love/hate, required/optional, yes/no
+        // Georgian: on/off (enabled/disabled), open/closed, public/private, alive/dead, love/hate, required/optional,
+        // yes/no
         ("ჩართული", "გამორთული"), ("ღია", "დახურული"), ("საჯარო", "პირადი"), ("ცოცხალი", "მკვდარი"),
         ("მიყვარს", "მძულს"), ("სავალდებულო", "არჩევითი"), ("დიახ", "არა"),
         // Greek: open/closed, enabled/disabled, public/private, alive/dead, love/hate, required/optional, yes/no
@@ -99,7 +101,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             TokenSet = Tokens(text);
         }
 
-        /// <summary>A text with its token set already made by <see cref="Tokens(string, Dictionary{string, string[]})"/>.</summary>
+        /// <summary>A text with its token set already made by
+        /// <see cref="Tokens(string, Dictionary{string, string[]})"/>.</summary>
         internal PreparedText(string text, HashSet<string> tokenSet)
         {
             Text = text;
@@ -129,10 +132,10 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
     /// <summary>
     /// What of a text can make <see cref="Classify(PreparedText, PreparedText)"/> say Contradiction: which side of each
-    /// antonym pair its token set holds (bit i of <see cref="A"/> / <see cref="B"/> = word A / B of pair i, English pairs
-    /// first, then the script pairs) and whether it has a negation. A pair of texts can only contradict when one holds
-    /// the A word and the other the B word of some pair, or when exactly one of them is negated (the only two ways
-    /// Classify reaches Contradiction), so <see cref="MayContradict"/> false means Classify is not Contradiction.
+    /// antonym pair its token set holds (bit i of <see cref="A"/> / <see cref="B"/> = word A / B of pair i, English
+    /// pairs first, then the script pairs) and whether it has a negation. A pair of texts can only contradict when one
+    /// holds the A word and the other the B word of some pair, or when exactly one of them is negated (the only two
+    /// ways Classify reaches Contradiction), so <see cref="MayContradict"/> false means Classify is not Contradiction.
     /// <see cref="Complete"/> is false if there are more than 64 pairs: then every pair may contradict.
     /// </summary>
     internal sealed record PolaritySignature(ulong A, ulong B, bool Negation, bool Complete)
@@ -144,7 +147,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     private static readonly bool PairsFitSignature = Antonyms.Length + ScriptAntonyms.Length <= 64;
 
     /// <summary>The <see cref="PolaritySignature"/> of a text from its distinct claim tokens.</summary>
-    internal static PolaritySignature Signature(IReadOnlyCollection<string> tokenSet, string text, bool? negation = null)
+    internal static PolaritySignature Signature(
+        IReadOnlyCollection<string> tokenSet, string text, bool? negation = null)
     {
         var neg = negation ?? HasNegation(text.ToLowerInvariant());
         if (!PairsFitSignature) return new PolaritySignature(0, 0, neg, Complete: false);
@@ -167,7 +171,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     }
 
     /// <summary>The <see cref="PolaritySignature"/> of a prepared text (its negation flag is cached on it).</summary>
-    internal static PolaritySignature Signature(PreparedText text) => Signature(text.TokenSet, text.Text, text.Negation);
+    internal static PolaritySignature Signature(PreparedText text) =>
+        Signature(text.TokenSet, text.Text, text.Negation);
 
     internal static ContradictionRelation Classify(PreparedText newer, PreparedText older)
     {
@@ -224,19 +229,21 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         return overlap >= EntailOverlap ? ContradictionRelation.Entailment : ContradictionRelation.Neutral;
     }
 
-    /// <summary>Smallest overlap (Jaccard) of two texts once the polarity words are taken out for them to be one claim said both ways.</summary>
+    /// <summary>Smallest overlap (Jaccard) of two texts once the polarity words are taken out for them to be one
+    /// claim said both ways.</summary>
     internal const double MinCoreOverlap = 0.5;
 
     /// <summary>
-    /// The core test applies when either text has more distinct tokens than this. A shorter pair is one terse claim each
-    /// ("the cache is on", "the cache is not on"), where the polarity word is a large share of the text and, in scripts
-    /// without spaces or with suffixes, a negation cannot be taken out by token at all.
+    /// The core test applies when either text has more distinct tokens than this. A shorter pair is one terse claim
+    /// each ("the cache is on", "the cache is not on"), where the polarity word is a large share of the text and, in
+    /// scripts without spaces or with suffixes, a negation cannot be taken out by token at all.
     /// </summary>
     internal const int CoreMinTokens = 10;
 
     /// <summary>
-    /// A contradiction says the same thing with the opposite polarity ("the cache is on" against "the cache is off", "X does
-    /// not cache" against "X does cache"): taking the negation and antonym words out, what is left is nearly the same text.
+    /// A contradiction says the same thing with the opposite polarity ("the cache is on" against "the cache is off",
+    /// "X does not cache" against "X does cache"): taking the negation and antonym words out, what is left is nearly
+    /// the same text.
     /// Two chat turns that merely share a speaker, a greeting and one "not" or "on" are not such a pair.
     /// </summary>
     private static bool SameClaimCore(HashSet<string> a, HashSet<string> b)
@@ -280,9 +287,10 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     }
 
     /// <summary>
-    /// <see cref="Classify(PreparedText, PreparedText)"/> with the older text given as its distinct tokens (the members of
-    /// its token set, as an array): the two early exits (a text longer than a claim, nothing in common) are decided from
-    /// the counts alone, and only a pair that passes them builds the older text's set for the full test. Same result.
+    /// <see cref="Classify(PreparedText, PreparedText)"/> with the older text given as its distinct tokens (the members
+    /// of its token set, as an array): the two early exits (a text longer than a claim, nothing in common) are decided
+    /// from the counts alone, and only a pair that passes them builds the older text's set for the full test. Same
+    /// result.
     /// </summary>
     internal static ContradictionRelation Classify(PreparedText newer, string[] olderTokens, string olderText) =>
         PassesEarlyExits(newer, olderTokens)
@@ -290,8 +298,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             : ContradictionRelation.Neutral;
 
     /// <summary>
-    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> decided from counts alone (a text longer
-    /// than a claim; nothing in common): false means Classify is Neutral for the pair.
+    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> decided from counts alone (a text
+    /// longer than a claim; nothing in common): false means Classify is Neutral for the pair.
     /// </summary>
     internal static bool PassesEarlyExits(PreparedText newer, string[] olderTokens)
     {
@@ -313,8 +321,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
     }
 
     /// <summary>
-    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> from the token counts of the two texts and
-    /// the size of their intersection: false means Classify is Neutral for the pair.
+    /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> from the token counts of the two texts
+    /// and the size of their intersection: false means Classify is Neutral for the pair.
     /// </summary>
     internal static bool PassesEarlyExits(int countA, int countB, int inter)
     {
@@ -385,7 +393,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
         return set;
     }
 
-    /// <summary>The tokens of one word (a run of letters and digits), as <see cref="Tokens(string)"/> adds them.</summary>
+    /// <summary>The tokens of one word (a run of letters and digits), as <see cref="Tokens(string)"/> adds
+    /// them.</summary>
     private static void AddWordTokens(HashSet<string> set, string w)
     {
         if (!w.AsSpan().ContainsAnyExceptInRange('\0', 'ͯ'))
@@ -415,8 +424,8 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
 
     /// <summary>
     /// The runs of letters and digits (what the regex <c>[\p{L}\p{N}]+</c> matched: letter and number categories,
-    /// i.e. <see cref="char.IsLetter(char)"/> or <see cref="char.IsNumber(char)"/>), scanned by hand: the first regex use
-    /// in a process costs a few milliseconds, more than all the work of a scoped recall.
+    /// i.e. <see cref="char.IsLetter(char)"/> or <see cref="char.IsNumber(char)"/>), scanned by hand: the first regex
+    /// use in a process costs a few milliseconds, more than all the work of a scoped recall.
     /// </summary>
     private static List<string> Words(string s)
     {

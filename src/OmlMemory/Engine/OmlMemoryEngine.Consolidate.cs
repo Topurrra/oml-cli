@@ -45,7 +45,9 @@ public sealed partial class OmlMemoryEngine
                         : options.SimilarityThreshold;
 
                     var items = group.ToList();
-                    var terms = items.Select(r => TextAnalyzer.Terms(r.Text).ToHashSet(StringComparer.Ordinal)).ToArray();
+                    var terms = items
+                        .Select(r => TextAnalyzer.Terms(r.Text).ToHashSet(StringComparer.Ordinal))
+                        .ToArray();
                     var assigned = new bool[items.Count];
 
                     for (var i = 0; i < items.Count; i++)
@@ -56,7 +58,12 @@ public sealed partial class OmlMemoryEngine
                         for (var j = i + 1; j < items.Count; j++)
                         {
                             if (assigned[j]) continue;
-                            if (!_options.ContradictionDetector.WindowsOverlap(items[i].ValidFrom, items[i].ValidUntil, items[j].ValidFrom, items[j].ValidUntil)) continue;
+                            if (!_options.ContradictionDetector.WindowsOverlap(
+                                    items[i].ValidFrom,
+                                    items[i].ValidUntil,
+                                    items[j].ValidFrom,
+                                    items[j].ValidUntil))
+                                continue;
                             if (MemoryContextCompressor.Jaccard(terms[i], terms[j]) >= thresh)
                             {
                                 assigned[j] = true;
@@ -86,11 +93,20 @@ public sealed partial class OmlMemoryEngine
                         continue;
                     }
 
-                    var mergedEntities = cluster.SelectMany(static r => r.Entities).Distinct(StringComparer.Ordinal).ToArray();
+                    var mergedEntities = cluster
+                        .SelectMany(static r => r.Entities)
+                        .Distinct(StringComparer.Ordinal)
+                        .ToArray();
                     var mergedTags = cluster.SelectMany(static r => r.Tags).Distinct(StringComparer.Ordinal).ToArray();
-                    var mergedWhy = string.Join("; ", cluster.Select(static r => r.Why).Where(static w => w.Length > 0).Distinct(StringComparer.Ordinal));
+                    var mergedWhy = string.Join(
+                        "; ",
+                        cluster
+                            .Select(static r => r.Why)
+                            .Where(static w => w.Length > 0)
+                            .Distinct(StringComparer.Ordinal));
 
-                    var beforeTokens = cluster.Sum(static r => MemoryContextCompressor.EstimateTokens(r.Text + " " + r.Why));
+                    var beforeTokens = cluster.Sum(
+                        static r => MemoryContextCompressor.EstimateTokens(r.Text + " " + r.Why));
                     var afterTokens = MemoryContextCompressor.EstimateTokens(cleanMerged + " " + mergedWhy);
                     tokensSaved += Math.Max(0, beforeTokens - afterTokens);
 
@@ -161,7 +177,11 @@ public sealed partial class OmlMemoryEngine
                         totalSuperseded += cluster.Count - 1;
                     }
 
-                    reported.Add(new ConsolidationCluster(canonicalSeq, cluster.Select(static r => r.Seq).ToArray(), scope, cleanMerged));
+                    reported.Add(new ConsolidationCluster(
+                        canonicalSeq,
+                        cluster.Select(static r => r.Seq).ToArray(),
+                        scope,
+                        cleanMerged));
                 }
 
                 if (_nextExpectedSeq != seqBefore)
@@ -181,7 +201,12 @@ public sealed partial class OmlMemoryEngine
                     SaveSnapshot();
                 }
 
-                return new ConsolidationResult(candidates.Count, reported.Count, totalSuperseded, tokensSaved, reported);
+                return new ConsolidationResult(
+                    candidates.Count,
+                    reported.Count,
+                    totalSuperseded,
+                    tokensSaved,
+                    reported);
             }
             finally
             {
@@ -202,7 +227,8 @@ public sealed partial class OmlMemoryEngine
             if (r.Seq == newest.Seq) continue;
             var novel = TextAnalyzer.Words(r.Text)
                 .Where(w => char.IsDigit(w[0]) || w.Any(char.IsUpper))
-                .Where(w => !baseText.Contains(w, StringComparison.OrdinalIgnoreCase) && seenTerms.Add(TextAnalyzer.Norm(w)))
+                .Where(w => !baseText.Contains(w, StringComparison.OrdinalIgnoreCase)
+                    && seenTerms.Add(TextAnalyzer.Norm(w)))
                 .ToArray();
             if (novel.Length > 0)
             {
@@ -216,7 +242,9 @@ public sealed partial class OmlMemoryEngine
     }
 
     private static bool MatchesScopeKind(MemoryRecord rec, string? scope, string? kind) =>
-        (scope is null || rec.Scope.Length == 0 || string.Equals(rec.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
+        (scope is null
+            || rec.Scope.Length == 0
+            || string.Equals(rec.Scope, scope, StringComparison.OrdinalIgnoreCase)) &&
         (kind is null || string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase));
 
     private static bool HasTrapIntent(string query)
@@ -231,7 +259,8 @@ public sealed partial class OmlMemoryEngine
 
     /// <summary>
     /// A placeholder written for an unreadable legacy record. It is not live, but a person may acknowledge it
-    /// with <see cref="Retract"/> or annotate/replace it with <c>Add(supersedes: seq)</c> (for example the recovered text).
+    /// with <see cref="Retract"/> or annotate/replace it with <c>Add(supersedes: seq)</c> (for example the recovered
+    /// text).
     /// </summary>
     private static bool IsLegacyTombstone(MemoryRecord r) =>
         string.Equals(r.Method, MemoryWalStore.LegacyTombstoneMethod, StringComparison.Ordinal);

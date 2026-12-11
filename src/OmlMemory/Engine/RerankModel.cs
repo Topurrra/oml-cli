@@ -1,10 +1,11 @@
 namespace OmlMemory.Engine;
 
 /// <summary>
-/// A boosted-tree forest over small integer features (M15). Every tree has depth 3: 7 nodes of (feature byte, split short) and
-/// 8 leaves of 16-bit values in units of 1/256. Inference is integer arithmetic only, allocates nothing and gives the same
-/// number on every machine. Layout (little endian): trees u16, features u16, bias i16, then per tree 7 x (u8 feature, i16 split)
-/// followed by 8 x i16 leaf. A node goes left when feature &lt;= split. Same layout and idea as the parser's table-row model.
+/// A boosted-tree forest over small integer features (M15). Every tree has depth 3: 7 nodes of (feature byte, split
+/// short) and 8 leaves of 16-bit values in units of 1/256. Inference is integer arithmetic only, allocates nothing and
+/// gives the same number on every machine. Layout (little endian): trees u16, features u16, bias i16, then per tree
+/// 7 x (u8 feature, i16 split) followed by 8 x i16 leaf. A node goes left when feature &lt;= split. Same layout and
+/// idea as the parser's table-row model.
 /// </summary>
 internal sealed class RerankModel
 {
@@ -25,7 +26,8 @@ internal sealed class RerankModel
         Trees = data[0] | (data[1] << 8);
         FeatureCount = data[2] | (data[3] << 8);
         Bias = (short)(data[4] | (data[5] << 8));
-        if (data.Length != HeaderBytes + Trees * TreeBytes) throw new ArgumentException("model length does not match its tree count");
+        if (data.Length != HeaderBytes + Trees * TreeBytes)
+            throw new ArgumentException("model length does not match its tree count");
     }
 
     public int Trees { get; }
@@ -67,7 +69,10 @@ internal sealed class RerankModel
         RerankWeights.Data.Length >= HeaderBytes ? new RerankModel(RerankWeights.Data) : null);
 
     /// <summary>Writes a forest in the layout above (used by the trainer and the tests).</summary>
-    public static byte[] Write(int featureCount, int bias, IReadOnlyList<(byte[] Feature, short[] Split, short[] Leaf)> trees)
+    public static byte[] Write(
+        int featureCount,
+        int bias,
+        IReadOnlyList<(byte[] Feature, short[] Split, short[] Leaf)> trees)
     {
         var buf = new byte[HeaderBytes + trees.Count * TreeBytes];
         buf[0] = (byte)trees.Count;

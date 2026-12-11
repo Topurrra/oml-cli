@@ -113,7 +113,12 @@ internal static partial class MemorySnapshotCodec
         SafeFileHandle? fsHandle = null;
         try
         {
-            fsHandle = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            fsHandle = File.OpenHandle(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                FileOptions.RandomAccess);
             var fileLen = RandomAccess.GetLength(fsHandle);
             if (fileLen < HeaderSize)
             {
@@ -193,7 +198,9 @@ internal static partial class MemorySnapshotCodec
 
                 var scopeCount = r.ReadInt32();
                 if (scopeCount < 0 || scopeCount > 1_000_000) { fsHandle.Dispose(); return false; }
-                var scopeDirectory = new Dictionary<string, ScopeChunkInfo>(scopeCount, StringComparer.OrdinalIgnoreCase);
+                var scopeDirectory = new Dictionary<string, ScopeChunkInfo>(
+                    scopeCount,
+                    StringComparer.OrdinalIgnoreCase);
                 var dataSpanLen = recordIndexOffset - dataOffset;
                 for (var i = 0; i < scopeCount; i++)
                 {
@@ -247,7 +254,8 @@ internal static partial class MemorySnapshotCodec
         }
         catch
         {
-            // Broad on purpose: any failure on a damaged or truncated snapshot means "no snapshot", and the caller rebuilds from the WAL.
+            // Broad on purpose: any failure on a damaged or truncated snapshot means "no snapshot", and the caller
+            // rebuilds from the WAL.
             fsHandle?.Dispose();
             return false;
         }
@@ -301,7 +309,10 @@ internal static partial class MemorySnapshotCodec
         }
     }
 
-    public static SnapshotRecordIndex EnsureRecordIndexLoaded(SafeFileHandle handle, SnapshotMetadata meta, ref SnapshotRecordIndex? index)
+    public static SnapshotRecordIndex EnsureRecordIndexLoaded(
+        SafeFileHandle handle,
+        SnapshotMetadata meta,
+        ref SnapshotRecordIndex? index)
     {
         if (index is not null) return index;
 
@@ -412,7 +423,8 @@ internal static partial class MemorySnapshotCodec
         }
     }
 
-    private static (MemoryRecord Record, string[]? ExtraEntities, int BlobLength) DecodeRecordBlob(ReadOnlySpan<byte> blob)
+    private static (MemoryRecord Record, string[]? ExtraEntities, int BlobLength) DecodeRecordBlob(
+        ReadOnlySpan<byte> blob)
     {
         var payloadLen = BinaryPrimitives.ReadInt32LittleEndian(blob[..4]);
         if (payloadLen <= 0 || 4 + payloadLen + 17 > blob.Length)

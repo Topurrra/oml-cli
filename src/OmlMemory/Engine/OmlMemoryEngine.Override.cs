@@ -17,7 +17,8 @@ namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
 {
-    // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot updates).
+    // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot
+    // updates).
     private List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)> ResolveOverrides(
         List<(MemoryRecord Record, double Score, string Snippet)> scored, string query, DateTime at)
     {
@@ -43,9 +44,9 @@ public sealed partial class OmlMemoryEngine
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateSpan[]> _mentionCache = new();
 
     /// <summary>
-    /// Time-aware recall: a query that names a time window ("in March", "last week", "before 2021-06-01") or prefers the
-    /// newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a strong match
-    /// outside the window can still win; no time words in the query leaves the scores untouched.
+    /// Time-aware recall: a query that names a time window ("in March", "last week", "before 2021-06-01") or prefers
+    /// the newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a
+    /// strong match outside the window can still win; no time words in the query leaves the scores untouched.
     /// </summary>
     private void ApplyTimeIntent(List<OverrideCandidate> candidates, string query, DateTime at)
     {
@@ -77,7 +78,11 @@ public sealed partial class OmlMemoryEngine
                 else
                 {
                     var mentioned = _mentionCache.GetOrAdd(c.Record.Seq, static (_, r) =>
-                        TextExtractor.Dates(r.Text, TextExtractor.ReferenceDay(r.TimestampUtc) ?? DateOnly.FromDateTime(DateTime.UtcNow)).ToArray(), c.Record);
+                        TextExtractor.Dates(
+                            r.Text,
+                            TextExtractor.ReferenceDay(r.TimestampUtc) ??
+                                DateOnly.FromDateTime(DateTime.UtcNow)).ToArray(),
+                        c.Record);
                     var hit = false;
                     foreach (var m in mentioned)
                     {
@@ -88,10 +93,12 @@ public sealed partial class OmlMemoryEngine
                 }
             }
 
-            if (intent.Recency != RecencyPreference.None && days[i] is { } day && lo is { } l0 && hi is { } h0 && h0 > l0)
+            if (intent.Recency != RecencyPreference.None && days[i] is { } day && lo is { } l0 && hi is { } h0 &&
+                h0 > l0)
             {
                 var t = (day.DayNumber - l0.DayNumber) / (double)(h0.DayNumber - l0.DayNumber);
-                factor *= 1.0 + _options.TimeRecencyStrength * (intent.Recency == RecencyPreference.Newest ? t : 1.0 - t);
+                factor *= 1.0 + _options.TimeRecencyStrength *
+                          (intent.Recency == RecencyPreference.Newest ? t : 1.0 - t);
             }
 
             c.Score *= factor;
@@ -153,7 +160,9 @@ public sealed partial class OmlMemoryEngine
         var hits = new List<MemoryHit>(ordered.Count);
         foreach (var k in ordered)
         {
-            hits.Add(new MemoryHit(MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(), _options.Redactor.Mask(k.Snippet)));
+            hits.Add(new MemoryHit(
+                MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(),
+                _options.Redactor.Mask(k.Snippet)));
         }
 
         return hits;
@@ -167,9 +176,9 @@ public sealed partial class OmlMemoryEngine
         InsertionSort(bySeqDesc, static (a, b) => b.Record.Seq.CompareTo(a.Record.Seq));
         var kept = new List<OverrideCandidate>(bySeqDesc.Length);
 
-        // A long list (a reranking pool) is compared by token ids: the two early exits of Classify (a text longer than a
-        // claim; nothing in common), which almost every pair takes, are decided from array reads, and only a pair that
-        // passes them goes to Classify. Same pairs, same answers.
+        // A long list (a reranking pool) is compared by token ids: the two early exits of Classify (a text longer
+        // than a claim; nothing in common), which almost every pair takes, are decided from array reads, and only a
+        // pair that passes them goes to Classify. Same pairs, same answers.
         var marks = lexical && bySeqDesc.Length > IdPrefilterMin ? AssignClaimIds(bySeqDesc) : null;
         var stamp = 0;
         foreach (var item in bySeqDesc)
@@ -184,12 +193,14 @@ public sealed partial class OmlMemoryEngine
             foreach (var k in kept)
             {
                 if (SameScope(k.Record, item.Record) &&
-                    detector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
+                    detector.WindowsOverlap(
+                        k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
                     (marks is not null && !MayClassify(k, item, marks, stamp)
                         ? ContradictionRelation.Neutral
                         : lexical
                             ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
-                            : detector.Classify(k.Record.Text, item.Record.Text)) == ContradictionRelation.Contradiction)
+                            : detector.Classify(k.Record.Text, item.Record.Text)) ==
+                    ContradictionRelation.Contradiction)
                 {
                     newer = k;
                     break;
@@ -206,7 +217,8 @@ public sealed partial class OmlMemoryEngine
             foreach (var k in kept)
             {
                 if (SameScope(k.Record, item.Record) &&
-                    detector.WindowsOverlap(k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
+                    detector.WindowsOverlap(
+                        k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
                     IsSameSlotUpdate(k, item))
                 {
                     if (k.Score <= itemScore * 1.08)
@@ -225,15 +237,18 @@ public sealed partial class OmlMemoryEngine
         return kept;
     }
 
-    /// <summary>Stands in for a search hit's snippet until a hit is shown (compared by reference; never a real snippet).</summary>
+    /// <summary>
+    /// Stands in for a search hit's snippet until a hit is shown (compared by reference; never a real snippet).
+    /// </summary>
     private static readonly string LazySnippet = new("\u0001lazy snippet".AsSpan());
 
     /// <summary>Lists longer than this compare claim tokens by id before calling Classify.</summary>
     internal static int IdPrefilterMin = 40;
 
     /// <summary>
-    /// Gives each distinct claim token of the candidates an id (local to this call) and sets <see cref="OverrideCandidate.ClaimIds"/>;
-    /// returns the mark array (one slot per id) or null when a candidate has no analysis.
+    /// Gives each distinct claim token of the candidates an id (local to this call) and sets
+    /// <see cref="OverrideCandidate.ClaimIds"/>; returns the mark array (one slot per id) or null when a candidate has
+    /// no analysis.
     /// </summary>
     private static int[]? AssignClaimIds(OverrideCandidate[] candidates)
     {
@@ -259,7 +274,10 @@ public sealed partial class OmlMemoryEngine
         return new int[vocab.Count];
     }
 
-    /// <summary>False when Classify is not Contradiction for the pair (its early exits, or no polarity to clash); <paramref name="marks"/> holds <paramref name="stamp"/> at the ids of <paramref name="item"/>.</summary>
+    /// <summary>
+    /// False when Classify is not Contradiction for the pair (its early exits, or no polarity to clash);
+    /// <paramref name="marks"/> holds <paramref name="stamp"/> at the ids of <paramref name="item"/>.
+    /// </summary>
     private static bool MayClassify(OverrideCandidate k, OverrideCandidate item, int[] marks, int stamp)
     {
         var other = k.ClaimIds!;
@@ -269,8 +287,8 @@ public sealed partial class OmlMemoryEngine
             if (marks[id] == stamp) inter++;
         }
 
-        // The second necessary condition for a Contradiction (an antonym pair across the two texts, or one negated): the
-        // add path tests it the same way.
+        // The second necessary condition for a Contradiction (an antonym pair across the two texts, or one negated):
+        // the add path tests it the same way.
         return LexicalContradictionDetector.PassesEarlyExits(item.ClaimIds!.Length, other.Length, inter) &&
                LexicalContradictionDetector.PolaritySignature.MayContradict(item.Polarity!, k.Polarity!);
     }

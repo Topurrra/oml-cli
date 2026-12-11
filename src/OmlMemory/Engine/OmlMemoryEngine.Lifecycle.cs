@@ -40,11 +40,7 @@ public sealed partial class OmlMemoryEngine
                 SaveSyncMeta();
             }
         }
-        catch
-        {
-            // Kept broad on purpose: any failure while flushing must not stop the handles below from closing, and
-            // Dispose must not throw. The WAL is the source of truth, so a missed snapshot or index flush is rebuilt.
-        }
+        catch { } // broad: Dispose must not throw; a missed flush is rebuilt from the WAL
 
         CloseSnapHandle();
         DisposeScopedIndexes();
@@ -56,8 +52,10 @@ public sealed partial class OmlMemoryEngine
     private static void WarmRankingCode()
     {
         _ = TextAnalyzer.Tokens(WarmText);
-        var a = new OverrideCandidate(new MemoryRecord { Seq = 1, Text = WarmText, Entities = ["CheckoutService", "LedgerWriter"] }, 1.0, "");
-        var b = new OverrideCandidate(new MemoryRecord { Seq = 2, Text = WarmText + " not", Entities = ["LedgerWriter"] }, 1.0, "");
+        var a = new OverrideCandidate(
+            new MemoryRecord { Seq = 1, Text = WarmText, Entities = ["CheckoutService", "LedgerWriter"] }, 1.0, "");
+        var b = new OverrideCandidate(
+            new MemoryRecord { Seq = 2, Text = WarmText + " not", Entities = ["LedgerWriter"] }, 1.0, "");
         _ = LexicalContradictionDetector.Classify(a.Prepared, b.Prepared);
         _ = IsSameSlotUpdate(a, b);
     }
@@ -65,7 +63,8 @@ public sealed partial class OmlMemoryEngine
     private static int _warmupStarted;
 
     // Ordinary record-like text (words, digits, an identifier, a hash sign, a hyphenated word) with no secret in it.
-    private const string WarmText = "CheckoutService in Module17 retries dead-letter queue batches after 503 responses via LedgerWriter endpoint #00017, see contract 12.";
+    private const string WarmText =
+        "CheckoutService in Module17 retries dead-letter queue batches after 503 responses via LedgerWriter endpoint #00017, see contract 12.";
 
     /// <summary>
     /// Once per process, builds the default secret redactor (its regexes) on a short worker, so the first recall that
@@ -87,10 +86,7 @@ public sealed partial class OmlMemoryEngine
                 WarmRankingCode();
                 _ = DefaultSecretRedactor.Instance.Mask(WarmText);
             }
-            catch
-            {
-                // Kept broad: an unhandled exception on this background thread would end the process, and a warm-up is optional.
-            }
+            catch { } // broad: an exception on this thread ends the process; a warm-up is optional
         })
         { IsBackground = true }.Start();
     }
@@ -100,7 +96,8 @@ public sealed partial class OmlMemoryEngine
         LastOpenWalFramesRead = 0;
 
         // The WAL length and mtime are read on a short worker while this thread reads the snapshot header: the first
-        // FileSystemInfo timestamp in a process initializes the local time zone (about 2.5 ms), which nothing else waits for.
+        // FileSystemInfo timestamp in a process initializes the local time zone (about 2.5 ms), which nothing else
+        // waits for.
         long walLen = 0, walMtime = 0;
         Exception? statError = null;
         var statWorker = new Thread(() =>
@@ -128,8 +125,8 @@ public sealed partial class OmlMemoryEngine
 
         if (okMeta)
         {
-            // Chain-head verification: each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively back to
-            // frame 0. An attacker who edits an earlier frame and recomputes every following hash alters
+            // Chain-head verification: each WAL frame stores SHA256(prevHash || payload)[..16], chaining transitively
+            // back to frame 0. An attacker who edits an earlier frame and recomputes every following hash alters
             // the final frame's hash (LastHash), while an un-rechained in-place edit changes the WAL
             // mtime (or fails full chain verification on scan). Reading ONLY the boundary frame at
             // LastFrameOffset lets Open() verify integrity with a single frame read on untouched stores
@@ -139,7 +136,9 @@ public sealed partial class OmlMemoryEngine
             {
                 var expectedEnd = walLen - meta.TailBytes;
                 var expectedSeq = meta.BadCount == 0 ? meta.NextSeq - 1 : -1;
-                if (_wal.VerifyFrameAt(meta.LastFrameOffset, expectedEnd, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads))
+                if (_wal.VerifyFrameAt(
+                        meta.LastFrameOffset, expectedEnd, expectedSeq, meta.PrevOfLastHash, meta.LastHash,
+                        out var boundaryReads))
                 {
                     LastOpenWalFramesRead = boundaryReads;
                     _trustLen = walLen;
@@ -152,17 +151,21 @@ public sealed partial class OmlMemoryEngine
             // Growth since the snapshot: the tail is scanned and the prefix trusted ONLY when the WAL's length
             // and mtime equal the seal this engine (or another engine, under the WAL lock) wrote after its last append,
             // i.e. the growth was ours. A same-size in-place edit of an earlier frame changes the mtime, so it fails
-            // this test and falls through to the full verified scan below. The threat model is at WalSeal in MemoryWalStore.
+            // this test and falls through to the full verified scan below. The threat model is at WalSeal in
+            // MemoryWalStore.
             if (walLen > meta.WalLength && meta.TailBytes == 0 && meta.BadCount == 0 && meta.WalLength >= 12
                 && _wal.TryReadSeal(out var seal) && seal.Length == walLen && seal.MtimeTicks == walMtime)
             {
                 var expectedSeq = meta.NextSeq - 1;
-                if (_wal.VerifyFrameAt(meta.LastFrameOffset, meta.WalLength, expectedSeq, meta.PrevOfLastHash, meta.LastHash, out var boundaryReads)
+                if (_wal.VerifyFrameAt(
+                        meta.LastFrameOffset, meta.WalLength, expectedSeq, meta.PrevOfLastHash, meta.LastHash,
+                        out var boundaryReads)
                     && _wal.ScanFromDetailed(meta.WalLength, meta.NextSeq, meta.LastHash) is var tailScan
                     && tailScan.LastFrameOffset == seal.LastFrameOffset
                     && tailScan.LastHash.AsSpan().SequenceEqual(seal.LastHash))
                 {
-                    var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _, tailLastOffset, tailPrevOfLast, tailReads) = tailScan;
+                    var (tailRecs, tailProbs, endSeq, tailBytes, tailHash, _, tailLastOffset, tailPrevOfLast,
+                        tailReads) = tailScan;
                     _trustLen = walLen;
                     _trustMtime = walMtime;
                     HydrateFromSnapshotMetadata(meta, snapHandle!);
@@ -212,7 +215,8 @@ public sealed partial class OmlMemoryEngine
             _forceSearchRebuild = true;
         }
 
-        var (records, problems, total, scanTailBytes, lastHash, lastFrameOffset, prevOfLastHash, fullReads) = _wal.ScanDetailed();
+        var (records, problems, total, scanTailBytes, lastHash, lastFrameOffset, prevOfLastHash, fullReads) =
+            _wal.ScanDetailed();
         LastOpenWalFramesRead = fullReads;
         _problems.AddRange(problems);
         _badCount = problems.Count;
@@ -262,10 +266,11 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Whether a write must first look for torn trailing bytes (<see cref="MemoryWalStore.RepairTail"/> reads the whole WAL).
-    /// Not when the WAL is exactly the state this engine verified or wrote itself (<paramref name="sealOk"/>: same length
-    /// and last-write time as after its last verified scan or own append, checked under the WAL lock) and that state
-    /// had no torn tail: every frame of it was verified or written whole, so the scan would find nothing to repair.
+    /// Whether a write must first look for torn trailing bytes (<see cref="MemoryWalStore.RepairTail"/> reads the
+    /// whole WAL). Not when the WAL is exactly the state this engine verified or wrote itself
+    /// (<paramref name="sealOk"/>: same length and last-write time as after its last verified scan or own append,
+    /// checked under the WAL lock) and that state had no torn tail: every frame of it was verified or written whole,
+    /// so the scan would find nothing to repair.
     /// </summary>
     private bool TailMayBeTorn(bool sealOk) => !sealOk || _tailBytes != 0;
 
@@ -422,13 +427,15 @@ public sealed partial class OmlMemoryEngine
             var loaded = new List<MemoryRecord>();
             if (needGlobal && _snapMeta.ScopeDirectory.TryGetValue("", out var gChunk))
             {
-                MemorySnapshotCodec.ReadScopeChunk(_snapHandle, _snapMeta, gChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var gh);
+                MemorySnapshotCodec.ReadScopeChunk(
+                    _snapHandle, _snapMeta, gChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var gh);
                 SnapshotRecordsHydratedCount += gh;
             }
 
             if (needScope && _snapMeta.ScopeDirectory.TryGetValue(scope, out var sChunk))
             {
-                MemorySnapshotCodec.ReadScopeChunk(_snapHandle, _snapMeta, sChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var sh);
+                MemorySnapshotCodec.ReadScopeChunk(
+                    _snapHandle, _snapMeta, sChunk, _bySeq, _snapPreEntities, _replaced, loaded, out var sh);
                 SnapshotRecordsHydratedCount += sh;
             }
 
@@ -479,7 +486,8 @@ public sealed partial class OmlMemoryEngine
 
             if (_snapMeta is { } meta && _snapHandle is { } handle && !handle.IsInvalid)
             {
-                var allSnap = MemorySnapshotCodec.ReadAllRecords(handle, meta, ref _snapRecIndex, _bySeq, out var newlyHydrated);
+                var allSnap = MemorySnapshotCodec.ReadAllRecords(
+                    handle, meta, ref _snapRecIndex, _bySeq, out var newlyHydrated);
                 SnapshotRecordsHydratedCount += newlyHydrated;
                 foreach (var rec in allSnap)
                 {

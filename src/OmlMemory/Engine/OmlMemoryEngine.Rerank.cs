@@ -12,7 +12,9 @@ public sealed partial class OmlMemoryEngine
     /// <summary>Best hits whose next turn joins the pool when it is not already in it.</summary>
     private const int RerankSeeds = 5;
 
-    /// <summary>Bench and tests: sees every reranked pool (record seqs, features, count) before the model scores it.</summary>
+    /// <summary>
+    /// Bench and tests: sees every reranked pool (record seqs, features, count) before the model scores it.
+    /// </summary>
     internal Action<int[], short[], int>? RerankTap { get; set; }
 
     private RerankModel? _rerankModel;
@@ -33,7 +35,10 @@ public sealed partial class OmlMemoryEngine
 
     internal static string EmbeddableText(MemoryRecord r) => BuildEmbeddableText(r);
 
-    /// <summary>The terms <c>TextAnalyzer.Tokens(word, true, mode)</c> makes for one word, in order (for <see cref="RerankCache"/>).</summary>
+    /// <summary>
+    /// The terms <c>TextAnalyzer.Tokens(word, true, mode)</c> makes for one word, in order (for
+    /// <see cref="RerankCache"/>).
+    /// </summary>
     internal static string[] WordTermsOf(string word, AnalyzerMode mode) => WordTerms(word, mode);
 
     private RerankCache? _rerankCache;
@@ -43,10 +48,17 @@ public sealed partial class OmlMemoryEngine
 
     /// <summary>
     /// <see cref="MemoryOptions.Rerank"/>: re-scores the candidates of a global recall with the embedded boosted trees.
-    /// The next turn of each of the best hits joins the pool first. The new score is the model's probability (0..1), so the
-    /// order of the hits is the model's. Without a model (or with an empty one) the candidates keep their scores.
+    /// The next turn of each of the best hits joins the pool first. The new score is the model's probability (0..1), so
+    /// the order of the hits is the model's. Without a model (or with an empty one) the candidates keep their scores.
     /// </summary>
-    private void ApplyRerank(List<(MemoryRecord Record, double Score, string Snippet)> scored, string query, DateTime at, string? scope, string? kind, int maxSeq, IncrementalSearchStore search)
+    private void ApplyRerank(
+        List<(MemoryRecord Record, double Score, string Snippet)> scored,
+        string query,
+        DateTime at,
+        string? scope,
+        string? kind,
+        int maxSeq,
+        IncrementalSearchStore search)
     {
         if (scored.Count == 0) return; // the caller decided (RerankActive)
         var model = ActiveRerankModel();
@@ -83,7 +95,18 @@ public sealed partial class OmlMemoryEngine
         }
 
         var feat = new short[n * RerankFeatures.Total];
-        RerankFeatures.Compute(query, recs, fused, injected, maxSeq, _liveBySeq.Count, t => (int)search.CountMatches(t), Mode, _options.SearchOptions.Embedder, feat, RerankCacheOf());
+        RerankFeatures.Compute(
+            query,
+            recs,
+            fused,
+            injected,
+            maxSeq,
+            _liveBySeq.Count,
+            t => (int)search.CountMatches(t),
+            Mode,
+            _options.SearchOptions.Embedder,
+            feat,
+            RerankCacheOf());
         if (RerankTap is { } tap)
         {
             var seqs = new int[n];
@@ -94,7 +117,8 @@ public sealed partial class OmlMemoryEngine
         if (model is null) return;
         for (var i = 0; i < n; i++)
         {
-            var logit = model.Score(new ReadOnlySpan<short>(feat, i * RerankFeatures.Total, RerankFeatures.Total)) / (double)RerankModel.Unit;
+            var logit = model.Score(new ReadOnlySpan<short>(feat, i * RerankFeatures.Total, RerankFeatures.Total))
+                / (double)RerankModel.Unit;
             var p = 1.0 / (1.0 + Math.Exp(-logit));
             scored[i] = (scored[i].Record, p, scored[i].Snippet);
         }

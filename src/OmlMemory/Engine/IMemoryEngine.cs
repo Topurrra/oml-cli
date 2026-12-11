@@ -31,7 +31,8 @@ public interface IMemoryEngine : IDisposable
         int top = 3,
         DateTime? asOfUtc = null);
 
-    IReadOnlyList<(MemoryRecord Record, string Status)> List(string? scope = null, string? kind = null, bool includeAll = false, int top = 200);
+    IReadOnlyList<(MemoryRecord Record, string Status)> List(
+        string? scope = null, string? kind = null, bool includeAll = false, int top = 200);
 
     (MemoryRecord Record, string Status)? Show(int seq);
 

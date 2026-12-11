@@ -8,7 +8,10 @@ namespace OmlMemory.Storage;
 
 public sealed partial class MemoryWalStore
 {
-    private static void ReadAtExactly(Microsoft.Win32.SafeHandles.SafeFileHandle handle, Span<byte> destination, long offset)
+    private static void ReadAtExactly(
+        Microsoft.Win32.SafeHandles.SafeFileHandle handle,
+        Span<byte> destination,
+        long offset)
     {
         while (!destination.IsEmpty)
         {
@@ -52,7 +55,12 @@ public sealed partial class MemoryWalStore
         try
         {
             // A missing file throws here and is reported as "not verified", as File.Exists did before.
-            using var fs = File.OpenHandle(WalPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, FileOptions.RandomAccess);
+            using var fs = File.OpenHandle(
+                WalPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete,
+                FileOptions.RandomAccess);
             if (expectedEndOffset > RandomAccess.GetLength(fs) || frameOffset + 4 > expectedEndOffset)
             {
                 return false;
@@ -103,7 +111,8 @@ public sealed partial class MemoryWalStore
         }
         catch
         {
-            // Broad on purpose: any decode or read failure means the last frame is not valid, and the caller treats that as a torn tail.
+            // Broad on purpose: any decode or read failure means the last frame is not valid, and the caller treats
+            // that as a torn tail.
             return false;
         }
     }
@@ -128,7 +137,8 @@ public sealed partial class MemoryWalStore
                 break;
             }
 
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
+            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
+                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
             if (trailerLen != payloadLen)
             {
                 break;
@@ -145,7 +155,11 @@ public sealed partial class MemoryWalStore
         for (var n = 2; File.Exists(saved); n++) saved = WalPath + ".torn-" + stamp + "-" + n;
         File.WriteAllBytes(saved, buf.AsSpan(pos).ToArray());
 
-        using var f = new FileStream(WalPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        using var f = new FileStream(
+            WalPath,
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.ReadWrite | FileShare.Delete);
         f.SetLength(pos);
         f.Flush(true);
         return (extra, saved);

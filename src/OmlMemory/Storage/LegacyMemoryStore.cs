@@ -43,7 +43,8 @@ internal sealed class LegacyMemoryStore
         IndexPath = Path.Combine(MemoryDir, "memory.idx");
     }
 
-    public static string LogPathOf(string folder) => Path.Combine(Path.GetFullPath(folder), ".oml", "memory", "memory.log");
+    public static string LogPathOf(string folder) =>
+        Path.Combine(Path.GetFullPath(folder), ".oml", "memory", "memory.log");
 
     public static LegacyMemoryStore? Open(string folder) =>
         File.Exists(LogPathOf(folder)) ? new LegacyMemoryStore(folder) : null;
@@ -89,12 +90,14 @@ internal sealed class LegacyMemoryStore
         var start = (seq - first) * LegacyLogFormat.RecordBytes;
         var previous = seq == 0 ? LegacyLogFormat.NoHash : LegacyLogFormat.RawHash(buf, 0);
         var r = LegacyLogFormat.Unpack(buf, start, out _);
-        return previous is not null && r is not null && r.Seq == seq && LegacyLogFormat.Recompute(previous, buf, start) == r.Hash;
+        return previous is not null && r is not null && r.Seq == seq
+            && LegacyLogFormat.Recompute(previous, buf, start) == r.Hash;
     }
 
     public sealed record Problem(int Id, string What);
 
-    public (List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes) Scan() => ScanBytes(ReadBytes());
+    public (List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes) Scan() =>
+        ScanBytes(ReadBytes());
 
     public static (List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes) ScanBytes(byte[] buf)
     {
@@ -117,9 +120,13 @@ internal sealed class LegacyMemoryStore
             var want = LegacyLogFormat.Recompute(previous, buf, start);
             previous = r.Hash;
             if (r.Seq != i)
-                problems.Add(new Problem(i, $"the record number is {r.Seq}, but this is place {i} (a record was removed, moved or renumbered)"));
+                problems.Add(new Problem(
+                    i,
+                    $"the record number is {r.Seq}, but this is place {i} (a record was removed, moved or renumbered)"));
             else if (want != r.Hash)
-                problems.Add(new Problem(i, "the hash does not match (this record, or the one before it, was changed externally)"));
+                problems.Add(new Problem(
+                    i,
+                    "the hash does not match (this record, or the one before it, was changed externally)"));
             else if (r.Supersedes >= i)
                 problems.Add(new Problem(i, "it replaces a record that does not come before it"));
             else
@@ -137,7 +144,9 @@ internal sealed class LegacyMemoryStore
             if (r.Supersedes >= 0) state.Replaced[r.Supersedes] = (r.Seq, r.Kind);
         }
 
-        state.Candidates = records.Where(r => r.Kind != MemoryKinds.Retract && !state.Replaced.ContainsKey(r.Seq)).ToList();
+        state.Candidates = records
+            .Where(r => r.Kind != MemoryKinds.Retract && !state.Replaced.ContainsKey(r.Seq))
+            .ToList();
         return state;
     }
 
@@ -183,7 +192,10 @@ internal sealed class LegacyMemoryStore
             }
             catch (IOException e) when (e is not DirectoryNotFoundException)
             {
-                throw new MemoryException("Another memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again.");
+                throw new MemoryException(
+                    "Another memory command holds the lock and did not finish in 30 seconds.",
+                    1,
+                    "Run the command again.");
             }
         }
 
@@ -206,7 +218,11 @@ internal sealed class LegacyMemoryStore
         }
 
         var tail = new byte[extra];
-        using var f = new FileStream(LogPath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        using var f = new FileStream(
+            LogPath,
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.ReadWrite | FileShare.Delete);
         f.Seek(whole, SeekOrigin.Begin);
         f.ReadExactly(tail);
 
@@ -221,14 +237,21 @@ internal sealed class LegacyMemoryStore
     }
 
     public string[] TornFiles() => Directory.Exists(MemoryDir)
-        ? Directory.GetFiles(MemoryDir, "memory.log.torn-*").Select(Path.GetFileName).OfType<string>().Order(StringComparer.Ordinal).ToArray()
+        ? Directory.GetFiles(MemoryDir, "memory.log.torn-*")
+            .Select(Path.GetFileName)
+            .OfType<string>()
+            .Order(StringComparer.Ordinal)
+            .ToArray()
         : [];
 
     public string LastHash()
     {
         var n = Count;
         if (n == 0) return LegacyLogFormat.NoHash;
-        return ReadAt(n - 1)?.Hash ?? throw new MemoryException($"The last record (#{n - 1}) is not readable, so the chain cannot continue.", 1, "Run 'doctor'.");
+        return ReadAt(n - 1)?.Hash ?? throw new MemoryException(
+            $"The last record (#{n - 1}) is not readable, so the chain cannot continue.",
+            1,
+            "Run 'doctor'.");
     }
 
     public void Append(MemoryRecord r)
@@ -259,7 +282,11 @@ internal static class LegacyBinaryCache
         try
         {
             if (!File.Exists(store.IndexPath)) return null;
-            using var f = new FileStream(store.IndexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var f = new FileStream(
+                store.IndexPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
             using var r = new BinaryReader(f, Encoding.UTF8);
             if (r.ReadString() != Magic) return null;
 
@@ -285,7 +312,8 @@ internal static class LegacyBinaryCache
 
             return r.ReadString() == Magic ? state : null;
         }
-        catch (Exception e) when (e is IOException or EndOfStreamException or InvalidDataException or FormatException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or EndOfStreamException or InvalidDataException
+            or FormatException or ArgumentException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -296,13 +324,18 @@ internal static class LegacyBinaryCache
         try
         {
             if (!File.Exists(store.IndexPath)) return null;
-            using var f = new FileStream(store.IndexPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var f = new FileStream(
+                store.IndexPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite | FileShare.Delete);
             using var r = new BinaryReader(f, Encoding.UTF8);
             if (r.ReadString() != Magic) return null;
             r.ReadInt64(); r.ReadInt64(); r.ReadString();
             return (r.ReadInt32(), r.ReadInt32());
         }
-        catch (Exception e) when (e is IOException or EndOfStreamException or InvalidDataException or FormatException or ArgumentException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or EndOfStreamException or InvalidDataException
+            or FormatException or ArgumentException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -319,7 +352,8 @@ internal static class LegacyBinaryCache
             {
                 w.Write(Magic);
                 w.Write(length); w.Write(ticks); w.Write(last);
-                w.Write(state.Total); w.Write(Math.Max(state.Peak, state.Total)); w.Write(state.Bad); w.Write(state.FirstBad);
+                w.Write(state.Total); w.Write(Math.Max(state.Peak, state.Total));
+                w.Write(state.Bad); w.Write(state.FirstBad);
                 w.Write(state.Replaced.Count);
                 foreach (var (target, (by, kind)) in state.Replaced)
                 {
@@ -335,17 +369,14 @@ internal static class LegacyBinaryCache
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            try { if (File.Exists(temp)) File.Delete(temp); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Best effort: a leftover temp file is harmless.
-            }
+            BestEffort.DeleteFile(temp);
         }
     }
 
     private static void WriteRecord(BinaryWriter w, MemoryRecord r)
     {
-        w.Write(r.Seq); w.Write(r.TimestampUtc); w.Write(r.Kind); w.Write((byte)r.Confidence); w.Write(r.Supersedes); w.Write(r.Source); w.Write(r.Method);
+        w.Write(r.Seq); w.Write(r.TimestampUtc); w.Write(r.Kind); w.Write((byte)r.Confidence);
+        w.Write(r.Supersedes); w.Write(r.Source); w.Write(r.Method);
         w.Write(string.Join(',', r.Tags)); w.Write(r.ValidFrom?.Ticks ?? 0L); w.Write(r.ValidUntil?.Ticks ?? 0L);
         w.Write(r.Scope); w.Write(string.Join(',', r.Entities)); w.Write(r.Hash); w.Write(r.Text); w.Write(r.Why);
     }

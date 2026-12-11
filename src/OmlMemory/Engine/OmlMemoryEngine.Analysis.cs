@@ -21,7 +21,12 @@ public sealed partial class OmlMemoryEngine
     /// One candidate in contradiction/slot-update resolution; caches the per-record text analysis so the
     /// pairwise comparisons tokenize each record once instead of once per pair.
     /// </summary>
-    private sealed class OverrideCandidate(MemoryRecord record, double score, string snippet, AnalyzerMode mode = AnalyzerMode.None, RecordAnalysis? analysis = null)
+    private sealed class OverrideCandidate(
+        MemoryRecord record,
+        double score,
+        string snippet,
+        AnalyzerMode mode = AnalyzerMode.None,
+        RecordAnalysis? analysis = null)
     {
         private LexicalContradictionDetector.PreparedText? _prepared;
         private HashSet<string>? _terms;
@@ -39,11 +44,15 @@ public sealed partial class OmlMemoryEngine
 
         public string[]? ClaimTokens => analysis?.ClaimTokens;
 
-        /// <summary>The polarity signature of the text (kept on the record's analysis), or null without an analysis.</summary>
+        /// <summary>
+        /// The polarity signature of the text (kept on the record's analysis), or null without an analysis.
+        /// </summary>
         public LexicalContradictionDetector.PolaritySignature? Polarity => analysis?.Polarity;
 
         public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= analysis is not null
-            ? new LexicalContradictionDetector.PreparedText(Record.Text, new HashSet<string>(analysis.ClaimTokens, StringComparer.Ordinal))
+            ? new LexicalContradictionDetector.PreparedText(
+                Record.Text,
+                new HashSet<string>(analysis.ClaimTokens, StringComparer.Ordinal))
             : new LexicalContradictionDetector.PreparedText(Record.Text);
 
         public HashSet<string> Terms => _terms ??= analysis is not null
@@ -52,9 +61,10 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// A record's text analysis for the pairwise checks (contradiction tokens, distinct search terms), computed on first
-    /// use and kept in a bounded cache, so repeated adds into one scope and repeated recalls do not tokenize the same
-    /// records again. Pure functions of the text (and of the engine's fixed analyzer mode); read only, races are benign.
+    /// A record's text analysis for the pairwise checks (contradiction tokens, distinct search terms), computed on
+    /// first use and kept in a bounded cache, so repeated adds into one scope and repeated recalls do not tokenize the
+    /// same records again. Pure functions of the text (and of the engine's fixed analyzer mode); read only, races are
+    /// benign.
     /// </summary>
     private sealed class RecordAnalysis(string text, OmlMemoryEngine owner)
     {
@@ -71,7 +81,10 @@ public sealed partial class OmlMemoryEngine
 
         private LexicalContradictionDetector.PolaritySignature? _polarity;
 
-        /// <summary>What of the text can take part in a contradiction (antonym sides, negation), from the claim tokens (an immutable object, so the benign race publishes it whole).</summary>
+        /// <summary>
+        /// What of the text can take part in a contradiction (antonym sides, negation), from the claim tokens (an
+        /// immutable object, so the benign race publishes it whole).
+        /// </summary>
         public LexicalContradictionDetector.PolaritySignature Polarity =>
             _polarity ??= LexicalContradictionDetector.Signature(ClaimTokens, Text);
 
@@ -83,7 +96,9 @@ public sealed partial class OmlMemoryEngine
 
         private int _earlyPasses;
 
-        /// <summary>Counts a pass of the clash early exits; true from the second one on (then the signature is worth making).</summary>
+        /// <summary>
+        /// Counts a pass of the clash early exits; true from the second one on (then the signature is worth making).
+        /// </summary>
         public bool NoteEarlyPass() => Interlocked.Increment(ref _earlyPasses) >= 2;
     }
 
@@ -140,7 +155,8 @@ public sealed partial class OmlMemoryEngine
             for (var i = 0; i <= text.Length; i++)
             {
                 var c = i < text.Length ? text[i] : ' ';
-                var inner = c is '.' or '_' or '#' or '-' && start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
+                var inner = c is '.' or '_' or '#' or '-' &&
+                    start >= 0 && i + 1 < text.Length && char.IsLetterOrDigit(text[i + 1]);
                 if (char.IsLetterOrDigit(c) || inner)
                 {
                     if (start < 0) start = i;
@@ -187,7 +203,10 @@ public sealed partial class OmlMemoryEngine
     }
 
     // At most this many records' analyses are kept (a few MB); the cache starts over when it is full.
-    /// <summary>A scoped recall's own search index over exactly <see cref="Seqs"/> (in that order), shared by recalls that see the same records.</summary>
+    /// <summary>
+    /// A scoped recall's own search index over exactly <see cref="Seqs"/> (in that order), shared by recalls that see
+    /// the same records.
+    /// </summary>
     private sealed class ScopedIndexEntry(int[] seqs, ISearchEngine index)
     {
         public int[] Seqs { get; } = seqs;
