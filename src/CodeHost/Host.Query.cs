@@ -446,6 +446,44 @@ internal sealed partial class Host
     // An llm endpoint in the environment is read by the Python host only.
     static readonly string[] LlmEnvironment = ["CODEMODE_BASE_URL", "CODEMODE_MODEL", "CODEMODE_API_KEY"];
 
+    // The connectors as `oml code config` shows them: env, header and query values are hidden unless they are ${NAME} references.
+    JsonObject ConnectorsWithSecretsHidden()
+    {
+        var connectors = new JsonObject();
+        foreach (var (name, spec) in (JsonObject)Config["connectors"]!)
+        {
+            var shown = (JsonObject)spec!.DeepClone();
+            foreach (var key in new[] { "env", "headers", "query" })
+                if (spec[key] is JsonObject map)
+                {
+                    var hidden = new JsonObject();
+                    foreach (var (k, v) in map) hidden[k] = PyJson.Str(v) is { } s && Regex.IsMatch(s, @"\$\{[A-Za-z_][A-Za-z0-9_]*\}") ? v!.DeepClone() : "(hidden)";
+                    shown[key] = hidden;
+                }
+            connectors[name] = shown;
+        }
+        return connectors;
+    }
+
+    JsonObject PolicyJson()
+    {
+        var policy = new JsonObject { ["mode"] = Policy.Mode, ["default"] = Policy.Default };
+        policy["allow"] = new JsonArray(Policy.Allow.Select(r => (JsonNode?)r.ToJson()).ToArray());
+        policy["ask"] = new JsonArray(Policy.Ask.Select(r => (JsonNode?)r.ToJson()).ToArray());
+        policy["deny"] = new JsonArray(Policy.Deny.Select(r => (JsonNode?)r.ToJson()).ToArray());
+        return policy;
+    }
+
+    JsonObject ApprovalJson()
+    {
+        var approval = new JsonObject { ["require_terminal"] = true, ["ttl_s"] = 86400 };
+        if (Config["approval"] is JsonObject rawApproval)
+            foreach (var key in new[] { "require_terminal", "ttl_s" })
+                if (rawApproval[key] is { } v) approval[key] = v.DeepClone();
+        approval["standing"] = Standing;
+        return approval;
+    }
+
     int? CmdConfig(List<string> rest, bool json)
     {
         if (rest.Contains("--engine")) return CmdConfigEngine(rest.ToArray());
@@ -462,28 +500,9 @@ internal sealed partial class Host
             helpers = PyPath(folder);
             if (helpers is null) return null;
         }
-        var connectors = new JsonObject();
-        foreach (var (name, spec) in (JsonObject)Config["connectors"]!)
-        {
-            var shown = (JsonObject)spec!.DeepClone();
-            foreach (var key in new[] { "env", "headers", "query" })
-                if (spec[key] is JsonObject map)
-                {
-                    var hidden = new JsonObject();
-                    foreach (var (k, v) in map) hidden[k] = PyJson.Str(v) is { } s && Regex.IsMatch(s, @"\$\{[A-Za-z_][A-Za-z0-9_]*\}") ? v!.DeepClone() : "(hidden)";
-                    shown[key] = hidden;
-                }
-            connectors[name] = shown;
-        }
-        var policy = new JsonObject { ["mode"] = Policy.Mode, ["default"] = Policy.Default };
-        policy["allow"] = new JsonArray(Policy.Allow.Select(r => (JsonNode?)r.ToJson()).ToArray());
-        policy["ask"] = new JsonArray(Policy.Ask.Select(r => (JsonNode?)r.ToJson()).ToArray());
-        policy["deny"] = new JsonArray(Policy.Deny.Select(r => (JsonNode?)r.ToJson()).ToArray());
-        var approval = new JsonObject { ["require_terminal"] = true, ["ttl_s"] = 86400 };
-        if (Config["approval"] is JsonObject rawApproval)
-            foreach (var key in new[] { "require_terminal", "ttl_s" })
-                if (rawApproval[key] is { } v) approval[key] = v.DeepClone();
-        approval["standing"] = Standing;
+        var connectors = ConnectorsWithSecretsHidden();
+        var policy = PolicyJson();
+        var approval = ApprovalJson();
         var retention = new JsonObject { ["max_age_days"] = 30, ["max_executions"] = 2000 };
         if (Config["retention"] is JsonObject rawRetention) foreach (var (k, v) in rawRetention) retention[k] = v!.DeepClone();
         var limits = (JsonObject)Limits.DeepClone();

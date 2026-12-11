@@ -107,7 +107,14 @@ internal sealed partial class Host
         var next = NextSteps(target, export);
         report["next"] = next;
         if (json) { Out(PyJson.Dumps(report)); return 0; }
-        Out($"wrote {target}{(found is not null ? $"  (from {found})" : "")}");
+        PrintInitReport(report, found, reportConnectors, reportPolicy, answers, notes);
+        return 0;
+    }
+
+    static void PrintInitReport(JsonObject report, string? found, JsonObject reportConnectors, JsonObject reportPolicy,
+        Dictionary<string, (int Tools, double Seconds, List<JsonObject> List)> answers, List<string> notes)
+    {
+        Out($"wrote {report["config"]!.GetValue<string>()}{(found is not null ? $"  (from {found})" : "")}");
         foreach (var (name, info) in reportConnectors)
             Out($"  [ok  ] {name} ({PyJson.Str(info!["type"])}): {info["tools"]!.ToJsonString()} tools, {ProjectArgs.Fixed1(Math.Round(answers[name].Seconds, 2))}s");
         string Join(string key) => string.Join(", ", ((JsonArray)reportPolicy[key]!).Select(PyJson.Str));
@@ -115,8 +122,7 @@ internal sealed partial class Host
         Out(".gitignore: " + report["gitignore"]!.GetValue<string>());
         foreach (var note in notes) Out("note: " + note);
         Out("next:");
-        foreach (var step in next) Out("  - " + step!.GetValue<string>());
-        return 0;
+        foreach (var step in report["next"]!.AsArray()) Out("  - " + step!.GetValue<string>());
     }
 
     // The server list (--from, else the one found in the project) becomes the connectors; a project with none but a git

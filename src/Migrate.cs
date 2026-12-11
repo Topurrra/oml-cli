@@ -80,17 +80,7 @@ static partial class Migrate
         // Producer files: one header call for every .oml found under --in.
         var files = inputs.SelectMany(i => Directory.Exists(i) ? Directory.EnumerateFiles(i, "*.oml", SearchOption.AllDirectories) : [i])
             .Select(Path.GetFullPath).Where(f => !f.Equals(old, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToList();
-        var header = new JsonArray();
-        var headerChunks = new List<string[]>();
-        for (var at = 0; at < files.Count;)
-        {
-            var chunk = new List<string>(); var size = 0; // a command line has a length limit
-            while (at < files.Count && (chunk.Count == 0 || size + files[at].Length < 24000)) { size += files[at].Length + 3; chunk.Add(files[at++]); }
-            headerChunks.Add([.. chunk]);
-        }
-        // The chunks are independent child processes: they run together and are read back in order.
-        foreach (var h in InOrder(headerChunks.Select(c => (Func<JsonNode>)(() => Child(["header", .. c], tolerateFailure: true))).ToArray()))
-            if (h is JsonArray list) foreach (var e in list.ToArray()) { list.Remove(e); header.Add(e); } else header.Add(h);
+        var header = ProducerHeaders(files);
         var (map, producerNotes) = ProducerMap(header, S(inspect, "name") ?? "");
         var reactive = ReactiveProducers(header);
         foreach (var (from, to) in migrated)
@@ -103,16 +93,38 @@ static partial class Migrate
         var plan = Assemble(old, name, outDir, inspect, map, producerNotes, template, (args, stdin) => Child(args, tolerateFailure: true, stdin: stdin),
             copyExposed: copyExposed || config.AllOn("migrate.copyExposed"), serverStore: config.AllOn("migrate.serverStore"), mergeServerCalls: config.AllOn("migrate.mergeServerCalls"),
             reactive: reactive, migrated: migrated);
+        WritePlanFiles(outDir, plan.Files);
+        TerminalOutput.PrintNode(plan.Output);
+        return 0;
+    }
+
+    // One header call per chunk of files (a command line has a length limit); the chunks are independent child
+    // processes: they run together and are read back in order.
+    static JsonArray ProducerHeaders(List<string> files)
+    {
+        var header = new JsonArray();
+        var headerChunks = new List<string[]>();
+        for (var at = 0; at < files.Count;)
+        {
+            var chunk = new List<string>(); var size = 0;
+            while (at < files.Count && (chunk.Count == 0 || size + files[at].Length < 24000)) { size += files[at].Length + 3; chunk.Add(files[at++]); }
+            headerChunks.Add([.. chunk]);
+        }
+        foreach (var h in InOrder(headerChunks.Select(c => (Func<JsonNode>)(() => Child(["header", .. c], tolerateFailure: true))).ToArray()))
+            if (h is JsonArray list) foreach (var e in list.ToArray()) { list.Remove(e); header.Add(e); } else header.Add(h);
+        return header;
+    }
+
+    static void WritePlanFiles(string outDir, IEnumerable<(string file, string text)> files)
+    {
         Directory.CreateDirectory(outDir);
-        foreach (var (file, text) in plan.Files)
+        foreach (var (file, text) in files)
         {
             var path = Path.Combine(outDir, file);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             using var stream = new FileStream(path, FileMode.CreateNew); // never overwrites
             stream.Write(new UTF8Encoding(false).GetBytes(text));
         }
-        TerminalOutput.PrintNode(plan.Output);
-        return 0;
     }
 
     static int Status(string[] a)

@@ -18,32 +18,7 @@ static partial class ScreenTranslator
             // Navigate to an External URL: a link is an HTML a element with href (the spec has no external target); a button runs a client
             // action whose Destination is the External Site RedirectToURL.
             if ((Prop(w, "destination") ?? Prop(w, "onClick")) == "ExternalURL" && (w["args"] as JsonObject)?.FirstOrDefault(kv => kv.Key.Equals("URL", StringComparison.OrdinalIgnoreCase)).Value is { } urlNode && S(urlNode) is { } url)
-            {
-                Prop(w, used, "destination", "onClick", "method");
-                if (!button)
-                {
-                    var a = New("AdvancedHtml", w, used);
-                    a["tag"] = "a";
-                    var attrs = a["attributes"] as JsonObject ?? new JsonObject();
-                    attrs["href"] = Rw(url, at);
-                    a["attributes"] = attrs;
-                    if (Ws(w["children"]) is { Count: > 0 } kids) a["children"] = kids;
-                    else if (Prop(w, used, "label", "text", "value") is { } lbl) a["children"] = new JsonArray(LabelWidget(lbl, x => Rw(x, at)));
-                    return Wrapped(w, used, a);
-                }
-                var handler = "Open" + (Blank(S(w["name"])) ? "Url" + (extraActions.Count + 1) : S(w["name"]));
-                extraActions.Add(new JsonObject
-                {
-                    ["name"] = handler,
-                    ["flow"] = new JsonArray(new JsonObject { ["kind"] = "destination", ["name"] = "Redirect", ["screen"] = "RedirectToURL", ["args"] = new JsonObject { ["URL"] = Rw(url, at) } }),
-                });
-                actionNames.Add(handler);
-                var b = New("Button", w, used); Visible(w, used, b);
-                b["onClick"] = handler;
-                if (Ws(w["children"]) is { Count: > 0 } bk) b["children"] = bk;
-                else if (Prop(w, used, "label", "text", "value") is { } bl) b["children"] = new JsonArray(LabelWidget(bl, x => Rw(x, at)));
-                return b;
-            }
+                return ExternalUrlClick(w, used, button, url, at);
             var o = New(button ? "Button" : "Link", w, used); Visible(w, used, o);
             var method = Norm(Prop(w, used, "method"));
             var dest = Prop(w, used, "destination");
@@ -83,6 +58,34 @@ static partial class ScreenTranslator
             if (children.Count == 0 && Prop(w, used, "label", "text", "value") is { } label) children.Add(LabelWidget(label, x => Rw(x, at)));
             if (children.Count > 0) o["children"] = children;
             return o;
+        }
+
+        JsonObject ExternalUrlClick(JsonObject w, HashSet<string> used, bool button, string url, string at)
+        {
+            Prop(w, used, "destination", "onClick", "method");
+            if (!button)
+            {
+                var a = New("AdvancedHtml", w, used);
+                a["tag"] = "a";
+                var attrs = a["attributes"] as JsonObject ?? new JsonObject();
+                attrs["href"] = Rw(url, at);
+                a["attributes"] = attrs;
+                if (Ws(w["children"]) is { Count: > 0 } kids) a["children"] = kids;
+                else if (Prop(w, used, "label", "text", "value") is { } lbl) a["children"] = new JsonArray(LabelWidget(lbl, x => Rw(x, at)));
+                return Wrapped(w, used, a);
+            }
+            var handler = "Open" + (Blank(S(w["name"])) ? "Url" + (extraActions.Count + 1) : S(w["name"]));
+            extraActions.Add(new JsonObject
+            {
+                ["name"] = handler,
+                ["flow"] = new JsonArray(new JsonObject { ["kind"] = "destination", ["name"] = "Redirect", ["screen"] = "RedirectToURL", ["args"] = new JsonObject { ["URL"] = Rw(url, at) } }),
+            });
+            actionNames.Add(handler);
+            var b = New("Button", w, used); Visible(w, used, b);
+            b["onClick"] = handler;
+            if (Ws(w["children"]) is { Count: > 0 } bk) b["children"] = bk;
+            else if (Prop(w, used, "label", "text", "value") is { } bl) b["children"] = new JsonArray(LabelWidget(bl, x => Rw(x, at)));
+            return b;
         }
 
         // A Traditional HTML Table with its rows and cells: Reactive has no Table widget for layout, so each part is an HTML element
