@@ -786,11 +786,14 @@ def _daemon_argv(argv):
     if argv[at] != "run":
         return argv
     if not _daemon_on():
-        if home and os.path.isfile(os.path.join(home, "daemon.json")):
-            try:
-                _retire(Path(home))
-            except Exception:  # a daemon that cannot be reached stops by itself when idle
-                pass
+        if home:
+            home_path = Path(home).resolve(strict=False)
+            daemon_file = (home_path / "daemon.json").resolve(strict=False)
+            if daemon_file.parent == home_path and daemon_file.is_file():
+                try:
+                    _retire(home_path)
+                except Exception:  # a daemon that cannot be reached stops by itself when idle
+                    pass
         return argv
     if any(a in ("--daemon", "--interactive", "--detach", "-h", "--help") for a in rest):
         return argv
@@ -804,7 +807,10 @@ def _remember_stamp(argv):
     if at is None or argv[at] != "daemon" or "run" not in argv[at + 1:] or not config or not hasattr(cli, "_via_daemon") or _BROKEN["why"]:
         return
     from codemode_runtime import daemon
-    _EARLY["stamp"] = daemon.config_stamp(Path(config))
+    cfg_path = Path(config).resolve(strict=False)
+    if not cfg_path.is_file():
+        return
+    _EARLY["stamp"] = daemon.config_stamp(cfg_path)
     _EARLY["daemon"] = True
 
 

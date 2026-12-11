@@ -136,7 +136,7 @@
     { "id": "root-release", "paths": ["release.ps1"], "units": ["corpus-check", "prompts-check", "speckit-check"], "why": "release.ps1 is exercised by the release, not by regress; these units read it" },
     { "id": "ci-script", "paths": ["scripts/ci-check.ps1"], "units": [], "why": "the fast PR check runner; run by hand and by CI, not by regress" },
     { "id": "models", "paths": ["models/**"], "units": ["search-check", "doc-check"], "why": "the bundled semantic search model and its notice" },
-    { "id": "root-meta", "paths": [".gitattributes", ".gitignore", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/**"], "units": ["create-check", "doc-check"] },
+    { "id": "root-meta", "paths": [".gitattributes", ".gitignore", ".github/**", "LICENSE", "THIRD-PARTY-NOTICES.md", "licenses/**"], "units": ["create-check", "doc-check"] },
 
     { "id": "tests-assets-project", "paths": ["tests/AssetsTests/**"], "units": ["assets-check", "image-check"], "why": "the console project assets-check builds" },
     { "id": "tests-code-fixtures", "paths": ["tests/code/**"], "units": ["code-check"] },

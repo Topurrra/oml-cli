@@ -488,14 +488,18 @@ static class AfkCommand
         Save(Path.Combine(folder, "report.json"), model);
         if (o.Has("--open"))
         {
-            try
+            var fullHtml = Path.GetFullPath(html);
+            if (fullHtml.EndsWith(".html", StringComparison.OrdinalIgnoreCase) && File.Exists(fullHtml))
             {
-                System.Diagnostics.Process.Start(
-                    new System.Diagnostics.ProcessStartInfo(html) { UseShellExecute = true });
-            }
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                /* no program for html: the report is written, its path is printed */
+                try
+                {
+                    System.Diagnostics.Process.Start(
+                        new System.Diagnostics.ProcessStartInfo(fullHtml) { UseShellExecute = true });
+                }
+                catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+                {
+                    /* no program for html: the report is written, its path is printed */
+                }
             }
         }
         TerminalOutput.PrintNode(new JsonObject

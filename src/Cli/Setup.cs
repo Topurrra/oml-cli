@@ -490,7 +490,12 @@ static class Setup
             // time).
             if (kind != "select" && kind != "dashboard" && StudioLaunch.IsOmlFile(path))
                 return StudioLaunch.FileRefusal(path) ?? "Open the file in Service Studio yourself.";
-            if (kind == "select") Process.Start("explorer.exe", $"/select,\"{path}\"")?.Dispose();
+            if (kind == "select")
+            {
+                var select = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                select.ArgumentList.Add("/select," + path);
+                Process.Start(select)?.Dispose();
+            }
             else if (kind == "dashboard")
             {
                 // The dashboard needs its own window (closing it stops the dashboard); start it minimized.
@@ -504,7 +509,13 @@ static class Setup
                 if (p is not null && p.WaitForExit(5000) && p.ExitCode != 0)
                     return $"oml dashboard stopped at once (exit code {p.ExitCode}). Run 'oml dashboard' in a terminal to see why.";
             }
-            else Process.Start("explorer.exe", $"\"{path}\"")?.Dispose(); // a folder opens; a file opens in its default app
+            else
+            {
+                // a folder opens; a file opens in its default app
+                var open = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
+                open.ArgumentList.Add(path);
+                Process.Start(open)?.Dispose();
+            }
             return null;
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)

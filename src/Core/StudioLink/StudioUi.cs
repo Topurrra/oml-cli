@@ -172,7 +172,7 @@ static class StudioUi
             throw new CliError($"Windows PowerShell was not found at {shell}. Do this in Service Studio.", 2);
         var encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(Script));
         var start =
-            new ProcessStartInfo(shell, $"-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {encoded}")
+            new ProcessStartInfo(shell)
             {
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
@@ -180,6 +180,8 @@ static class StudioUi
                 CreateNoWindow = true,
                 StandardOutputEncoding = System.Text.Encoding.UTF8,
             };
+        foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded })
+            start.ArgumentList.Add(arg);
         start.Environment[InternalEnv.UiRequest] = JsonSerializer.Serialize(request);
         using var process = Process.Start(start) ?? throw new CliError("Windows PowerShell did not start.", 2);
         var error = process.StandardError.ReadToEndAsync();
