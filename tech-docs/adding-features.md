@@ -48,3 +48,13 @@ Use these checklists whenever you add or extend functionality in `oml-cli`.
 1. Add the HTTP handler in `src/Dashboard/` (never bypass `ProjectConfig.Gate` for gated commands like `pull`!).
 2. Add or update ES modules in `src/Dashboard/web/` (embedded at build time as `OmlCli.web.*`).
 3. Verify with `tests/dashboard-check.ps1` (`pwsh -NoProfile -File tests/regress.ps1 -Only dashboard-check` in a clean clone).
+
+## 7. Modify the GitHub Spec Kit Extension (`speckit/`)
+
+1. Keep `speckit/extension.yml` aligned with `schema_version: "1.0"` and `extension.version` matching `src/Directory.Build.props` (`oml version`).
+2. Follow the rules enforced by `tests/speckit-check.ps1` in `speckit/commands/*.md`:
+   - Maximum **600 tokens** per command file (`chars / 4`).
+   - **Plain ASCII only** and no all-caps emphasis words (`NEVER`, `ALWAYS`, `MUST`, `IMPORTANT`).
+   - Every `` `oml ...` `` command word and `--flag` must exist in `oml help --all`.
+   - Call `oml` JSON payloads **"oml change files"** (never "oml spec file" — Spec Kit owns `spec`).
+3. Verify with `pwsh -NoProfile -File tests/regress.ps1 -Only speckit-check` in a clean clone, and optionally test live with `specify extension add --dev ./speckit`.

@@ -90,7 +90,7 @@ found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
 
 Reads and staged writes run at once. Install, publish, references and pull calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
 
-Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents).
+Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/spec-kit-sdd.md).
 
 ## Safety
 
