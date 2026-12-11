@@ -27,7 +27,8 @@ internal static partial class Studio
     private const string ManifestName = "oml-studio.json";
     private const string NoApplication = "(no application)";
 
-    /// <summary>One module's place in the manifest: what was downloaded, and where it is. Extra: the fields oml adds (latestSeen, protected), kept as they are.</summary>
+    /// <summary>One module's place in the manifest: what was downloaded, and where it is. Extra: the fields oml adds
+    /// (latestSeen, protected), kept as they are.</summary>
     private sealed class ManifestEntry
     {
         public string Name { get; set; } = string.Empty;
@@ -67,7 +68,9 @@ internal static partial class Studio
                 var safe = Safe(application);
                 if (Folders.Values.Contains(safe, StringComparer.OrdinalIgnoreCase))
                 {
-                    safe += "~" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(application))).ToLowerInvariant()[..8];
+                    safe +=
+                        "~" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(application)))
+                            .ToLowerInvariant()[..8];
                 }
 
                 Folders[application] = safe;
@@ -76,7 +79,8 @@ internal static partial class Studio
         }
     }
 
-    private sealed class DownloadJob(string folder, string manifestPath, string version, Connection connection, int total)
+    private sealed class DownloadJob(
+        string folder, string manifestPath, string version, Connection connection, int total)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
         public string Folder { get; } = folder;
@@ -96,7 +100,13 @@ internal static partial class Studio
     private static readonly SemaphoreSlim downloadSlot = new(1, 1);
     private static readonly object manifestGate = new();
 
-    public static object DownloadModules(string? host, string? applications, string? modules, bool all, string? version, string? outputDir,
+    public static object DownloadModules(
+        string? host,
+        string? applications,
+        string? modules,
+        bool all,
+        string? version,
+        string? outputDir,
         bool changedOnly, bool refresh, int? workers, string? job, int? limit)
     {
         var started = DateTime.UtcNow;
@@ -108,7 +118,8 @@ internal static partial class Studio
         if (!string.IsNullOrWhiteSpace(job))
         {
             var running = downloadJobs.GetValueOrDefault(job.Trim())
-                ?? throw new BridgeException($"No download job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since. "
+                ?? throw new BridgeException(
+                    $"No download job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since. "
                     + "Call downloadModules again with the applications or modules to download.");
             return CollectDownload(running, CallBudgetSeconds, limit);
         }
@@ -122,12 +133,14 @@ internal static partial class Studio
         var choice = string.IsNullOrWhiteSpace(version) ? "published" : version.Trim().ToLowerInvariant();
         if (choice is not ("published" or "latest"))
         {
-            throw new ArgumentException("version must be \"published\" or \"latest\" for several modules; downloadModule takes a version number for one.");
+            throw new ArgumentException(
+                "version must be \"published\" or \"latest\" for several modules; downloadModule takes a version number for one.");
         }
 
         if (applications == null && modules == null && !all)
         {
-            throw new ArgumentException("Pass applications (comma-separated names), modules (comma-separated names or keys), or all: true for the whole environment.");
+            throw new ArgumentException(
+                "Pass applications (comma-separated names), modules (comma-separated names or keys), or all: true for the whole environment.");
         }
 
         var connection = Pick(host);
@@ -136,10 +149,12 @@ internal static partial class Studio
         var degree = Math.Clamp(workers ?? DownloadWorkers, 1, MaxDownloadWorkers);
         var manifestPath = Path.Combine(folder, ManifestName);
         var manifest = ReadManifest(manifestPath);
-        if (manifest.Host is { Length: > 0 } other && connection.Host is { Length: > 0 } signedIn && !manifest.Entries.IsEmpty
+        if (manifest.Host is { Length: > 0 } other && connection.Host is { Length: > 0 } signedIn
+            && !manifest.Entries.IsEmpty
             && !string.Equals(other, signedIn, StringComparison.OrdinalIgnoreCase))
         {
-            throw new BridgeException($"{folder} holds modules downloaded from {other}; Service Studio is signed in to {signedIn}. Pass another outputDir.");
+            throw new BridgeException(
+                $"{folder} holds modules downloaded from {other}; Service Studio is signed in to {signedIn}. Pass another outputDir.");
         }
 
         manifest.Host = connection.Host;
@@ -154,9 +169,13 @@ internal static partial class Studio
                 using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(DownloadTimeoutSeconds));
                 try
                 {
-                    Parallel.ForEach(selected, new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancel.Token }, module =>
+                    Parallel.ForEach(
+                        selected,
+                        new ParallelOptions { MaxDegreeOfParallelism = degree, CancellationToken = cancel.Token },
+                        module =>
                     {
-                        work.Rows.Enqueue(DownloadOne(connection, module, choice, folder, manifest, manifestPath, changedOnly));
+                        work.Rows.Enqueue(
+                            DownloadOne(connection, module, choice, folder, manifest, manifestPath, changedOnly));
                         Interlocked.Increment(ref work.Done);
                     });
                 }
@@ -179,8 +198,10 @@ internal static partial class Studio
         return CollectDownload(work, CallBudgetSeconds, limit);
     }
 
-    /// <summary>The modules a selection names: an application's, several applications', named ones, or all. Never the same module twice.</summary>
-    private static List<object> SelectModules(Connection connection, List<object> list, string? applications, string? modules, bool all)
+    /// <summary>The modules a selection names: an application's, several applications', named ones, or all. Never the
+    /// same module twice.</summary>
+    private static List<object> SelectModules(
+        Connection connection, List<object> list, string? applications, string? modules, bool all)
     {
         var picked = new List<object>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -202,12 +223,21 @@ internal static partial class Studio
 
         foreach (var name in Split(applications))
         {
-            var wanted = list.Where(m => string.Equals(Reflect.TryGet(m, "ApplicationName") as string, name, StringComparison.OrdinalIgnoreCase)).ToList();
+            var wanted =
+                list.Where(
+                    m =>
+                        string.Equals(
+                            Reflect.TryGet(m, "ApplicationName") as string,
+                            name,
+                            StringComparison.OrdinalIgnoreCase)).ToList();
             if (wanted.Count == 0)
             {
                 var close = Applications(connection).Select(a => Reflect.TryGet(a, "Name") as string)
                     .Where(n => n != null && n.Contains(name, StringComparison.OrdinalIgnoreCase)).ToList();
-                throw new BridgeException($"No application named {name}." + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}." : " listApplications lists them."));
+                throw new BridgeException(
+                    $"No application named {name}."
+                        + (close.Count > 0 ? $" Close matches: {string.Join(", ", close)}."
+                        : " listApplications lists them."));
             }
 
             foreach (var module in wanted)
@@ -232,7 +262,9 @@ internal static partial class Studio
     }
 
     private static string[] Split(string? list) =>
-        list == null ? [] : list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        list == null ? []
+            : list.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static string FileHash(string path)
     {
@@ -245,7 +277,11 @@ internal static partial class Studio
     /// that version and its file is there as downloaded. A module that moved application keeps its file:
     /// it is moved rather than downloaded again. A file the manifest doesn't account for is left alone.
     /// </summary>
-    private static Dictionary<string, object?> DownloadOne(Connection connection, object module, string choice, string folder,
+    private static Dictionary<string, object?> DownloadOne(
+        Connection connection,
+        object module,
+        string choice,
+        string folder,
         Manifest manifest, string manifestPath, bool changedOnly)
     {
         var name = Reflect.TryGet(module, "Name") as string ?? string.Empty;
@@ -265,7 +301,8 @@ internal static partial class Studio
             // An extension has no OML. ModuleInfo.CanDownload is not a usable signal: the server
             // leaves it false for modules it downloads happily, so anything else is attempted and
             // its own refusal reported.
-            if (string.Equals(Reflect.TryGet(module, "Kind")?.ToString(), "Extension", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(
+                Reflect.TryGet(module, "Kind")?.ToString(), "Extension", StringComparison.OrdinalIgnoreCase))
             {
                 return Skip(row, "an extension has no OML to download");
             }
@@ -297,7 +334,9 @@ internal static partial class Studio
                 number = published.Version;
             }
 
-            var relative = manifest.FolderOf(string.IsNullOrEmpty(application) ? NoApplication : application) + "/" + Safe(name) + ".oml";
+            var relative =
+                manifest.FolderOf(string.IsNullOrEmpty(application) ? NoApplication : application) + "/" + Safe(
+                    name) + ".oml";
             var file = Path.Combine(folder, relative);
             row["Version"] = number;
             row["VersionId"] = versionId;
@@ -307,11 +346,15 @@ internal static partial class Studio
             manifest.Entries.TryGetValue(id, out var kept);
             var keptFile = kept == null || kept.File.Length == 0 ? null : Path.Combine(folder, kept.File);
             // Ours: the file the manifest lists is there, with the bytes it recorded.
-            var ours = keptFile != null && File.Exists(keptFile) && string.Equals(FileHash(keptFile), kept!.Sha256, StringComparison.OrdinalIgnoreCase);
+            var ours =
+                keptFile != null && File.Exists(keptFile)
+                && string.Equals(FileHash(keptFile), kept!.Sha256, StringComparison.OrdinalIgnoreCase);
             var samePath = kept != null && SamePath(kept.File, relative);
             if (!samePath && (File.Exists(file) || Directory.Exists(file)))
             {
-                return Skip(row, $"{relative} exists and was not downloaded here (or changed since): delete it, or pass another outputDir.");
+                return Skip(
+                    row,
+                    $"{relative} exists and was not downloaded here (or changed since): delete it, or pass another outputDir.");
             }
 
             if (samePath && keptFile != null && File.Exists(keptFile) && !ours)
@@ -400,13 +443,15 @@ internal static partial class Studio
         }
     }
 
-    private static bool SamePath(string a, string b) => string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+    private static bool SamePath(string a, string b) =>
+        string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     private static void DeleteIfEmpty(string directory, string root)
     {
         try
         {
-            if (!SamePath(Path.GetFullPath(directory), Path.GetFullPath(root)) && Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+            if (!SamePath(Path.GetFullPath(directory), Path.GetFullPath(root)) && Directory.Exists(directory)
+                && !Directory.EnumerateFileSystemEntries(directory).Any())
             {
                 Directory.Delete(directory);
             }
@@ -449,7 +494,8 @@ internal static partial class Studio
             Seconds = elapsed,
             Job = job.Id,
             Folder = job.Folder,
-            Note = (job.Waiting ? "Waiting for another download run to finish first. " : $"Downloaded {job.Done} of {job.Total} modules in {elapsed} s. ")
+            Note = (job.Waiting ? "Waiting for another download run to finish first. "
+                : $"Downloaded {job.Done} of {job.Total} modules in {elapsed} s. ")
                 + $"It goes on in the background: call downloadModules with job \"{job.Id}\" (nothing else) for the result; each call waits up to "
                 + $"{CallBudgetSeconds} s for it. Other oml studio calls can run meanwhile.",
         });
@@ -465,7 +511,9 @@ internal static partial class Studio
         var skipped = rows.Count(r => r["Status"] as string == "skipped");
         var failed = rows.Count(r => r["Status"] as string == "failed");
         var seconds = (int)((job.Finished ?? DateTime.UtcNow) - job.Started).TotalSeconds;
-        var bytes = rows.Where(r => r["Status"] as string == "downloaded").Sum(r => Convert.ToInt64(r["Bytes"] ?? 0L, CultureInfo.InvariantCulture));
+        var bytes =
+            rows.Where(r => r["Status"] as string == "downloaded")
+                .Sum(r => Convert.ToInt64(r["Bytes"] ?? 0L, CultureInfo.InvariantCulture));
 
         return limit => new
         {
@@ -486,8 +534,13 @@ internal static partial class Studio
                 + "skipped: the server has nothing to download for it (an extension, or no published version), or a file the manifest doesn't account for is in "
                 + "the way (never overwritten); failed: the reason is with it. changedOnly: false downloads every module again.",
             Unreached = reached < job.Total ? job.Total - reached : (int?)null,
-            UnreachedNote = reached < job.Total ? $"These weren't reached within {DownloadTimeoutSeconds} s; call downloadModules again for the same selection." : null,
-            Modules = Page(rows.OrderBy(r => r["Application"] as string, StringComparer.OrdinalIgnoreCase).ThenBy(r => r["Name"] as string, StringComparer.OrdinalIgnoreCase).ToList(), limit, null),
+            UnreachedNote = reached < job.Total
+                ? $"These weren't reached within {DownloadTimeoutSeconds} s; call downloadModules again for the same selection." : null,
+            Modules = Page(
+                rows.OrderBy(r => r["Application"] as string, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(r => r["Name"] as string, StringComparer.OrdinalIgnoreCase).ToList(),
+                limit,
+                null),
         };
     }
 }

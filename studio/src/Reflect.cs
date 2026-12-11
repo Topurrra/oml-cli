@@ -5,7 +5,8 @@ using System.Runtime.ExceptionServices;
 
 namespace ServiceStudioBridge;
 
-/// <summary>Late-bound access to Service Studio's objects, by member name, so nothing is bound at compile time.</summary>
+/// <summary>Late-bound access to Service Studio's objects, by member name, so nothing is bound at compile
+/// time.</summary>
 internal static class Reflect
 {
     private const BindingFlags PublicInstance = BindingFlags.Public | BindingFlags.Instance;
@@ -19,13 +20,15 @@ internal static class Reflect
 
     public static Type FindType(string fullName, string assemblyName) =>
         Type.GetType($"{fullName}, {assemblyName}")
-        ?? throw new BridgeException($"Type {fullName} isn't available: this process isn't Service Studio, or this Service Studio build changed it.");
+        ?? throw new BridgeException(
+            $"Type {fullName} isn't available: this process isn't Service Studio, or this Service Studio build changed it.");
 
     public static object? Static(Type type, string name)
     {
         // A static property re-declared with `new` makes a flattened lookup ambiguous: try the declaring type first.
         var property = type.GetProperty(name, BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            ?? type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy).FirstOrDefault(p => p.Name == name);
+            ?? type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+                .FirstOrDefault(p => p.Name == name);
         return property?.GetValue(null);
     }
 
@@ -66,7 +69,8 @@ internal static class Reflect
         }
     }
 
-    /// <summary>Calls the public overload that best fits the arguments' runtime types, including explicit interface implementations.</summary>
+    /// <summary>Calls the public overload that best fits the arguments' runtime types, including explicit interface
+    /// implementations.</summary>
     public static object? Call(object target, string name, params object?[] args)
     {
         var type = target.GetType();
@@ -101,7 +105,8 @@ internal static class Reflect
     }
 
     public static List<object> Enumerate(object? value) =>
-        value is IEnumerable sequence and not string ? sequence.Cast<object?>().Where(x => x != null).Select(x => x!).ToList() : [];
+        value is IEnumerable sequence and not string
+            ? sequence.Cast<object?>().Where(x => x != null).Select(x => x!).ToList() : [];
 
     /// <summary>The named members the object has, in order; members it lacks (or that throw) are left out.</summary>
     public static Dictionary<string, object?> Pick(object source, params string[] names)

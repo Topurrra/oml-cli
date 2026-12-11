@@ -27,7 +27,8 @@ internal static partial class Studio
     ];
 
     /// <summary>The kinds an application can be created with.</summary>
-    private static readonly string[] ApplicationKinds = ["Reactive", "Mobile", "Traditional", "Service", "ReactiveLibrary"];
+    private static readonly string[] ApplicationKinds =
+        ["Reactive", "Mobile", "Traditional", "Service", "ReactiveLibrary"];
 
     private static Type SegmentationKindType() =>
         Reflect.FindType("OutSystems.MetaModel.Enumerations.SegmentationKind", "OutSystems.MetaModel");
@@ -83,26 +84,36 @@ internal static partial class Studio
             throw new BridgeException($"{path} isn't a PNG or JPEG image.");
         }
 
-        return bytes.Length <= 1024 * 1024 ? bytes : throw new BridgeException($"{path} is over 1 MB: use a smaller icon.");
+        return bytes.Length <= 1024 * 1024 ? bytes
+            : throw new BridgeException($"{path} is over 1 MB: use a smaller icon.");
     }
 
-    /// <summary>The application page of the window the connection belongs to (IServerPagePresenter), which Service Studio creates applications and modules through.</summary>
+    /// <summary>The application page of the window the connection belongs to (IServerPagePresenter), which Service
+    /// Studio creates applications and modules through.</summary>
     private static object ServerPage(Connection connection)
     {
-        var window = Reflect.Call(connection.Presenter, "GetOwnerAggregatorWindow") ?? throw new BridgeException("Service Studio's window isn't there.");
-        return Reflect.Get(window, "ServerPagePresenter") ?? throw new BridgeException("Service Studio's window has no application page.");
+        var window =
+            Reflect.Call(connection.Presenter, "GetOwnerAggregatorWindow")
+            ?? throw new BridgeException("Service Studio's window isn't there.");
+        return Reflect.Get(window, "ServerPagePresenter")
+            ?? throw new BridgeException("Service Studio's window has no application page.");
     }
 
     private static object FindApplication(Connection connection, string name) =>
-        Applications(connection).FirstOrDefault(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
+        Applications(connection)
+            .FirstOrDefault(
+                a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase))
         ?? throw new BridgeException($"No application named {name}. listApplications lists them.");
 
     /// <summary>A MessageDefinition as one line: its title and its text.</summary>
     private static string DefinitionText(object definition) =>
-        string.Join(": ", new[] { Reflect.TryGet(definition, "Message") as string, Reflect.TryGet(definition, "Detail") as string }
+        string.Join(
+            ": ",
+            new[] { Reflect.TryGet(definition, "Message") as string, Reflect.TryGet(definition, "Detail") as string }
             .Where(s => !string.IsNullOrWhiteSpace(s)));
 
-    private sealed record ApplicationsApi(MethodInfo Create, MethodInfo Edit, object ServiceTemplate, object OthersApplication);
+    private sealed record ApplicationsApi(
+        MethodInfo Create, MethodInfo Edit, object ServiceTemplate, object OthersApplication);
 
     private static ApplicationsApi? applicationsApi;
 
@@ -114,26 +125,38 @@ internal static partial class Studio
             return applicationsApi;
         }
 
-        var commands = Reflect.FindType("ServiceStudio.Presenter.Commands.ApplicationCommands", "ServiceStudio.Presenter");
+        var commands =
+            Reflect.FindType("ServiceStudio.Presenter.Commands.ApplicationCommands", "ServiceStudio.Presenter");
         var segmentation = SegmentationKindType();
         var create = commands.GetMethods(BindingFlags.Public | BindingFlags.Static).SingleOrDefault(m =>
-                m.Name == "CreateApplicationFromDetails" && m.GetParameters() is { Length: 8 } p && p[1].ParameterType == segmentation)
-            ?? throw new BridgeException("ApplicationCommands.CreateApplicationFromDetails(presenter, kind, …) is missing");
-        var edit = commands.GetMethods(BindingFlags.Public | BindingFlags.Static).SingleOrDefault(m => m.Name == "EditApplication" && m.GetParameters().Length == 4)
+                m.Name == "CreateApplicationFromDetails" && m.GetParameters() is { Length: 8 } p
+                    && p[1].ParameterType == segmentation)
+            ?? throw new BridgeException(
+                "ApplicationCommands.CreateApplicationFromDetails(presenter, kind, …) is missing");
+        var edit =
+            commands.GetMethods(BindingFlags.Public | BindingFlags.Static)
+                .SingleOrDefault(m => m.Name == "EditApplication" && m.GetParameters().Length == 4)
             ?? throw new BridgeException("ApplicationCommands.EditApplication is missing");
         var constants = Reflect.FindType("OutSystems.RuntimeCommon.Constants", "OutSystems.RuntimeCommon");
-        object Constant(string name) => constants.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+        object Constant(string name) =>
+            constants.GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
             ?? throw new BridgeException($"Constants.{name} is missing");
-        var info = Reflect.FindType("ServiceStudio.ServerCommunications.API.ApplicationInfo", "ServiceStudio.ServerCommunications.API");
-        string[] recordFields = ["Name", "Description", "PrimaryColor", "Icon", "ApplicationKind", "TemplateKey", "Modules"];
+        var info =
+            Reflect.FindType(
+                "ServiceStudio.ServerCommunications.API.ApplicationInfo", "ServiceStudio.ServerCommunications.API");
+        string[] recordFields =
+            ["Name", "Description", "PrimaryColor", "Icon", "ApplicationKind", "TemplateKey", "Modules"];
         if (info.GetMethod("Clone", Type.EmptyTypes) == null
             || recordFields.Any(f => info.GetField(f) == null)
-            || Reflect.FindType("ServiceStudio.Presenter.IServerPagePresenter", "ServiceStudio.Presenter").GetMethod("GetApplicationInfoFromServer") == null)
+            || Reflect.FindType("ServiceStudio.Presenter.IServerPagePresenter", "ServiceStudio.Presenter")
+                .GetMethod("GetApplicationInfoFromServer") == null)
         {
             throw new BridgeException("a member of the application record oml studio edits is missing");
         }
 
-        return applicationsApi = new ApplicationsApi(create, edit, Constant("ServiceDefaultTemplateESpaceKey"), Constant("OthersApplicationKey"));
+        return applicationsApi =
+            new ApplicationsApi(
+                create, edit, Constant("ServiceDefaultTemplateESpaceKey"), Constant("OthersApplicationKey"));
     }
 
     /// <summary>An application as the server has it now, as Service Studio's application page reads it.</summary>
@@ -145,7 +168,8 @@ internal static partial class Studio
             ?? throw new BridgeException($"The server returned nothing for the application {name}.");
     }
 
-    public static object CreateApplication(string? host, string name, string kind, string? description, string? primaryColor, string? iconPath)
+    public static object CreateApplication(
+        string? host, string name, string kind, string? description, string? primaryColor, string? iconPath)
     {
         var kindName = KindArgument(kind, "kind", ApplicationKinds);
         var color = ParseColor(primaryColor);
@@ -153,7 +177,8 @@ internal static partial class Studio
         var connection = Pick(host);
         var api = ApplicationMembers();
         var kindValue = Segmentation(kindName);
-        if (Applications(connection).Any(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)))
+        if (Applications(connection)
+            .Any(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)))
         {
             throw new BridgeException($"An application named {name} exists already.");
         }
@@ -172,7 +197,8 @@ internal static partial class Studio
         object? key = null;
         InContext(serverPage, $"Creating the application {name}", () =>
         {
-            object?[] arguments = [serverPage, kindValue, null, name, description ?? string.Empty, icon, color, template];
+            object?[] arguments =
+                [serverPage, kindValue, null, name, description ?? string.Empty, icon, color, template];
             message = api.Create.Invoke(null, arguments);
             key = arguments[2];
         }, wait: true);
@@ -188,11 +214,20 @@ internal static partial class Studio
             Kind = KindName(Reflect.TryGet(created, "ApplicationKind") ?? kindValue),
             Key = KeyId(key),
             Note = "Created on the server, with no modules: createModule adds them."
-                + (created == null ? " The application list doesn't show it yet: Service Studio may still be refreshing it." : string.Empty),
+                + (created == null
+                    ? " The application list doesn't show it yet: Service Studio may still be refreshing it."
+                    : string.Empty),
         });
     }
 
-    public static object UpdateApplication(string? host, string application, string? name, string? description, string? primaryColor, string? iconPath, string? kind)
+    public static object UpdateApplication(
+        string? host,
+        string application,
+        string? name,
+        string? description,
+        string? primaryColor,
+        string? iconPath,
+        string? kind)
     {
         if (name == null && description == null && primaryColor == null && iconPath == null && kind == null)
         {
@@ -204,7 +239,8 @@ internal static partial class Studio
         var kindName = kind == null ? null : KindArgument(kind, "kind", ApplicationKinds);
         if (kindName is not (null or "Service"))
         {
-            throw new ArgumentException($"Service Studio converts an application only to Service, not to {kindName}: an application becomes Reactive "
+            throw new ArgumentException(
+                $"Service Studio converts an application only to Service, not to {kindName}: an application becomes Reactive "
                 + "only together with its Phone module (Module › Convert in Service Studio), and none becomes a Library.");
         }
 
@@ -214,7 +250,8 @@ internal static partial class Studio
         var found = FindApplication(connection, application);
         var appName = Reflect.TryGet(found, "Name") as string ?? application;
         if (name != null && !name.Equals(appName, StringComparison.OrdinalIgnoreCase)
-            && Applications(connection).Any(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)))
+            && Applications(connection)
+                .Any(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)))
         {
             throw new BridgeException($"Another application is named {name} already.");
         }
@@ -226,7 +263,9 @@ internal static partial class Studio
             CheckConvertibleToService(current, appName, api);
         }
 
-        var edited = Reflect.Call(current, "Clone") ?? throw new BridgeException("Service Studio couldn't copy the application record.");
+        var edited =
+            Reflect.Call(current, "Clone")
+            ?? throw new BridgeException("Service Studio couldn't copy the application record.");
         if (name != null)
         {
             SetMember(edited, "Name", name);
@@ -271,7 +310,13 @@ internal static partial class Studio
             throw new BridgeException($"Service Studio couldn't update {appName}: {DefinitionText(message)}");
         }
 
-        var after = ApplicationRecord(connection, serverPage, Applications(connection).FirstOrDefault(a => KeyId(Reflect.TryGet(a, "Key")) == KeyId(Reflect.TryGet(found, "Key"))) ?? found);
+        var after =
+            ApplicationRecord(
+                connection,
+                serverPage,
+                Applications(connection)
+                    .FirstOrDefault(a => KeyId(Reflect.TryGet(a, "Key")) == KeyId(Reflect.TryGet(found, "Key")))
+                    ?? found);
         object Summary(object record) => new
         {
             Name = Reflect.TryGet(record, "Name"),
@@ -306,13 +351,17 @@ internal static partial class Studio
         }
 
         var blocking = Reflect.Enumerate(Reflect.TryGet(record, "Modules"))
-            .Where(m => Reflect.TryGet(m, "Kind")?.ToString() != "Extension" && KindName(Reflect.TryGet(m, "ESpaceKind")) != "Service")
+            .Where(
+                m =>
+                    Reflect.TryGet(m, "Kind")?.ToString() != "Extension"
+                    && KindName(Reflect.TryGet(m, "ESpaceKind")) != "Service")
             .Select(m => $"{Reflect.TryGet(m, "Name")} ({KindName(Reflect.TryGet(m, "ESpaceKind"))})")
             .ToList();
         if (blocking.Count > 0)
         {
             var shown = string.Join(", ", blocking);
-            throw new BridgeException($"{appName} has {blocking.Count} modules that aren't Service modules on the server: {shown}. "
+            throw new BridgeException(
+                $"{appName} has {blocking.Count} modules that aren't Service modules on the server: {shown}. "
                 + "Convert each with convertModule and publish it, then convert the application.");
         }
     }

@@ -32,16 +32,20 @@ internal static partial class Studio
         }
 
         var tab = Reflect.FindType("ServiceStudio.Presenter.IAggregatorPresenter", "ServiceStudio.Presenter");
-        MethodInfo TabMethod(string name) => tab.GetMethod(name, Type.EmptyTypes) ?? throw new BridgeException($"IAggregatorPresenter.{name} is missing");
+        MethodInfo TabMethod(string name) =>
+            tab.GetMethod(name, Type.EmptyTypes)
+            ?? throw new BridgeException($"IAggregatorPresenter.{name} is missing");
         var eSpace = Reflect.FindType("ServiceStudio.Model.ESpace", "ServiceStudio.Framework");
         PropertyInfo ESpaceProperty(string name) =>
-            eSpace.GetProperty(name, BindingFlags.Public | BindingFlags.Instance) ?? throw new BridgeException($"ESpace.{name} is missing");
+            eSpace.GetProperty(name, BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new BridgeException($"ESpace.{name} is missing");
         var process = Reflect.FindType("ServiceStudio.Presenter.Commands.ServerProcess", "ServiceStudio.Presenter");
         return closeApi = new CloseApi(
             TabMethod("Close"),
             TabMethod("ForceClose"),
             tab.GetProperty("IsClosed") ?? throw new BridgeException("IAggregatorPresenter.IsClosed is missing"),
-            Reflect.FindType("ServiceStudio.Presenter.IBaseAggregatorPresenter", "ServiceStudio.Framework").GetProperty("OpenedESpaces")
+            Reflect.FindType("ServiceStudio.Presenter.IBaseAggregatorPresenter", "ServiceStudio.Framework")
+                .GetProperty("OpenedESpaces")
                 ?? throw new BridgeException("IBaseAggregatorPresenter.OpenedESpaces is missing"),
             ESpaceProperty("WasModifiedSinceLastSave"),
             ESpaceProperty("IsNewEspace"),
@@ -64,7 +68,8 @@ internal static partial class Studio
             {
                 if (DateTime.UtcNow >= deadline)
                 {
-                    throw new BridgeException($"Service Studio is still opening {string.Join(", ", opening)}, and oml studio closes no tab while another is "
+                    throw new BridgeException(
+                        $"Service Studio is still opening {string.Join(", ", opening)}, and oml studio closes no tab while another is "
                         + "being opened: the two would swap the windows' views at once, which has crashed Service Studio. Call closeModule on "
                         + $"{module} again once it has opened (Service Studio's listOpenModules lists it, and status shows its tab not busy).");
                 }
@@ -73,7 +78,11 @@ internal static partial class Studio
             }
 
             var remaining = deadline - DateTime.UtcNow;
-            var lease = TabChange($"Closing {module}", remaining > TabGateWait ? TabGateWait : remaining > TimeSpan.Zero ? remaining : TimeSpan.FromSeconds(1));
+            var lease =
+                TabChange(
+                    $"Closing {module}",
+                    remaining > TabGateWait ? TabGateWait : remaining > TimeSpan.Zero ? remaining
+                        : TimeSpan.FromSeconds(1));
             lease.Changed = false;
             try
             {
@@ -109,7 +118,9 @@ internal static partial class Studio
 
         module = name;
         var tabId = TabId(tab);
-        var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+        var eSpace =
+            Reflect.Get(tab, "OwnerESpace")
+            ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
         var api = CloseMembers();
 
         // Service Studio's own server checks a working copy out against the module in that tab: closing
@@ -118,13 +129,16 @@ internal static partial class Studio
         switch (McpSession(eSpace, out var sessionProblem))
         {
             case { Open: true }:
-                throw new BridgeException($"Service Studio's MCP server has an edit session open on {module}. End it first (endOmlEditSession), which discards "
+                throw new BridgeException(
+                    $"Service Studio's MCP server has an edit session open on {module}. End it first (endOmlEditSession), which discards "
                     + "the edits it hasn't merged: merge what you want to keep (omlMerge) before. If you didn't start that session, ask the user first.");
             case { Unmerged: true }:
-                throw new BridgeException($"{module} has changes from applyModelApiCode that aren't merged: merge them (omlMerge) or discard them (omlReset), "
+                throw new BridgeException(
+                    $"{module} has changes from applyModelApiCode that aren't merged: merge them (omlMerge) or discard them (omlReset), "
                     + "then call closeModule again.");
             case null:
-                warning = $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one was open, its module has gone: end it.";
+                warning =
+                    $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one was open, its module has gone: end it.";
                 break;
         }
 
@@ -156,13 +170,16 @@ internal static partial class Studio
             // Service Studio's close would ask whether to stop it.
             if (api.StartedServerProcess.Invoke(null, [tab]) is { } process)
             {
-                refusal = $"A server operation ({api.Verb.GetValue(process) ?? "unnamed"}) is running on {module}, such as a publish: "
+                refusal =
+                    $"A server operation ({api.Verb.GetValue(process) ?? "unnamed"}) is running on {module}, such as a publish: "
                     + "wait for it to end, then call closeModule again.";
                 return;
             }
 
             // Service Studio's close would ask whether to save each modified module in the tab.
-            var modified = Reflect.Enumerate(api.OpenedESpaces.GetValue(tab)).Where(e => api.Modified.GetValue(e) is true).ToList();
+            var modified =
+                Reflect.Enumerate(api.OpenedESpaces.GetValue(tab)).Where(e => api.Modified.GetValue(e) is true)
+                    .ToList();
             neverPublished = modified.Any(e => api.IsNew.GetValue(e) is true);
             if (modified.Count > 0 && !discardChanges)
             {
@@ -197,11 +214,13 @@ internal static partial class Studio
             throw new BridgeException(refusal);
         }
 
-        Log.Info($"closeModule closed {module}'s tab ({tabId}){(discarded ? ", discarding its unsaved changes" : string.Empty)}");
+        Log.Info(
+            $"closeModule closed {module}'s tab ({tabId}){(discarded ? ", discarding its unsaved changes" : string.Empty)}");
 
         if (!closeAnswered || api.IsClosed.GetValue(tab) is not true)
         {
-            throw new BridgeException($"Service Studio didn't close {module}'s tab: look in Service Studio for a message, or ask the user to close it.");
+            throw new BridgeException(
+                $"Service Studio didn't close {module}'s tab: look in Service Studio for a message, or ask the user to close it.");
         }
 
         EndOpenWatch(module);

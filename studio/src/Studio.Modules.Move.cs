@@ -22,10 +22,16 @@ internal static partial class Studio
             return moveModuleApi;
         }
 
-        var provider = Reflect.FindType("ServiceStudio.ServerCommunications.ServerCommunicationsProvider", "ServiceStudio.ServerCommunications");
-        var move = provider.GetMethods(BindingFlags.Public | BindingFlags.Instance).SingleOrDefault(m => m.Name == "MoveModuleBetweenApps"
+        var provider =
+            Reflect.FindType(
+                "ServiceStudio.ServerCommunications.ServerCommunicationsProvider",
+                "ServiceStudio.ServerCommunications");
+        var move =
+            provider.GetMethods(BindingFlags.Public | BindingFlags.Instance)
+                .SingleOrDefault(m => m.Name == "MoveModuleBetweenApps"
                 && m.GetParameters() is { Length: 5 } p && p[2].ParameterType.IsEnum && p[4].ParameterType.IsByRef)
-            ?? throw new BridgeException("ServerCommunicationsProvider.MoveModuleBetweenApps(from, to, kind, module, out message) is missing");
+            ?? throw new BridgeException(
+                "ServerCommunicationsProvider.MoveModuleBetweenApps(from, to, kind, module, out message) is missing");
         var moduleKind = move.GetParameters()[2].ParameterType;
         if (!Enum.GetNames(moduleKind).Contains("Espace") || !Enum.GetNames(moduleKind).Contains("Extension"))
         {
@@ -34,8 +40,11 @@ internal static partial class Studio
 
         _ = PublishTargetMembers();
         _ = ApplicationMembers();
-        var isSystem = Reflect.FindType("OutSystems.RuntimeCommon.Constants", "OutSystems.RuntimeCommon").GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .FirstOrDefault(m => m.Name == "IsSystemApplication" && m.GetParameters().Length == 1 && m.ReturnType == typeof(bool));
+        var isSystem =
+            Reflect.FindType("OutSystems.RuntimeCommon.Constants", "OutSystems.RuntimeCommon")
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+            .FirstOrDefault(
+                m => m.Name == "IsSystemApplication" && m.GetParameters().Length == 1 && m.ReturnType == typeof(bool));
         return moveModuleApi = new MoveModuleApi(move, moduleKind, isSystem);
     }
 
@@ -66,7 +75,8 @@ internal static partial class Studio
         module = Reflect.TryGet(found, "Name") as string ?? name;
         var target = FindApplication(connection, application);
         var targetName = Reflect.TryGet(target, "Name") as string ?? application;
-        var targetKey = Reflect.Get(target, "Key") ?? throw new BridgeException($"The server gave no key for {targetName}.");
+        var targetKey =
+            Reflect.Get(target, "Key") ?? throw new BridgeException($"The server gave no key for {targetName}.");
         var others = ApplicationMembers().OthersApplication;
         bool IsSystem(object? key) => key != null && api.IsSystemApplication?.Invoke(null, [key]) is true;
         if (KeyGuid(targetKey) == KeyGuid(others))
@@ -76,34 +86,57 @@ internal static partial class Studio
 
         if (IsSystem(targetKey))
         {
-            throw new BridgeException($"{targetName} is a system application: Service Studio doesn't move modules into one.");
+            throw new BridgeException(
+                $"{targetName} is a system application: Service Studio doesn't move modules into one.");
         }
 
         // As Service Studio's Move lists targets: an extension or a Service module goes in any
         // application, a Library in a Reactive, Phone or Library one, any other module in one of its kind.
         var isExtension = Reflect.TryGet(found, "Kind")?.ToString() == "Extension";
-        var kind = isExtension ? "Extension" : KindName(found != null ? Reflect.TryGet(found, "ESpaceKind") : Reflect.TryGet(Reflect.TryGet(tab, "OwnerESpace"), "ESpaceType"));
-        var targetKind = KindName(Reflect.TryGet(ApplicationRecord(connection, ServerPage(connection), target), "ApplicationKind"));
+        var kind =
+            isExtension ? "Extension"
+            : KindName(
+                found != null ? Reflect.TryGet(found, "ESpaceKind")
+                    : Reflect.TryGet(Reflect.TryGet(tab, "OwnerESpace"), "ESpaceType"));
+        var targetKind =
+            KindName(Reflect.TryGet(ApplicationRecord(connection, ServerPage(connection), target), "ApplicationKind"));
         var fits = isExtension || kind == "Service" || (kind.EndsWith("Library", StringComparison.Ordinal)
             ? targetKind is "Reactive" or "Mobile" or "ReactiveLibrary"
             : kind == targetKind);
         if (!fits)
         {
-            throw new BridgeException($"{targetName} is a {targetKind} application, and Service Studio doesn't move a {kind} module into it: a {kind} module goes in "
-                + (kind.EndsWith("Library", StringComparison.Ordinal) ? "a Reactive, Phone or Library application." : $"a {kind} application."));
+            throw new BridgeException(
+                $"{targetName} is a {targetKind} application, and Service Studio doesn't move a {kind} module into it: a {kind} module goes in "
+                + (kind.EndsWith("Library", StringComparison.Ordinal) ? "a Reactive, Phone or Library application."
+                    : $"a {kind} application."));
         }
 
         if (found == null)
         {
             // Never published: as for Service Studio's pending modules, only where it publishes changes.
-            var eSpace = Reflect.Get(tab!, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+            var eSpace =
+                Reflect.Get(tab!, "OwnerESpace")
+                ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
             var before = PublishApplication(tab!);
-            if (string.Equals(before, targetName, StringComparison.OrdinalIgnoreCase) && KeyGuid(PendingApplication(eSpace)) == KeyGuid(targetKey))
+            if (string.Equals(before, targetName, StringComparison.OrdinalIgnoreCase)
+                && KeyGuid(PendingApplication(eSpace)) == KeyGuid(targetKey))
             {
-                return Scoped(connection, new { Module = module, Application = targetName, Status = "unchanged", Note = $"It publishes into {targetName} already." });
+                return Scoped(
+                    connection,
+                    new
+                    {
+                        Module = module,
+                        Application = targetName,
+                        Status = "unchanged",
+                        Note = $"It publishes into {targetName} already."
+                    });
             }
 
-            InContext(tab!, $"Setting the application {module} publishes into", () => SetPublishApplication(tab!, targetName, targetKey), wait: true);
+            InContext(
+                tab!,
+                $"Setting the application {module} publishes into",
+                () => SetPublishApplication(tab!, targetName, targetKey),
+                wait: true);
             var recorded = SetPendingApplication(tab!, eSpace, targetName, targetKey);
             return Scoped(connection, new
             {
@@ -111,7 +144,8 @@ internal static partial class Studio
                 Before = string.IsNullOrEmpty(before) ? null : before,
                 After = PublishApplication(tab!),
                 Status = "retargeted",
-                Warning = recorded ? null : $"Service Studio didn't record {targetName} as the application {module}'s first publish creates it in: "
+                Warning = recorded ? null
+                    : $"Service Studio didn't record {targetName} as the application {module}'s first publish creates it in: "
                     + "after that publish, check its application (listModules) and moveModule it there.",
                 Note = $"{module} isn't on the server yet (never published), so nothing changed there: its first publish (omlPublish, when the user asks) creates it in "
                     + $"{targetName}. Until then that's only in its Service Studio tab: a copy saved to a file and reopened no longer knows it.",
@@ -123,31 +157,56 @@ internal static partial class Studio
         var moduleKey = Reflect.Get(found, "Key") ?? throw new BridgeException($"The server gave no key for {module}.");
         if (KeyGuid(fromKey) == KeyGuid(targetKey))
         {
-            return Scoped(connection, new { Module = module, Application = targetName, Status = "unchanged", Note = $"{module} is in {targetName} already." });
+            return Scoped(
+                connection,
+                new
+                {
+                    Module = module,
+                    Application = targetName,
+                    Status = "unchanged",
+                    Note = $"{module} is in {targetName} already."
+                });
         }
 
         if (IsSystem(fromKey))
         {
-            throw new BridgeException($"{module} is in {fromName}, a system application: Service Studio doesn't move modules out of one.");
+            throw new BridgeException(
+                $"{module} is in {fromName}, a system application: Service Studio doesn't move modules out of one.");
         }
 
         if (KeyGuid(fromKey) != KeyGuid(others)
-            && !modules.Any(m => !ReferenceEquals(m, found) && KeyGuid(Reflect.TryGet(m, "ApplicationKey")) == KeyGuid(fromKey)))
+            && !modules.Any(
+                m => !ReferenceEquals(m, found) && KeyGuid(Reflect.TryGet(m, "ApplicationKey")) == KeyGuid(fromKey)))
         {
-            throw new BridgeException($"{module} is the last module of {fromName}: moving it deletes {fromName}, which Service Studio asks about first. "
+            throw new BridgeException(
+                $"{module} is the last module of {fromName}: moving it deletes {fromName}, which Service Studio asks about first. "
                 + "If the user wants that, they move it in Service Studio (the module's menu on the application's page).");
         }
 
-        var args = new object?[] { fromKey, targetKey, Enum.Parse(api.ModuleKind, isExtension ? "Extension" : "Espace"), moduleKey, null };
+        var args = new object?[]
+        {
+            fromKey,
+            targetKey,
+            Enum.Parse(api.ModuleKind, isExtension ? "Extension" : "Espace"),
+            moduleKey,
+            null
+        };
         if (Run(() => api.Move.Invoke(connection.Provider, args)) is not true)
         {
-            throw new BridgeException($"The server didn't move {module} into {targetName}: " + (args[4] == null ? "it gave no reason." : MessageText(args[4])));
+            throw new BridgeException(
+                $"The server didn't move {module} into {targetName}: "
+                    + (args[4] == null ? "it gave no reason." : MessageText(args[4])));
         }
 
         // As Move does: the tabs holding the module publish it into its new application.
-        foreach (var open in OpenTabs(connection).Where(t => ModuleGuid(Reflect.TryGet(t, "OwnerESpace")) == KeyGuid(moduleKey)).ToList())
+        foreach (var open in OpenTabs(connection)
+            .Where(t => ModuleGuid(Reflect.TryGet(t, "OwnerESpace")) == KeyGuid(moduleKey)).ToList())
         {
-            InContext(open, $"Setting the application {module} publishes into", () => SetPublishApplication(open, targetName, targetKey), wait: true);
+            InContext(
+                open,
+                $"Setting the application {module} publishes into",
+                () => SetPublishApplication(open, targetName, targetKey),
+                wait: true);
         }
 
         var after = Modules(connection).FirstOrDefault(m => KeyGuid(Reflect.TryGet(m, "Key")) == KeyGuid(moduleKey));
@@ -182,6 +241,7 @@ internal static partial class Studio
             Thread.Sleep(250);
         }
 
-        throw new BridgeException($"Service Studio didn't open {module}{(kind == null ? string.Empty : $" as {kind}")} within 30 s: look in Service Studio for a message.");
+        throw new BridgeException(
+            $"Service Studio didn't open {module}{(kind == null ? string.Empty : $" as {kind}")} within 30 s: look in Service Studio for a message.");
     }
 }

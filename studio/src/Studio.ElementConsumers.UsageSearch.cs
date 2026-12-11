@@ -13,7 +13,8 @@ internal static partial class Studio
     /// </summary>
     private sealed class UsageSearch(UsageApi usage, object source, object? owner)
     {
-        private readonly HashSet<(object Owner, object Property, int Start, int Length)> found = new(new ResultComparer());
+        private readonly HashSet<(object Owner, object Property, int Start, int Length)> found =
+            new(new ResultComparer());
 
         public int Count => found.Count;
 
@@ -27,10 +28,12 @@ internal static partial class Studio
             }
         }
 
-        /// <param name="typedOnly">The referer has the refered as its type: an expression of that type doesn't count.</param>
+        /// <param name="typedOnly">The referer has the refered as its type: an expression of that type doesn't
+        /// count.</param>
         public void Visit(object referer, bool typedOnly, object refered, int depth)
         {
-            if (depth > 8 || IsInsideOwner(referer) || usage.IsBeingUsed.Invoke(null, [source, referer, refered]) is not true)
+            if (depth > 8 || IsInsideOwner(referer)
+                || usage.IsBeingUsed.Invoke(null, [source, referer, refered]) is not true)
             {
                 return;
             }
@@ -67,14 +70,20 @@ internal static partial class Studio
             {
                 var property = usage.AsPropertyDescriptor.GetValue(usage.AssociatedProperty.GetValue(referer));
                 var parent = usage.GetParent.Invoke(referer, null);
-                if (typedOnly || property == null || parent == null || !(Visible(property, parent) || IsArgumentParameter(parent, property)))
+                if (typedOnly || property == null || parent == null
+                    || !(Visible(property, parent) || IsArgumentParameter(parent, property)))
                 {
                     return;
                 }
 
                 foreach (var location in Reflect.Enumerate(usage.Locations.Invoke(referer, [refered])))
                 {
-                    found.Add((parent, property, Reflect.TryGet(location, "SelectionStart") as int? ?? -1, Reflect.TryGet(location, "SelectionLength") as int? ?? -1));
+                    found.Add(
+                        (
+                            parent,
+                            property,
+                            Reflect.TryGet(location, "SelectionStart") as int? ?? -1,
+                            Reflect.TryGet(location, "SelectionLength") as int? ?? -1));
                 }
 
                 return;
@@ -82,8 +91,11 @@ internal static partial class Studio
 
             foreach (var listed in Reflect.Enumerate(usage.Properties.GetValue(referer)))
             {
-                var property = usage.TypeRecordDefinition.IsInstanceOfType(listed) ? usage.TypePropertyDescriptor.GetValue(listed) ?? listed : listed;
-                if ((Visible(property, referer) || IsArgumentParameter(referer, property)) && !Skipped(property, referer)
+                var property =
+                    usage.TypeRecordDefinition.IsInstanceOfType(listed) ? usage.TypePropertyDescriptor.GetValue(listed)
+                    ?? listed : listed;
+                if ((Visible(property, referer) || IsArgumentParameter(referer, property))
+                    && !Skipped(property, referer)
                     && ReferenceEquals(Value(property, referer), refered))
                 {
                     found.Add((referer, listed, -1, -1));
@@ -152,12 +164,14 @@ internal static partial class Studio
 
             if (ReferenceEquals(property, usage.ArgumentParameter))
             {
-                return !(Reflect.TryGet(holder, "Parameter") is { } parameter && ReferenceEquals(parameter, source) && Reflect.TryGet(holder, "Value") == null);
+                return !(Reflect.TryGet(holder, "Parameter") is { } parameter && ReferenceEquals(parameter, source)
+                    && Reflect.TryGet(holder, "Value") == null);
             }
 
             if (ReferenceEquals(property, usage.EventFilterAttribute))
             {
-                return !(Reflect.TryGet(holder, "Attribute") is { } attribute && ReferenceEquals(attribute, source) && Reflect.TryGet(holder, "Value") == null);
+                return !(Reflect.TryGet(holder, "Attribute") is { } attribute && ReferenceEquals(attribute, source)
+                    && Reflect.TryGet(holder, "Value") == null);
             }
 
             return false;
@@ -165,11 +179,18 @@ internal static partial class Studio
 
         private sealed class ResultComparer : IEqualityComparer<(object Owner, object Property, int Start, int Length)>
         {
-            public bool Equals((object Owner, object Property, int Start, int Length) x, (object Owner, object Property, int Start, int Length) y) =>
-                ReferenceEquals(x.Owner, y.Owner) && ReferenceEquals(x.Property, y.Property) && x.Start == y.Start && x.Length == y.Length;
+            public bool Equals(
+                (object Owner, object Property, int Start, int Length) x,
+                (object Owner, object Property, int Start, int Length) y) =>
+                ReferenceEquals(x.Owner, y.Owner) && ReferenceEquals(x.Property, y.Property) && x.Start == y.Start
+                    && x.Length == y.Length;
 
             public int GetHashCode((object Owner, object Property, int Start, int Length) r) =>
-                HashCode.Combine(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(r.Owner), System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(r.Property), r.Start, r.Length);
+                HashCode.Combine(
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(r.Owner),
+                    System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(r.Property),
+                    r.Start,
+                    r.Length);
         }
     }
 }

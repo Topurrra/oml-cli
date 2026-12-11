@@ -44,7 +44,8 @@ internal static partial class Studio
         .Where(o => o.GetType().FullName == ProgressModuleType)
         .ToList();
 
-    /// <summary>Every view module a window's web views host: their main modules, child modules and frames' components.</summary>
+    /// <summary>Every view module a window's web views host: their main modules, child modules and frames'
+    /// components.</summary>
     private static List<object> HostedModules(object window) => Descendants(window)
         .SelectMany(d => new[] { d, Reflect.TryGet(d, "MainModule") }.Concat(ChildModules(d)))
         .Where(o => o != null)
@@ -52,7 +53,8 @@ internal static partial class Studio
         .Distinct(ReferenceEqualityComparer.Instance)
         .ToList();
 
-    /// <summary>A web-view render's child modules and frame components (ReactViewRender keeps them in non-public properties).</summary>
+    /// <summary>A web-view render's child modules and frame components (ReactViewRender keeps them in non-public
+    /// properties).</summary>
     private static IEnumerable<object?> ChildModules(object render)
     {
         if (render.GetType().Name != "ReactViewRender")
@@ -76,7 +78,8 @@ internal static partial class Studio
         {
             foreach (var frame in frames.Values)
             {
-                yield return frame == null ? null : Reflect.TryGet(frame, "Component") ?? PrivateField(frame, "<Component>k__BackingField");
+                yield return frame == null ? null : Reflect.TryGet(frame, "Component")
+                    ?? PrivateField(frame, "<Component>k__BackingField");
             }
         }
     }
@@ -92,8 +95,10 @@ internal static partial class Studio
     /// <summary>The progress windows already described in the log, so each is described once.</summary>
     private static readonly ConditionalWeakTable<object, object> Described = new();
 
-    /// <summary>A private field, by name, on the type or a base: the progress module keeps its event handlers in fields named after the events.</summary>
-    private static object? PrivateField(object target, string name) => PrivateFieldInfo(target.GetType(), name)?.GetValue(target);
+    /// <summary>A private field, by name, on the type or a base: the progress module keeps its event handlers in fields
+    /// named after the events.</summary>
+    private static object? PrivateField(object target, string name) =>
+        PrivateFieldInfo(target.GetType(), name)?.GetValue(target);
 
     private static FieldInfo? PrivateFieldInfo(Type? type, string name)
     {

@@ -19,7 +19,8 @@ namespace ServiceStudioBridge;
 /// </summary>
 internal static partial class Studio
 {
-    private sealed record ElementConsumersApi(MethodInfo Load, Type Referenceable, Type Container, PropertyInfo Children, MethodInfo GetConsumers);
+    private sealed record ElementConsumersApi(
+        MethodInfo Load, Type Referenceable, Type Container, PropertyInfo Children, MethodInfo GetConsumers);
 
     /// <summary>
     /// The public Service Studio members the usage count reads: what refers to an object, Find
@@ -65,7 +66,8 @@ internal static partial class Studio
         MethodInfo KeyFind);
 
     /// <summary>A part of an element, as Find Usages in all Modules finds its copy in a consumer's reference.</summary>
-    private sealed record PartTarget(string Kind, string Name, string Collection, string? OriginalKey, object? ActionKind)
+    private sealed record PartTarget(
+        string Kind, string Name, string Collection, string? OriginalKey, object? ActionKind)
     {
         public string Describe => $"{Name} ({Kind.ToLowerInvariant()})";
     }
@@ -76,7 +78,8 @@ internal static partial class Studio
     /// <summary>What a consumer's search found: its usages, where it was read, or why it couldn't be.</summary>
     private sealed record UsageResult(int Usages, string ReadFrom, string? Problem);
 
-    /// <summary>The part kinds Find Usages in all Modules takes below a top-level element, as partKind names them.</summary>
+    /// <summary>The part kinds Find Usages in all Modules takes below a top-level element, as partKind names
+    /// them.</summary>
     private static readonly string[] PartKinds = ["Record", "Attribute", "Action"];
 
     // Service Studio downloads four consumers at a time for Find Usages in all Modules, and loads two.
@@ -88,7 +91,8 @@ internal static partial class Studio
     private const int CallBudgetSeconds = 45;
     private const int JobRetentionMinutes = 10;
 
-    /// <summary>A usage search, under way or done: a call returns its result once done, else its progress and id.</summary>
+    /// <summary>A usage search, under way or done: a call returns its result once done, else its progress and
+    /// id.</summary>
     private sealed class UsageJob(string request, Connection connection, string element, string? part, int total)
     {
         public string Id { get; } = Guid.NewGuid().ToString("N")[..8];
@@ -108,7 +112,14 @@ internal static partial class Studio
     private static readonly SemaphoreSlim searchSlot = new(1, 1);
     private static readonly SemaphoreSlim loadSlot = new(SearchLoads, SearchLoads);
 
-    public static object GetElementConsumers(string? host, string? element, string? producer, string? kind, string? part, string? partKind, bool? countUsages,
+    public static object GetElementConsumers(
+        string? host,
+        string? element,
+        string? producer,
+        string? kind,
+        string? part,
+        string? partKind,
+        bool? countUsages,
         string? job, int? limit, bool refresh)
     {
         var started = DateTime.UtcNow;
@@ -126,7 +137,8 @@ internal static partial class Studio
             }
 
             var running = usageJobs.GetValueOrDefault(job.Trim())
-                ?? throw new BridgeException($"No search job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since. "
+                ?? throw new BridgeException(
+                    $"No search job {job}: it finished over {JobRetentionMinutes} minutes ago, or Service Studio restarted since. "
                     + "Call getElementConsumers with element (and part) to search again.");
             return Collect(running, CallBudgetSeconds, limit);
         }
@@ -140,7 +152,8 @@ internal static partial class Studio
         string? wantedPartKind = null;
         if (partKind != null)
         {
-            wantedPartKind = PartKinds.FirstOrDefault(k => string.Equals(k, partKind, StringComparison.OrdinalIgnoreCase))
+            wantedPartKind =
+                PartKinds.FirstOrDefault(k => string.Equals(k, partKind, StringComparison.OrdinalIgnoreCase))
                 ?? throw new BridgeException($"partKind is Record, Attribute or Action, not {partKind}.");
             if (string.IsNullOrWhiteSpace(part))
             {
@@ -151,7 +164,8 @@ internal static partial class Studio
         part = string.IsNullOrWhiteSpace(part) ? null : part.Trim();
         if (part != null && countUsages == false)
         {
-            throw new BridgeException("The server lists consumers of top-level elements only, so a part's consumers come from searching each consumer of its "
+            throw new BridgeException(
+                "The server lists consumers of top-level elements only, so a part's consumers come from searching each consumer of its "
                 + "element: part always counts usages. Leave countUsages out.");
         }
 
@@ -172,14 +186,16 @@ internal static partial class Studio
 
         if (matches.Count > 1)
         {
-            throw new BridgeException($"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. "
+            throw new BridgeException(
+                $"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. "
                 + "Pass the producer (and kind, if one producer has several) of the one you mean.");
         }
 
         var match = matches[0];
         if (Reflect.TryGet(match, "IsExtension") is true)
         {
-            throw new BridgeException($"{DescribeElement(match)} comes from an extension, which oml studio can't cover. Service Studio's Find Usages in all "
+            throw new BridgeException(
+                $"{DescribeElement(match)} comes from an extension, which oml studio can't cover. Service Studio's Find Usages in all "
                 + "Modules, which this tool follows, asks the server about an element of a module it has loaded, and an extension has no OML to load; "
                 + "the server's module-level consumer list (getConsumers) has none for extensions either.");
         }
@@ -187,7 +203,9 @@ internal static partial class Studio
         var api = ElementConsumersMembers();
         var usage = counting ? UsageMembers() : null;
         var service = ApplicationService(connection);
-        var producerKey = Reflect.Get(match, "ApplicationKey") ?? throw new BridgeException("The public element has no producer key.");
+        var producerKey =
+            Reflect.Get(match, "ApplicationKey")
+            ?? throw new BridgeException("The public element has no producer key.");
         var elementId = KeyId(Reflect.Get(match, "Key")) ?? throw new BridgeException("The public element has no key.");
         var producerId = KeyId(producerKey);
         // The service's own name for the producer (ServiceCenter, not (System)), as Service Studio's tab shows it.
@@ -221,7 +239,8 @@ internal static partial class Studio
                     }
                     catch (Exception ex)
                     {
-                        Log.Info($"getElementConsumers: reading {producerModule} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
+                        Log.Info(
+                            $"getElementConsumers: reading {producerModule} as open failed ({Reflect.Unwrap(ex).Message}); loading its published version");
                     }
 
                     return found == null ? ((List<object> Consumers, object? Key, PartTarget? Part)?)null : Read(found);
@@ -233,7 +252,8 @@ internal static partial class Studio
             }
 
             from = $"{producerModule}'s published version, loaded in memory";
-            var (_, bytes) = Run(() => Download(connection, 0, producerKey), timeoutSeconds: 300, what: "DownloadESpace");
+            var (_, bytes) =
+                Run(() => Download(connection, 0, producerKey), timeoutSeconds: 300, what: "DownloadESpace");
             (List<object> Consumers, object? Key, PartTarget? Part) read = Run(() =>
             {
                 var eSpace = api.Load.Invoke(null, [bytes, null, null, null, null, null, null])
@@ -241,7 +261,8 @@ internal static partial class Studio
                 try
                 {
                     var found = FindReferenceable(api, eSpace, elementId)
-                        ?? throw new BridgeException($"{producerModule}'s published version has no {DescribeElement(match)}: it may be in a version not "
+                        ?? throw new BridgeException(
+                            $"{producerModule}'s published version has no {DescribeElement(match)}: it may be in a version not "
                             + "published yet. Ask the user to open the module in Service Studio, or publish it, then try again.");
                     return Read(found);
                 }
@@ -273,7 +294,9 @@ internal static partial class Studio
         }
 
         var (consumers, elementKey, partTarget, readFrom) = ReadProducer();
-        var search = StartUsageSearch(connection, usage!, match, readFrom, consumers, elementKey!, partTarget, producerId, modules, request);
+        var search =
+            StartUsageSearch(
+                connection, usage!, match, readFrom, consumers, elementKey!, partTarget, producerId, modules, request);
         return Collect(search, Math.Max(5, CallBudgetSeconds - (int)(DateTime.UtcNow - started).TotalSeconds), limit);
     }
 }

@@ -9,7 +9,8 @@ internal static partial class Studio
     /// Each module's application, from a module list (the environment's): by module key, else by name when only one
     /// application has a module of that name.
     /// </summary>
-    private sealed record ModuleApplications(IReadOnlyDictionary<string, string> ByKey, IReadOnlyDictionary<string, string> ByName)
+    private sealed record ModuleApplications(
+        IReadOnlyDictionary<string, string> ByKey, IReadOnlyDictionary<string, string> ByName)
     {
         public string? Of(object? key, string? name) =>
             (IdOf(key) is { } id ? ByKey.GetValueOrDefault(id) : null)
@@ -43,16 +44,19 @@ internal static partial class Studio
             }
         }
 
-        var byName = names.Where(n => n.Value.Count == 1).ToDictionary(n => n.Key, n => n.Value.First(), StringComparer.OrdinalIgnoreCase);
+        var byName =
+            names.Where(n => n.Value.Count == 1)
+                .ToDictionary(n => n.Key, n => n.Value.First(), StringComparer.OrdinalIgnoreCase);
         return new ModuleApplications(byKey, byName);
     }
 
     /// <summary>
-    /// The change rows, newest first. ListCommits' commits carry no application (the server leaves ApplicationName empty):
-    /// each gets its module's from the module list, by key, else by name. Unknown: the modules whose application is in
-    /// neither (deleted since, or a list that couldn't be read), each once.
+    /// The change rows, newest first. ListCommits' commits carry no application (the server leaves ApplicationName
+    /// empty): each gets its module's from the module list, by key, else by name. Unknown: the modules whose
+    /// application is in neither (deleted since, or a list that couldn't be read), each once.
     /// </summary>
-    private static (List<Dictionary<string, object?>> Rows, List<string> Unknown) ChangeRows(IEnumerable<object> commits, ModuleApplications applications)
+    private static (List<Dictionary<string, object?>> Rows, List<string> Unknown) ChangeRows(
+        IEnumerable<object> commits, ModuleApplications applications)
     {
         var rows = commits
             .OrderByDescending(m => Reflect.TryGet(m, "UploadDate") is DateTime uploaded ? uploaded : DateTime.MinValue)
@@ -60,7 +64,8 @@ internal static partial class Studio
             {
                 var row = ModuleRow(m);
                 if (row.GetValueOrDefault("ApplicationName") is not string { Length: > 0 }
-                    && applications.Of(Reflect.TryGet(m, "Key"), row.GetValueOrDefault("Name") as string) is { } application)
+                    && applications.Of(
+                        Reflect.TryGet(m, "Key"), row.GetValueOrDefault("Name") as string) is { } application)
                 {
                     row["ApplicationName"] = application;
                 }
@@ -76,10 +81,10 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// What was published since a date, newest first: module, application, version, who, when and the commit message, as the
-    /// server lists commits (ListCommits), each with its module's application from the module list. Where that call is
-    /// missing or fails, each module's latest upload from the module list stands in (the answer says so). The developer
-    /// operations Service Studio reports since that date come along, each with its module's application too.
+    /// What was published since a date, newest first: module, application, version, who, when and the commit message,
+    /// as the server lists commits (ListCommits), each with its module's application from the module list. Where that
+    /// call is missing or fails, each module's latest upload from the module list stands in (the answer says so). The
+    /// developer operations Service Studio reports since that date come along, each with its module's application too.
     /// </summary>
     public static object ListChanges(string? host, string since, int? limit, bool refresh)
     {
@@ -121,7 +126,8 @@ internal static partial class Studio
 
             // The module list holds each module's latest upload: all that is left to say what changed.
             age = modulesAge;
-            commits = modules.Where(m => Reflect.TryGet(m, "UploadDate") is DateTime uploaded && uploaded >= start).ToList();
+            commits =
+                modules.Where(m => Reflect.TryGet(m, "UploadDate") is DateTime uploaded && uploaded >= start).ToList();
             source = "module list (each module's latest upload only)";
         }
 
@@ -150,7 +156,8 @@ internal static partial class Studio
             }
         }
 
-        // Not a problem here: the changes are whole. oml studio changes makes it one with --app, where it can leave changes out.
+        // Not a problem here: the changes are whole. oml studio changes makes it one with --app, where it can leave
+        // changes out.
         var applicationsNote = modulesProblem == null ? null
             : $"The module list couldn't be read to give each change its application ({modulesProblem}): the changes are whole, but ApplicationName is empty where ListCommits left it so.";
 

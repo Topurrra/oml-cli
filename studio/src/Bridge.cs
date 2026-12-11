@@ -7,12 +7,14 @@ internal static class Bridge
 {
     public const int DefaultPort = 48720;
 
-    /// <summary>How long a fetched list is kept between calls, unless config.json says otherwise (0 keeps nothing).</summary>
+    /// <summary>How long a fetched list is kept between calls, unless config.json says otherwise (0 keeps
+    /// nothing).</summary>
     public const int DefaultCacheSeconds = 300;
 
     public static string Version => typeof(Bridge).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
-    /// <summary>Starts oml studio on a background thread when the host process is Service Studio; does nothing otherwise.</summary>
+    /// <summary>Starts oml studio on a background thread when the host process is Service Studio; does nothing
+    /// otherwise.</summary>
     public static void StartIfServiceStudio()
     {
         // The add-on's off switch: it runs inside Service Studio, where no project config applies.
@@ -37,14 +39,16 @@ internal static class Bridge
         try
         {
             var config = Config.Current;
-            Log.Info($"Starting {Version} in {Environment.ProcessPath} (pid {Environment.ProcessId}) on port {config.Port}");
+            Log.Info(
+                $"Starting {Version} in {Environment.ProcessPath} (pid {Environment.ProcessId}) on port {config.Port}");
             new McpServer(config.Port, Paths.EnsureToken()).Run();
         }
         catch (System.Net.HttpListenerException ex) when (ex.ErrorCode is 48 or 98 or 32 or 183)
         {
             // Service Studio briefly starts helper processes with its own executable, which load
             // the hook too: the first process keeps the port and the others step aside.
-            Log.Info($"Port {Config.Current.Port} is already taken (by another Service Studio process?); pid {Environment.ProcessId} won't serve oml studio.");
+            Log.Info(
+                $"Port {Config.Current.Port} is already taken (by another Service Studio process?); pid {Environment.ProcessId} won't serve oml studio.");
         }
         catch (Exception ex)
         {
@@ -62,8 +66,8 @@ internal static class Paths
     {
         get
         {
-            // oml's data folder: oml studio reads the token and the port from the same place (the process's LOCALAPPDATA first,
-            // as oml does, else the known folder).
+            // oml's data folder: oml studio reads the token and the port from the same place (the process's
+            // LOCALAPPDATA first, as oml does, else the known folder).
             var local = Environment.GetEnvironmentVariable("LOCALAPPDATA");
             if (string.IsNullOrEmpty(local))
             {
@@ -82,7 +86,8 @@ internal static class Paths
 
     public static string Downloads => Path.Combine(Home, "downloads");
 
-    /// <summary>Returns the bearer token clients must send, creating it (readable by the user only) on first use.</summary>
+    /// <summary>Returns the bearer token clients must send, creating it (readable by the user only) on first
+    /// use.</summary>
     public static string EnsureToken()
     {
         Directory.CreateDirectory(Home);
@@ -131,13 +136,15 @@ internal static class Paths
             }
 
             // System32's icacls by full path (no PATH lookup), each argument passed on its own.
-            var start = new System.Diagnostics.ProcessStartInfo(System.IO.Path.Combine(Environment.SystemDirectory, "icacls.exe"))
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true,
-            };
+            var start =
+                new System.Diagnostics.ProcessStartInfo(
+                    System.IO.Path.Combine(Environment.SystemDirectory, "icacls.exe"))
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
             foreach (var arg in new[] { path, "/inheritance:r", "/grant:r", $"*{user}:F" })
             {
                 start.ArgumentList.Add(arg);
@@ -176,7 +183,8 @@ internal static class Paths
 /// </summary>
 internal sealed record Config(int Port, int CacheSeconds = Bridge.DefaultCacheSeconds)
 {
-    /// <summary>The configuration this process started with: a change to it needs a restart, as the port does.</summary>
+    /// <summary>The configuration this process started with: a change to it needs a restart, as the port
+    /// does.</summary>
     public static Config Current { get; } = Load();
 
     public static Config Load()
@@ -222,7 +230,8 @@ internal static class Log
                     File.Move(file.FullName, file.FullName + ".1", overwrite: true);
                 }
 
-                File.AppendAllText(Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
+                File.AppendAllText(
+                    Paths.LogFile, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {level} {message}{Environment.NewLine}");
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // Logging never breaks oml studio.

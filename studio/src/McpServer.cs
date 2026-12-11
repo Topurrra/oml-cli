@@ -42,7 +42,9 @@ internal sealed class McpServer(int port, string token)
             {
                 Respond(context.Response, 500, null);
             }
-            catch (Exception sendEx) when (sendEx is HttpListenerException or IOException or ObjectDisposedException or InvalidOperationException) { } // The client is gone.
+            catch (Exception sendEx) when (sendEx is HttpListenerException or IOException or ObjectDisposedException
+                or InvalidOperationException)
+            { } // The client is gone.
         }
     }
 
@@ -60,7 +62,8 @@ internal sealed class McpServer(int port, string token)
         // Browsers always send Origin and a local agent doesn't: refusing it keeps web pages
         // (and DNS-rebinding tricks) out. The Host check covers the rest of DNS rebinding.
         var host = request.UserHostName;
-        if (!string.IsNullOrEmpty(request.Headers["Origin"]) || (host != $"127.0.0.1:{port}" && host != $"localhost:{port}"))
+        if (!string.IsNullOrEmpty(request.Headers["Origin"])
+            || (host != $"127.0.0.1:{port}" && host != $"localhost:{port}"))
         {
             Respond(response, 403, null);
             return;
@@ -112,7 +115,8 @@ internal sealed class McpServer(int port, string token)
         Respond(response, single == null ? 202 : 200, single);
     }
 
-    /// <summary>Handles one JSON-RPC message; null for notifications and client responses, which get no reply.</summary>
+    /// <summary>Handles one JSON-RPC message; null for notifications and client responses, which get no
+    /// reply.</summary>
     private static JsonObject? Dispatch(JsonObject? message)
     {
         if (message == null)
@@ -159,7 +163,8 @@ internal sealed class McpServer(int port, string token)
         var requested = parameters?["protocolVersion"]?.GetValue<string>();
         return new JsonObject
         {
-            ["protocolVersion"] = requested != null && SupportedProtocols.Contains(requested) ? requested : SupportedProtocols[0],
+            ["protocolVersion"] =
+                requested != null && SupportedProtocols.Contains(requested) ? requested : SupportedProtocols[0],
             ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
             ["serverInfo"] = new JsonObject { ["name"] = "oml-studio", ["version"] = Bridge.Version },
             ["instructions"] =

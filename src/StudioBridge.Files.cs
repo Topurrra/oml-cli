@@ -21,7 +21,9 @@ static partial class StudioBridge
         text = text[..end] + new string('_', text.Length - end);
         if (text.Length == 0) return "_";
         var stem = text.Split('.')[0].TrimEnd(' ').ToUpperInvariant();
-        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4 && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal)) && stem[3] is >= '0' and <= '9')
+        if (stem is "CON" or "PRN" or "AUX" or "NUL" || stem.Length == 4
+            && (stem.StartsWith("COM", StringComparison.Ordinal) || stem.StartsWith("LPT", StringComparison.Ordinal))
+            && stem[3] is >= '0' and <= '9')
             text = text.Insert(text.Split('.')[0].Length, "_");
         return text;
     }
@@ -44,16 +46,20 @@ static partial class StudioBridge
                 if (!File.Exists(path) || JsonNode.Parse(ReadShared(path)) is not JsonObject o) return m;
                 m.Host = o["environment"]?.GetValue<string>();
                 if (o["applications"] is JsonObject apps)
-                    foreach (var (app, dir) in apps) if (dir?.GetValue<string>() is { Length: > 0 } d) m.Folders[app] = d;
+                    foreach (var (app, dir) in apps) if (dir?.GetValue<string>() is { Length: > 0 } d)
+                        m.Folders[app] = d;
                 if (o["modules"] is JsonObject modules)
-                    foreach (var (key, entry) in modules) if (entry is JsonObject e) m.Modules[key] = (JsonObject)e.DeepClone();
+                    foreach (var (key, entry) in modules) if (entry is JsonObject e)
+                        m.Modules[key] = (JsonObject)e.DeepClone();
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }   // an unreadable manifest counts as none: the folder is pulled whole
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException
+                or InvalidOperationException)
+            { }   // an unreadable manifest counts as none: the folder is pulled whole
             return m;
         }
 
-        // The application's folder: the one the manifest has for it, else its safe name; when another application has that
-        // folder already, the safe name and a short hash of the real name, so two names never share a folder.
+        // The application's folder: the one the manifest has for it, else its safe name; when another application has
+        // that folder already, the safe name and a short hash of the real name, so two names never share a folder.
         public string FolderOf(string app)
         {
             if (Folders.TryGetValue(app, out var known)) return known;
@@ -69,14 +75,22 @@ static partial class StudioBridge
             var apps = new JsonObject();
             foreach (var (app, dir) in Folders.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase)) apps[app] = dir;
             var modules = new JsonObject();
-            foreach (var (key, entry) in Modules.OrderBy(p => p.Value?["file"]?.GetValue<string>() ?? p.Key, StringComparer.OrdinalIgnoreCase)) modules[key] = entry?.DeepClone();
-            var doc = new JsonObject { ["schema"] = 1, ["environment"] = Host, ["applications"] = apps, ["modules"] = modules };
+            foreach (var (key, entry) in Modules.OrderBy(
+                p => p.Value?["file"]?.GetValue<string>() ?? p.Key,
+                StringComparer.OrdinalIgnoreCase)) modules[key] = entry?.DeepClone();
+            var doc = new JsonObject
+            {
+                ["schema"] = 1,
+                ["environment"] = Host,
+                ["applications"] = apps,
+                ["modules"] = modules
+            };
             WriteAtomic(Path.Combine(folder, ManifestName), doc.ToJsonString(JsonOutput.EscapedIndented));
         }
     }
 
-    // Reads a file the way a reader that must never block a writer does: FileShare.Delete lets the writer's replace (File.Move
-    // over the file) go through while this handle is open. File.ReadAllText opens with FileShare.Read only.
+    // Reads a file the way a reader that must never block a writer does: FileShare.Delete lets the writer's replace
+    // (File.Move over the file) go through while this handle is open. File.ReadAllText opens with FileShare.Read only.
     internal static string ReadShared(string path)
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -84,11 +98,11 @@ static partial class StudioBridge
         return reader.ReadToEnd();
     }
 
-    // Writes the file whole or not at all: a unique temp file in the same folder, then a replace. On Windows the replace fails
-    // (UnauthorizedAccessException or IOException) while another handle holds the destination without FILE_SHARE_DELETE (an
-    // antivirus or indexer scan, an editor's file watcher, another oml reading it), so it is retried with a short backoff:
-    // 50+100+200+400+800+1000 ms, about 2.5 s, longer than any scan of a small file and short enough that a handle that is
-    // held for good fails the command in a few seconds instead of hanging.
+    // Writes the file whole or not at all: a unique temp file in the same folder, then a replace. On Windows the
+    // replace fails (UnauthorizedAccessException or IOException) while another handle holds the destination without
+    // FILE_SHARE_DELETE (an antivirus or indexer scan, an editor's file watcher, another oml reading it), so it is
+    // retried with a short backoff: 50+100+200+400+800+1000 ms, about 2.5 s, longer than any scan of a small file and
+    // short enough that a handle that is held for good fails the command in a few seconds instead of hanging.
     static void WriteAtomic(string path, string text)
     {
         var tmp = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
@@ -104,7 +118,8 @@ static partial class StudioBridge
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
                     if (attempt < waits.Length) { Thread.Sleep(waits[attempt]); continue; }
-                    throw new BridgeError($"Could not write {path}: {e.Message} Close the program that holds {Path.GetFileName(path)} open (an editor, a file watcher or antivirus), then run the same command again.");
+                    throw new BridgeError(
+                        $"Could not write {path}: {e.Message} Close the program that holds {Path.GetFileName(path)} open (an editor, a file watcher or antivirus), then run the same command again.");
                 }
             }
         }
@@ -114,7 +129,8 @@ static partial class StudioBridge
     static void CreateFolder(string folder)
     {
         try { Directory.CreateDirectory(folder); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
+            or NotSupportedException)
         { throw new BridgeError($"Could not create the folder {folder}. Check the path."); }
     }
 

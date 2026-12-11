@@ -30,6 +30,7 @@ public static class StartupHook
     private static bool IsServiceStudio()
     {
         var path = typeof(Environment).GetProperty("ProcessPath")?.GetValue(null) as string;
-        return string.Equals(Path.GetFileNameWithoutExtension(path), "ServiceStudio", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(
+            Path.GetFileNameWithoutExtension(path), "ServiceStudio", StringComparison.OrdinalIgnoreCase);
     }
 }

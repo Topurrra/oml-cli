@@ -20,7 +20,12 @@ internal static partial class Studio
     /// <summary>The kinds convertModule takes; Reactive only to say why it doesn't.</summary>
     private static readonly string[] ConversionTargets = ["Service", "ReactiveLibrary", "Reactive"];
 
-    private sealed record CreateModuleApi(ConstructorInfo NewMock, Type NewModule, Type NewBlank, Type NewServiceBlank, Type NewLibrary,
+    private sealed record CreateModuleApi(
+        ConstructorInfo NewMock,
+        Type NewModule,
+        Type NewBlank,
+        Type NewServiceBlank,
+        Type NewLibrary,
         PropertyInfo DetailsInfo, PropertyInfo NewModuleName);
 
     private static CreateModuleApi? createModuleApi;
@@ -33,13 +38,19 @@ internal static partial class Studio
             return createModuleApi;
         }
 
-        var mock = Reflect.FindType("ServiceStudio.Presenter.Commands.MockAggregatorPresenter", "ServiceStudio.Presenter");
+        var mock =
+            Reflect.FindType("ServiceStudio.Presenter.Commands.MockAggregatorPresenter", "ServiceStudio.Presenter");
         var newMock = mock.GetConstructors().SingleOrDefault(c => c.GetParameters() is { Length: 6 } p
-                && p[1].ParameterType.Name == "ServerCommunicationsProvider" && p[3].ParameterType.Name == "IAggregatorWindow")
-            ?? throw new BridgeException("MockAggregatorPresenter(activeESpace, provider, register, window, topLevelPresenter, isFixed) is missing");
-        Type Command(string name) => Reflect.FindType($"ServiceStudio.Presenter.Commands.ApplicationCommands+{name}", "ServiceStudio.Presenter");
+                && p[1].ParameterType.Name == "ServerCommunicationsProvider"
+                    && p[3].ParameterType.Name == "IAggregatorWindow")
+            ?? throw new BridgeException(
+                "MockAggregatorPresenter(activeESpace, provider, register, window, topLevelPresenter, isFixed) is missing");
+        Type Command(string name) =>
+            Reflect.FindType($"ServiceStudio.Presenter.Commands.ApplicationCommands+{name}", "ServiceStudio.Presenter");
         var page = Reflect.FindType("ServiceStudio.Presenter.IServerPagePresenter", "ServiceStudio.Presenter");
-        var details = Reflect.FindType("ServiceStudio.Presenter.IApplicationDetailsPresenter", "ServiceStudio.Presenter").GetProperty("ApplicationInfo");
+        var details =
+            Reflect.FindType("ServiceStudio.Presenter.IApplicationDetailsPresenter", "ServiceStudio.Presenter")
+                .GetProperty("ApplicationInfo");
         var newModuleName = page.GetProperty("NewModuleName");
         if (details is not { CanWrite: true } || newModuleName is not { CanWrite: true }
             || page.GetMethod("ShowApplication") == null || page.GetProperty("ServerListPresenter") == null)
@@ -47,7 +58,13 @@ internal static partial class Studio
             throw new BridgeException("a member of Service Studio's application page createModule uses is missing");
         }
 
-        var api = new CreateModuleApi(newMock, Command("NewModule"), Command("NewBlankModule"), Command("NewServiceBlankModule"), Command("NewLibraryModule"),
+        var api =
+            new CreateModuleApi(
+                newMock,
+                Command("NewModule"),
+                Command("NewBlankModule"),
+                Command("NewServiceBlankModule"),
+                Command("NewLibraryModule"),
             details, newModuleName);
         foreach (var command in new[] { api.NewModule, api.NewBlank, api.NewServiceBlank, api.NewLibrary })
         {
@@ -61,7 +78,8 @@ internal static partial class Studio
 
     /// <summary>A Service Studio command's single instance (AutoRegistryType&lt;T&gt;.Instance).</summary>
     private static object CommandInstance(Type command) =>
-        command.GetField("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null)
+        command.GetField(
+            "Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)?.GetValue(null)
         ?? throw new BridgeException($"{command.Name}.Instance is missing");
 
     /// <summary>A command's public AppliesTo, CanExecute or Execute taking (ICommandTarget, IPresenter).</summary>
@@ -104,25 +122,35 @@ internal static partial class Studio
         }
         else
         {
-            throw new BridgeException($"{appName} is a {appKind} application: it takes {KindList(AllowedModuleKinds(appKind))} modules, not {moduleKind}. "
+            throw new BridgeException(
+                $"{appName} is a {appKind} application: it takes {KindList(AllowedModuleKinds(appKind))} modules, not {moduleKind}. "
                 + $"A {moduleKind} module needs a {moduleKind} application (createApplication makes one).");
         }
 
-        if (moduleKind == "Mobile" && Reflect.TryGet(Reflect.TryGet(connection.Provider, "ServerLicensingInfo"), "MobileAppLicense")?.ToString() != "Unlimited")
+        if (moduleKind == "Mobile"
+            && Reflect.TryGet(Reflect.TryGet(connection.Provider, "ServerLicensingInfo"), "MobileAppLicense")?.ToString(
+                ) != "Unlimited")
         {
-            throw new BridgeException("This environment's license doesn't allow creating Phone modules freely: Service Studio asks about it first. Create it in Service Studio.");
+            throw new BridgeException(
+                "This environment's license doesn't allow creating Phone modules freely: Service Studio asks about it first. Create it in Service Studio.");
         }
 
         // One tab change at a time (see TabChange): the page's views and the new tab's.
         using var lease = TabChange($"Creating the module {name}");
 
         // The page has to show the application: the commands read it from the page's details.
-        InContext(serverPage, $"Showing the application {appName}", () => Reflect.Call(serverPage, "ShowApplication", key, appName), wait: true);
+        InContext(
+            serverPage,
+            $"Showing the application {appName}",
+            () => Reflect.Call(serverPage, "ShowApplication", key, appName),
+            wait: true);
         var detailsType = api.DetailsInfo.DeclaringType!;
         object? details = null;
         for (var i = 0; i < 40 && details == null; i++)
         {
-            details = Reflect.TryGet(serverPage, "ServerListPresenter") is { } list && detailsType.IsInstanceOfType(list) ? list : null;
+            details =
+                Reflect.TryGet(serverPage, "ServerListPresenter") is { } list && detailsType.IsInstanceOfType(list)
+                ? list : null;
             if (details == null)
             {
                 Thread.Sleep(250);
@@ -131,7 +159,8 @@ internal static partial class Studio
 
         if (details == null)
         {
-            throw new BridgeException($"Service Studio didn't show {appName}'s page, which the new module's command reads.");
+            throw new BridgeException(
+                $"Service Studio didn't show {appName}'s page, which the new module's command reads.");
         }
 
         var window = Reflect.Call(connection.Presenter, "GetOwnerAggregatorWindow");
@@ -147,7 +176,8 @@ internal static partial class Studio
                 var instance = CommandInstance(command);
                 if (RunCommand(instance, "CanExecute", mock) is not true)
                 {
-                    refused = $"Service Studio doesn't allow a {moduleKind} module in {appName} here (a system application, or a feature this environment lacks).";
+                    refused =
+                        $"Service Studio doesn't allow a {moduleKind} module in {appName} here (a system application, or a feature this environment lacks).";
                     return;
                 }
 
@@ -173,13 +203,16 @@ internal static partial class Studio
             Kind = KindName(Reflect.TryGet(created, "ESpaceType")),
             Application = appName,
             Status = "created",
-            Note = (template && command != api.NewModule ? $"template applies only to the application's own kind; this {moduleKind} module is blank. " : string.Empty)
+            Note = (template && command != api.NewModule
+                ? $"template applies only to the application's own kind; this {moduleKind} module is blank. "
+                : string.Empty)
                 + "Open in a new Service Studio tab, unsaved: it reaches the server once published (omlPublish, when the user asks). "
                 + "Until then it's only in Service Studio, and closing its tab without saving loses it.",
         });
     }
 
-    /// <summary>The module kinds an application of this kind takes, as Service Studio's Create Module dialog offers them.</summary>
+    /// <summary>The module kinds an application of this kind takes, as Service Studio's Create Module dialog offers
+    /// them.</summary>
     private static string[] AllowedModuleKinds(string appKind) => appKind switch
     {
         "Reactive" or "Mobile" => [appKind, "Service", "ReactiveLibrary"],
@@ -204,15 +237,19 @@ internal static partial class Studio
             throw new BridgeException($"{name} isn't a valid module name; Service Studio would make it {fixedName}.");
         }
 
-        var taken = modules.FirstOrDefault(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
+        var taken =
+            modules.FirstOrDefault(
+                m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
         if (taken != null)
         {
-            throw new BridgeException($"A module named {name} exists already, in {Reflect.TryGet(taken, "ApplicationName")}: module names are unique in the environment.");
+            throw new BridgeException(
+                $"A module named {name} exists already, in {Reflect.TryGet(taken, "ApplicationName")}: module names are unique in the environment.");
         }
 
         if (OpenTab(connection, name) != null)
         {
-            throw new BridgeException($"A module named {name} is open in Service Studio already, not published yet: pick another name, or close that one.");
+            throw new BridgeException(
+                $"A module named {name} is open in Service Studio already, not published yet: pick another name, or close that one.");
         }
     }
 }

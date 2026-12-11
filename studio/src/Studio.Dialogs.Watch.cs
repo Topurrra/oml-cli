@@ -43,11 +43,13 @@ internal static partial class Studio
         CheckCancelled.TryRemove(module, out _);
     }
 
-    /// <summary>A module convertModule is converting: since when, its environment, and the ids of the messages to close in its tab.</summary>
+    /// <summary>A module convertModule is converting: since when, its environment, and the ids of the messages to close
+    /// in its tab.</summary>
     private sealed record PendingConversion(DateTime Since, string? Host, HashSet<string> Ids);
 
     /// <summary>The modules convertModule is converting, by name.</summary>
-    private static readonly ConcurrentDictionary<string, PendingConversion> Converting = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, PendingConversion> Converting =
+        new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// For a few minutes after convertModule, closes the messages Service Studio shows in the
@@ -81,7 +83,8 @@ internal static partial class Studio
                     {
                         if (held)
                         {
-                            Log.Info($"Stopped watching {module}: its tab is still busy with no dialog showing an hour after openModule; "
+                            Log.Info(
+                                $"Stopped watching {module}: its tab is still busy with no dialog showing an hour after openModule; "
                                 + "Service Studio may be holding a prompt for it until the tab is selected");
                         }
 
@@ -150,9 +153,11 @@ internal static partial class Studio
         var cancelled = OnUiThread(() =>
         {
             // A tab already open, watched for a held prompt only, has no check of openModule's to cancel.
-            var loaded = LoadedPendingModules().Where(l => Opening.TryGetValue(l.Module, out var p) && !p.PromptOnly).ToList();
+            var loaded =
+                LoadedPendingModules().Where(l => Opening.TryGetValue(l.Module, out var p) && !p.PromptOnly).ToList();
             var done = new List<(string Message, string Module)>();
-            foreach (var window in Windows().Where(w => IsDialog(w) && !IsMessageDialog(w) && Reflect.TryGet(w, "IsVisible") is true))
+            foreach (var window in Windows()
+                .Where(w => IsDialog(w) && !IsMessageDialog(w) && Reflect.TryGet(w, "IsVisible") is true))
             {
                 var modules = ProgressModules(window);
                 foreach (var module in modules)
@@ -161,9 +166,13 @@ internal static partial class Studio
                     // Service Studio checks one module's references at a time, after it loads: the check
                     // is the newest loaded module's whose check hasn't been cancelled yet.
                     var match = loaded
-                        .Where(l => !string.IsNullOrEmpty(l.Host) && message.Contains(l.Host, StringComparison.OrdinalIgnoreCase))
+                        .Where(
+                            l =>
+                                !string.IsNullOrEmpty(l.Host)
+                                && message.Contains(l.Host, StringComparison.OrdinalIgnoreCase))
                         .OrderBy(l => CheckCancelled.ContainsKey(l.Module))
-                        .ThenByDescending(l => Progress.TryGetValue(l.Module, out var seen) ? seen.Loaded : DateTime.MaxValue)
+                        .ThenByDescending(
+                            l => Progress.TryGetValue(l.Module, out var seen) ? seen.Loaded : DateTime.MaxValue)
                         .FirstOrDefault();
                     var cancel = PrivateField(module, "Cancel") as Delegate;
                     if (match.Module != null && cancelEnabled && cancel != null)
@@ -174,14 +183,18 @@ internal static partial class Studio
                         continue;
                     }
 
-                    Describe(module, $"Progress \"{message}\" left running: cancel {(cancelEnabled ? "enabled" : "disabled")}, handler {(cancel != null ? "found" : "missing")}, "
+                    Describe(
+                        module,
+                        $"Progress \"{message}\" left running: cancel {(cancelEnabled ? "enabled" : "disabled")}, handler {(cancel != null ? "found" : "missing")}, "
                         + $"loaded modules being opened: {(loaded.Count == 0 ? "none" : string.Join(", ", loaded.Select(l => l.Module)))}");
                 }
 
                 // A message is described where messages are handled, with its tab and id.
                 if (modules.Count == 0 && !Described.TryGetValue(window, out _) && MessageOf(window) == null)
                 {
-                    Describe(window, $"Dialog \"{WindowTitle(window)}\" ({window.GetType().Name}) has no progress module; its web views host "
+                    Describe(
+                        window,
+                        $"Dialog \"{WindowTitle(window)}\" ({window.GetType().Name}) has no progress module; its web views host "
                         + string.Join(", ", HostedModules(window).Select(m => m.GetType().Name).Distinct()));
                 }
             }
@@ -191,7 +204,10 @@ internal static partial class Studio
         foreach (var (message, module) in cancelled)
         {
             Log.Info($"Cancelled Service Studio's \"{message}\" while opening {module}");
-            Remember(message, [module], "Cancelled as its Cancel button does: the module's references weren't checked against the server.");
+            Remember(
+                message,
+                [module],
+                "Cancelled as its Cancel button does: the module's references weren't checked against the server.");
         }
     }
 
@@ -216,11 +232,20 @@ internal static partial class Studio
         var tabs = Aggregators()
             .Select(a => (Tab: a, ESpace: Reflect.TryGet(a, "OwnerESpace")))
             .Where(t => t.ESpace != null)
-            .Select(t => (t.Tab, Name: Reflect.TryGet(t.ESpace, "Name") as string, Key: Reflect.TryGet(t.ESpace, "Key")?.ToString()))
+            .Select(
+                t =>
+                    (
+                        t.Tab,
+                        Name: Reflect.TryGet(t.ESpace, "Name") as string,
+                        Key: Reflect.TryGet(t.ESpace, "Key")?.ToString()))
             .ToList();
         return Opening
-            .Select(p => (p.Key, p.Value.Host, Tab: tabs.FirstOrDefault(t => string.Equals(t.Name, p.Key, StringComparison.OrdinalIgnoreCase)
-                || (!string.IsNullOrEmpty(p.Value.Key) && string.Equals(t.Key, p.Value.Key, StringComparison.OrdinalIgnoreCase))).Tab))
+            .Select(
+                p =>
+                    (p.Key, p.Value.Host, Tab: tabs.FirstOrDefault(
+                        t => string.Equals(t.Name, p.Key, StringComparison.OrdinalIgnoreCase)
+                || (!string.IsNullOrEmpty(p.Value.Key)
+                    && string.Equals(t.Key, p.Value.Key, StringComparison.OrdinalIgnoreCase))).Tab))
             .Where(p => p.Tab != null)
             .Select(p => (p.Key, p.Host, p.Tab!))
             .ToList();
@@ -257,7 +282,8 @@ internal static partial class Studio
                 var due = progress.Activations == 0
                     ? now - progress.Loaded >= TimeSpan.FromSeconds(2)
                     : Opening.TryGetValue(module, out var pending) && !pending.PromptOnly && progress.Held && !recently
-                        && progress.Activations < MaxActivations && now - progress.LastActivated >= Backoff(progress.Activations);
+                        && progress.Activations < MaxActivations
+                            && now - progress.LastActivated >= Backoff(progress.Activations);
                 if (!due)
                 {
                     continue;
@@ -281,7 +307,8 @@ internal static partial class Studio
         }
     }
 
-    /// <summary>How long after its last time a held tab is brought forward again: 5 s, then twice as long each time, at most 5 minutes.</summary>
+    /// <summary>How long after its last time a held tab is brought forward again: 5 s, then twice as long each time, at
+    /// most 5 minutes.</summary>
     private static TimeSpan Backoff(int activations) =>
         TimeSpan.FromSeconds(Math.Min(300, 5 * Math.Pow(2, Math.Max(0, activations - 1))));
 

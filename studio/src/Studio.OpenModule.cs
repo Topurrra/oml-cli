@@ -20,17 +20,20 @@ internal static partial class Studio
         var connection = Pick(host);
         var found = FindModule(connection, module);
         var name = Reflect.TryGet(found, "Name") as string ?? module;
-        var (wanted, _, versions) = version == null ? (null, 0, (List<VersionEntry>?)null) : Select(connection, found, version);
+        var (wanted, _, versions) =
+            version == null ? (null, 0, (List<VersionEntry>?)null) : Select(connection, found, version);
 
         var tab = OpenTab(connection, name);
         if (tab != null)
         {
             // ESpace.Version is the version id the tab was opened from (0 for a module never uploaded).
             var openId = ToInt(Reflect.TryGet(Reflect.TryGet(tab, "OwnerESpace"), "Version"));
-            var openVersion = (versions ?? Versions(connection, found)).FirstOrDefault(v => v.VersionId == openId)?.Version;
+            var openVersion =
+                (versions ?? Versions(connection, found)).FirstOrDefault(v => v.VersionId == openId)?.Version;
             if (wanted != null && wanted.VersionId != openId)
             {
-                throw new BridgeException($"{name} is already open in Service Studio, on {(openVersion is { } n ? $"version {n}" : "a version the server doesn't list")}, "
+                throw new BridgeException(
+                    $"{name} is already open in Service Studio, on {(openVersion is { } n ? $"version {n}" : "a version the server doesn't list")}, "
                     + $"not version {wanted.Version}: close its tab in Service Studio, then call openModule again.");
             }
 
@@ -46,7 +49,8 @@ internal static partial class Studio
                 OnUiThread(() => Reflect.Call(tab, "Activate"));
             }
 
-            WatchForMissingDependencies(name, connection.Host, Reflect.TryGet(found, "Key")?.ToString(), promptOnly: true);
+            WatchForMissingDependencies(
+                name, connection.Host, Reflect.TryGet(found, "Key")?.ToString(), promptOnly: true);
             return Scoped(connection, new
             {
                 Module = name,
@@ -64,7 +68,16 @@ internal static partial class Studio
         if (wanted != null)
         {
             info = RuntimeHelpers.GetObjectValue(found)!;   // a copy of the boxed ModuleInfo
-            foreach (var field in new[] { "VersionId", "Version", "IsActive", "UploadDate", "UploaderUsername", "UploaderName", "CommitMessage" })
+            foreach (var field in new[]
+            {
+                "VersionId",
+                "Version",
+                "IsActive",
+                "UploadDate",
+                "UploaderUsername",
+                "UploaderName",
+                "CommitMessage"
+            })
             {
                 SetMember(info, field, Reflect.Get(wanted.Raw, field), required: field is "VersionId" or "Version");
             }
@@ -81,7 +94,8 @@ internal static partial class Studio
         // Recorded as being opened before the gate opens again, so a closeModule waits for it.
         using (TabChange($"Opening {name}"))
         {
-            InContext(window, $"Opening {name}", () => open.Invoke(null, [window, info, true, source, null]), wait: false);
+            InContext(
+                window, $"Opening {name}", () => open.Invoke(null, [window, info, true, source, null]), wait: false);
             WatchForMissingDependencies(name, connection.Host, Reflect.TryGet(found, "Key")?.ToString());
         }
         return Scoped(connection, new
@@ -127,22 +141,36 @@ internal static partial class Studio
     /// </summary>
     private static Holding HowReferenced(object eSpace, object producerKey, object elementKey)
     {
-        var espaceInterface = eSpace.GetType().GetInterfaces().FirstOrDefault(i => i.FullName == "OutSystems.Model.IESpace")
+        var espaceInterface =
+            eSpace.GetType().GetInterfaces().FirstOrDefault(i => i.FullName == "OutSystems.Model.IESpace")
             ?? throw new BridgeException("the module doesn't implement the Model API's IESpace");
         var signature = espaceInterface.Assembly.GetType("OutSystems.Model.IObjectSignature")
             ?? throw new BridgeException("OutSystems.Model.IObjectSignature is missing");
-        var descendants = (signature.GetMethod("GetAllDescendantsOfType") ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing"))
+        var descendants =
+            (signature.GetMethod("GetAllDescendantsOfType")
+            ?? throw new BridgeException("IObjectSignature.GetAllDescendantsOfType is missing"))
             .MakeGenericMethod(signature);
         var globalKey = GlobalKeyProperty(signature);
         var owner = globalKey.DeclaringType ?? signature;
-        var serialize = espaceInterface.Assembly.GetType("OutSystems.Model.IGlobalKey")?.GetMethod("SerializeToString", Type.EmptyTypes);
-        string Text(object? key) => key == null ? string.Empty : (serialize?.Invoke(key, null) as string ?? key.ToString() ?? string.Empty);
-        string[] Forms(object key) => new[] { key.ToString(), KeyId(key) }.Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).Distinct().ToArray();
+        var serialize =
+            espaceInterface.Assembly.GetType("OutSystems.Model.IGlobalKey")?.GetMethod(
+                "SerializeToString", Type.EmptyTypes);
+        string Text(object? key) =>
+            key == null ? string.Empty : (serialize?.Invoke(key, null) as string ?? key.ToString() ?? string.Empty);
+        string[] Forms(object key) => new[]
+        {
+            key.ToString(),
+            KeyId(key)
+        }.Where(s => !string.IsNullOrEmpty(s)).Select(s => s!).Distinct().ToArray();
         var producerForms = Forms(producerKey);
         var elementForms = Forms(elementKey);
 
         var references = Reflect.Enumerate(
-            (new[] { espaceInterface }.Concat(espaceInterface.GetInterfaces()).Select(t => t.GetProperty("References")).FirstOrDefault(p => p != null)
+            (new[]
+            {
+                espaceInterface
+            }.Concat(espaceInterface.GetInterfaces()).Select(t => t.GetProperty("References"))
+                .FirstOrDefault(p => p != null)
                 ?? throw new BridgeException("IESpace.References is missing")).GetValue(eSpace));
         var stub = false;
         foreach (var reference in references)
@@ -179,7 +207,9 @@ internal static partial class Studio
     private static (Type Host, FieldInfo App, Type State) McpSessionStateMembers()
     {
         var host = Reflect.FindType("ServiceStudio.Mcp.Host.McpServerHost", "ServiceStudio.Mcp");
-        var app = host.GetField("app", BindingFlags.NonPublic | BindingFlags.Instance) ?? throw new BridgeException("McpServerHost.app is missing");
+        var app =
+            host.GetField("app", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new BridgeException("McpServerHost.app is missing");
         var state = Reflect.FindType("ServiceStudio.Mcp.Oml.IOmlSessionState", "ServiceStudio.Mcp");
         _ = state.GetMethod("GetOrCreate") ?? throw new BridgeException("IOmlSessionState.GetOrCreate is missing");
         return (host, app, state);
@@ -209,8 +239,11 @@ internal static partial class Studio
                 return (false, false);   // the MCP server hasn't started: it has no sessions
             }
 
-            var services = Reflect.Get(app, "Services") as IServiceProvider ?? throw new BridgeException("the MCP server has no service container");
-            var state = services.GetService(stateType) ?? throw new BridgeException("the MCP server has no session state");
+            var services =
+                Reflect.Get(app, "Services") as IServiceProvider
+                ?? throw new BridgeException("the MCP server has no service container");
+            var state =
+                services.GetService(stateType) ?? throw new BridgeException("the MCP server has no session state");
             var id = Reflect.Get(eSpace, "InstanceId") ?? throw new BridgeException("the module has no InstanceId");
             // GetOrCreate is what every one of its tools calls; a new entry is empty and closed.
             var entry = Reflect.Call(state, "GetOrCreate", id);
@@ -227,29 +260,40 @@ internal static partial class Studio
     private static PropertyInfo GlobalKeyProperty(Type signature)
     {
         PropertyInfo? Find(Type? type) =>
-            type == null ? null : new[] { type }.Concat(type.GetInterfaces()).Select(t => t.GetProperty("GlobalKey")).FirstOrDefault(p => p != null);
+            type == null ? null : new[]
+            {
+                type
+            }.Concat(type.GetInterfaces()).Select(t => t.GetProperty("GlobalKey")).FirstOrDefault(p => p != null);
         var modelObject = signature.Assembly.GetType("OutSystems.Model.IModelObject")
-            ?? AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("OutSystems.Model.IModelObject")).FirstOrDefault(t => t != null);
-        return Find(signature) ?? Find(modelObject) ?? throw new BridgeException("the Model API's GlobalKey is missing");
+            ?? AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("OutSystems.Model.IModelObject"))
+                .FirstOrDefault(t => t != null);
+        return Find(signature) ?? Find(modelObject)
+            ?? throw new BridgeException("the Model API's GlobalKey is missing");
     }
 
-    /// <summary>The Model API members HowReferenced reads (OutSystems.Model.V1), for status to check without a module.</summary>
+    /// <summary>The Model API members HowReferenced reads (OutSystems.Model.V1), for status to check without a
+    /// module.</summary>
     private static void ReferenceCheckMembers()
     {
         var espace = Reflect.FindType("OutSystems.Model.IESpace", "OutSystems.Model.V1");
         Type ModelType(string name) => espace.Assembly.GetType(name) ?? throw new BridgeException($"{name} is missing");
-        bool Has(Type type, string property) => new[] { type }.Concat(type.GetInterfaces()).Any(t => t.GetProperty(property) != null);
+        bool Has(Type type, string property) => new[]
+        {
+            type
+        }.Concat(type.GetInterfaces()).Any(t => t.GetProperty(property) != null);
         _ = GlobalKeyProperty(ModelType("OutSystems.Model.IObjectSignature"));
         if (!Has(espace, "References")
             || ModelType("OutSystems.Model.IObjectSignature").GetMethod("GetAllDescendantsOfType") == null
             || ModelType("OutSystems.Model.IGlobalKey").GetMethod("SerializeToString", Type.EmptyTypes) == null
-            || Reflect.FindType("ServiceStudio.Model.Interfaces.ITopLevelReferenceElement", "ServiceStudio.Framework").GetProperty("Hidden") == null)
+            || Reflect.FindType("ServiceStudio.Model.Interfaces.ITopLevelReferenceElement", "ServiceStudio.Framework")
+                .GetProperty("Hidden") == null)
         {
             throw new BridgeException("a Model API member addDependency reads to check the reference is missing");
         }
     }
 
-    /// <summary>What openModule needs beyond the command: another version's source, the ModuleInfo fields it sets, and the open module's version id.</summary>
+    /// <summary>What openModule needs beyond the command: another version's source, the ModuleInfo fields it sets, and
+    /// the open module's version id.</summary>
     private static void OpenModuleMembers()
     {
         var (open, published) = OpenFromEnvironment();
@@ -262,12 +306,15 @@ internal static partial class Studio
         }
     }
 
-    /// <summary>Open from environment's public command, DownloadAndOpen.OpenModuleFromEnvironment, and the source it reports.</summary>
+    /// <summary>Open from environment's public command, DownloadAndOpen.OpenModuleFromEnvironment, and the source it
+    /// reports.</summary>
     private static (MethodInfo Open, object Source) OpenFromEnvironment() =>
         (Reflect.FindType("ServiceStudio.Presenter.Commands.DownloadAndOpen", "ServiceStudio.Presenter")
                 .GetMethod("OpenModuleFromEnvironment", BindingFlags.Public | BindingFlags.Static)
                 ?? throw new BridgeException("DownloadAndOpen.OpenModuleFromEnvironment is missing"),
-            Enum.Parse(Reflect.FindType("ServiceStudio.Framework.ESpaceOpenedFromSource", "ServiceStudio.Framework"), "PublishedVersion"));
+            Enum.Parse(
+                Reflect.FindType("ServiceStudio.Framework.ESpaceOpenedFromSource", "ServiceStudio.Framework"),
+                "PublishedVersion"));
 
     /// <summary>
     /// Whether this Service Studio build has what the tools that drive it need: "ok", or what's
@@ -325,20 +372,23 @@ internal static partial class Studio
             Ownership = OwnershipStatus(),
             // createApplication and updateApplication run Service Studio's application commands.
             Applications = Check(() => ApplicationMembers()),
-            // createModule runs the Create Module dialog's commands; cloneModule what Module › Clone runs; convertModule the Module › Convert ones.
+            // createModule runs the Create Module dialog's commands; cloneModule what Module › Clone runs;
+            // convertModule the Module › Convert ones.
             CreateModule = Check(() => CreateModuleMembers()),
             CloneModule = Check(() => CloneModuleMembers()),
             // moveModule makes the server call the application page's Move makes.
             MoveModule = Check(() => MoveModuleMembers()),
             ConvertModule = Check(() => ConvertModuleMembers()),
-            // setReferenceTenantIdentifier sets a property of Service Studio's own model object for a referenced entity.
+            // setReferenceTenantIdentifier sets a property of Service Studio's own model object for a referenced
+            // entity.
             ReferenceTenantIdentifier = Check(() => ReferenceEntityMembers()),
             // getTrueChange reads Service Studio's own Verify messages; checkJavaScript asks its JavaScript checker.
             TrueChange = Check(() => VerifyMembers()),
             JavaScriptCheck = Check(() => ScriptMembers()),
-            // getApplicationApi and listChanges call the provider's read members (and the application service's details and
-            // URL): each checked where it is called, and a body that only throws NotImplementedException counts as missing.
-            // A member a tool does without at run time (it asks every application, gives no description...) is "ok, with less: ...".
+            // getApplicationApi and listChanges call the provider's read members (and the application service's details
+            // and URL): each checked where it is called, and a body that only throws NotImplementedException counts as
+            // missing. A member a tool does without at run time (it asks every application, gives no description...) is
+            // "ok, with less: ...".
             ApplicationApi = FeedStatus(),
         };
     }

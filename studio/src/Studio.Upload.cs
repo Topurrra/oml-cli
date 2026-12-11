@@ -22,14 +22,20 @@ internal static partial class Studio
     private static (object Command, MethodInfo CanExecute, MethodInfo Execute) UploadCommand()
     {
         var (instance, canExecute, execute, _) = UploadCommandMembers();
-        return (instance.GetValue(null) ?? throw new BridgeException("Service Studio's Upload command has no registered instance"), canExecute, execute);
+        return (
+            instance.GetValue(null)
+                ?? throw new BridgeException("Service Studio's Upload command has no registered instance"),
+            canExecute,
+            execute);
     }
 
-    /// <summary>The members alone: reading Instance runs Service Studio's registry, which only Service Studio should.</summary>
+    /// <summary>The members alone: reading Instance runs Service Studio's registry, which only Service Studio
+    /// should.</summary>
     private static (FieldInfo Instance, MethodInfo CanExecute, MethodInfo Execute, FieldInfo Abort) UploadCommandMembers()
     {
         var type = Reflect.FindType("ServiceStudio.Presenter.Commands.Upload", "ServiceStudio.Presenter");
-        var instance = type.GetField("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
+        var instance =
+            type.GetField("Instance", BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy)
             ?? throw new BridgeException("Service Studio's Upload command has no Instance");
         MethodInfo Find(string name) => type.GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .FirstOrDefault(m => m.Name == name && m.GetParameters().Length == 2)
@@ -44,10 +50,15 @@ internal static partial class Studio
     private static List<(string Name, object Tab)> OpenModules(Connection connection)
     {
         var runtimeType = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
-        var runtime = Reflect.Static(runtimeType, "Instance") ?? throw new BridgeException("Service Studio hasn't finished starting.");
+        var runtime =
+            Reflect.Static(runtimeType, "Instance")
+            ?? throw new BridgeException("Service Studio hasn't finished starting.");
         return Reflect.Enumerate(Reflect.TryGet(runtime, "Aggregators"))
             .Where(a => string.Equals(
-                Reflect.TryGet(Reflect.TryGet(Reflect.TryGet(Reflect.TryGet(a, "ServerCommunicationsProvider"), "LoginInfo"), "HostInfo"), "HostName") as string,
+                Reflect.TryGet(
+                    Reflect.TryGet(
+                        Reflect.TryGet(Reflect.TryGet(a, "ServerCommunicationsProvider"), "LoginInfo"), "HostInfo"),
+                    "HostName") as string,
                 connection.Host,
                 StringComparison.OrdinalIgnoreCase))
             .Select(a => (Name: Reflect.TryGet(Reflect.TryGet(a, "OwnerESpace"), "Name") as string, Tab: a))
@@ -60,7 +71,8 @@ internal static partial class Studio
     {
         var connection = Pick(host);
         var open = OpenModules(connection);
-        var wanted = modules?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
+        var wanted =
+            modules?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList()
             ?? open.Select(m => TabId(m.Tab) ?? m.Name).ToList();
         if (wanted.Count == 0)
         {
@@ -83,13 +95,22 @@ internal static partial class Studio
         });
     }
 
-    private static object UploadOne(Connection connection, List<(string Name, object Tab)> open, List<object> environment,
+    private static object UploadOne(
+        Connection connection,
+        List<(string Name, object Tab)> open,
+        List<object> environment,
         object command, MethodInfo canExecute, MethodInfo execute, string name)
     {
         var tabs = MatchTabs(open.Select(m => m.Tab), name);
         if (tabs.Count != 1)
         {
-            return new { Module = name, Status = "failed", Error = tabs.Count == 0 ? "It isn't open in Service Studio." : Ambiguous(name, tabs).Message };
+            return new
+            {
+                Module = name,
+                Status = "failed",
+                Error = tabs.Count == 0 ? "It isn't open in Service Studio."
+                : Ambiguous(name, tabs).Message
+            };
         }
 
         var tab = tabs[0];
@@ -98,11 +119,14 @@ internal static partial class Studio
         string? warning = null;
         if (eSpace != null && EditSessionOn(eSpace, out _) == true)
         {
-            warning = "Service Studio's own server has an edit session on it: changes that session hasn't merged aren't in this upload.";
+            warning =
+                "Service Studio's own server has an edit session on it: changes that session hasn't merged aren't in this upload.";
         }
 
         // The version history before and after: the server is what says whether a version was added.
-        var found = environment.FirstOrDefault(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
+        var found =
+            environment.FirstOrDefault(
+                m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
         int? Latest() => found == null ? null : Versions(connection, found).FirstOrDefault()?.Version;
         var before = Latest();
 
@@ -135,7 +159,8 @@ internal static partial class Studio
                 {
                     if (canExecute.Invoke(command, [tab, tab]) is not true)
                     {
-                        throw new BridgeException("Service Studio's Upload command isn't available for it now (as when Upload is greyed out in Service Studio).");
+                        throw new BridgeException(
+                            "Service Studio's Upload command isn't available for it now (as when Upload is greyed out in Service Studio).");
                     }
 
                     result = execute.Invoke(command, [tab, tab]);
@@ -163,7 +188,12 @@ internal static partial class Studio
 
             if (found == null)
             {
-                found = Modules(connection).FirstOrDefault(m => string.Equals(Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
+                found =
+                    Modules(connection)
+                        .FirstOrDefault(
+                            m =>
+                                string.Equals(
+                                    Reflect.TryGet(m, "Name") as string, name, StringComparison.OrdinalIgnoreCase));
             }
 
             var after = Latest();
@@ -172,12 +202,36 @@ internal static partial class Studio
             return after != null && after != before
                 ? new { Module = name, Status = "uploaded", Version = after, Previous = before, Warning = warning }
                 : failed
-                    ? new { Module = name, Status = "failed", Version = before, Previous = before, Warning = warning, Error = (object)"Service Studio reported the upload as failed: look at its messages." }
-                    : new { Module = name, Status = "unchanged", Version = before, Previous = before, Warning = warning, Error = (object)"No new version on the server: Service Studio found nothing to upload, or skipped it." };
+                    ? new
+                    {
+                        Module = name,
+                        Status = "failed",
+                        Version = before,
+                        Previous = before,
+                        Warning = warning,
+                        Error = (object)"Service Studio reported the upload as failed: look at its messages."
+                    }
+                    : new
+                    {
+                        Module = name,
+                        Status = "unchanged",
+                        Version = before,
+                        Previous = before,
+                        Warning = warning,
+                        Error = (object)"No new version on the server: Service Studio found nothing to upload, or skipped it."
+                    };
         }
         catch (Exception ex)
         {
-            return new { Module = name, Status = "failed", Version = before, Previous = before, Warning = warning, Error = Reflect.Unwrap(ex).Message };
+            return new
+            {
+                Module = name,
+                Status = "failed",
+                Version = before,
+                Previous = before,
+                Warning = warning,
+                Error = Reflect.Unwrap(ex).Message
+            };
         }
     }
 

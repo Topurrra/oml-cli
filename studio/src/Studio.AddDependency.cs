@@ -21,7 +21,9 @@ internal static partial class Studio
         }
 
         module = name;
-        var eSpace = Reflect.Get(tab, "OwnerESpace") ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
+        var eSpace =
+            Reflect.Get(tab, "OwnerESpace")
+            ?? throw new BridgeException($"Service Studio's tab for {module} has no module loaded yet.");
         var moduleKey = KeyId(Reflect.TryGet(eSpace, "Key"));
 
         // Service Studio's own MCP server merges a working copy with a two-way Compare-and-Merge
@@ -31,12 +33,14 @@ internal static partial class Studio
         switch (EditSessionOn(eSpace, out var sessionProblem))
         {
             case true:
-                throw new BridgeException($"Service Studio's MCP server has an edit session (or unmerged changes) on {module}. "
+                throw new BridgeException(
+                    $"Service Studio's MCP server has an edit session (or unmerged changes) on {module}. "
                     + "Its omlMerge keeps the working copy's side, which doesn't have this dependency, so the next merge would remove it. "
                     + "Merge what the session holds (omlMerge), end it (endOmlEditSession), call addDependency again, then start a new "
                     + "session: its snapshot includes the dependency.");
             case null:
-                sessionWarning = $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one is open, "
+                sessionWarning =
+                    $"oml studio couldn't check for an edit session on {module} ({sessionProblem}). If one is open, "
                     + "its next omlMerge removes this dependency: end it and start a new one.";
                 break;
         }
@@ -47,20 +51,24 @@ internal static partial class Studio
         if (matches.Count == 0)
         {
             throw new BridgeException($"No other module exposes a public element named {element}"
-                + (kind != null ? $" of kind {kind}" : string.Empty) + (producer != null ? $" in {producer}" : string.Empty)
+                + (kind != null ? $" of kind {kind}" : string.Empty)
+                    + (producer != null ? $" in {producer}" : string.Empty)
                 + ". searchPublicElements finds names that are close.");
         }
 
         if (matches.Count > 1)
         {
-            throw new BridgeException($"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. "
+            throw new BridgeException(
+                $"{matches.Count} public elements match: {string.Join("; ", matches.Select(DescribeElement))}. "
                 + "Ask the user which one, then pass its producer (and kind, if one producer has several).");
         }
 
         var match = matches[0];
         var producerName = ProducerName(match) ?? string.Empty;
         var label = $"Adding {element} from {producerName} to {module}";
-        var producerKey = Reflect.Get(match, "ApplicationKey") ?? throw new BridgeException("The public element has no producer key.");
+        var producerKey =
+            Reflect.Get(match, "ApplicationKey")
+            ?? throw new BridgeException("The public element has no producer key.");
         var elementKey = Reflect.Get(match, "Key") ?? throw new BridgeException("The public element has no key.");
         var warnings = new List<string>();
         if (sessionWarning != null)
@@ -87,7 +95,8 @@ internal static partial class Studio
 
         Holding? before = null, after = null;
 
-        // Outcome codes, as the fallback routine's enum declares them: added, element not found, broken dependencies, not public.
+        // Outcome codes, as the fallback routine's enum declares them: added, element not found, broken dependencies,
+        // not public.
         int outcome;
         var (api, problem) = ManageDependencies();
         if (api != null)
@@ -108,7 +117,8 @@ internal static partial class Studio
         }
         else
         {
-            Log.Info($"addDependency: the public route isn't there in this Service Studio build ({problem}); using the fallback routine");
+            Log.Info(
+                $"addDependency: the public route isn't there in this Service Studio build ({problem}); using the fallback routine");
             var routine = AddDependencyRoutine();
             var elementType = routine.GetParameters()[2].ParameterType.GetGenericArguments()[0];
             var request = Activator.CreateInstance(elementType)!;
@@ -149,21 +159,24 @@ internal static partial class Studio
 
         if (outcome == 0 && after == Holding.Stub)
         {
-            throw new BridgeException($"Service Studio took the request, but {module} still holds {DescribeElement(match)} only as a hidden stub "
+            throw new BridgeException(
+                $"Service Studio took the request, but {module} still holds {DescribeElement(match)} only as a hidden stub "
                 + "(it came in as the type of something the module uses, such as a referenced action's parameter), so the module can't use it. "
                 + "Tick it in Manage Dependencies, and tell oml's maintainers this build needs another way to add it.");
         }
 
         if (outcome == 0 && after == Holding.None)
         {
-            throw new BridgeException($"Service Studio took the request, but {module} doesn't reference {DescribeElement(match)} afterwards, so nothing was added: "
+            throw new BridgeException(
+                $"Service Studio took the request, but {module} doesn't reference {DescribeElement(match)} afterwards, so nothing was added: "
                 + $"{module} can't use that element (a Service or library module can't reference client actions, screens or blocks, for one). "
                 + "Choose another element, or try it in Manage Dependencies to see Service Studio's reason.");
         }
 
         if (outcome == 0 && after == null)
         {
-            warnings.Add($"oml studio couldn't check that {module} now references it ({verifyProblem}): look in Manage Dependencies.");
+            warnings.Add(
+                $"oml studio couldn't check that {module} now references it ({verifyProblem}): look in Manage Dependencies.");
         }
 
         return outcome switch
@@ -172,14 +185,18 @@ internal static partial class Studio
             {
                 Module = module,
                 Added = DescribeElement(match),
-                Note = (before == Holding.Stub ? "It was only a hidden stub before (no attributes or records); now it's ticked. " : string.Empty)
+                Note = (before == Holding.Stub
+                    ? "It was only a hidden stub before (no attributes or records); now it's ticked. " : string.Empty)
                     + "Unsaved in Service Studio. Start the edit session now: its snapshot includes this dependency, and omlMerge keeps it.",
                 Warning = warnings.Count > 0 ? string.Join(" ", warnings) : null,
             }),
-            1 => throw new BridgeException($"Service Studio couldn't find {DescribeElement(match)} among what {module} can reference."),
-            2 => throw new BridgeException($"Service Studio couldn't add {DescribeElement(match)}: the producer's dependencies are broken. Fix or refresh them in Manage Dependencies."),
+            1 => throw new BridgeException(
+                $"Service Studio couldn't find {DescribeElement(match)} among what {module} can reference."),
+            2 => throw new BridgeException(
+                $"Service Studio couldn't add {DescribeElement(match)}: the producer's dependencies are broken. Fix or refresh them in Manage Dependencies."),
             3 => throw new BridgeException($"{DescribeElement(match)} isn't a public element {module} can use."),
-            var other => throw new BridgeException($"Service Studio's add-dependency routine answered {other}, which oml studio doesn't know. Check Manage Dependencies in Service Studio."),
+            var other => throw new BridgeException(
+                $"Service Studio's add-dependency routine answered {other}, which oml studio doesn't know. Check Manage Dependencies in Service Studio."),
         };
     }
 
@@ -209,30 +226,52 @@ internal static partial class Studio
 
         try
         {
-            var presenterAssembly = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter").Assembly;
-            Type Need(string name) => presenterAssembly.GetType(name) ?? throw new BridgeException($"{name} is missing");
+            var presenterAssembly =
+                Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter").Assembly;
+            Type Need(string name) =>
+                presenterAssembly.GetType(name) ?? throw new BridgeException($"{name} is missing");
             var managerType = Need("ServiceStudio.Presenter.AddRemoveReferences.ReferencesManager");
             var presenterType = Need("ServiceStudio.Presenter.AddRemoveReferencesPresenter");
             var viewInterface = Reflect.FindType("ServiceStudio.View.IAddRemoveReferencesView", "ServiceStudio.View");
-            var providerInterface = Reflect.FindType("ServiceStudio.View.IViewImplementationProvider", "ServiceStudio.View");
+            var providerInterface =
+                Reflect.FindType("ServiceStudio.View.IViewImplementationProvider", "ServiceStudio.View");
             var providerType = Reflect.FindType("ServiceStudio.View.ViewImplementationProvider", "ServiceStudio.View");
             var createView = (providerInterface.GetMethod("CreateView", Type.EmptyTypes)
-                ?? throw new BridgeException("IViewImplementationProvider.CreateView is missing")).MakeGenericMethod(viewInterface);
+                ?? throw new BridgeException("IViewImplementationProvider.CreateView is missing"))
+                    .MakeGenericMethod(viewInterface);
             var command = Reflect.FindType("ServiceStudio.Commands.Command", "ServiceStudio.Framework");
             MethodInfo Method(Type type, string name) =>
-                type.GetMethod(name, BindingFlags.Public | BindingFlags.Instance) ?? throw new BridgeException($"{type.Name}.{name} is missing");
+                type.GetMethod(name, BindingFlags.Public | BindingFlags.Instance)
+                    ?? throw new BridgeException($"{type.Name}.{name} is missing");
 
             var api = new ManageDependenciesApi(
-                // ReferencesManager(ITopLevelPresenter, ESpace, bool skipInitialization, CancellationToken, IApplicationInformationService, IReferencesService, DecorationCache)
-                managerType.GetConstructors().Single(c => c.GetParameters() is { Length: 7 } p && p[2].ParameterType == typeof(bool) && p[3].ParameterType == typeof(CancellationToken)),
+                // ReferencesManager(ITopLevelPresenter, ESpace, bool skipInitialization, CancellationToken,
+                // IApplicationInformationService, IReferencesService, DecorationCache)
+                managerType.GetConstructors()
+                    .Single(
+                        c =>
+                            c.GetParameters() is { Length: 7 } p && p[2].ParameterType == typeof(bool)
+                            && p[3].ParameterType == typeof(CancellationToken)),
                 Method(managerType, "InitializeAddReferences"),
                 Method(managerType, "CommitRefreshReferences"),
-                // AddRemoveReferencesPresenter(string id, IAggregatorPresenter, IAddRemoveReferencesView, ReferencesManager, ObjectKey initialReferenceKey, bool withLoadedRefs, ReferenceListMode)
-                presenterType.GetConstructors().Single(c => c.GetParameters() is { Length: 7 } p && p[0].ParameterType == typeof(string) && p[2].ParameterType == viewInterface),
-                () => createView.Invoke(Reflect.Static(providerType, "Instance") ?? throw new BridgeException("Service Studio has no view provider yet."), null)!,
+                // AddRemoveReferencesPresenter(string id, IAggregatorPresenter, IAddRemoveReferencesView,
+                // ReferencesManager, ObjectKey initialReferenceKey, bool withLoadedRefs, ReferenceListMode)
+                presenterType.GetConstructors()
+                    .Single(
+                        c =>
+                            c.GetParameters() is { Length: 7 } p && p[0].ParameterType == typeof(string)
+                            && p[2].ParameterType == viewInterface),
+                () =>
+                    createView.Invoke(
+                        Reflect.Static(providerType, "Instance")
+                            ?? throw new BridgeException("Service Studio has no view provider yet."),
+                        null)!,
                 Enum.Parse(Reflect.FindType("ServiceStudio.View.ReferenceListMode", "ServiceStudio.View"), "ShowAll"),
                 command.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                    .Single(m => m.Name == "ExecuteReadOnly" && m.GetParameters() is { Length: 5 } p && p[2].ParameterType == typeof(Action)));
+                    .Single(
+                        m =>
+                            m.Name == "ExecuteReadOnly" && m.GetParameters() is { Length: 5 } p
+                            && p[2].ParameterType == typeof(Action)));
             known = (api, null);
         }
         catch (Exception ex)
@@ -249,7 +288,8 @@ internal static partial class Studio
     /// the element in a Manage Dependencies presenter that's never shown, and commit, which is one
     /// undoable command. False when the producer or the element isn't among what the module can reference.
     /// </summary>
-    private static bool AddThroughManageDependencies(ManageDependenciesApi api, object tab, object eSpace, object producerKey, object elementKey)
+    private static bool AddThroughManageDependencies(
+        ManageDependenciesApi api, object tab, object eSpace, object producerKey, object elementKey)
     {
         var manager = api.NewManager.Invoke([tab, eSpace, true, CancellationToken.None, null, null, null]);
         try
@@ -257,7 +297,8 @@ internal static partial class Studio
             var producers = Array.CreateInstance(producerKey.GetType(), 1);
             producers.SetValue(producerKey, 0);
             api.InitializeAddReferences.Invoke(manager, [CancellationToken.None, producers]);
-            var presenter = api.NewPresenter.Invoke(["AddRemoveReferences", tab, api.NewView(), manager, null, true, api.ShowAll]);
+            var presenter =
+                api.NewPresenter.Invoke(["AddRemoveReferences", tab, api.NewView(), manager, null, true, api.ShowAll]);
             try
             {
                 var ticked = false;
@@ -269,14 +310,17 @@ internal static partial class Studio
                         return;
                     }
 
-                    var tree = Reflect.Get(presenter, "ReferenceTreePresenter") ?? throw new BridgeException("The Manage Dependencies presenter has no tree.");
+                    var tree =
+                        Reflect.Get(presenter, "ReferenceTreePresenter")
+                        ?? throw new BridgeException("The Manage Dependencies presenter has no tree.");
                     // AddRoots takes the matches themselves or their tree folders: the overload for the match.
                     var addRoots = tree.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance).First(m =>
                         m.Name == "AddRoots"
                         && m.GetParameters() is [{ ParameterType: { IsGenericType: true } list }]
                         && list.GetGenericTypeDefinition() == typeof(IEnumerable<>)
                         && list.GetGenericArguments()[0].IsInstanceOfType(producer));
-                    var roots = Array.CreateInstance(addRoots.GetParameters()[0].ParameterType.GetGenericArguments()[0], 1);
+                    var roots =
+                        Array.CreateInstance(addRoots.GetParameters()[0].ParameterType.GetGenericArguments()[0], 1);
                     roots.SetValue(producer, 0);
                     addRoots.Invoke(tree, [roots]);
 
@@ -287,7 +331,8 @@ internal static partial class Studio
                         ticked = true;
                     }
                 };
-                api.ExecuteReadOnly.Invoke(null, [Reflect.Call(tab, "GetPresenterContext"), "Add Dependency", tick, false, false]);
+                api.ExecuteReadOnly.Invoke(
+                    null, [Reflect.Call(tab, "GetPresenterContext"), "Add Dependency", tick, false, false]);
                 if (ticked)
                 {
                     api.Commit.Invoke(manager, ["Add Dependency"]);
@@ -320,7 +365,8 @@ internal static partial class Studio
             return addDependencyRoutine;
         }
 
-        var assembly = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter").Assembly;
+        var assembly =
+            Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter").Assembly;
         Type[] types;
         try
         {
@@ -332,7 +378,10 @@ internal static partial class Studio
         }
 
         var found = types
-            .SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+            .SelectMany(
+                t =>
+                    t.GetMethods(
+                        BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             .Where(m => m.ReturnType.IsEnum)
             .Where(m =>
             {
@@ -347,7 +396,8 @@ internal static partial class Studio
             .ToList();
         if (found.Count != 1)
         {
-            throw new BridgeException($"This Service Studio build doesn't have the add-dependency routine oml studio knows ({found.Count} candidates). Add the dependency in Manage Dependencies.");
+            throw new BridgeException(
+                $"This Service Studio build doesn't have the add-dependency routine oml studio knows ({found.Count} candidates). Add the dependency in Manage Dependencies.");
         }
 
         return addDependencyRoutine = found[0];

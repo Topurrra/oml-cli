@@ -25,14 +25,20 @@ internal static partial class Studio
         var ids = ReferenceCheckMessageIds();
         var prompt = MissingDependenciesIds();
         var tabs = OnUiThread(() => LoadedPendingTabs().Select(t => (t.Module, t.Tab)).ToList());
-        CloseMessages(tabs, module => Opening.TryGetValue(module, out var pending) && pending.PromptOnly ? prompt : ids, "opening", "it isn't the reference check's");
+        CloseMessages(
+            tabs,
+            module => Opening.TryGetValue(module, out var pending) && pending.PromptOnly ? prompt : ids,
+            "opening",
+            "it isn't the reference check's");
     }
 
     private static HashSet<string>? missingDependenciesIds;
 
     /// <summary>The ids the missing-dependencies prompt carries.</summary>
     private static HashSet<string> MissingDependenciesIds() =>
-        missingDependenciesIds ??= new HashSet<string>(MessageIdTexts(PresenterMessage("Reference_IncompatibleOrMissingDetected")), StringComparer.Ordinal);
+        missingDependenciesIds ??=
+            new HashSet<string>(
+                MessageIdTexts(PresenterMessage("Reference_IncompatibleOrMissingDetected")), StringComparer.Ordinal);
 
     /// <summary>
     /// Closes the messages convertModule registered for the converted module's tab (Service Studio's
@@ -42,14 +48,19 @@ internal static partial class Studio
     {
         var tabs = OnUiThread(() =>
         {
-            var runtimeType = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
+            var runtimeType =
+                Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
             return Reflect.Enumerate(Reflect.TryGet(Reflect.Static(runtimeType, "Instance"), "Aggregators"))
                 .Select(a => (Module: Reflect.TryGet(Reflect.TryGet(a, "OwnerESpace"), "Name") as string, Tab: a))
                 .Where(t => t.Module != null && Converting.ContainsKey(t.Module))
                 .Select(t => (t.Module!, t.Tab))
                 .ToList();
         });
-        CloseMessages(tabs, module => Converting.TryGetValue(module, out var pending) ? pending.Ids : new HashSet<string>(), "converting", "it isn't the conversion's");
+        CloseMessages(
+            tabs,
+            module => Converting.TryGetValue(module, out var pending) ? pending.Ids : new HashSet<string>(),
+            "converting",
+            "it isn't the conversion's");
     }
 
     /// <summary>
@@ -57,7 +68,11 @@ internal static partial class Studio
     /// and records each under AnsweredPrompts. Closing the window, rather than pressing a button, gives
     /// the message's own Cancel answer. Every other message is left for the user.
     /// </summary>
-    private static void CloseMessages(List<(string Module, object Tab)> tabs, Func<string, IReadOnlySet<string>> ids, string doing, string leftBecause)
+    private static void CloseMessages(
+        List<(string Module, object Tab)> tabs,
+        Func<string, IReadOnlySet<string>> ids,
+        string doing,
+        string leftBecause)
     {
         if (tabs.Count == 0)
         {
@@ -80,7 +95,9 @@ internal static partial class Studio
                     var title = WindowTitle(window);
                     if (message.Id == null || !ours.Contains(message.Id))
                     {
-                        Describe(window, $"Message \"{title}\" ({message.Id}, {message.Type}) in {module}'s tab left for the user: {leftBecause}");
+                        Describe(
+                            window,
+                            $"Message \"{title}\" ({message.Id}, {message.Type}) in {module}'s tab left for the user: {leftBecause}");
                         continue;
                     }
 
@@ -93,9 +110,13 @@ internal static partial class Studio
         });
         foreach (var (module, title, message) in closed)
         {
-            Log.Info($"Closed Service Studio's \"{title}\" message ({message.Id}, {message.Type}) while {doing} {module}: {message.Text}");
+            Log.Info(
+                $"Closed Service Studio's \"{title}\" message ({message.Id}, {message.Type}) while {doing} {module}: {message.Text}");
             var text = message.Text;
-            Remember(title, [module], $"Closed as its close button does, which gives the message's own Cancel answer. {message.Type}: {text}");
+            Remember(
+                title,
+                [module],
+                $"Closed as its close button does, which gives the message's own Cancel answer. {message.Type}: {text}");
         }
     }
 
@@ -126,7 +147,10 @@ internal static partial class Studio
         Add(PresenterMessage("Reference_IncompatibleOrMissingDetected"));
         // Every message catalogue of Service Studio's server communications: ServerCommunicationsMessageId,
         // and DebuggerCommunicationsMessageId for the debugger data an open also fetches.
-        var server = Reflect.FindType("ServiceStudio.ServerCommunications.API.ServerCommunicationsMessageId", "ServiceStudio.ServerCommunications.API");
+        var server =
+            Reflect.FindType(
+                "ServiceStudio.ServerCommunications.API.ServerCommunicationsMessageId",
+                "ServiceStudio.ServerCommunications.API");
         Type[] types;
         try
         {
@@ -139,16 +163,20 @@ internal static partial class Studio
 
         foreach (var catalogue in types.Where(t => t.IsClass && messageId.IsAssignableFrom(t)))
         {
-            foreach (var field in catalogue.GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.FieldType == catalogue))
+            foreach (var field in catalogue.GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(f => f.FieldType == catalogue))
             {
                 Add(field.GetValue(null));
             }
         }
 
-        return ids.Count > 1 ? referenceCheckMessages = ids : throw new BridgeException("Service Studio's catalogue gave no ids for the reference check's messages");
+        return ids.Count > 1 ? referenceCheckMessages =
+            ids
+            : throw new BridgeException("Service Studio's catalogue gave no ids for the reference check's messages");
     }
 
-    private static Type MessageIdType() => Reflect.FindType("OutSystems.RuntimeCommon.MessageId", "OutSystems.RuntimeCommon");
+    private static Type MessageIdType() =>
+        Reflect.FindType("OutSystems.RuntimeCommon.MessageId", "OutSystems.RuntimeCommon");
 
     /// <summary>A message of Service Studio's own catalogue (a PresenterMessageId), by name.</summary>
     private static object PresenterMessage(string name) =>
@@ -156,14 +184,19 @@ internal static partial class Studio
             .GetField(name, BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
         ?? throw new BridgeException($"PresenterMessageId.{name} is missing");
 
-    /// <summary>A message's definition as Service Studio builds it from its catalogue: id, type, texts, buttons.</summary>
+    /// <summary>A message's definition as Service Studio builds it from its catalogue: id, type, texts,
+    /// buttons.</summary>
     private static object MessageDefinitionOf(object messageId)
     {
         var getMessage = Reflect.FindType("OutSystems.RuntimeCommon.MessageDefinition", "OutSystems.RuntimeCommon")
                 .GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .SingleOrDefault(m => m.Name == "GetMessage" && m.GetParameters() is [{ } first, { ParameterType.IsArray: true }] && first.ParameterType == MessageIdType())
+                .SingleOrDefault(
+                    m =>
+                        m.Name == "GetMessage" && m.GetParameters() is [{ } first, { ParameterType.IsArray: true }]
+                        && first.ParameterType == MessageIdType())
             ?? throw new BridgeException("MessageDefinition.GetMessage(MessageId, params string[]) is missing");
-        return getMessage.Invoke(null, [messageId, Array.Empty<string>()]) ?? throw new BridgeException("Service Studio's catalogue has no such message");
+        return getMessage.Invoke(null, [messageId, Array.Empty<string>()])
+            ?? throw new BridgeException("Service Studio's catalogue has no such message");
     }
 
     /// <summary>
@@ -171,14 +204,19 @@ internal static partial class Studio
     /// first field), with the catalogue key too in case an entry's id differs from it.
     /// </summary>
     private static IEnumerable<string> MessageIdTexts(object messageId) =>
-        new[] { Reflect.TryGet(MessageDefinitionOf(messageId), "Id"), Reflect.TryGet(messageId, "IdInResourceBaseName") }
+        new[]
+        {
+            Reflect.TryGet(MessageDefinitionOf(messageId), "Id"),
+            Reflect.TryGet(messageId, "IdInResourceBaseName")
+        }
             .OfType<string>()
             .Where(s => s.Length > 0)
             .Distinct(StringComparer.Ordinal);
 
     private static readonly string[] MessageInfoFields = ["message", "description"];
 
-    /// <summary>The message a dialog window shows, when it's one of Service Studio's messages (call on the UI thread).</summary>
+    /// <summary>The message a dialog window shows, when it's one of Service Studio's messages (call on the UI
+    /// thread).</summary>
     private static Message? MessageOf(object window)
     {
         var module = HostedModules(window).FirstOrDefault(m => m.GetType().FullName == MessagesModuleType);
@@ -189,7 +227,8 @@ internal static partial class Studio
 
         // The view asks for what it shows through an event; MessagesProvider answers with the message.
         var info = (PrivateField(module, "GetInitialMessagesInfo") as Delegate)?.DynamicInvoke();
-        var text = MessageInfoFields.Select(n => Reflect.TryGet(info, n) as string).Where(s => !string.IsNullOrWhiteSpace(s));
+        var text =
+            MessageInfoFields.Select(n => Reflect.TryGet(info, n) as string).Where(s => !string.IsNullOrWhiteSpace(s));
         return new Message(
             Reflect.TryGet(Reflect.TryGet(module, "TelemetryData"), "area") as string,
             Reflect.TryGet(info, "messageType")?.ToString() ?? "Unknown",
@@ -213,19 +252,24 @@ internal static partial class Studio
     private static MethodInfo DialogsOfView(bool modal)
     {
         var name = modal ? "GetModalDialogsOpened" : "GetNonModalDialogsOpened";
-        return Reflect.FindType("ServiceStudio.WebViewImplementation.DialogWindow", "ServiceStudio.WebViewImplementation")
-                .GetMethods(BindingFlags.Public | BindingFlags.Static).SingleOrDefault(m => m.Name == name && m.GetParameters().Length == 1)
+        return Reflect.FindType(
+            "ServiceStudio.WebViewImplementation.DialogWindow", "ServiceStudio.WebViewImplementation")
+                .GetMethods(BindingFlags.Public | BindingFlags.Static)
+                    .SingleOrDefault(m => m.Name == name && m.GetParameters().Length == 1)
             ?? throw new BridgeException($"DialogWindow.{name} is missing");
     }
 
-    /// <summary>Which module's tab each dialog window belongs to, for status (call on the UI thread); empty when oml studio can't tell.</summary>
+    /// <summary>Which module's tab each dialog window belongs to, for status (call on the UI thread); empty when oml
+    /// studio can't tell.</summary>
     private static Dictionary<object, string> TryDialogOwners()
     {
         var owners = new Dictionary<object, string>(ReferenceEqualityComparer.Instance);
         try
         {
-            var runtimeType = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
-            foreach (var tab in Reflect.Enumerate(Reflect.TryGet(Reflect.Static(runtimeType, "Instance"), "Aggregators")))
+            var runtimeType =
+                Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
+            foreach (var tab in Reflect.Enumerate(
+                Reflect.TryGet(Reflect.Static(runtimeType, "Instance"), "Aggregators")))
             {
                 var name = Reflect.TryGet(Reflect.TryGet(tab, "OwnerESpace"), "Name") as string ?? "(loading)";
                 foreach (var window in TabDialogs(tab, modal: true).Concat(TabDialogs(tab, modal: false)))
@@ -256,7 +300,8 @@ internal static partial class Studio
         }
     }
 
-    /// <summary>Closes the prompt as its close button does: Service Studio takes that as not now, and Manage Dependencies doesn't open.</summary>
+    /// <summary>Closes the prompt as its close button does: Service Studio takes that as not now, and Manage
+    /// Dependencies doesn't open.</summary>
     private static void AnswerMissingDependencies()
     {
         var closed = OnUiThread(() =>
@@ -266,9 +311,13 @@ internal static partial class Studio
             // The title is the prompt's own, from the catalogue. The native message dialog also shows
             // its text, which must match; the web-view dialogs keep theirs in the page.
             var found = Windows()
-                .Where(w => IsDialog(w) && Reflect.TryGet(w, "IsVisible") is true && Squash(WindowTitle(w)) == Squash(title))
+                .Where(
+                    w =>
+                        IsDialog(w) && Reflect.TryGet(w, "IsVisible") is true
+                        && Squash(WindowTitle(w)) == Squash(title))
                 .Where(w => !IsMessageDialog(w)
-                    || Squash(Reflect.TryGet(Reflect.TryGet(w, "DataContext"), "MessageText") as string).Contains(firstLine, StringComparison.Ordinal))
+                    || Squash(Reflect.TryGet(Reflect.TryGet(w, "DataContext"), "MessageText") as string)
+                        .Contains(firstLine, StringComparison.Ordinal))
                 .ToList();
             foreach (var window in found)
             {
@@ -284,14 +333,19 @@ internal static partial class Studio
 
         var modules = Opening.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList();
         Log.Info($"Answered Service Studio's \"{closed}\" prompt while opening {string.Join(", ", modules)}");
-        Remember(closed, modules, "Closed as its close button does, so Manage Dependencies didn't open: the module has incompatible or missing dependencies to fix.");
+        Remember(
+            closed,
+            modules,
+            "Closed as its close button does, so Manage Dependencies didn't open: the module has incompatible or missing dependencies to fix.");
     }
 
-    /// <summary>Closes the visible dialogs with this exact title, as their close button does; returns how many (call off the UI thread).</summary>
+    /// <summary>Closes the visible dialogs with this exact title, as their close button does; returns how many (call
+    /// off the UI thread).</summary>
     private static int CloseDialogsTitled(string title) => OnUiThread(() =>
     {
         var found = Windows()
-            .Where(w => IsDialog(w) && Reflect.TryGet(w, "IsVisible") is true && Squash(WindowTitle(w)) == Squash(title))
+            .Where(
+                w => IsDialog(w) && Reflect.TryGet(w, "IsVisible") is true && Squash(WindowTitle(w)) == Squash(title))
             .ToList();
         foreach (var window in found)
         {
@@ -301,5 +355,6 @@ internal static partial class Studio
         return found.Count;
     });
 
-    private static string Squash(string? text) => string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    private static string Squash(string? text) =>
+        string.Join(' ', (text ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

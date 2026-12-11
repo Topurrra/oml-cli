@@ -5,59 +5,76 @@ namespace ServiceStudioBridge;
 
 internal static partial class Studio
 {
-    /// <summary>Studio's ownership predicate of the system applications (Users, Service Center, System Components), which getApplicationDependencies leaves out.</summary>
+    /// <summary>Studio's ownership predicate of the system applications (Users, Service Center, System Components),
+    /// which getApplicationDependencies leaves out.</summary>
     private const string SystemApplicationFlag = "IsSystemApplication";
 
-    /// <summary>The marks of a row found outside the server's GetApplicationConsumedAPI answer: by the dependency graph, or by Studio's module consumers.</summary>
+    /// <summary>The marks of a row found outside the server's GetApplicationConsumedAPI answer: by the dependency
+    /// graph, or by Studio's module consumers.</summary>
     private const string DependenciesMark = "FromDependencies";
     private const string ModuleConsumersMark = "FromModuleConsumers";
 
     /// <summary>Why a dependency has no element detail (DependencyGaps).</summary>
-    private const string GapAnswered = "answered", GapFailed = "failed", GapNotAsked = "notAsked", GapUnlisted = "unlisted";
+    private const string GapAnswered = "answered", GapFailed = "failed", GapNotAsked = "notAsked", GapUnlisted =
+        "unlisted";
 
     /// <summary>
-    /// An application found only in the dependency graph (getApplicationDependencies): role is Consumer (it uses this one) or
-    /// Producer (this one uses it). Modules is null (the server's answer gives no element detail for it, and an empty list
-    /// would read as "uses nothing"); FromDependencies marks it and ElementDetail says why there is none.
+    /// An application found only in the dependency graph (getApplicationDependencies): role is Consumer (it uses this
+    /// one) or Producer (this one uses it). Modules is null (the server's answer gives no element detail for it, and an
+    /// empty list would read as "uses nothing"); FromDependencies marks it and ElementDetail says why there is none.
     /// </summary>
-    private static Dictionary<string, object?> DependencyOnlyRow(string role, string label, object? application, string elementDetail, string mark = DependenciesMark) => new()
-    {
-        ["Name"] = label,
-        [role] = label,
-        ["Key"] = application == null ? null : Reflect.TryGet(application, "Key"),
-        ["ApplicationKind"] = application == null ? null : Reflect.TryGet(application, "ApplicationKind")?.ToString(),
-        ["Modules"] = null,
-        [mark] = true,
-        ["ElementDetail"] = elementDetail,
-    };
+    private static Dictionary<string, object?> DependencyOnlyRow(
+        string role, string label, object? application, string elementDetail, string mark = DependenciesMark) => new()
+        {
+            ["Name"] = label,
+            [role] = label,
+            ["Key"] = application == null ? null : Reflect.TryGet(application, "Key"),
+            ["ApplicationKind"] = application == null ? null : Reflect.TryGet(application, "ApplicationKind")?.ToString(),
+            ["Modules"] = null,
+            [mark] = true,
+            ["ElementDetail"] = elementDetail,
+        };
 
-    /// <summary>A ConsumedBy row found outside the server's answer (mark: FromDependencies or FromModuleConsumers), as DependencyOnlyRow.</summary>
-    private static Dictionary<string, object?> ConsumerOnlyRow(string mark, string label, object? application, string elementDetail) =>
+    /// <summary>A ConsumedBy row found outside the server's answer (mark: FromDependencies or FromModuleConsumers), as
+    /// DependencyOnlyRow.</summary>
+    private static Dictionary<string, object?> ConsumerOnlyRow(
+        string mark, string label, object? application, string elementDetail) =>
         DependencyOnlyRow("Consumer", label, application, elementDetail, mark);
 
     /// <summary>
-    /// Who references a system application's modules, by Studio's module consumers (GetConsumers, kept as oml studio consumers
-    /// keeps it), asked several at once until the deadline. Its modules: those of its details, then those the module list puts in
-    /// it (by key, each once). Consumers: each application whose modules reference them, in the order found, with its modules and
-    /// the application's own modules they reference (Application null when the module list names an application the
-    /// application list lacks); NoApplication: referencing modules the module list lacks, as "Name (key)"; Failed: each module
-    /// that failed, with the reason; NotAsked: those not started before the deadline; Modules: how many there are to ask;
-    /// Extensions: its extensions, never asked (the server keeps no consumer list for extensions, as oml studio consumers says).
-    /// </summary>
+    /// Who references a system application's modules, by Studio's module consumers (GetConsumers, kept as oml studio
+    /// consumers keeps it), asked several at once until the deadline. Its modules: those of its details, then those the
+    /// module list puts in it (by key, each once). Consumers: each application whose modules reference them, in the
+    /// order found, with its modules and the application's own modules they reference (Application null when the module
+    /// list names an application the application list lacks); NoApplication: referencing modules the module list lacks,
+    /// as "Name (key)"; Failed: each module that failed, with the reason; NotAsked: those not started before the
+    /// deadline; Modules: how many there are to ask; Extensions: its extensions, never asked (the server keeps no
+    /// consumer list for extensions, as oml studio consumers says). </summary>
     private static (List<(object? Application, string Label, List<string> ConsumerModules, List<string> UsedModules)> Consumers, List<string> NoApplication,
-        List<string> Failed, List<string> NotAsked, int Modules, List<string> Extensions) ConsumersByModules(Connection connection, string appName, object? rawDetails, List<object>? moduleRows,
+        List<string> Failed, List<string> NotAsked, int Modules, List<string> Extensions) ConsumersByModules(
+            Connection connection,
+            string appName,
+            object? rawDetails,
+            List<object>? moduleRows,
         TimeSpan deadline, bool refresh)
     {
         var own = new List<(object Key, string Id, string Name)>();
         var extensions = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var module in Reflect.Enumerate(Reflect.TryGet(rawDetails, "Modules"))
-            .Concat((moduleRows ?? []).Where(m => string.Equals(Reflect.TryGet(m, "ApplicationName") as string, appName, StringComparison.OrdinalIgnoreCase))))
+            .Concat(
+                (moduleRows ?? []).Where(
+                    m =>
+                        string.Equals(
+                            Reflect.TryGet(m, "ApplicationName") as string,
+                            appName,
+                            StringComparison.OrdinalIgnoreCase))))
         {
             if (Reflect.TryGet(module, "Key") is { } moduleKey && KeyId(moduleKey) is { } id && seen.Add(id))
             {
                 var name = Reflect.TryGet(module, "Name") as string ?? id;
-                if (string.Equals(Reflect.TryGet(module, "Kind")?.ToString(), "Extension", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(
+                    Reflect.TryGet(module, "Kind")?.ToString(), "Extension", StringComparison.OrdinalIgnoreCase))
                 {
                     extensions.Add(name);
                 }
@@ -81,7 +98,13 @@ internal static partial class Studio
             try
             {
                 var kept = refresh ? null : TryKeptModuleConsumers(connection, own[i].Id);
-                var consumers = kept ?? Ungated("GetConsumers", () => Reflect.Enumerate(Reflect.Call(ApplicationService(connection), "GetConsumers", own[i].Key)));
+                var consumers =
+                    kept
+                    ?? Ungated(
+                        "GetConsumers",
+                        () =>
+                            Reflect.Enumerate(
+                                Reflect.Call(ApplicationService(connection), "GetConsumers", own[i].Key)));
                 if (kept == null)
                 {
                     KeepModuleConsumers(connection, own[i].Id, consumers);
@@ -105,7 +128,9 @@ internal static partial class Studio
             }
         }
 
-        var byApplication = new Dictionary<string, (List<string> ConsumerModules, List<string> UsedModules)>(StringComparer.OrdinalIgnoreCase);
+        var byApplication =
+            new Dictionary<string, (List<string> ConsumerModules, List<string> UsedModules)>(
+                StringComparer.OrdinalIgnoreCase);
         var order = new List<string>();
         var noApplication = new List<string>();
         for (var i = 0; i < own.Count; i++)
@@ -114,7 +139,8 @@ internal static partial class Studio
             {
                 var consumerId = KeyId(Reflect.TryGet(consumer, "Key"));
                 var consumerName = Reflect.TryGet(consumer, "Name") as string ?? consumerId ?? "(unnamed)";
-                if (consumerId == null || !applicationOfModule.TryGetValue(consumerId, out var applicationName) || string.IsNullOrEmpty(applicationName))
+                if (consumerId == null || !applicationOfModule.TryGetValue(consumerId, out var applicationName)
+                    || string.IsNullOrEmpty(applicationName))
                 {
                     var text = $"{consumerName} ({consumerId ?? "no key"})";
                     if (!noApplication.Contains(text))
@@ -146,18 +172,21 @@ internal static partial class Studio
 
         var applications = Applications(connection);
         var consumersFound = order.Select(name => (
-            Application: applications.FirstOrDefault(a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)),
+            Application: applications.FirstOrDefault(
+                a => string.Equals(Reflect.TryGet(a, "Name") as string, name, StringComparison.OrdinalIgnoreCase)),
             Label: name, byApplication[name].ConsumerModules, byApplication[name].UsedModules)).ToList();
-        var failed = own.Select((m, i) => errors[i] == null ? null : $"{m.Name}: {errors[i]}").OfType<string>().ToList();
+        var failed =
+            own.Select((m, i) => errors[i] == null ? null : $"{m.Name}: {errors[i]}").OfType<string>().ToList();
         var notAsked = own.Where((_, i) => answers[i] == null).Select(m => m.Name).ToList();
         return (consumersFound, noApplication, failed, notAsked, own.Count, extensions);
     }
 
     /// <summary>
-    /// The consumers (ConsumedBy rows) the environment's application list lacks, by key, else name: each is marked Listed
-    /// false and named in the order the server gave them.
+    /// The consumers (ConsumedBy rows) the environment's application list lacks, by key, else name: each is marked
+    /// Listed false and named in the order the server gave them.
     /// </summary>
-    private static List<string> UnlistedConsumers(List<Dictionary<string, object?>> consumedBy, IEnumerable<object> applications)
+    private static List<string> UnlistedConsumers(
+        List<Dictionary<string, object?>> consumedBy, IEnumerable<object> applications)
     {
         var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -192,9 +221,9 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// Which of the candidates list the application among their dependencies (getApplicationDependencies, kept as oml studio
-    /// deps keeps it), asked several at once until the deadline: Consumers in the candidates' order, NotAsked those not started
-    /// before it, Failed each that failed with the reason (never left out in silence).
+    /// Which of the candidates list the application among their dependencies (getApplicationDependencies, kept as oml
+    /// studio deps keeps it), asked several at once until the deadline: Consumers in the candidates' order, NotAsked
+    /// those not started before it, Failed each that failed with the reason (never left out in silence).
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Performance",
@@ -216,7 +245,12 @@ internal static partial class Studio
             try
             {
                 var key = Reflect.Get(candidates[i], "Key") ?? throw new BridgeException("it has no key");
-                uses[i] = DependenciesUngated(connection, key, refresh).Any(d => string.Equals(IdOf(Reflect.TryGet(d, "Key")), appId, StringComparison.OrdinalIgnoreCase));
+                uses[i] =
+                    DependenciesUngated(connection, key, refresh)
+                        .Any(
+                            d =>
+                                string.Equals(
+                                    IdOf(Reflect.TryGet(d, "Key")), appId, StringComparison.OrdinalIgnoreCase));
             }
             catch (Exception ex)
             {
@@ -226,16 +260,25 @@ internal static partial class Studio
         });
         var consumers = candidates.Where((_, i) => uses[i] == true).ToList();
         var notAsked = candidates.Where((_, i) => uses[i] == null).Select(ApplicationLabel).ToList();
-        var failed = candidates.Select((c, i) => errors[i] == null ? null : $"{ApplicationLabel(c)}: {errors[i]}").OfType<string>().ToList();
+        var failed =
+            candidates.Select((c, i) => errors[i] == null ? null : $"{ApplicationLabel(c)}: {errors[i]}")
+                .OfType<string>().ToList();
         return (consumers, notAsked, failed);
     }
 
-    /// <summary>An application's dependencies (GetApplicationDependenciesDetails), kept under the key oml studio deps keeps them, outside the one-at-a-time gate.</summary>
+    /// <summary>An application's dependencies (GetApplicationDependenciesDetails), kept under the key oml studio deps
+    /// keeps them, outside the one-at-a-time gate.</summary>
     private static List<object> DependenciesUngated(Connection connection, object key, bool refresh) =>
-        Cached(connection, "applicationDependencies:" + KeyId(key), refresh, c => Ungated("GetApplicationDependenciesDetails",
-            () => Reflect.Enumerate(Reflect.Call(ApplicationService(c), "GetApplicationDependenciesDetails", key)))).Data;
+        Cached(
+            connection,
+            "applicationDependencies:" + KeyId(key),
+            refresh,
+            c => Ungated("GetApplicationDependenciesDetails",
+            () => Reflect.Enumerate(Reflect.Call(ApplicationService(c), "GetApplicationDependenciesDetails", key))))
+                .Data;
 
-    /// <summary>A server call outside the one-at-a-time gate (several at once, as bulk work does), still with Run's 120 s timeout.</summary>
+    /// <summary>A server call outside the one-at-a-time gate (several at once, as bulk work does), still with Run's 120
+    /// s timeout.</summary>
     private static T Ungated<T>(string what, Func<T> body) => Timing.Measure(what, () =>
     {
         var task = Task.Run(body);
@@ -248,15 +291,22 @@ internal static partial class Studio
     });
 
     /// <summary>
-    /// The dependencies (getApplicationDependencies of this application) that Consumes rows lack, each added to rows as a
-    /// Producer from the graph with the reason it has no element detail; rows are sorted by name again. Why: answered (its
-    /// GetApplicationConsumedAPI answered, with no entry for this application), failed, notAsked (not before the deadline) or
-    /// unlisted (not in the application list, so not asked).
+    /// The dependencies (getApplicationDependencies of this application) that Consumes rows lack, each added to rows as
+    /// a Producer from the graph with the reason it has no element detail; rows are sorted by name again. Why: answered
+    /// (its GetApplicationConsumedAPI answered, with no entry for this application), failed, notAsked (not before the
+    /// deadline) or unlisted (not in the application list, so not asked).
     /// </summary>
-    private static List<(string Label, string Why)> DependencyGaps(string? appId, string appName, IEnumerable<object> dependencyRows,
-        List<Dictionary<string, object?>> rows, IEnumerable<(object Producer, List<object>? Users, string? Error)> answers, IReadOnlyList<object> others)
+    private static List<(string Label, string Why)> DependencyGaps(
+        string? appId,
+        string appName,
+        IEnumerable<object> dependencyRows,
+        List<Dictionary<string, object?>> rows,
+            IEnumerable<(object Producer, List<object>? Users, string? Error)> answers,
+            IReadOnlyList<object> others)
     {
-        var have = rows.Select(r => IdOf(r.GetValueOrDefault("Key"))).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var have =
+            rows.Select(r => IdOf(r.GetValueOrDefault("Key"))).OfType<string>()
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var answered = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
         foreach (var (producer, _, error) in answers)
         {
@@ -269,33 +319,43 @@ internal static partial class Studio
         var missing = new List<(string Label, string Why)>();
         foreach (var dependency in dependencyRows)
         {
-            if (IdOf(Reflect.TryGet(dependency, "Key")) is not { } id || string.Equals(id, appId, StringComparison.OrdinalIgnoreCase) || !have.Add(id))
+            if (IdOf(Reflect.TryGet(dependency, "Key")) is not { } id
+                || string.Equals(id, appId, StringComparison.OrdinalIgnoreCase) || !have.Add(id))
             {
                 continue;
             }
 
-            var application = others.FirstOrDefault(a => string.Equals(IdOf(Reflect.TryGet(a, "Key")), id, StringComparison.OrdinalIgnoreCase));
+            var application =
+                others.FirstOrDefault(
+                    a => string.Equals(IdOf(Reflect.TryGet(a, "Key")), id, StringComparison.OrdinalIgnoreCase));
             var label = ApplicationLabel(application ?? dependency);
             var isAnswered = answered.TryGetValue(id, out var error) && error == null;
             var why = isAnswered ? $"its GetApplicationConsumedAPI answer has no entry for {appName}"
                 : answered.ContainsKey(id) ? $"its GetApplicationConsumedAPI failed ({error}; see the Consumes problem)"
-                : application == null ? "it is not in the environment's application list (ListApplications), so it wasn't asked"
+                : application == null
+                    ? "it is not in the environment's application list (ListApplications), so it wasn't asked"
                 : "it wasn't asked before the deadline (see the Consumes problem)";
             rows.Add(DependencyOnlyRow("Producer", label, application ?? dependency,
                 $"Not available: getApplicationDependencies of {appName} lists {label}, but {why}, so which of its modules and elements {appName} uses is not known here "
                 + "(oml studio consumers <Module> lists the modules that reference one)."));
-            missing.Add((label, isAnswered ? GapAnswered : answered.ContainsKey(id) ? GapFailed : application == null ? GapUnlisted : GapNotAsked));
+            missing.Add(
+                (
+                    label,
+                    isAnswered ? GapAnswered : answered.ContainsKey(id) ? GapFailed : application == null ? GapUnlisted
+                        : GapNotAsked));
         }
 
-        rows.Sort((a, b) => string.Compare(a["Name"] as string, b["Name"] as string, StringComparison.OrdinalIgnoreCase));
+        rows.Sort(
+            (a, b) => string.Compare(a["Name"] as string, b["Name"] as string, StringComparison.OrdinalIgnoreCase));
         return missing;
     }
 
     /// <summary>
-    /// The modules of API rows and of the application's details that the environment's module list lacks, as "Name (key)",
-    /// each once: those with a name (the unnamed ones are the ModuleNames problem).
+    /// The modules of API rows and of the application's details that the environment's module list lacks, as "Name
+    /// (key)", each once: those with a name (the unnamed ones are the ModuleNames problem).
     /// </summary>
-    private static List<string> UnlistedModules(HashSet<string> listed, object? rawDetails, IEnumerable<Dictionary<string, object?>?> apis)
+    private static List<string> UnlistedModules(
+        HashSet<string> listed, object? rawDetails, IEnumerable<Dictionary<string, object?>?> apis)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var unlisted = new List<string>();
@@ -312,7 +372,8 @@ internal static partial class Studio
             Add(IdOf(Reflect.TryGet(module, "Key")), Reflect.TryGet(module, "Name") as string);
         }
 
-        foreach (var module in apis.OfType<Dictionary<string, object?>>().SelectMany(a => (a.GetValueOrDefault("Modules") as List<Dictionary<string, object?>>) ?? []))
+        foreach (var module in apis.OfType<Dictionary<string, object?>>()
+            .SelectMany(a => (a.GetValueOrDefault("Modules") as List<Dictionary<string, object?>>) ?? []))
         {
             Add(module.GetValueOrDefault("Key") as string, module.GetValueOrDefault("Module") as string);
         }
@@ -320,21 +381,25 @@ internal static partial class Studio
         return unlisted;
     }
 
-    /// <summary>How many module rows of consumed API rows merge more than one of the server's rows (ConsumingModules above 1).</summary>
+    /// <summary>How many module rows of consumed API rows merge more than one of the server's rows (ConsumingModules
+    /// above 1).</summary>
     private static int MergedModules(IEnumerable<Dictionary<string, object?>> apis) =>
-        apis.SelectMany(a => (a.GetValueOrDefault("Modules") as List<Dictionary<string, object?>>) ?? []).Count(m => m.GetValueOrDefault("ConsumingModules") is int n && n > 1);
+        apis.SelectMany(a => (a.GetValueOrDefault("Modules") as List<Dictionary<string, object?>>) ?? [])
+            .Count(m => m.GetValueOrDefault("ConsumingModules") is int n && n > 1);
 
-    /// <summary>Studio's ownership flags of an application by its key (StudioFlags; the self-test hands in its own).</summary>
+    /// <summary>Studio's ownership flags of an application by its key (StudioFlags; the self-test hands in its
+    /// own).</summary>
     private static Func<object?, string[]?> applicationFlags = key => StudioFlags(key, application: true);
 
     /// <summary>
-    /// The applications Consumes asks, in the order it asks them: those whose elements this one can use. With dependencies (the
-    /// keys getApplicationDependencies answers), each dependency and each application Studio's ownership predicates flag (system,
-    /// read-only, OutSystems: what getApplicationDependencies leaves out), then the others whose flags couldn't be read (they may
-    /// be system applications, so they are asked too, last, under the same deadline); OwnershipUnknown names those. Without
-    /// dependencies (that call failed), every application.
+    /// The applications Consumes asks, in the order it asks them: those whose elements this one can use. With
+    /// dependencies (the keys getApplicationDependencies answers), each dependency and each application Studio's
+    /// ownership predicates flag (system, read-only, OutSystems: what getApplicationDependencies leaves out), then the
+    /// others whose flags couldn't be read (they may be system applications, so they are asked too, last, under the
+    /// same deadline); OwnershipUnknown names those. Without dependencies (that call failed), every application.
     /// </summary>
-    private static (List<object> Candidates, List<string> OwnershipUnknown) ConsumesCandidates(IReadOnlyList<object> others, HashSet<string>? dependencies, Func<object?, string[]?> flagsOf)
+    private static (List<object> Candidates, List<string> OwnershipUnknown) ConsumesCandidates(
+        IReadOnlyList<object> others, HashSet<string>? dependencies, Func<object?, string[]?> flagsOf)
     {
         if (dependencies == null)
         {
@@ -374,18 +439,30 @@ internal static partial class Studio
     /// What the answer says once about its elements: how many have no description (the API answers never give one; the
     /// environment's public elements give it where there is one), and how many consumed elements' kinds are not known.
     /// </summary>
-    private static List<string> ElementNotes(Dictionary<string, object?>? exposes, List<Dictionary<string, object?>>? consumedBy, List<Dictionary<string, object?>>? consumes,
+    private static List<string> ElementNotes(
+        Dictionary<string, object?>? exposes,
+        List<Dictionary<string, object?>>? consumedBy,
+        List<Dictionary<string, object?>>? consumes,
         bool publicElementsRead = true)
     {
-        // Each element once: an exposed element is listed again under each application that uses it, so rows are grouped by
-        // module (its Key, else its name) and element name.
-        static List<Dictionary<string, object?>> ElementsOf(IEnumerable<Dictionary<string, object?>?> apis) => apis.OfType<Dictionary<string, object?>>()
+        // Each element once: an exposed element is listed again under each application that uses it, so rows are
+        // grouped by module (its Key, else its name) and element name.
+        static List<Dictionary<string, object?>> ElementsOf(IEnumerable<Dictionary<string, object?>?> apis) =>
+            apis.OfType<Dictionary<string, object?>>()
             .SelectMany(a => (a.GetValueOrDefault("Modules") as List<Dictionary<string, object?>>) ?? [])
             .SelectMany(m => ((m.GetValueOrDefault("PublicElements") as List<Dictionary<string, object?>>) ?? [])
-                .Select(e => (Id: $"{m.GetValueOrDefault("Key") as string ?? m.GetValueOrDefault("Module") as string}|{e.GetValueOrDefault("Name")}", Element: e)))
+                .Select(
+                    e =>
+                        (
+                            Id: $"{m.GetValueOrDefault("Key") as string ?? m.GetValueOrDefault("Module") as string}|{e.GetValueOrDefault("Name")}",
+                            Element: e)))
             .GroupBy(x => x.Id, StringComparer.OrdinalIgnoreCase)
-            .Select(g => g.Select(x => x.Element).FirstOrDefault(e => e.GetValueOrDefault("Description") is string { Length: > 0 })
-                ?? g.Select(x => x.Element).FirstOrDefault(e => e.GetValueOrDefault("Kind") is string { Length: > 0 }) ?? g.First().Element)
+            .Select(
+                g =>
+                    g.Select(x => x.Element)
+                        .FirstOrDefault(e => e.GetValueOrDefault("Description") is string { Length: > 0 })
+                ?? g.Select(x => x.Element).FirstOrDefault(e => e.GetValueOrDefault("Kind") is string { Length: > 0 })
+                    ?? g.First().Element)
             .ToList();
         static string Elements(int n) => $"{n} element{(n == 1 ? "" : "s")}";
         var all = ElementsOf([exposes, .. consumedBy ?? [], .. consumes ?? []]);
@@ -394,17 +471,23 @@ internal static partial class Studio
         var undescribed = all.Count(e => e.GetValueOrDefault("Description") is not string { Length: > 0 });
         if (undescribed > 0)
         {
-            notes.Add((undescribed == all.Count ? $"No element here has a description ({Elements(all.Count)})" : $"{undescribed} of the {Elements(all.Count)} have no description")
+            notes.Add(
+                (undescribed == all.Count ? $"No element here has a description ({Elements(all.Count)})"
+                    : $"{undescribed} of the {Elements(all.Count)} have no description")
                 + ": the environment's public elements (GetPublicElements) are where a description comes from (the API answers never carry one), and "
-                + (publicElementsRead ? "they give none for " + (undescribed == 1 ? "it." : "them.") : "they couldn't be read (see the ElementNames problem)."));
+                + (publicElementsRead ? "they give none for " + (undescribed == 1 ? "it." : "them.")
+                    : "they couldn't be read (see the ElementNames problem)."));
         }
 
         var kindless = consumed.Count(e => e.GetValueOrDefault("Kind") is not string { Length: > 0 });
         if (kindless > 0)
         {
             notes.Add($"{kindless} of the {consumed.Count} used elements (consumedBy, consumes) have no kind: "
-                + (publicElementsRead ? "neither Exposes nor the environment's public elements name " + (kindless == 1 ? "it" : "them") + " by key"
-                    : "Exposes doesn't name " + (kindless == 1 ? "it" : "them") + " by key and the environment's public elements couldn't be read (see the ElementNames problem)")
+                + (publicElementsRead
+                    ? "neither Exposes nor the environment's public elements name " + (kindless == 1 ? "it" : "them")
+                    + " by key"
+                    : "Exposes doesn't name " + (kindless == 1 ? "it" : "them")
+                        + " by key and the environment's public elements couldn't be read (see the ElementNames problem)")
                 + ", and the server's answer gives the producer module's kind, not the element's.");
         }
 
@@ -412,9 +495,9 @@ internal static partial class Studio
     }
 
     /// <summary>
-    /// The provider's GetApplicationConsumedAPI for one application, kept as the module list is. It answers who uses the
-    /// application: one entry per application that uses its elements (Name, Key, APIHash and ApplicationKind are that
-    /// user's), each with the application's own modules and the elements of them it uses.
+    /// The provider's GetApplicationConsumedAPI for one application, kept as the module list is. It answers who uses
+    /// the application: one entry per application that uses its elements (Name, Key, APIHash and ApplicationKind are
+    /// that user's), each with the application's own modules and the elements of them it uses.
     /// </summary>
     private static List<object> ConsumedApi(Connection connection, object appKey, bool refresh, bool gated = true)
     {
@@ -446,8 +529,8 @@ internal static partial class Studio
     private const int ConsumedApiWorkers = 4;
 
     /// <summary>
-    /// Each application's GetApplicationConsumedAPI answer, or why it failed, in the applications' order; NotAsked names those
-    /// not started before the deadline (never left out in silence).
+    /// Each application's GetApplicationConsumedAPI answer, or why it failed, in the applications' order; NotAsked
+    /// names those not started before the deadline (never left out in silence).
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage(
         "Performance",
@@ -476,22 +559,27 @@ internal static partial class Studio
                 answers[i] = (producer, null, Reflect.Unwrap(ex).Message);
             }
         });
-        var notAsked = applications.Where((_, i) => answers[i] == null).Select(a => Reflect.TryGet(a, "Name") as string ?? KeyId(Reflect.TryGet(a, "Key")) ?? "(unnamed)").ToList();
+        var notAsked =
+            applications.Where((_, i) => answers[i] == null)
+                .Select(a => Reflect.TryGet(a, "Name") as string ?? KeyId(Reflect.TryGet(a, "Key")) ?? "(unnamed)")
+                .ToList();
         return (answers.OfType<(object Producer, List<object>? Users, string? Error)>().ToList(), notAsked);
     }
     /// <summary>
     /// ConsumedBy: the application's GetApplicationConsumedAPI answer, one row per application that uses its elements:
     /// Consumer (and Name) is that application, Modules the used application's own modules with the elements it uses.
-    /// InApplication marks the application's use of its own elements (one module of it using another). ApplicationApi then
-    /// marks consumers the application list lacks (Listed false) and adds those the dependency graph finds (FromDependencies).
-    /// </summary>
-    private static List<Dictionary<string, object?>> ConsumedByRows(string? appId, string appName, IEnumerable<object> answer, ApiNames names) =>
+    /// InApplication marks the application's use of its own elements (one module of it using another). ApplicationApi
+    /// then marks consumers the application list lacks (Listed false) and adds those the dependency graph finds
+    /// (FromDependencies). </summary>
+    private static List<Dictionary<string, object?>> ConsumedByRows(
+        string? appId, string appName, IEnumerable<object> answer, ApiNames names) =>
         answer.Select(entry =>
         {
             var row = ApplicationApiRow(entry, names, consumed: true);
             row["Consumer"] = row.GetValueOrDefault("Name");
             var entryId = IdOf(Reflect.TryGet(entry, "Key"));
-            if (entryId != null ? entryId == appId : string.Equals(row.GetValueOrDefault("Name") as string, appName, StringComparison.OrdinalIgnoreCase))
+            if (entryId != null ? entryId == appId
+                : string.Equals(row.GetValueOrDefault("Name") as string, appName, StringComparison.OrdinalIgnoreCase))
             {
                 row["InApplication"] = true;
             }
@@ -500,13 +588,16 @@ internal static partial class Studio
         }).ToList();
 
     /// <summary>
-    /// Consumes: from each other application's GetApplicationConsumedAPI answer, the entry whose user is this application:
-    /// Producer (and Name, Key, ApplicationKind) is the application used, Modules its modules with the elements this one uses.
-    /// The entry's own hashes and kind are the user's (this application's), so they are not carried. Failed: each
-    /// application whose answer failed, with the reason. Sorted by producer.
+    /// Consumes: from each other application's GetApplicationConsumedAPI answer, the entry whose user is this
+    /// application: Producer (and Name, Key, ApplicationKind) is the application used, Modules its modules with the
+    /// elements this one uses. The entry's own hashes and kind are the user's (this application's), so they are not
+    /// carried. Failed: each application whose answer failed, with the reason. Sorted by producer.
     /// </summary>
     private static (List<Dictionary<string, object?>> Rows, List<string> Failed) ConsumesRows(
-        string? appId, string appName, IEnumerable<(object Producer, List<object>? Users, string? Error)> answers, ApiNames names)
+        string? appId,
+            string appName,
+            IEnumerable<(object Producer, List<object>? Users, string? Error)> answers,
+            ApiNames names)
     {
         var rows = new List<Dictionary<string, object?>>();
         var failed = new List<string>();
@@ -522,7 +613,10 @@ internal static partial class Studio
             foreach (var entry in users)
             {
                 var entryId = IdOf(Reflect.TryGet(entry, "Key"));
-                var isThis = entryId != null ? entryId == appId : string.Equals(Reflect.TryGet(entry, "Name") as string, appName, StringComparison.OrdinalIgnoreCase);
+                var isThis =
+                    entryId != null ? entryId == appId
+                    : string.Equals(
+                        Reflect.TryGet(entry, "Name") as string, appName, StringComparison.OrdinalIgnoreCase);
                 if (!isThis)
                 {
                     continue;
@@ -541,38 +635,45 @@ internal static partial class Studio
             }
         }
 
-        rows.Sort((a, b) => string.Compare(a["Name"] as string, b["Name"] as string, StringComparison.OrdinalIgnoreCase));
+        rows.Sort(
+            (a, b) => string.Compare(a["Name"] as string, b["Name"] as string, StringComparison.OrdinalIgnoreCase));
         return (rows, failed);
     }
 
     /// <summary>
     /// What an application exposes and who uses it, as the server answers them, asked of the connection's provider
-    /// (ServerCommunicationsProvider's GetApplicationAPI and GetApplicationConsumedAPI, what Service Studio's application pages
-    /// call): the ServiceCenter ApplicationManagementService declares both, but there they only throw NotImplementedException.
-    /// GetApplicationConsumedAPI answers the applications that use this one's elements (not the ones it uses): it becomes
-    /// ConsumedBy. A part that fails is named in problems and comes back null.
+    /// (ServerCommunicationsProvider's GetApplicationAPI and GetApplicationConsumedAPI, what Service Studio's
+    /// application pages call): the ServiceCenter ApplicationManagementService declares both, but there they only throw
+    /// NotImplementedException. GetApplicationConsumedAPI answers the applications that use this one's elements (not
+    /// the ones it uses): it becomes ConsumedBy. A part that fails is named in problems and comes back null.
     /// </summary>
-    private static (object? ExposedApi, List<object>? ConsumedBy) ExposesAndConsumedBy(object provider, object key, List<Dictionary<string, object?>> problems)
+    private static (object? ExposedApi, List<object>? ConsumedBy) ExposesAndConsumedBy(
+        object provider, object key, List<Dictionary<string, object?>> problems)
     {
         var exposed = Part(problems, "Exposes", () =>
-            Run(() => Reflect.Call(provider, "GetApplicationAPI", key), what: "GetApplicationAPI") ?? throw new BridgeException("GetApplicationAPI answered nothing."));
+            Run(() => Reflect.Call(provider, "GetApplicationAPI", key), what: "GetApplicationAPI")
+                ?? throw new BridgeException("GetApplicationAPI answered nothing."));
         var consumedBy = Part(problems, "ConsumedBy", () =>
-            Run(() => Reflect.Enumerate(Reflect.Call(provider, "GetApplicationConsumedAPI", key)), what: "GetApplicationConsumedAPI"));
+            Run(
+                () => Reflect.Enumerate(Reflect.Call(provider, "GetApplicationConsumedAPI", key)),
+                what: "GetApplicationConsumedAPI"));
         return (exposed, consumedBy);
     }
 
     /// <summary>
-    /// The commits since start (both sides of ListCommits' pair: modules and extensions) and the developer operations, asked of
-    /// the connection's provider (ServerCommunicationsProvider's ListCommits and GetDeveloperOperations): the ServiceCenter
-    /// PublishService behind Provider.PublishService declares both, but there they only throw NotImplementedException. A part
-    /// that fails is named in problems and comes back null.
+    /// The commits since start (both sides of ListCommits' pair: modules and extensions) and the developer operations,
+    /// asked of the connection's provider (ServerCommunicationsProvider's ListCommits and GetDeveloperOperations): the
+    /// ServiceCenter PublishService behind Provider.PublishService declares both, but there they only throw
+    /// NotImplementedException. A part that fails is named in problems and comes back null.
     /// </summary>
     private static (List<object>? Commits, List<Dictionary<string, object?>>? Operations) CommitsAndOperations(
         object provider, DateTime start, List<Dictionary<string, object?>> problems)
     {
         var commits = Part(problems, "ListCommits", () =>
         {
-            var pair = Run(() => Reflect.Call(provider, "ListCommits", 0, 0, start), what: "ListCommits") ?? throw new BridgeException("ListCommits answered nothing.");
+            var pair =
+                Run(() => Reflect.Call(provider, "ListCommits", 0, 0, start), what: "ListCommits")
+                ?? throw new BridgeException("ListCommits answered nothing.");
             var all = new List<object>();
             string[] sides = ["First", "Second"];
             foreach (var side in sides)
@@ -584,7 +685,9 @@ internal static partial class Studio
         });
 
         var operations = Part(problems, "DeveloperOperations", () =>
-            Run(() => Reflect.Enumerate(Reflect.Call(provider, "GetDeveloperOperations", start)), what: "GetDeveloperOperations")
+            Run(
+                () => Reflect.Enumerate(Reflect.Call(provider, "GetDeveloperOperations", start)),
+                what: "GetDeveloperOperations")
                 .Select(o => Reflect.Pick(o, "DeveloperUsername", "ESpaceName"))
                 .ToList());
         return (commits, operations);
