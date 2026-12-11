@@ -174,8 +174,8 @@ static partial class MapCommand
 
     static bool KnownApplication(JsonNode? app) => S(app) is { Length: > 0 } a && a != "(no application)";
 
-    // Order-insensitive: a package and its extracted modules list the same facts in another order (maps built before
-    // 2.2.2).
+    // Order-insensitive: a package and its extracted modules list the same facts in another order (older maps
+    // did too).
     static string FactContent(JsonObject f) =>
         Canonical(new JsonObject(f.Where(p => p.Key != "application")
             .Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))));
