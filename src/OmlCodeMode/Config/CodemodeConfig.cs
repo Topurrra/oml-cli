@@ -235,12 +235,12 @@ public sealed class LimitsConfig
 {
     public int MaxCalls { get; set; } = 100;
     public int MaxParallelCalls { get; set; } = 16;
-    public int MaxResultChars { get; set; } = 0;
-    public int MaxLogChars { get; set; } = 0;
+    public int MaxResultChars { get; set; }
+    public int MaxLogChars { get; set; }
     public int MaxValueBytes { get; set; } = 2 * 1024 * 1024;
     public int TimeoutMs { get; set; } = 60_000;
-    public bool EnableSecretFirewall { get; set; } = false;
-    public int CallTimeoutMs { get; set; } = 0;
+    public bool EnableSecretFirewall { get; set; }
+    public int CallTimeoutMs { get; set; }
     public Dictionary<string, int>? ToolTimeoutsMs { get; set; }
 }
 

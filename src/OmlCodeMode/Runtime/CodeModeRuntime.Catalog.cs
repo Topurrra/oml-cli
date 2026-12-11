@@ -44,12 +44,12 @@ public sealed partial class CodeModeRuntime : IDisposable
         IEnumerable<ToolDescriptor> all = _connectors.Values.SelectMany(static c => c.ListTools());
         if (!string.IsNullOrWhiteSpace(ns))
         {
-            if (!_connectors.ContainsKey(ns))
+            if (!_connectors.TryGetValue(ns, out var connector))
             {
                 throw CodemodeException.NotFound($"Unknown namespace '{ns}'.");
             }
 
-            all = _connectors[ns].ListTools();
+            all = connector.ListTools();
         }
 
         if (!string.IsNullOrWhiteSpace(query))

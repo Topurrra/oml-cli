@@ -206,7 +206,7 @@ public static class StubGenerator
 
             if (argLines.Count > 0)
             {
-                if (lines.Count > 0) text.Append("\n");
+                if (lines.Count > 0) text.Append('\n');
                 text.Append("\n    Args:");
                 foreach (var a in argLines) text.Append("\n        ").Append(a.Replace("\n", "\n            "));
             }

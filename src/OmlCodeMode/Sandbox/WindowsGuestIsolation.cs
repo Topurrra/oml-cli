@@ -227,7 +227,7 @@ internal static partial class WindowsGuestIsolation
             }
             finally
             {
-                RegCloseKey(core);
+                _ = RegCloseKey(core); // best effort: the key closes with the process anyway
             }
         }
 
