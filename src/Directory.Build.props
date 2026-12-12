@@ -1,7 +1,7 @@
 <Project>
   <Import Project="$(MSBuildThisFileDirectory)..\Directory.Build.props" />
   <PropertyGroup>
-    <Version>2.7.0</Version>
+    <Version>2.8.0</Version>
   </PropertyGroup>
   <!-- OmlCodeMode takes these from its own repository's Directory.Build.props. -->
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'OmlCodeMode'">

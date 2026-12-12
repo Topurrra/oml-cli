@@ -3,7 +3,7 @@ schema_version: "1.0"
 extension:
   id: oml
   name: "oml for OutSystems"
-  version: "2.7.0"
+  version: "2.8.0"
   description: "Grounds the plan in the real OutSystems modules, turns tasks into oml changes and checks done, with oml."
   author: "oml"
   repository: "https://github.com/topurrra/oml-cli"
@@ -15,7 +15,7 @@ requires:
   tools:
     - name: oml
       required: true
-      version: ">=2.7.0"
+      version: ">=2.8.0"
 
 provides:
   commands:

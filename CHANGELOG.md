@@ -2,9 +2,16 @@
 
 Keep a Changelog style: one section per release, newest first.
 
-## Unreleased
+## 2.8.0
 
-- **`oml studio pull --app/--all`:** extensions are pulled as `.xif` (from the application package); an application with only extensions is no longer pulled empty.
+Extensions pulled alongside modules, one canonical CLI command per job, GitHub Spec Kit (SDD) integration, security and code-quality hardening, and plain-English user and maintainer documentation.
+
+- **`oml studio pull --app/--all`:** extensions are pulled as `<App>/<Extension>.xif` from the application package (`downloadApplication`, probed by `AppDownload`); extension-only applications (such as Service Center) are no longer pulled empty.
+- **`oml extension inspect` in `oml mcp` and `oml code`:** `extension inspect <file.xif>` now runs through `oml mcp`'s `read` tool and `helpers.oml.read("extension", "inspect", ...)`; `extension new` routes to `write`.
+- **One canonical command per job:** removed 29 legacy/duplicate CLI aliases (`doc library`/`warning`/`recipes`, `spec model-types`/`widget-types`/`expr`, `inspect --stats`/`--header`, `new --templates`, `doctor --selftest --show`, `learn usage`, `menu explorer`, `dashboard --change`, `map mock`, `test bdd`, `browser`).
+- **GitHub Spec Kit (SDD) integration:** added `oml create --speckit <agent>` (and `oml create --ask` auto-detect when `specify` is on `PATH`), updated `speckit/` (`ground`, `plan-check`, `tasks`, `implement`, `verify`) to follow `oml config` (`autoApprove.*`), and clarified chained staged-file applies.
+- **Dashboard & security hardening:** `ProcessStartInfo.ArgumentList` in `StudioUi` and `Setup`, `AfkCommand` `.html` guard, `codemode/oml_code.py` path resolution, zero-`innerHTML` DOM rendering in `markdown.js` and `docs/site.js`, regex input validation in `regex-worker.js`, retired `code.daemon` hidden in Settings, path syntax placeholder for `docs.folders`, and `.github/CODEOWNERS`.
+- **Architecture & documentation:** organized `src/` into feature folders (`Cli/`, `Docs/`, `Mcp/`, `Migrate/`, `Skills/`, `Specs/`, `Studio/`), completed Pass 2 cleanup across `src/`, `studio/src/`, and `src/OmlCodeMode/`, added `scripts/ci-check.ps1`, Confluence-ready user guides (`docs/*.md`), and engineering docs (`tech-docs/*.md`).
 
 ## 2.7.0
 

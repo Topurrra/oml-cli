@@ -139,7 +139,7 @@ Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC)
 
 ## Coming in 3.0.0
 
-In progress, and released only when it beats 2.7.0 on quality, tokens and time on every model:
+In progress, and released only when it beats 2.8.0 on quality, tokens and time on every model:
 
 - **Changes as code.** An agent reads a module as code and changes it in place, instead of writing JSON specs.
 - **Everything in that form**, Traditional Web screens and BPT processes included.
