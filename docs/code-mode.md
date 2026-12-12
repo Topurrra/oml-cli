@@ -2,7 +2,7 @@
 
 [Back to User Guide](README.md)
 
-**Code Mode** (`oml code`, powered by `OmlCodeMode` + `src/CodeHost/`) lets an agent or developer write a single Python script that executes multiple `oml` calls, filters or aggregates the results in Python, and returns only the final answer.
+**Code Mode** (`oml code`) lets an agent or developer write a single Python script that executes multiple `oml` calls, filters or aggregates the results in Python, and returns only the final answer.
 
 ## Prerequisites
 

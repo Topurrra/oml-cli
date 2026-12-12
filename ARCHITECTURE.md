@@ -25,7 +25,7 @@ The launcher never names a Core type: `Program.EntryOf` reads `[assembly: CoreEn
 `OmlCli.Core` and calls everything else through `ICoreEntry` (`src/Shared/ICoreEntry.cs`). Right after the
 load, `Connect(CoreHost)` hands Core the launcher's services: `Gate` (the project's commands.* refusal),
 `Isolate` (the self-test reads no project profile), `LauncherRun` (the `oml batch` steps that live in the
-launcher: spec, doc, memory, map, explain-warning), `SelfTestLimitSeconds` and `RefuseLoadsContaining`
+launcher: spec, doc, memory, map, doc warning), `SelfTestLimitSeconds` and `RefuseLoadsContaining`
 (hidden test options). `tests/structure-check.ps1` enforces the reference rules, the one reflection step,
 and that every file's namespace is its folder.
 

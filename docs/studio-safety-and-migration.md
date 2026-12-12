@@ -4,14 +4,14 @@
 
 ## 1. Whole-Environment Studio Commands (`oml studio`)
 
-`oml` ships a lightweight add-on (`ServiceStudioBridge`) that loads into Service Studio 11 when started via `oml`:
+`oml` ships a lightweight add-on that loads into Service Studio 11 when started via `oml`:
 
 ```powershell
 # Start Service Studio with the oml add-on
 oml studio start
 
 # Or create/remove the Start-menu shortcut "Service Studio (oml)" once,
-# so Service Studio launches outside any terminal's Job Object and stays open when terminals close
+# so Service Studio launches cleanly and stays open even if you close your terminal
 oml studio setup
 oml studio setup --remove
 

@@ -19,7 +19,7 @@ Instead, `src/Program.cs` isolates `OmlCli.Core` and Service Studio's assemblies
 2. `Connect(CoreHost)` passes launcher-side delegates and settings into Core:
    - `Gate` — `ProjectConfig.Gate` (enforces `commands.*` refusals)
    - `Isolate` — prevents `SelfTest` from reading a user's project profile
-   - `LauncherRun` — lets `oml batch` inside Core invoke launcher commands (`spec`, `doc`, `memory`, `map`, `explain-warning`)
+   - `LauncherRun` — lets `oml batch` inside Core invoke launcher commands (`spec`, `doc`, `memory`, `map`, `doc warning`)
    - `SelfTestLimitSeconds` and `RefuseLoadsContaining` — test hooks
 3. Every route into Core (`cli`, `batch`, `mcp`, `warm`, `dashboard`) passes through `Cli.Run` in `src/Core/Commands/Cli.cs`, which checks `Cli.Gate` before dispatching.
 

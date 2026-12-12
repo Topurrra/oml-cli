@@ -34,7 +34,7 @@ oml install staged\Orders.oml modules\Orders.oml
 ## Two Parts of oml
 
 - **Launcher (`oml.exe`):** Handles fast, Service Studio-free commands (`doc`, `memory`, `map`, `browser`, `menu`, `dashboard`, `code`, `mcp` routing). Starts in ~85 ms.
-- **Model Engine (`OmlCli.Core`) + Warm Pool:** Loads Service Studio's Model API only when a command reads or changes `.oml` files. `WarmPool` keeps background workers warm so repeated model commands take ~0.1 seconds instead of 2–5 seconds.
+- **Model Engine & Fast Background Workers:** Loads Service Studio's model engine only when a command reads or changes `.oml` files, and keeps background workers warm so repeated commands take ~0.1 seconds instead of 2–5 seconds.
 
 ## Output Formats
 

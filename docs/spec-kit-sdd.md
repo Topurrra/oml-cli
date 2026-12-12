@@ -11,11 +11,11 @@
 3. **`/speckit.tasks`** — breaks the plan into an ordered task checklist (`tasks.md`).
 4. **`/speckit.implement`** — executes the tasks one by one.
 
-Spec Kit supports **extensions** (`extension.yml`) that register extra slash commands and **hooks** (`before_*` / `after_*`) into those 4 stages.
+Spec Kit supports **extensions** that register extra slash commands and **hooks** into those 4 stages.
 
 ## 2. How Spec Kit Works with `oml`
 
-Spec Kit knows how to plan and track software features, **but it cannot read or safely edit OutSystems `.oml` binaries**. The `oml` Spec Kit extension (`speckit/extension.yml`) bridges that gap with **5 commands hooked directly into Spec Kit's lifecycle**:
+Spec Kit knows how to plan and track software features, **but it cannot read or safely edit OutSystems `.oml` binaries**. The `oml` Spec Kit extension bridges that gap with **5 commands hooked directly into Spec Kit's lifecycle**:
 
 | Spec Kit Stage | `oml` Hook | Mode | What it does |
 |---|---|---|---|

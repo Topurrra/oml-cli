@@ -2,7 +2,7 @@
 
 [Back to User Guide](README.md)
 
-`oml memory` (powered by **OmlMemory**) gives your project a local, persistent memory store so developers and AI agents do not repeat the same mistakes or re-discover the same module quirks.
+`oml memory` gives your project a local, persistent memory store so developers and AI agents do not repeat the same mistakes or re-discover the same module quirks.
 
 ## What to Store
 
@@ -31,7 +31,7 @@ oml memory traps
 
 ## How It Works Under the Hood
 
-- Uses a write-ahead log (WAL) store with an entity graph and hybrid search index (`OmlMemory`).
+- Stored locally in `.oml/memory/` with fast offline search and an entity graph — nothing leaves your machine.
 - Everything is stored locally on disk — nothing is uploaded or shared outside your workspace unless you commit your project's memory files intentionally.
 - Run `oml memory dream` to consolidate and import session notes into structured memory.
 

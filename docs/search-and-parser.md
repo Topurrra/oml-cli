@@ -2,7 +2,7 @@
 
 [Back to User Guide](README.md)
 
-`oml` bundles two fast, offline libraries — **OmlDoc** (document parser) and **OmlSearch** (hybrid BM25 + semantic search) — under the `oml doc` command. Nothing is sent to external APIs.
+`oml` includes a fast, offline document parser and hybrid search engine under the `oml doc` command. Nothing is sent to external APIs.
 
 ## 1. Parsing Documents (`oml doc read`)
 

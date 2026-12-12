@@ -6,7 +6,7 @@
 
 | Mode | Best For | How It Works |
 |---|---|---|
-| **`oml` CLI** | Humans in a terminal, scripts, CI checks, single quick commands | Runs one command and exits (`--human` for tables, default for compact JSON). `WarmPool` accelerates model commands automatically. |
+| **`oml` CLI** | Humans in a terminal, scripts, CI checks, single quick commands | Runs one command and exits (`--human` for tables, default for compact JSON). Background workers accelerate repeated commands automatically. |
 | **`oml mcp`** | AI agents that prefer MCP tools over shell commands, or long interactive sessions | Runs a stdio JSON-RPC 2.0 server with 3 tools: `read`, `write`, and `gated`. Keeps read-only `.oml` models open in memory between calls (`Model.Borrow`). |
 | **`oml code`** | Multi-step workflows, checking/editing multiple modules at once | Runs a sandboxed Python script that calls `oml mcp` in parallel and returns only the final result to the AI model. |
 | **Service Studio MCP** | Publishing, Refresh All, or live environment queries inside an open Studio window | OutSystems' built-in MCP server (**Edit > MCP Server > Start MCP server**). `oml` delegates `pull`, `publish`, and `references` to it when you confirm. |
