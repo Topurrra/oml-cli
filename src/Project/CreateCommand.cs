@@ -683,7 +683,7 @@ static class CreateCommand
         # {name}
 
         An OutSystems 11 project worked on with oml and AI agents. Start the agent in this folder; it reads AGENTS.md
-        (CLAUDE.md for Claude Code), which points to skill/. See INSTRUCTION.md in the oml repository for the whole picture.
+        (CLAUDE.md for Claude Code), which points to skill/. See docs/INSTRUCTION.md in the oml repository for the whole picture.
 
         | Folder | For |
         |---|---|

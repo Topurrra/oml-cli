@@ -1,6 +1,6 @@
 # Everything oml does
 
-A short tour of every feature, grouped by job. Each command has more options: `oml <command> --help`, or [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
+A short tour of every feature, grouped by job. Each command has more options: `oml <command> --help`, or [commands.md](../skill/reference/commands.md). Every spec key: [spec.md](../skill/reference/spec.md).
 
 **Contents:** [I want to...](#i-want-to) · [Start a project](#start-a-project) · [Read a module](#read-a-module) · [Change a module](#change-a-module) · [Check and review](#check-and-review) · [Service Studio](#service-studio) · [Migrate to Reactive](#migrate-traditional-web-to-reactive) · [Running app](#look-at-the-running-app) · [Tests, data and mocks](#tests-test-data-and-mocks) · [Whole applications](#whole-applications) · [AI agents](#ai-agents) · [For people](#for-people) · [Packages and assets](#packages-and-assets) · [Setup](#setup-and-diagnostics) · [Safety](#safety) · [Not supported](#not-supported)
 
@@ -242,7 +242,7 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 | `dashboard --change` | An agent's change walkthrough on the dashboard: call stacks, flows, element links, the review, and comments to send back. Idea from [diffmap](https://github.com/tanishqkancharla/diffmap) (MIT). |
 | `menu explorer` | Right-click entries in Windows Explorer: fonts to WOFF2, optimize images, convert to ICO, trace to SVG, OpenAPI and dashboard for `.oml` files, architecture report for folders. No admin rights. |
 
-![The oml dashboard home page](docs/dashboard.png)
+![The oml dashboard home page](dashboard.png)
 
 ## Packages and assets
 
@@ -273,7 +273,7 @@ Output is compact JSON on stdout. Exit codes: 0 ok, 1 model or validation failur
 
 ## Safety
 
-What leaves your PC, command by command, and how to report a vulnerability: [SECURITY.md](SECURITY.md).
+What leaves your PC, command by command, and how to report a vulnerability: [SECURITY.md](../SECURITY.md).
 
 Agents must assume everything in a module is already in production, with data and other modules using it. `apply` always refuses, with any flag or setting, and prints the manual step instead:
 
@@ -286,7 +286,7 @@ Agents must assume everything in a module is already in production, with data an
 - a shorter length, fewer decimals, a new mandatory setting or an auto number change on an existing attribute; a new identifier or multi-tenant setting;
 - SQL that changes data (`DELETE`, `UPDATE`, `TRUNCATE`, `DROP`, `ALTER`, `MERGE`).
 
-The project profile can save these without the question: `autoApprove.deletes` and `autoApprove.dataDeletion`. Everything else saves: renames, edits, restructures and public signature changes. The report lists what changed in existing elements (`changed`, `approved`) and, in `breaking`, each change that breaks the modules using a public element, with what they must do (refresh references, fix callers). A server action that becomes public gets a warning, and the agent asks you. All 11 rules: [skill/rules.md](skill/rules.md).
+The project profile can save these without the question: `autoApprove.deletes` and `autoApprove.dataDeletion`. Everything else saves: renames, edits, restructures and public signature changes. The report lists what changed in existing elements (`changed`, `approved`) and, in `breaking`, each change that breaks the modules using a public element, with what they must do (refresh references, fix callers). A server action that becomes public gets a warning, and the agent asks you. All 11 rules: [skill/rules.md](../skill/rules.md).
 
 OutSystems' own applications are read only: System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates, Sample Data and the rest. oml recognises them with Service Studio's own checks (read from the installed Service Studio, even with Studio closed) and a key list it ships, and refuses with exit 2 to apply or tidy in place, install over, publish, or refresh references on them. A staged copy is fine; a change you need goes into your own application or a new one. Independent Modules is yours.
 

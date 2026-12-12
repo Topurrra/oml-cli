@@ -122,7 +122,7 @@ try {
     if ((Get-FileHash -LiteralPath (Join-Path $bin 'potion-base-8M.omlv') -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash) {
         throw 'bin/potion-base-8M.omlv is not models/potion-base-8M.omlv.'
     }
-    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
+    foreach ($item in @('skill', 'README.md', 'docs/oml-full.md', 'docs/BENCHMARKS.md', 'docs/INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/oml-config.example.jsonc') -Destination $stage

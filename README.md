@@ -4,7 +4,7 @@
 
 `oml` reads, changes, checks and reviews OutSystems 11 modules through the typed Model API of your installed Service Studio, and moves Traditional Web modules to Reactive (`oml migrate`). It never edits OML XML. Inside Service Studio (`oml studio`), it downloads every application of an environment with one command and reads versions and consumers across it, with Studio's own sign-in. You use it yourself, or give its skill to any AI agent.
 
-Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/user/README.md) · [Tech Docs](docs/tech/README.md) · [Everything oml does](oml-full.md) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
+Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/user/README.md) · [Tech Docs](docs/tech/README.md) · [Everything oml does](docs/oml-full.md) · [Benchmarks](docs/BENCHMARKS.md) · [Changelog](CHANGELOG.md)
 
 ## Why oml
 
@@ -36,7 +36,7 @@ Same task, same module, same model:
 | 24 UI components, 8 agents | 20/24 built, $3.16 | **24/24 built, $1.17** |
 | OUI wizard, 11 blocks, with `oml code` | $1.51, 13.0M tokens, 45 inputs wrong | **$0.76, 6.1M tokens, all inputs right** |
 
-Details and how to re-run them: [BENCHMARKS.md](BENCHMARKS.md).
+Details and how to re-run them: [BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Install
 
@@ -90,7 +90,7 @@ found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
 
 Reads and staged writes run at once. Install, publish, references and pull calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
 
-Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/user/spec-kit-sdd.md).
+Setup per harness, task examples and the agent hooks: [oml-full.md](docs/oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/user/spec-kit-sdd.md).
 
 ## Safety
 
@@ -128,12 +128,12 @@ Newer in short:
 
 What leaves your PC, command by command: [SECURITY.md](SECURITY.md).
 
-Every feature and use case in short: [oml-full.md](oml-full.md). Every command with its options: [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
+Every feature and use case in short: [oml-full.md](docs/oml-full.md). Every command with its options: [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
 
 ## Documentation
 
 - **For Users & Teams ([`docs/user/`](docs/user/README.md)):** Step-by-step guides in plain technical English (Confluence-ready) covering [getting started](docs/user/getting-started.md), [how `oml` works](docs/user/how-oml-works.md), [saving AI tokens](docs/user/saving-tokens.md), [`oml dashboard` & `oml menu`](docs/user/dashboard-and-menu.md), [CLI vs. MCP vs. Code Mode](docs/user/mcp-vs-cli.md), [offline search & document parser](docs/user/search-and-parser.md), [project memory](docs/user/memory.md), [Code Mode](docs/user/code-mode.md), [Studio, safety & migration](docs/user/studio-safety-and-migration.md), and [GitHub Spec Kit (SDD)](docs/user/spec-kit-sdd.md).
-- **For Maintainers & AI Agents ([`docs/tech/`](docs/tech/README.md)):** Engineering documentation covering [architecture & load contexts](docs/tech/architecture.md), [adding & modifying features](docs/tech/adding-features.md), [safety gates & crash handling](docs/tech/safety-and-gates.md), [testing & debugging](docs/tech/testing-and-debugging.md), and [fork maintenance & releases](docs/tech/fork-and-release.md). See also the single-page [ARCHITECTURE.md](ARCHITECTURE.md).
+- **For Maintainers & AI Agents ([`docs/tech/`](docs/tech/README.md)):** Engineering documentation covering [architecture & load contexts](docs/tech/architecture.md), [adding & modifying features](docs/tech/adding-features.md), [safety gates & crash handling](docs/tech/safety-and-gates.md), [testing & debugging](docs/tech/testing-and-debugging.md), and [fork maintenance & releases](docs/tech/fork-and-release.md). See also the single-page [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC).
 
@@ -147,4 +147,4 @@ In progress, and released only when it beats 2.8.0 on quality, tokens and time o
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `oml` uses your installed Service Studio assemblies and does not ship them; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with OutSystems. Code map: [ARCHITECTURE.md](ARCHITECTURE.md). Build, tests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
+MIT, see [LICENSE](LICENSE). `oml` uses your installed Service Studio assemblies and does not ship them; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with OutSystems. Code map: [ARCHITECTURE.md](docs/ARCHITECTURE.md). Build, tests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).

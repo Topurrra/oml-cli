@@ -3,7 +3,6 @@ obj/
 tmp/
 ref/
 plan.md
-tbc_2027.md
 # The OUI kit: kept locally for the OUI benchmark (tests/bench/oui-reference.py), not part of oml
 oui/
 dist/

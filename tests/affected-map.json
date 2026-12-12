@@ -128,11 +128,11 @@
     { "id": "codemode", "paths": ["codemode/**"], "units": ["code-check", "config-check", "gate-check", "badinput-check", "prompts-check", "dashboard-check"] },
 
     { "id": "docs-site", "paths": ["docs/*.html", "docs/*.js", "docs/*.css", "docs/*.svg", "docs/*.png", "docs/.nojekyll"], "units": ["doc-check", "search-check"], "why": "the site pages" },
-    { "id": "docs-guides", "paths": ["docs/user/**"], "units": ["prompts-check", "doc-check"], "why": "human-facing user guides" },
+    { "id": "docs-guides", "paths": ["docs/*.md", "docs/user/**"], "units": ["prompts-check", "doc-check"], "why": "human-facing user guides" },
     { "id": "tech-docs", "paths": ["docs/tech/**"], "units": ["prompts-check", "doc-check"], "why": "maintainer and agent engineering docs" },
     { "id": "docs-config-example", "paths": ["docs/oml-config.example.jsonc"], "units": ["config-check", "doc-check", "hooks-check"] },
     { "id": "root-readme", "paths": ["README.md"], "units": ["doc-check", "create-check", "library-check", "migrate-check", "prompts-check"] },
-    { "id": "root-prose", "paths": ["ARCHITECTURE.md", "CHANGELOG.md", "BENCHMARKS.md", "CONTRIBUTING.md", "INSTRUCTION.md", "oml-full.md", "SECURITY.md"], "units": ["prompts-check", "doc-check"] },
+    { "id": "root-prose", "paths": ["CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"], "units": ["prompts-check", "doc-check"] },
     { "id": "root-release", "paths": ["release.ps1"], "units": ["corpus-check", "prompts-check", "speckit-check"], "why": "release.ps1 is exercised by the release, not by regress; these units read it" },
     { "id": "ci-script", "paths": ["scripts/ci-check.ps1"], "units": [], "why": "the fast PR check runner; run by hand and by CI, not by regress" },
     { "id": "models", "paths": ["models/**"], "units": ["search-check", "doc-check"], "why": "the bundled semantic search model and its notice" },

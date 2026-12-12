@@ -2,7 +2,7 @@
 
 Same task, same module and same model on both sides. The OutSystems MCP side uses Service Studio's MCP server with the official OutSystems skill for O11. The small and large tasks ran in October 2026 with the skill of that time (before its commits `2fafeda` and `be8e730`); the OUI run uses the skill of 2026-11-20 (`8cdd94f`). Each row is one run unless it says otherwise, so read the numbers as a direction, not a guarantee.
 
-Re-run any of them with [tests/bench](tests/bench/README.md). Every run uses real model calls and costs money.
+Re-run any of them with [tests/bench](../tests/bench/README.md). Every run uses real model calls and costs money.
 
 ## Summary
 
@@ -18,9 +18,9 @@ Re-run any of them with [tests/bench](tests/bench/README.md). Every run uses rea
 
 An agent learns an application it has never seen (OUIAI: 5 modules, a chat front end, an AI gateway, an MCP server and
 its shared plumbing) and saves what it learns. Nothing is changed. Model: Claude Haiku 5.5, medium effort, one fresh
-session per side, November 30, 2026, oml 2.2.2. The oml side gets [prompts/FirstPrompt.md](prompts/FirstPrompt.md); the MCP side gets
+session per side, November 30, 2026, oml 2.2.2. The oml side gets [prompts/FirstPrompt.md](../prompts/FirstPrompt.md); the MCP side gets
 the same steps written for Service Studio's MCP server and OutSystems' official skill (commit 5ded562). Both prompts and
-the setup: [tests/bench/tasks/learn-project.md](tests/bench/tasks/learn-project.md).
+the setup: [tests/bench/tasks/learn-project.md](../tests/bench/tasks/learn-project.md).
 
 | | OutSystems MCP + O11 skill | oml |
 |---|---:|---:|
@@ -42,7 +42,7 @@ lists and site properties (108 s, 116k tokens). 2.2.2 never cuts what it returns
 
 Both agents rebuild a subset of OUI (about 10 blocks and 1 page template) from the same descriptions. The oml side uses `oml code`: one Python program runs many oml calls and returns only the answer. The OUI kit's own build of the same subset is the reference: each result is compared with it element by element (blocks, inputs, events, placeholders, validation).
 
-Task: [tests/bench/tasks/oui-subset.md](tests/bench/tasks/oui-subset.md): the wizard template OuiTplWizard, the 11 blocks it uses and one structure, from a blank Reactive module. Model: Claude Haiku 5.5. One run per side, on 2026-11-23. MCP side: Service Studio 11.55.97 and the official skill at commit `8cdd94f` (2026-11-20).
+Task: [tests/bench/tasks/oui-subset.md](../tests/bench/tasks/oui-subset.md): the wizard template OuiTplWizard, the 11 blocks it uses and one structure, from a blank Reactive module. Model: Claude Haiku 5.5. One run per side, on 2026-11-23. MCP side: Service Studio 11.55.97 and the official skill at commit `8cdd94f` (2026-11-20).
 
 | | OutSystems MCP + O11 skill | oml code |
 |---|---:|---:|

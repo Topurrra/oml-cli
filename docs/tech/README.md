@@ -3,7 +3,7 @@
 Start here if you are an engineer or AI coding agent modifying, debugging, or extending `oml-cli`.
 
 For human end-user guides (Confluence-ready), see [docs/user/README.md](../user/README.md).
-For the concise single-page overview, see [ARCHITECTURE.md](../../ARCHITECTURE.md).
+For the concise single-page overview, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## Documentation Map
 

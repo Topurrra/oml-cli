@@ -2,7 +2,7 @@
 #   1. the folder holds exactly those three files and no copy is left in the repository root; each has a line `---` and
 #      text below it, and is ASCII; the task records wait for 3.0.0 (unmeasured): no prompt, AGENTS.md or release.ps1
 #      names them;
-#   2. no stale links: nothing outside CHANGELOG.md names the old root paths, and every relative link in BENCHMARKS.md,
+#   2. no stale links: nothing outside CHANGELOG.md names the old root paths, and every relative link in docs/BENCHMARKS.md,
 #      README.md, tests/bench/tasks/*.md and prompts/*.md resolves;
 #   3. PromptAfterUpdate: its newest section is not older than this oml, each note there starts "Note: oml <that version>:",
 #      step 1 holds no `oml 2.` literal, and the regex of step 1 matches the notes of every version (fixtures copied from real
@@ -58,7 +58,7 @@ foreach ($f in $files) {
   $m = [regex]::Match($text, $stale)
   Require (-not $m.Success) "$f names the old root path of $($m.Value): use prompts/$($m.Value)"
 }
-$linkFiles = @('BENCHMARKS.md', 'README.md') + @(Get-ChildItem (Join-Path $repo 'tests/bench/tasks') -Filter *.md | ForEach-Object { "tests/bench/tasks/$($_.Name)" }) + @($names | ForEach-Object { "prompts/$_" })
+$linkFiles = @('docs/BENCHMARKS.md', 'README.md') + @(Get-ChildItem (Join-Path $repo 'tests/bench/tasks') -Filter *.md | ForEach-Object { "tests/bench/tasks/$($_.Name)" }) + @($names | ForEach-Object { "prompts/$_" })
 $links = 0
 foreach ($f in $linkFiles) {
   $dir = Split-Path (Join-Path $repo $f) -Parent

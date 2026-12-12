@@ -52,7 +52,7 @@ try {
     # oml finds skill/, codemode/, prompts/ beside oml.exe or above it: here they sit next to it, so the folder is the whole install.
     New-Item -ItemType Directory -Force -Path (Join-Path $bin 'models') | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'models/NOTICE.md') -Destination (Join-Path $bin 'models')
-    foreach ($item in @('skill', 'README.md', 'oml-full.md', 'BENCHMARKS.md', 'INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
+    foreach ($item in @('skill', 'README.md', 'docs/oml-full.md', 'docs/BENCHMARKS.md', 'docs/INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
         Copy-Item -LiteralPath (Join-Path $root $item) -Destination $bin -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $root 'docs/oml-config.example.jsonc') -Destination $bin

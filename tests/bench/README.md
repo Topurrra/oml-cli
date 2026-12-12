@@ -1,6 +1,6 @@
 # Benchmark: OutSystems MCP side against the oml sides
 
-This folder holds the scripts behind the benchmark numbers in [BENCHMARKS.md](../../BENCHMARKS.md). Anyone can run them and get the same kind of result. Each run uses real Claude API usage, so it costs money.
+This folder holds the scripts behind the benchmark numbers in [BENCHMARKS.md](../../docs/BENCHMARKS.md). Anyone can run them and get the same kind of result. Each run uses real Claude API usage, so it costs money.
 
 ## What it measures
 
@@ -19,7 +19,7 @@ Two modes:
 
 ## Cost warning
 
-Every run calls the Claude API and is billed by Claude Code. A swarm run starts several agents at once. The published large-task runs cost between $0.55 and $3.16 each (see [BENCHMARKS.md](../../BENCHMARKS.md)). Start with `-DryRun` to check the setup. A real run asks you to type `yes` first; use `-Yes` only when you have already checked the plan.
+Every run calls the Claude API and is billed by Claude Code. A swarm run starts several agents at once. The published large-task runs cost between $0.55 and $3.16 each (see [BENCHMARKS.md](../../docs/BENCHMARKS.md)). Start with `-DryRun` to check the setup. A real run asks you to type `yes` first; use `-Yes` only when you have already checked the plan.
 
 ## Prerequisites
 

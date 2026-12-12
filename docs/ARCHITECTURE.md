@@ -1,8 +1,8 @@
 # Architecture
 
 The code map for a new maintainer: the assemblies, where things live, how a command runs, and how to change it
-safely. Detailed playbooks for adding features, debugging, and fork maintenance are in [docs/tech/README.md](docs/tech/README.md),
-and the release/test mechanics are in [CONTRIBUTING.md](CONTRIBUTING.md).
+safely. Detailed playbooks for adding features, debugging, and fork maintenance are in [docs/tech/README.md](tech/README.md),
+and the release/test mechanics are in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Assemblies and load contexts
 
