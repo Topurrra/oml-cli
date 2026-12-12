@@ -8,6 +8,7 @@ These guides are written for developers, tech leads, and team members using `oml
 
 | Guide | What you will learn |
 |---|---|
+| [Getting Started (First 10 Minutes)](getting-started.md) | Step-by-step first-time setup: `oml doctor --install`, `oml create --ask`, pulling from Service Studio, ready AI prompts, and safe installs. |
 | [How oml Works](how-oml-works.md) | The core workflow (`inspect` -> `apply` -> `review` -> `install`), why `oml` uses staged files, and a 5-minute quick start. |
 | [Saving Tokens with AI Agents](saving-tokens.md) | How to keep AI costs low using `--only`, `--own`, `--select`, `describe`, `oml context`, `oml code`, and the browser cache. |
 | [Dashboard & Interactive Menu](dashboard-and-menu.md) | Using `oml dashboard` (local web UI) and `oml menu` (terminal menu) without memorizing CLI flags. |

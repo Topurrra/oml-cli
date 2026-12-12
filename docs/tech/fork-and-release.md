@@ -2,8 +2,6 @@
 
 [Back to Tech Docs](README.md)
 
-This repository is structured to be cleanly cloned and maintained independently by an internal engineering team alongside the upstream repository.
-
 ## 1. Maintaining Two Repositories Cleanly
 
 - **Keep local configuration untracked:** `.oml/`, `.codemode/`, `.codemode-work/`, `GEMINI.md`, `CLAUDE.md`, `corpus.txt`, and `SERVICE-STUDIO-RESEARCH.md` are gitignored so personal paths and local agent state never enter git history.
