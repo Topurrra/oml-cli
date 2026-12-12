@@ -4,7 +4,7 @@
 
 `oml` reads, changes, checks and reviews OutSystems 11 modules through the typed Model API of your installed Service Studio, and moves Traditional Web modules to Reactive (`oml migrate`). It never edits OML XML. Inside Service Studio (`oml studio`), it downloads every application of an environment with one command and reads versions and consumers across it, with Studio's own sign-in. You use it yourself, or give its skill to any AI agent.
 
-Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/README.md) · [Tech Docs](tech-docs/README.md) · [Everything oml does](oml-full.md) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
+Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/user/README.md) · [Tech Docs](docs/tech/README.md) · [Everything oml does](oml-full.md) · [Benchmarks](BENCHMARKS.md) · [Changelog](CHANGELOG.md)
 
 ## Why oml
 
@@ -90,7 +90,7 @@ found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
 
 Reads and staged writes run at once. Install, publish, references and pull calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
 
-Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/spec-kit-sdd.md).
+Setup per harness, task examples and the agent hooks: [oml-full.md](oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/user/spec-kit-sdd.md).
 
 ## Safety
 
@@ -132,8 +132,8 @@ Every feature and use case in short: [oml-full.md](oml-full.md). Every command w
 
 ## Documentation
 
-- **For Users & Teams ([`docs/`](docs/README.md)):** Step-by-step guides in plain technical English (Confluence-ready) covering [how `oml` works](docs/how-oml-works.md), [saving AI tokens](docs/saving-tokens.md), [`oml dashboard` & `oml menu`](docs/dashboard-and-menu.md), [CLI vs. MCP vs. Code Mode](docs/mcp-vs-cli.md), [offline search & document parser](docs/search-and-parser.md), [project memory](docs/memory.md), [Code Mode](docs/code-mode.md), and [Studio, safety & migration](docs/studio-safety-and-migration.md).
-- **For Maintainers & AI Agents ([`tech-docs/`](tech-docs/README.md)):** Engineering documentation covering [architecture & load contexts](tech-docs/architecture.md), [adding & modifying features](tech-docs/adding-features.md), [safety gates & crash handling](tech-docs/safety-and-gates.md), [testing & debugging](tech-docs/testing-and-debugging.md), and [fork maintenance & releases](tech-docs/fork-and-release.md). See also the single-page [ARCHITECTURE.md](ARCHITECTURE.md).
+- **For Users & Teams ([`docs/user/`](docs/user/README.md)):** Step-by-step guides in plain technical English (Confluence-ready) covering [how `oml` works](docs/user/how-oml-works.md), [saving AI tokens](docs/user/saving-tokens.md), [`oml dashboard` & `oml menu`](docs/user/dashboard-and-menu.md), [CLI vs. MCP vs. Code Mode](docs/user/mcp-vs-cli.md), [offline search & document parser](docs/user/search-and-parser.md), [project memory](docs/user/memory.md), [Code Mode](docs/user/code-mode.md), [Studio, safety & migration](docs/user/studio-safety-and-migration.md), and [GitHub Spec Kit (SDD)](docs/user/spec-kit-sdd.md).
+- **For Maintainers & AI Agents ([`docs/tech/`](docs/tech/README.md)):** Engineering documentation covering [architecture & load contexts](docs/tech/architecture.md), [adding & modifying features](docs/tech/adding-features.md), [safety gates & crash handling](docs/tech/safety-and-gates.md), [testing & debugging](docs/tech/testing-and-debugging.md), and [fork maintenance & releases](docs/tech/fork-and-release.md). See also the single-page [ARCHITECTURE.md](ARCHITECTURE.md).
 
 Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC).
 

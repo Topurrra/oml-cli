@@ -62,5 +62,5 @@ Suppose you ask your agent to add an optional `Notes` attribute to `Order`, add 
 ## 5. Next Steps
 
 - [Studio, Safety Rules & Migration](studio-safety-and-migration.md)
-- [Extension Manifest & Command Reference](../speckit/README.md)
-- [Engineering & Maintainer Docs](../tech-docs/README.md)
+- [Extension Manifest & Command Reference](../../speckit/README.md)
+- [Engineering & Maintainer Docs](../tech/README.md)

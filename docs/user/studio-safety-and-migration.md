@@ -41,7 +41,7 @@ oml watch
 - **OutSystems' own apps are read-only:** System Components, Users, OutSystems UI, Charts, Templates, etc. are detected using Service Studio's own checks and cannot be modified, installed over, or published.
 - **Config gates (`oml-config.json`):** Teams can disable specific commands (`commands.*`) across every route (`cli`, `mcp`, `batch`, `dashboard`, `warm`).
 
-Full rule list: [skill/rules.md](../skill/rules.md).
+Full rule list: [skill/rules.md](../../skill/rules.md).
 
 ## 3. Traditional Web to Reactive Migration (`oml migrate`)
 
@@ -60,4 +60,4 @@ Verify your running OutSystems web app visually and behaviorally:
 ## Next Steps
 
 - [How oml Works](how-oml-works.md)
-- [Engineering & Maintainer Docs](../tech-docs/README.md)
+- [Engineering & Maintainer Docs](../tech/README.md)

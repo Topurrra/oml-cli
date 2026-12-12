@@ -2,7 +2,7 @@
 
 Welcome to **oml** — the command-line tool, MCP server, and local dashboard for reading, changing, checking, and migrating OutSystems 11 modules safely.
 
-These guides are written for developers, tech leads, and team members using `oml` day-to-day. If you are looking for internal architecture and how to modify `oml` itself, see [tech-docs/README.md](../tech-docs/README.md).
+These guides are written for developers, tech leads, and team members using `oml` day-to-day. If you are looking for internal architecture and how to modify `oml` itself, see [docs/tech/README.md](../tech/README.md).
 
 ## Reading Map
 
@@ -20,8 +20,8 @@ These guides are written for developers, tech leads, and team members using `oml
 
 ## Quick Links
 
-- **Full command reference:** [skill/reference/commands.md](../skill/reference/commands.md)
-- **Change spec keys:** [skill/reference/spec.md](../skill/reference/spec.md)
-- **Production safety rules:** [skill/rules.md](../skill/rules.md)
-- **Security & what leaves your PC:** [SECURITY.md](../SECURITY.md)
-- **Engineering & maintainer docs:** [tech-docs/README.md](../tech-docs/README.md)
+- **Full command reference:** [skill/reference/commands.md](../../skill/reference/commands.md)
+- **Change spec keys:** [skill/reference/spec.md](../../skill/reference/spec.md)
+- **Production safety rules:** [skill/rules.md](../../skill/rules.md)
+- **Security & what leaves your PC:** [SECURITY.md](../../SECURITY.md)
+- **Engineering & maintainer docs:** [docs/tech/README.md](../tech/README.md)
