@@ -54,6 +54,7 @@
     <None Include="..\skill\**\*" Pack="true" PackagePath="tools/net10.0/any/skill/" />
     <None Include="..\codemode\**\*" Exclude="..\codemode\VENDORED.md;..\codemode\**\__pycache__\**;..\codemode\**\tests\**" Pack="true" PackagePath="tools/net10.0/any/codemode/" />
     <None Include="..\prompts\**\*" Pack="true" PackagePath="tools/net10.0/any/prompts/" />
+    <None Include="..\speckit\**\*" Pack="true" PackagePath="tools/net10.0/any/speckit/" />
     <None Include="..\licenses\**\*" Pack="true" PackagePath="tools/net10.0/any/licenses/" />
     <None Include="..\models\NOTICE.md" Pack="true" PackagePath="tools/net10.0/any/models/" />
     <None Include="..\THIRD-PARTY-NOTICES.md;..\LICENSE;..\docs\oml-config.example.jsonc" Pack="true" PackagePath="tools/net10.0/any/" />

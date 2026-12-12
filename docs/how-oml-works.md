@@ -4,6 +4,20 @@
 
 `oml` works directly on `.oml` module files using the typed Model API from your installed **Service Studio 11**. It never edits raw OML XML by hand, and it never overwrites your source module without a validation check and backup.
 
+## Installing oml
+
+Requires Windows x64, Service Studio 11, and the .NET 10 runtime. You can install `oml` in either of two ways:
+
+- **Release zip:** Download and unzip `oml-<version>-win-x64.zip`, then add its `bin\` folder to your User `PATH`.
+- **`.NET` global tool (`.nupkg`):** Install from a local folder or internal NuGet feed:
+  ```powershell
+  dotnet tool install --global oml --add-source <folder-or-feed>
+  # To upgrade later:
+  dotnet tool update --global oml --add-source <folder-or-feed>
+  ```
+
+After installing, run `oml doctor --install` to verify your setup.
+
 ## The Core Workflow
 
 Every safe change follows four steps:
