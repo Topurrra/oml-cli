@@ -394,9 +394,9 @@ document.body.textContent='RESULT '+out.join(' ')+' END';}catch(e){document.body
     if (-not $browser.WaitForExit(30000)) { $browser.Kill($true); Write-Host 'Browser check skipped: headless Chrome timed out.' }
     else {
         $result = (Get-Content -LiteralPath $browserOut -Raw) -replace '(?s).*RESULT (.*?) END.*', '$1'
-        $parts = $result -split ' '
+        $fields = $result -split ' '
         # Chrome picks the largest ICO frame for <img>; tricky must match exactly, traced shapes like the Skia check.
-        Require ($parts[0] -eq 'ico' -and $parts[1] -eq '256' -and $parts[2] -eq '48' -and [double]$parts[3] -le 0.05 -and [double]$parts[4] -le 0.5 -and [double]$parts[5] -le 0.5) "Chrome: $result"
+        Require ($fields[0] -eq 'ico' -and $fields[1] -eq '256' -and $fields[2] -eq '48' -and [double]$fields[3] -le 0.05 -and [double]$fields[4] -le 0.5 -and [double]$fields[5] -le 0.5) "Chrome: $result"
         Write-Host "ok   image Chrome: ICO frames 256/48, optimized and traced SVGs draw the same ($result)"
     }
 } else { Write-Host 'Chrome check skipped: Chrome is not installed.' }
