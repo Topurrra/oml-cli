@@ -14,6 +14,8 @@ oml doc --search "aggregate filter performance"
 - `oml doc read <file>` turns a document into Markdown. It reads Word, Excel, PowerPoint, OpenDocument files, RTF, EPUB, PDF text, HTML, email, CSV and plain text. Add `--out file.md` to save it, `--hidden` to include hidden sheets and slides, `--formulas` to show Excel formulas.
 - `oml doc --search "<words>"` returns the 3 most likely hits: doc sections, spec keys, recipes, warnings or commands, each with the command to open it. It matches words first, and uses a small bundled model only when the words find little (setting `search.semantic`).
 
+A sheet that is almost empty but has a very large used range (over 250,000 cells) is refused with code `resourceLimit`. Open it in Excel, delete the empty rows and columns that stretch the range, save, and read it again.
+
 ## What you see
 
 `read` prints JSON with the file name, the format, the size and the Markdown. Add `--human` to see only the text. `--search` prints a ranked list with a `snippet` and an `open` hint for each hit.

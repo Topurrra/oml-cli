@@ -6,6 +6,21 @@ namespace OmlDoc.Formats.Sheet;
 
 internal static partial class Xlsx
 {
+    /// Refuses a large sheet extent that is almost all empty (<see cref="Limits.MaxSparseGridSlots"/>). The message
+    /// says the one thing to do: shrink the sheet's range in Excel.
+    internal static void CheckSparseGrid(ulong extent, ulong filled)
+    {
+        if (extent > Limits.MaxSparseGridSlots && filled < extent / Limits.MinGridFill)
+        {
+            throw ConvertException.ResourceLimit(
+                "max_sparse_grid",
+                $"the sheet's range covers {extent} cells but only {filled} hold a value, so it would print as a huge "
+                + "empty table. Open the file in Excel, delete the empty rows and columns that stretch the range "
+                + "(press Ctrl+End to find the far corner, select the empty rows and columns, right-click, Delete), "
+                + "save it, and read it again");
+        }
+    }
+
     /// Materialize a sheet's grid: visibility filtering, the populated extent
     /// widened to cover intersecting merge regions, and merges remapped onto
     /// the surviving rows and columns.
@@ -154,11 +169,13 @@ internal static partial class Xlsx
         for (uint c = bc1; c <= bc2; c++) if (!HiddenCol(c)) colMap.Add(c);
         if (rowMap.Count == 0 || colMap.Count == 0) return null;
 
-        slots = SaturatingAdd(slots, (ulong)rowMap.Count * (ulong)colMap.Count);
+        ulong extent = (ulong)rowMap.Count * (ulong)colMap.Count;
+        slots = SaturatingAdd(slots, extent);
         if (slots > Limits.MaxGridSlots)
         {
             throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
         }
+        CheckSparseGrid(extent, (ulong)cells.Count);
 
         var origins = new Dictionary<(int Row, int Col), (uint ColSpan, uint RowSpan)>();
         var covered = new HashSet<(int Row, int Col)>();

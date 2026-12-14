@@ -18,6 +18,11 @@ public static class Limits
     /// part (a node bomb) is refused.
     public const int MaxStreamNodes = (int)(MaxEntryBytes / 8);
     public const ulong MaxGridSlots = 4_000_000;
+    /// A sheet whose extent covers more grid positions than this must hold a value in at least one position of
+    /// every MinGridFill. A few stray far-away cells otherwise turn a 4 KB file into millions of empty table cells
+    /// (measured: 700 MB peak for Markdown, under MaxGridSlots).
+    public const ulong MaxSparseGridSlots = 250_000;
+    public const ulong MinGridFill = 16;
     public const ulong MaxExpansion = 4_000_000;
     public const ulong MaxExpansionTextBytes = 64 * 1024 * 1024;
     public const int MaxAssetTotalBytes = 128 * 1024 * 1024;
