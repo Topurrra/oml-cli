@@ -1,5 +1,5 @@
-using StudioClient = OmlCli.Core.StudioLink.Studio;
 using OmlCli.Shared;
+using StudioClient = OmlCli.Core.StudioLink.Studio;
 
 namespace OmlCli.Tests.Core;
 

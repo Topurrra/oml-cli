@@ -117,7 +117,7 @@ static partial class Studio
             var message = Text(result);
             var kind = StudioGuards.Classify(message);
             if (StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
-                throw new CliError(explained, 2, kind);
+                throw Explained(tool, explained, kind);
             throw new StudioToolError(tool, message + (
                 message.Contains("MODULE_AMBIGUOUS")
                     ? " Close the other tabs of that module in Service Studio, then run again." :
@@ -129,6 +129,13 @@ static partial class Studio
         try { return JsonNode.Parse(text) ?? new JsonObject(); }
         catch (JsonException) { throw new CliError($"{tool} returned text instead of JSON: {text}", 2); }
     }
+
+    // StudioToolErrors keeps the "<tool>: " prefix on a tool's own failure (OML_TOOL_VERB_FAILURE), so a caller that
+    // reads a refused query still gets a StudioToolError; its other explanations are plain errors.
+    static CliError Explained(string tool, string explained, CliErrorKind kind) =>
+        explained.StartsWith(tool + ": ", StringComparison.Ordinal)
+            ? new StudioToolError(tool, explained[(tool.Length + 2)..], kind)
+            : new CliError(explained, 2, kind);
 
     // A read outside an edit session (runQuery, getValidationMessages). The first read after openModule or
     // endOmlEditSession writes a new snapshot of the module (<runId>-in.oml) and deletes the previous one, so reads
@@ -160,7 +167,7 @@ static partial class Studio
             var message = error["message"]?.ToString() ?? error.ToJsonString();
             var kind = StudioGuards.Classify(message);
             if (tool is not null && StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
-                throw new CliError(explained, 2, kind);
+                throw Explained(tool, explained, kind);
             // -32601/-32602: unknown method or tool; it may have been renamed or removed in this release.
             var unknown = error["code"]?.ToString() is "-32601" or "-32602" && kind != CliErrorKind.StudioStaleToken;
             if (tool is not null && unknown)
