@@ -94,8 +94,7 @@ public sealed partial class OmlMemoryEngine
                 return true;
             }
 
-            var rerank = RerankActive;
-            var candidateTop = rerank ? RerankPool : Math.Min(Math.Max(top * 6, 30), 120);
+            var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
             var search = EnsureSearchSynced();
             // IdLive answers the same for the same live map and kind when no live record has a validity window (then
             // the
@@ -107,12 +106,11 @@ public sealed partial class OmlMemoryEngine
                     : null,
             };
             SearchResult sr;
-            var searchQuery = _options.QueryFocus ? QueryFocus.Rewrite(query) : query;
             sr = OnSearch(search, s =>
             {
                 if (CanSkipLiveFilter(kind, s))
                 {
-                    var all = s.Search(searchQuery, candidateTop);
+                    var all = s.Search(query, candidateTop);
                     if (all.TotalDocuments == _liveBySeq.Count)
                     {
                         Interlocked.Increment(ref _liveFilterSkips);
@@ -120,15 +118,13 @@ public sealed partial class OmlMemoryEngine
                     }
                 }
 
-                return s.Search(searchQuery, liveScope, candidateTop);
+                return s.Search(query, liveScope, candidateTop);
             });
 
             var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
             var scored = new List<(MemoryRecord Record, double Score, string Snippet)>(sr.Hits.Count);
             Dictionary<int, int>? scoredIdx = null; // only when fact documents can put one record in the hits twice
-            // A reranking pool is long and only the final hits show a snippet: the snippets of the others are not made.
-            Dictionary<int, SearchHit>? hitBySeq = rerank ? new Dictionary<int, SearchHit>(sr.Hits.Count) : null;
             foreach (var hit in sr.Hits)
             {
                 if (!ParentSeq(hit.Document.Id, out var id))
@@ -152,8 +148,7 @@ public sealed partial class OmlMemoryEngine
                         // The record and one of its facts both matched: the better score counts, once.
                         if (adjusted > scored[at0].Score)
                         {
-                            if (hitBySeq is not null) hitBySeq[id] = hit;
-                            scored[at0] = (rec, adjusted, hitBySeq is not null ? LazySnippet : hit.Snippet);
+                            scored[at0] = (rec, adjusted, hit.Snippet);
                         }
 
                         continue;
@@ -162,8 +157,7 @@ public sealed partial class OmlMemoryEngine
                     scoredIdx[id] = scored.Count;
                 }
 
-                if (hitBySeq is not null) hitBySeq[id] = hit;
-                scored.Add((rec, adjusted, hitBySeq is not null ? LazySnippet : hit.Snippet));
+                scored.Add((rec, adjusted, hit.Snippet));
             }
 
             var graphActivated = false;
@@ -241,13 +235,9 @@ public sealed partial class OmlMemoryEngine
                 ExpandAlongEntities(scored, at, scope, kind, maxSeq);
             }
 
-            if (rerank) ApplyRerank(scored, query, at, scope, kind, maxSeq, search);
-            else ApplyChatLevers(scored, query, at, scope, kind);
-            ApplyAnswerType(scored, query);
-
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity
             // slot updates)
-            var kept = ResolveOverrides(scored, query, at);
+            var kept = ResolveOverrides(scored);
 
             // Same items and order as OrderByDescending(Score).ThenByDescending(Record.Seq).Take(top): TopSorted is
             // the stable partial sort the scoped path and BuildFinalHits already use, without sorting the whole pool.
@@ -261,22 +251,11 @@ public sealed partial class OmlMemoryEngine
             {
                 finalHits.Add(new MemoryHit(
                     MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(),
-                    _options.Redactor.Mask(
-                    ReferenceEquals(k.Snippet, LazySnippet) ? hitBySeq![k.Record.Seq].Snippet : k.Snippet),
+                    _options.Redactor.Mask(k.Snippet),
                     IsStaleConsolidated(k.Record)));
             }
 
             var weak = !graphActivated && ComputeWeak(query, finalHits, sr);
-            if (!weak && SubjectCheckActive)
-            {
-                var best = TopSorted(kept, SubjectCheckHits, static (a, b) =>
-                {
-                    var c = b.Score.CompareTo(a.Score);
-                    return c != 0 ? c : b.Record.Seq.CompareTo(a.Record.Seq);
-                });
-                weak = SubjectMismatch(
-                    query, best.Select(static k => k.Record).ToList(), scored.Select(static s => s.Record));
-            }
 
             var traps = new List<MemoryRecord>();
             if (kind is null or MemoryKinds.Trap)
@@ -403,7 +382,6 @@ public sealed partial class OmlMemoryEngine
     private void CountBounded(MemoryRecord r, int delta)
     {
         Interlocked.Increment(ref _liveVersion);
-        if (string.Equals(r.Kind, MemoryKinds.Episode, StringComparison.Ordinal)) _episodeLiveCount += delta;
         if (r.ValidFrom is not null || r.ValidUntil is not null)
         {
             _boundedLiveCount += delta;

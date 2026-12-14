@@ -25,7 +25,7 @@ public sealed partial class OmlMemoryEngine
     // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot
     // updates).
     private List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)> ResolveOverrides(
-        List<(MemoryRecord Record, double Score, string Snippet)> scored, string query, DateTime at)
+        List<(MemoryRecord Record, double Score, string Snippet)> scored)
     {
         var candidates = new List<OverrideCandidate>(scored.Count);
         foreach (var s in scored)
@@ -33,8 +33,6 @@ public sealed partial class OmlMemoryEngine
             candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet, Mode, Analysis(s.Record)));
         }
 
-        ApplyTimeIntent(candidates, query, at);
-        ApplyPreferenceIntent(candidates, query);
         ApplyEvidenceBoost(candidates);
         var kept = ResolveOverrideCandidates(candidates);
         var result = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(kept.Count);
@@ -44,29 +42,6 @@ public sealed partial class OmlMemoryEngine
         }
 
         return result;
-    }
-
-    // Days each record's text mentions (relative dates resolved against its own timestamp), computed on the first
-    // time-aware query that has the record among its candidates and kept for the engine's lifetime.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateSpan[]> _mentionCache = new();
-
-    /// <summary>
-    /// Preference-aware recall (Phase 4): soft multipliers on a preference-shaped question only (see
-    /// <see cref="PreferenceIntent"/>), so statements that merely contain "like" never trigger and a query with no
-    /// preference shape leaves the scores untouched.
-    /// </summary>
-    private void ApplyPreferenceIntent(List<OverrideCandidate> candidates, string query)
-    {
-        if (!_options.PreferenceAware || candidates.Count == 0) return;
-        if (!PreferenceIntent.Detect(query)) return;
-
-        foreach (var c in candidates)
-        {
-            var factor = 1.0;
-            if (c.Record.Kind == MemoryKinds.Preference) factor *= _options.PrefKindBoost;
-            if (PreferenceIntent.TextStatesPreference(c.Record.Text)) factor *= _options.PrefTextBoost;
-            c.Score *= factor;
-        }
     }
 
     /// <summary>
@@ -82,70 +57,6 @@ public sealed partial class OmlMemoryEngine
             var ev = c.Record.Evidence.Length;
             if (ev == 0) continue;
             c.Score *= 1.0 + Math.Min(_options.EvidenceBoostCap, _options.EvidenceBoost * Math.Log2(1 + ev));
-        }
-    }
-
-    /// <summary>
-    /// Time-aware recall: a query that names a time window ("in March", "last week", "before 2021-06-01") or prefers
-    /// the
-    /// newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a strong
-    /// match
-    /// outside the window can still win; no time words in the query leaves the scores untouched.
-    /// </summary>
-    private void ApplyTimeIntent(List<OverrideCandidate> candidates, string query, DateTime at)
-    {
-        if (!_options.TimeAware || candidates.Count == 0) return;
-        if (TimeIntent.Parse(query, DateOnly.FromDateTime(at)) is not { } intent) return;
-
-        var days = new DateOnly?[candidates.Count];
-        DateOnly? lo = null, hi = null;
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            days[i] = TextExtractor.ReferenceDay(candidates[i].Record.TimestampUtc);
-            if (days[i] is { } d)
-            {
-                if (lo is null || d < lo) lo = d;
-                if (hi is null || d > hi) hi = d;
-            }
-        }
-
-        for (var i = 0; i < candidates.Count; i++)
-        {
-            var c = candidates[i];
-            var factor = 1.0;
-            if (intent.HasWindow)
-            {
-                if (days[i] is { } d && intent.Contains(d))
-                {
-                    factor *= _options.TimeWindowBoost;
-                }
-                else
-                {
-                    var mentioned = _mentionCache.GetOrAdd(c.Record.Seq, static (_, r) =>
-                        TextExtractor.Dates(
-                            r.Text,
-                            TextExtractor.ReferenceDay(r.TimestampUtc) ??
-                                DateOnly.FromDateTime(DateTime.UtcNow)).ToArray(),
-                        c.Record);
-                    var hit = false;
-                    foreach (var m in mentioned)
-                    {
-                        if (intent.Overlaps(m)) { hit = true; break; }
-                    }
-
-                    factor *= hit ? _options.TimeMentionBoost : _options.TimeWindowPenalty;
-                }
-            }
-
-            if (intent.Recency != RecencyPreference.None && days[i] is { } day && lo is { } l0 && hi is { } h0 &&
-                h0 > l0)
-            {
-                var t = (day.DayNumber - l0.DayNumber) / (double)(h0.DayNumber - l0.DayNumber);
-                factor *= 1.0 + _options.TimeRecencyStrength *
-                          (intent.Recency == RecencyPreference.Newest ? t : 1.0 - t);
-            }
-
-            c.Score *= factor;
         }
     }
 
@@ -289,11 +200,6 @@ public sealed partial class OmlMemoryEngine
 
         return kept;
     }
-
-    /// <summary>
-    /// Stands in for a search hit's snippet until a hit is shown (compared by reference; never a real snippet).
-    /// </summary>
-    private static readonly string LazySnippet = new("\u0001lazy snippet".AsSpan());
 
     /// <summary>
     /// Lists longer than this compare claim tokens by id before calling Classify. Was 40 (rerank pools only); the
