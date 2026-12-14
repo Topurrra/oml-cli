@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The policy table of code-check: oml code's policy (src/CodeHost/OmlPolicy.cs on the vendored OmlCodeMode
+  <!-- The policy table of code-check: oml code's policy (src/CodeHost/OmlPolicy.cs on the OmlCodeMode
        PolicyEngine) against the Python runtime's policy.py, case by case (tests/code/policy-cases.py writes the cases). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>

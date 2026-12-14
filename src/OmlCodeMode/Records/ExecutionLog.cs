@@ -49,7 +49,7 @@ public sealed class LogEntry
 [JsonSerializable(typeof(OmlCodeMode.Skills.SkillLoad))]
 [JsonSerializable(typeof(OmlCodeMode.Skills.SkillRef))]
 [JsonSerializable(typeof(OmlCodeMode.Skills.SkillDetail))]
-internal partial class CoreJsonContext : JsonSerializerContext;
+internal sealed partial class CoreJsonContext : JsonSerializerContext;
 
 /// <summary>
 /// Tamper-evident SHA-256 hash-chained JSONL execution log stored under executions/&lt;executionId&gt;.jsonl.
@@ -138,9 +138,10 @@ public sealed class ExecutionLog : IDisposable
         entry.Hash = ComputeHash(entry);
         _prevHash = entry.Hash;
 
-        var line = JsonSerializer.Serialize(entry, CoreJsonContext.Default.LogEntry) + "\n";
-        var bytes = Utf8NoBom.GetBytes(line);
+        // One UTF-8 serialization straight to the stream: no intermediate string, the same bytes and hash.
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, CoreJsonContext.Default.LogEntry);
         _stream.Write(bytes);
+        _stream.WriteByte((byte)'\n');
 
         if (_durability == LogDurability.FsyncEveryEntry || IsCheckpointKind(entry.Kind))
         {

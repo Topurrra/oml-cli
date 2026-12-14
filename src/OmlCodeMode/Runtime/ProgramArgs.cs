@@ -183,4 +183,4 @@ public static class ProgramArgs
 }
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(string))]
-internal partial class ArgsJsonContext : System.Text.Json.Serialization.JsonSerializerContext;
+internal sealed partial class ArgsJsonContext : System.Text.Json.Serialization.JsonSerializerContext;

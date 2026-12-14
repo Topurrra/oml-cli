@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""oml's entry point to the vendored code-mode runtime. `oml code <command>` starts it as
+"""oml's entry point to the code-mode runtime. `oml code <command>` starts it as
 
     python -I <oml>/codemode/oml_code.py --config <project>/.oml/codemode/config.json --home <project>/.oml/codemode <command> ...
 

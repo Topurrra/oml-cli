@@ -31,7 +31,6 @@ namespace OmlCli.CodeHost;
 //     requests to oml's catalog.
 //   - sandbox.envPassthrough (refused): a config with executor.env_passthrough goes to the Python host.
 //   - approval.requireTerminal false (refused): oml decides require_terminal, standing and the TTL itself (Approve).
-//   - McpStdioConnector: oml keeps McpConnector (its result shapes, inherit_env and masking match the Python host's).
 //
 // Taken from OmlCodeMode (the policy table in tests/CodeHostTests, the replay and timing checks in code-check):
 //   - PolicyEngine decides every call (OmlPolicy builds it from the config).
@@ -40,8 +39,8 @@ namespace OmlCli.CodeHost;
 //     connector's failure is a ToolFailureException.
 //
 // Kept here, not taken from it:
-//   - McpConnector, not McpStdioConnector; the header of McpConnector.cs says what the library's connector still lacks
-//     (deep replies, inherit_env globs, secret masking, unwrapping, startup and concurrency limits).
+//   - McpConnector is oml's own MCP client: its result shapes, deep replies, inherit_env globs, secret masking,
+//     unwrapping, startup and concurrency limits match the Python host's. The library has no MCP client.
 //   - The pass number from oml's record, which the abort paths write too: the runtime's PassNumber agrees with it
 //     (one "pass" entry per resume), but a pass killed between the runtime's entry and oml's would leave a gap.
 //

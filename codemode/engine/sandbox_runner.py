@@ -5,7 +5,7 @@
 Two files: this script, which every run needs, and sandbox_runner_lib.py in the same folder, which is read and compiled
 only when a program (or the warm pool's preload) uses one of its features: shape, pick, table, summarize, diff,
 describe([targets]), catalog, snippet, repeat, grep, head, tail, typed --arg text, the run context's report, helper preload.
-CPython compiles a __main__ script on every start, so what a plain program never touches stays out of it. Vendor both files.
+CPython compiles a __main__ script on every start, so what a plain program never touches stays out of it. Keep both files together.
 
 Speaks the OmlCodeMode NDJSON v1 stdio protocol (distinct from codemode-runtime 0.5.0's
 bootstrap init/ready/step/state protocol):
@@ -194,7 +194,7 @@ _HOLD = {}  # the channel and call_batch, for the lib
 # name -> the lib source it lives in (see sandbox_runner_lib.py). The program's namespace gets a small stub per name that
 # loads the lib and compiles that source on first call.
 _LAZY_NAMES = {
-    "shape": "pure", "pick": "pure", "table": "pure", "summarize": "cpy", "diff": "cpy",
+    "shape": "pure", "pick": "pure", "table": "pure", "compact": "pure", "summarize": "cpy", "diff": "cpy",
     "describe_many": "catalog", "catalog": "catalog", "snippet": "catalog",
 }
 _PY_KEYWORDS = frozenset((
@@ -298,10 +298,13 @@ class _NamespaceProxy(object):
                 payload = dict(pos[0])
             elif pos:
                 payload = _lib().positional(channel, path, pos)
-            elif isinstance(kwargs.get("args"), dict):
+            elif isinstance(kwargs.get("args"), dict) and "args" not in _lib().params(channel, path):
+                # args={...} is the whole payload only when the tool has no real parameter called "args".
                 payload = dict(kwargs.pop("args"))
-            if kwargs:
-                payload.update(kwargs)
+            for k in kwargs:
+                if k in payload:
+                    raise TypeError("%s got multiple values for argument %r" % (path, k))
+                payload[k] = kwargs[k]
             reply = channel.request({
                 "op": "call",
                 "tool": path,

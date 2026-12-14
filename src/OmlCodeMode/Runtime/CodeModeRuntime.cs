@@ -88,8 +88,8 @@ public sealed partial class CodeModeRuntime : IDisposable
 
     public CodeModeRuntime(
         string dataDir,
-        PolicyEngine? policy = null,
-        ISandboxExecutor? sandbox = null,
+        PolicyEngine policy,
+        ISandboxExecutor sandbox,
         Func<string, string?>? envLookup = null,
         IEnumerable<IConnector>? connectors = null,
         IGatewayRedactor? redactor = null,
@@ -101,20 +101,17 @@ public sealed partial class CodeModeRuntime : IDisposable
         _helpers = ValidateHelpers(helpers);
         _dataDir = Path.GetFullPath(dataDir);
         _skills = skills ?? new SkillStore(SkillStore.DefaultDir(_dataDir));
-        _policy = policy ?? PolicyEngine.CreateDemoDefault();
-        _sandbox = sandbox ?? new DeterministicDslExecutor();
+        _policy = policy;
+        _sandbox = sandbox;
         _redactor = redactor ?? GatewaySecretFirewall.Default;
         _knownSecrets =
             knownSecrets?.Where(static s => !string.IsNullOrEmpty(s)).Distinct(StringComparer.Ordinal).ToArray() ?? [];
 
-        var list = connectors?.ToList() ?? [new DemoConnector()];
-        foreach (var c in list)
+        foreach (var c in connectors ?? [])
         {
             _connectors[c.Namespace] = c;
         }
     }
-
-    public static CodeModeRuntime CreateDemo(string dataDir) => new(dataDir);
 
     /// <summary>Stops the server processes of the connectors this runtime holds (stdio MCP servers); nothing else needs
     /// it.</summary>
