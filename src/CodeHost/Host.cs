@@ -12,7 +12,7 @@ namespace OmlCli.CodeHost;
 // the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
 // (WarmSandboxPool: one process per command, started before the host is built, not replaced after the run) and its
 // runner (codemode/engine/sandbox_runner.py, NDJSON v1), on the engine's guest API. oml's guest helper
-// (codemode/engine/oml_guest.py) keeps what the engine's guest does differently and what oml's records depend on: how a
+// (codemode/engine/omlguest.py) keeps what the engine's guest does differently and what oml's records depend on: how a
 // program runs (top-level return anywhere, the value of a trailing if/with/try, SystemExit as an outcome, no special
 // `result` variable), state across programs, steps, search, describe, catalog, run(snippet), tools.ns.tool, the helpers
 // object, and the outcome with oml's hints. The guest process and its environment are described at Executor.
@@ -82,17 +82,17 @@ internal sealed partial class Host : IDisposable
     public string Standing { get; } = "all";
     public bool RequireTerminal { get; } = true;
     public string Agent { get; private set; } = "anonymous";
-    readonly List<(string Pattern, double Seconds)> _callTimeouts = [];
-    readonly string _python;
-    ISandboxExecutor? _executor;
-    GuestHelper? _guest;
+    readonly List<(string Pattern, double Seconds)> callTimeouts = [];
+    readonly string pythonExe;
+    ISandboxExecutor? executor;
+    GuestHelper? guest;
 
     Host(string home, string codemode, string python, JsonObject config)
     {
         Home = home;
         EngineHome = Path.Combine(home, "host");
         Codemode = codemode;
-        _python = python;
+        pythonExe = python;
         Config = config;
         if (config["limits"] is JsonObject limits)
             foreach (var (k, v) in limits)
@@ -100,7 +100,7 @@ internal sealed partial class Host : IDisposable
                 if (k == "call_timeouts")
                 {
                     foreach (var (p, s) in v as JsonObject ?? throw Unsupported())
-                        _callTimeouts.Add(
+                        callTimeouts.Add(
                             (p, s is JsonValue sv && sv.TryGetValue<double>(out var sec) ? sec : throw Unsupported()));
                     continue;
                 }
@@ -160,7 +160,7 @@ internal sealed partial class Host : IDisposable
 
     public double CallTimeout(string connector, string path)
     {
-        foreach (var (pattern, seconds) in _callTimeouts) if (OmlPolicy.Glob(path, pattern)) return seconds;
+        foreach (var (pattern, seconds) in callTimeouts) if (OmlPolicy.Glob(path, pattern)) return seconds;
         var spec = Config["connectors"]?[connector] as JsonObject;
         return spec?["call_timeout_s"] is JsonValue v && v.TryGetValue<double>(out var s) && s > 0 ? s
             : Limit("call_timeout_s");
@@ -179,15 +179,24 @@ internal sealed partial class Host : IDisposable
 
     public void Dispose()
     {
-        if (_executor is null && _sandbox is not null) Stop(_sandbox); // started for a pass that never ran
-        else (_executor as IDisposable)?.Dispose();
-        foreach (var c in Connectors.Values) c.Dispose();
-        DeleteScratch(_scratch);
+        try
+        {
+            if (executor is null && sandbox is not null) Stop(sandbox); // started for a pass that never ran
+            else (executor as IDisposable)?.Dispose();
+        }
+        finally
+        {
+            foreach (var c in Connectors.Values) c.Dispose();
+            DeleteScratch(scratch);
+        }
     }
 
+    // A sandbox that failed to start has nothing to stop; the failure was or will be reported where it was awaited.
     static void Stop(Task<Sandbox> sandbox)
     {
-        var started = sandbox.GetAwaiter().GetResult();
+        Sandbox started;
+        try { started = sandbox.GetAwaiter().GetResult(); }
+        catch (Exception e) when (e is not OutOfMemoryException) { return; }
         (started.Pool as IDisposable)?.Dispose();
         DeleteScratch(started.Scratch);
     }

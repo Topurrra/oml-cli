@@ -9,9 +9,9 @@ internal sealed partial class Host
 {
     public const string EngineSandbox = "OmlCodeMode NDJSON v1";
 
-    // oml's guest helper (codemode/engine/oml_guest.py): runs the program in the engine's guest the way oml programs
+    // oml's guest helper (codemode/engine/omlguest.py): runs the program in the engine's guest the way oml programs
     // run.
-    internal GuestHelper OmlGuest() => _guest ??= new GuestHelper("_oml", ReadShipped(Codemode, "oml_guest.py"));
+    internal GuestHelper OmlGuest() => guest ??= new GuestHelper("_oml", ReadShipped(Codemode, "omlguest.py"));
 
     // The guest's helper modules for a pass: oml's own first, then the project's (helpers.<name>) as the execution
     // started with them (the record keeps their sources, so a resumed pass loads the same ones).
@@ -53,17 +53,17 @@ internal sealed partial class Host
     // memory cap. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()
     {
-        if (_executor is not null) return _executor;
-        _sandbox ??= Sandbox.Start(_python, Codemode, Config);
-        var started = _sandbox.GetAwaiter().GetResult();
-        _scratch = started.Scratch;
-        _guest ??= started.Guest;
+        if (executor is not null) return executor;
+        sandbox ??= Sandbox.Start(pythonExe, Codemode, Config);
+        var started = sandbox.GetAwaiter().GetResult();
+        scratch = started.Scratch;
+        guest ??= started.Guest;
         if (started.Error is not null) throw started.Error;
-        return _executor = started.Pool!;
+        return executor = started.Pool!;
     }
 
-    Task<Sandbox>? _sandbox;
-    string? _scratch;
+    Task<Sandbox>? sandbox;
+    string? scratch;
 
     sealed record Sandbox(ISandboxExecutor? Pool, string? Scratch, GuestHelper? Guest, HostError? Error)
     {
@@ -75,7 +75,7 @@ internal sealed partial class Host
             {
                 var runner = Path.Combine(codemode, "engine", "sandbox_runner.py");
                 if (!File.Exists(runner)) throw ShippedMissing(runner, "it does not exist");
-                var guest = new GuestHelper("_oml", ReadShipped(codemode, "oml_guest.py"));
+                var guest = new GuestHelper("_oml", ReadShipped(codemode, "omlguest.py"));
                 var timeoutS = Number(config["limits"]?["timeout_s"]) ?? Number(DefaultLimits["timeout_s"]) ?? 60;
                 var timeout = (int)Math.Clamp(timeoutS * 1000 + 60_000, 200, int.MaxValue);
                 var scratch = NewScratch();
@@ -124,9 +124,9 @@ internal sealed partial class Host
     {
         var runner = Path.Combine(Codemode, "engine", "sandbox_runner.py");
         var timeout = (int)Math.Clamp(Limit("timeout_s") * 1000 + 60_000, 200, int.MaxValue);
-        _scratch ??= NewScratch();
+        scratch ??= NewScratch();
         return new SubprocessSandboxExecutor(
-            python, ["-I", runner], _scratch, timeout, Isolation, cleanEnv: true, cleanEnvAllow: GuestEnv);
+            python, ["-I", runner], scratch, timeout, Isolation, cleanEnv: true, cleanEnvAllow: GuestEnv);
     }
 
     // The helper modules (config "helpers"), kept under their hash in <home>/helpers as the Python host keeps them.
@@ -147,14 +147,14 @@ internal sealed partial class Host
         return digest;
     }
 
-    JsonObject? _helpers;
+    JsonObject? loadedHelpers;
 
     // The helper modules as they are on disk now: name.py becomes helpers.name; _private.py is skipped.
     public JsonObject CurrentHelpers()
     {
-        if (_helpers is not null) return _helpers;
+        if (loadedHelpers is not null) return loadedHelpers;
         var folder = PyJson.Str(Config["helpers"]);
-        if (string.IsNullOrEmpty(folder)) return _helpers = new JsonObject();
+        if (string.IsNullOrEmpty(folder)) return loadedHelpers = new JsonObject();
         if (!Directory.Exists(folder))
             throw new HostError(
                 "ConfigError",
@@ -174,7 +174,7 @@ internal sealed partial class Host
                     2);
             sources[name] = Decode(File.ReadAllBytes(file));
         }
-        return _helpers = sources;
+        return loadedHelpers = sources;
     }
 
     public JsonObject HelpersOf(JsonObject start)

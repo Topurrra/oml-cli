@@ -27,7 +27,7 @@ internal sealed class Record
     public string? PausedAt { get; private set; }
     public List<string> LiveLogs { get; } = [];
     public string Status { get; private set; } = "running";
-    string? _lastPass;
+    string? lastPass;
 
     Record(string id, string path) { Id = id; Path = path; }
 
@@ -85,15 +85,15 @@ internal sealed class Record
                             break;
                         }
                 break;
-            case "pass_start": Passes++; LiveLogs.Clear(); _lastPass = null; break;
+            case "pass_start": Passes++; LiveLogs.Clear(); lastPass = null; break;
             case "pass_end":
-                _lastPass = PyJson.Str(entry["status"]);
-                if (_lastPass == "paused") PausedAt = PyJson.Str(entry["ts"]);
+                lastPass = PyJson.Str(entry["status"]);
+                if (lastPass == "paused") PausedAt = PyJson.Str(entry["ts"]);
                 break;
             case "end": End = entry; break;
             case "verify": Verify = entry; break;
         }
-        Status = End is not null ? PyJson.Str(End["status"]) ?? "error" : _lastPass == "paused" ? "paused" : "running";
+        Status = End is not null ? PyJson.Str(End["status"]) ?? "error" : lastPass == "paused" ? "paused" : "running";
     }
 
     public JsonObject Append(JsonObject entry)
@@ -256,10 +256,18 @@ internal static class Stores
                 var stream =
                     new FileStream(
                         path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose);
-                var pid = Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
-                stream.Write(pid);
-                stream.Flush();
-                return stream;
+                try
+                {
+                    var pid = Encoding.ASCII.GetBytes(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+                    stream.Write(pid);
+                    stream.Flush();
+                    return stream;
+                }
+                catch
+                {
+                    stream.Dispose(); // DeleteOnClose removes the file, so the next attempt can create it
+                    throw;
+                }
             }
             catch (IOException)
             {
