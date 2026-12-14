@@ -12,7 +12,7 @@ namespace OmlCli.CodeHost;
 // the Python host (codemode_runtime 0.5.0 with oml_code.py). Programs run in the engine's sandbox: its executor
 // (WarmSandboxPool: one process per command, started before the host is built, not replaced after the run) and its
 // runner (codemode/engine/sandbox_runner.py, NDJSON v1), on the engine's guest API. oml's guest helper
-// (codemode/engine/omlguest.py) keeps what the engine's guest does differently and what oml's records depend on: how a
+// (codemode/engine/oml_guest.py) keeps what the engine's guest does differently and what oml's records depend on: how a
 // program runs (top-level return anywhere, the value of a trailing if/with/try, SystemExit as an outcome, no special
 // `result` variable), state across programs, steps, search, describe, catalog, run(snippet), tools.ns.tool, the helpers
 // object, and the outcome with oml's hints. The guest process and its environment are described at Executor.

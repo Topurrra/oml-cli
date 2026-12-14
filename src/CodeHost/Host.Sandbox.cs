@@ -9,9 +9,9 @@ internal sealed partial class Host
 {
     public const string EngineSandbox = "OmlCodeMode NDJSON v1";
 
-    // oml's guest helper (codemode/engine/omlguest.py): runs the program in the engine's guest the way oml programs
+    // oml's guest helper (codemode/engine/oml_guest.py): runs the program in the engine's guest the way oml programs
     // run.
-    internal GuestHelper OmlGuest() => guest ??= new GuestHelper("_oml", ReadShipped(Codemode, "omlguest.py"));
+    internal GuestHelper OmlGuest() => guest ??= new GuestHelper("_oml", ReadShipped(Codemode, "oml_guest.py"));
 
     // The guest's helper modules for a pass: oml's own first, then the project's (helpers.<name>) as the execution
     // started with them (the record keeps their sources, so a resumed pass loads the same ones).
@@ -75,7 +75,7 @@ internal sealed partial class Host
             {
                 var runner = Path.Combine(codemode, "engine", "sandbox_runner.py");
                 if (!File.Exists(runner)) throw ShippedMissing(runner, "it does not exist");
-                var guest = new GuestHelper("_oml", ReadShipped(codemode, "omlguest.py"));
+                var guest = new GuestHelper("_oml", ReadShipped(codemode, "oml_guest.py"));
                 var timeoutS = Number(config["limits"]?["timeout_s"]) ?? Number(DefaultLimits["timeout_s"]) ?? 60;
                 var timeout = (int)Math.Clamp(timeoutS * 1000 + 60_000, 200, int.MaxValue);
                 var scratch = NewScratch();
