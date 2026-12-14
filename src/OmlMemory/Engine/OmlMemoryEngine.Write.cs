@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Security;
@@ -443,8 +442,7 @@ public sealed partial class OmlMemoryEngine
             if (updateSearchIndex && _search is { } sUp)
             {
                 _indexEpoch++;
-                sUp.Upsert(IndexDocument(r));
-                foreach (var fact in FactDocuments(r)) sUp.Upsert(fact);
+                sUp.Upsert(ToSearchDocument(r));
             }
 
             if (Volatile.Read(ref _graphBuilt))

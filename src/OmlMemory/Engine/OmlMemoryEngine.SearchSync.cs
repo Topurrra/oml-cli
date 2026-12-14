@@ -8,7 +8,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Models;
 using OmlMemory.Storage;
 using OmlSearch.Index;
@@ -97,7 +96,7 @@ public sealed partial class OmlMemoryEngine
 
                 if (_liveBySeq.Count > 0)
                 {
-                    var docs = _liveBySeq.Values.SelectMany(IndexDocuments).ToList();
+                    var docs = _liveBySeq.Values.Select(static r => ToSearchDocument(r)).ToList();
                     search.BulkUpsert(docs);
                 }
 
@@ -113,7 +112,7 @@ public sealed partial class OmlMemoryEngine
                 {
                     if (r.Seq <= syncedSeq) continue;
                     if (r.Supersedes >= 0) toDelete.Add(r.Supersedes.ToString(CultureInfo.InvariantCulture));
-                    if (_liveBySeq.ContainsKey(r.Seq)) batch.AddRange(IndexDocuments(r));
+                    if (_liveBySeq.ContainsKey(r.Seq)) batch.Add(ToSearchDocument(r));
                 }
 
                 if (toDelete.Count > 0) search.DeleteBatch(toDelete);
@@ -233,16 +232,9 @@ public sealed partial class OmlMemoryEngine
     private static SearchOptions BuildSearchOptions(MemoryOptions options) =>
         options.SearchOptions with { Reranker = null };
 
-    // The sync stamp names everything that changes what the persistent index holds, so a store indexed under other
-    // settings (or by an older exe, which wrote no extraction stamp) is re-indexed once.
-    private string CurrentModelId() =>
-        (_options.SearchOptions.Embedder?.ModelId ?? "") +
-        (_options.ExtractAtAdd
-            ? "|x" + TextExtractor.Version.ToString(CultureInfo.InvariantCulture)
-                + (_options.IndexEntities ? "e" : "")
-                + (_options.ExtractedKeysLexicalOnly ? "l" : "")
-            : "") +
-        (_options.IndexFacts ? "|f" + _options.FactMinChars.ToString(CultureInfo.InvariantCulture) : "");
+    // The sync stamp names what changes what the persistent index holds (the embedder), so a store indexed under
+    // another model is re-indexed once.
+    private string CurrentModelId() => _options.SearchOptions.Embedder?.ModelId ?? "";
 
     private (int Seq, string ModelId) ReadSyncMeta()
     {
@@ -320,88 +312,16 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    /// <summary>
-    /// The persistent-index document of a record: <see cref="ToSearchDocument(MemoryRecord, string)"/> plus the
-    /// extracted entity and date keys.
-    /// </summary>
-    private SearchDocument IndexDocument(MemoryRecord r)
-    {
-        if (!_options.ExtractAtAdd) return ToSearchDocument(r, "");
-        var keys = ExtractedKeys(r);
-        if (!_options.ExtractedKeysLexicalOnly) return ToSearchDocument(r, keys);
-        var doc = ToSearchDocument(r, "");
-        return keys.Length == 0 ? doc : new SearchDocument
-        {
-            Id = doc.Id,
-            Kind = doc.Kind,
-            Title = doc.Title,
-            Open = doc.Open,
-            TitleIsName = doc.TitleIsName,
-            Keys = doc.Keys,
-            LexicalKeys = keys,
-            Body = doc.Body,
-            Shown = doc.Shown,
-            Names = doc.Names,
-            Tags = doc.Tags,
-            TimestampUtc = doc.TimestampUtc,
-        };
-    }
-
-    /// <summary>
-    /// Entities and date tokens found in the record's text (see <see cref="TextExtractor"/>), dates resolved against
-    /// the record's own timestamp. Derived, never stored. Dropped as a whole when the redactor sees a secret in it.
-    /// </summary>
-    private string ExtractedKeys(MemoryRecord r)
-    {
-        var keys = TextExtractor.IndexKeys(r.Text, TextExtractor.ReferenceDay(r.TimestampUtc), _options.IndexEntities);
-        return keys.Length == 0 || _options.Redactor.FindFirst(keys) is not null ? "" : keys;
-    }
-
-    /// <summary>
-    /// Extra index documents for a long record, one per atomic fact (sentence group), id "seq:k". They only widen
-    /// what a query can match; a hit on one counts for its parent record (see <see cref="ParentSeq"/>).
-    /// </summary>
-    private IEnumerable<SearchDocument> FactDocuments(MemoryRecord r)
-    {
-        if (!_options.IndexFacts || r.Text.Length < _options.FactMinChars) yield break;
-        var k = 0;
-        foreach (var fact in TextExtractor.SplitFacts(r.Text))
-        {
-            yield return new SearchDocument
-            {
-                Id = r.Id + ":" + (k++).ToString(CultureInfo.InvariantCulture),
-                Kind = r.Kind,
-                Title = fact,
-                Open = "",
-                TitleIsName = false,
-                Keys = "",
-                Body = "",
-                Shown = fact,
-                Names = [],
-                Tags = [],
-            };
-        }
-    }
-
-    private IEnumerable<SearchDocument> IndexDocuments(MemoryRecord r)
-    {
-        yield return IndexDocument(r);
-        foreach (var f in FactDocuments(r)) yield return f;
-    }
-
-    /// <summary>The record seq of an index document id: "12" or the fact id "12:3". False for anything else.</summary>
+    /// <summary>The record seq of an index document id: "12" (or an old "12:3"). False otherwise.</summary>
     internal static bool ParentSeq(string docId, out int seq)
     {
-        // The plain record id first: it is the only shape unless fact documents are indexed.
         if (int.TryParse(docId, NumberStyles.None, CultureInfo.InvariantCulture, out seq)) return true;
         var colon = docId.IndexOf(':');
         return colon > 0
             && int.TryParse(docId.AsSpan(0, colon), NumberStyles.None, CultureInfo.InvariantCulture, out seq);
     }
 
-    internal static SearchDocument ToSearchDocument(MemoryRecord r) => ToSearchDocument(r, "");
-
-    internal static SearchDocument ToSearchDocument(MemoryRecord r, string extraKeys) => new()
+    internal static SearchDocument ToSearchDocument(MemoryRecord r) => new()
     {
         Id = r.Id,
         Kind = r.Kind,
@@ -414,7 +334,6 @@ public sealed partial class OmlMemoryEngine
                 .Concat(r.Entities)
                 .Append(r.Kind)
                 .Concat(r.Tags)
-                .Append(extraKeys)
                 .Where(static s => s.Length > 0)),
         Body = r.Why,
         Shown = r.Text,

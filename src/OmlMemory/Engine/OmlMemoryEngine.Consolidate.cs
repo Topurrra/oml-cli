@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Security;
@@ -465,21 +464,6 @@ public sealed partial class OmlMemoryEngine
         sb.Append(value, pos, value.Length - pos);
         var redacted = sb.ToString();
         return _options.Redactor.FindFirst(redacted) is null ? redacted : null;
-    }
-
-    /// <summary>Cheap character scan: does the query hold a token shaped like a folded entity alias (an inner '_' or
-    /// '-' between letters, or a lower-to-upper case boundary)? Only consulted when EntityAliases is on, so the graph
-    /// gate keeps skipping traversal with zero overhead otherwise.</summary>
-    private static bool QueryMayHoldEntityAlias(string query)
-    {
-        for (var i = 1; i + 1 < query.Length; i++)
-        {
-            var c = query[i];
-            if ((c is '_' or '-') && char.IsLetter(query[i - 1]) && char.IsLetter(query[i + 1])) return true;
-            if (char.IsUpper(c) && char.IsLower(query[i - 1])) return true;
-        }
-
-        return false;
     }
 
     /// <summary><see cref="TryRedactSpans"/> as a fail-closed write guard: throws the usual refusal when redaction

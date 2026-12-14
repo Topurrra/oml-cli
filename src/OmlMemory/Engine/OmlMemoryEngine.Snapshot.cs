@@ -9,7 +9,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;

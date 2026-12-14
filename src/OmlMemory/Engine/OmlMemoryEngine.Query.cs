@@ -9,7 +9,6 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;
@@ -273,8 +272,7 @@ public sealed partial class OmlMemoryEngine
         {
             EnsureGraphBuilt();
             return _graph.GetNeighbors(
-                entity, seq => GetLiveRecord(seq) is { } rec && IsLiveAt(rec, at), maxDepth,
-                aliases: _options.EntityAliases);
+                entity, seq => GetLiveRecord(seq) is { } rec && IsLiveAt(rec, at), maxDepth);
         }
         finally
         {
