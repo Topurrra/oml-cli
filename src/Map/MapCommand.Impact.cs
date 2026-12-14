@@ -200,7 +200,8 @@ static partial class MapCommand
                 : new JsonArray(readers.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
             ["referencedBy"] = new JsonArray(referencedBy.Select(r => (JsonNode)JsonValue.Create(r)!).ToArray()),
         };
-        if (defined.Count == 0 && callers.Count == 0 && referencedBy.Length == 0)
+        AddUntracked(map, body, module, name);
+        if (defined.Count == 0 && callers.Count == 0 && referencedBy.Length == 0 && body["tracked"] is null)
             body["hint"] =
             $"Nothing named '{text}' in the map. Names are exact (letters case ignored); use Module.Element to pick one module.";
         return body;
@@ -304,7 +305,33 @@ static partial class MapCommand
         if (affected.Count == 0 && launched.Count == 0)
             body["hint"] =
             $"No flow in the map calls, reads or writes '{text}'. Screens and blocks that only show it (a screen aggregate, a type) are not traced.";
+        AddUntracked(map, body, module, name);
         return Print(map, body);
+    }
+
+    // The map records calls between flows, reads (aggregates) and launches. It does not record where an entity, an
+    // attribute or a structure is used inside a flow (assignments, arguments, local variables of its type), so an empty
+    // answer for one of them does not mean unused. The kinds that decide it: Entity and Structure in Definitions, and
+    // Entity.Attribute (the first part names an entity or structure, not a module).
+    static string? UntrackedKind(Map map, string? module, string name)
+    {
+        var defined = Definitions(map, module, name);
+        if (defined.Count > 0)
+            return defined.Select(d => S(d["kind"])).FirstOrDefault(k => k is "Entity" or "Structure")
+                is { } kind ? kind.ToLowerInvariant() : null;
+        if (module is not null && !map.Facts.Any(f => Is(S(f["name"]), module))
+            && Definitions(map, null, module).Any(d => S(d["kind"]) is "Entity" or "Structure"))
+            return "attribute";
+        return null;
+    }
+
+    // Additive: tracked false and a note, only for the kinds the map does not track inside flows.
+    static void AddUntracked(Map map, JsonObject body, string? module, string name)
+    {
+        if (UntrackedKind(map, module, name) is not { } kind) return;
+        body["tracked"] = false;
+        body["note"] =
+            $"The map does not record uses of a(n) {kind} inside the action flows of a module (assignments, arguments, local variables), so an empty or short answer does not mean it is unused. Use Service Studio's getReferrers with the module open, or oml find <module.oml> {name} --text for uses inside the module.";
     }
 
     static string Leaf(string path) => path[(path.LastIndexOf('/') + 1)..];
