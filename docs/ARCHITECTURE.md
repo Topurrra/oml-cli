@@ -65,7 +65,7 @@ the exception built in. The class `Migrate` has the same problem and is handled 
 
 ### Shared (`src/Shared/`)
 
-Root files: `CliUsage.*` (usage text), `JsonOutput`, `Locations` (every state path), `InternalEnv`, `UsageLog`,
+Root files: `CliUsage.*` (usage text), `JsonOutput`, `Locations` (every state path), `InternalEnv` (process environment names), `ProjectSettings` (the typed project configuration every reader uses), `UsageLog`,
 `BestEffort`, `Expressions`, `PlatformApps`, `SpecFiles`, `ScreenshotSize` and others. Sub-folders: `Terminal/`
 (output, `--select`, `--out`, prompts, colors), `Studio/` (launch guard, permit, publish record), `Search/` (read store,
 module search rank, domain pack), `Checks/` (the check catalog and the shape of check output).
@@ -107,7 +107,7 @@ module search rank, domain pack), `Checks/` (the check catalog and the shape of 
    `CliUsage.Normalize` (`--html` and `--out` spellings). A `--select` or `--out` on the line collects the output and
    shapes it (`RunSelected`); otherwise `Run`.
 2. **`Run`** strips the global flags (`--pretty`, `--json`, `--human`, `--debug`, `--ask`, the hidden test options),
-   records the folder oml started in, and copies the project configuration into `InternalEnv`. `hooks`, `menu`, `mcp`
+   records the folder oml started in, and replaces `ProjectSettings.Current` with settings built from the project configuration. `hooks`, `menu`, `mcp`
    and `warm serve` are taken here. Everything else runs inside `UsageLog.Measure` (unless the usage log is off).
 3. **`Dispatch`** wraps the command in `ContextInject.Wrap` and `Guard`. `Guard` turns any exception into one JSON
    error: exit 2 for a path or argument problem, exit 4 for a crash.
