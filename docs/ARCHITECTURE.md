@@ -76,15 +76,18 @@ module search rank, domain pack), `Checks/` (the check catalog and the shape of 
 |---|---|
 | `Commands/` | `Cli` (the dispatch dictionary), its `Commands.*.cs` partials, `CoreEntry`, `SelfTest`, `Timings`, `Warm`, `CrashTest`. |
 | `Models/` | Loading and borrowing a model, `Reflect`, element paths, history, platform guard, name clashes. |
-| `Authoring/` | `Builder`: one partial class over many files (data, logic, screens, REST, SQL, emails, tests). |
-| `Specs/` | `Apply`, the spec records (`Spec` in `Apply.cs`), export, templates, scaffolding, references, test scaffolds. |
+| `Authoring/` | `Builder`: one partial class over many files (data, logic, screens, REST, SQL, emails, tests); production rules, references, reuse, `SpecHelp`. |
+| `Specs/` | `Apply`, the spec records (`Spec` in `Apply.cs`), export, templates, scaffolding, test scaffolds. |
 | `Inspection/` | Read commands: inspect, describe, find, query, the map build, the read store build. |
-| `Checks/` | `oml check` rules, production rules, `oml architecture` (analysis, layout, page, compare) and the page templates. |
+| `Checks/` | `oml check` rules, `oml architecture` (analysis, layout, page, compare) and the page templates. |
 | `Reviews/` | `oml review`: change list, packet, report, template. |
 | `StudioLink/` | Core's side of Service Studio: tabs, push, compare, guards, predicates. |
 | `Visuals/` | Flow layout, image assets, tracing, SVG. |
 | `Packaging/` | Packages, publish order and batch, OpenAPI. |
 | `Data/` | `verify-message-ids.txt`. |
+
+`Authoring`, `Checks` and `Specs` are layers in that order: a folder names no type of a folder after it
+(`structure-check` fails on one).
 
 ### Outside `src/`
 

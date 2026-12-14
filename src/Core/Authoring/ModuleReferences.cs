@@ -3,7 +3,7 @@ using System.Text.Json;
 using OutSystems.Model;
 using E = OutSystems.Model.Extensions;
 
-namespace OmlCli.Core.Specs;
+namespace OmlCli.Core.Authoring;
 
 record ReferenceSpec(string Producer, JsonElement Elements, string? Extension = null, string? Module = null);
 
@@ -428,7 +428,7 @@ static class ModuleReferences
                 return copy;
             }
             var basic = Model.Describe(source, type);
-            return Extensions.Resolve(extension, basic);
+            return ExtensionTypes.Resolve(extension, basic);
         }
         foreach (var signature in reference.ServerActions.Where(a => names.Contains(a.Name!)))
         {

@@ -1,9 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
-using OmlCli.Core.Checks;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Reviews;
-using OmlCli.Core.Specs;
 using OmlCli.Core.Visuals;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;

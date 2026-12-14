@@ -1,5 +1,5 @@
 using System.Globalization;
-using OmlCli.Core.Checks;
+using OmlCli.Core.Authoring;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Enumerations;
@@ -142,7 +142,7 @@ static class StaticEntities
                 }
                 // The default Label, Order and Is_Active rows are not in the spec: nothing to compare.
                 if (was && (s.Attributes ?? new()).Contains(a))
-                    Reuse.Attribute(
+                    Apply.Attribute(
                         m, old, a, Reuse.Item(rawEntity, "attributes", a.Name), $"{s.Name}.{a.Name}", problems);
                 existing.Add($"attribute {s.Name}.{a.Name}");
                 continue;

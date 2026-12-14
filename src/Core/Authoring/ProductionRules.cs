@@ -1,12 +1,10 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using OmlCli.Core.Authoring;
-using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli.Core.Checks;
+namespace OmlCli.Core.Authoring;
 
 // The production rules of skill/rules.md that `oml apply` enforces, and the risks `oml review` lists. Capture before
 // any spec work; global keys survive the data/logic scratch reload, so the change is found by key, not by name.

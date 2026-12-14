@@ -1,4 +1,4 @@
-using OmlCli.Core.Checks;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Reviews;
 using OmlCli.Shared;
 using OutSystems.Model;

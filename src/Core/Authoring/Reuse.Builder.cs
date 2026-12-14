@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 
@@ -250,7 +249,7 @@ partial class Builder
                 $"{label}.requiredScripts",
                 () =>
                 {
-                    if (OmlCli.Core.Specs.Content.RequireScripts(m, screen, s.RequiredScripts) > 0)
+                    if (RequireScripts(m, screen, s.RequiredScripts) > 0)
                         Change($"requiredScripts of {label}");
                 });
     }

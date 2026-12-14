@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Models;
 using OmlCli.Core.Specs;
@@ -86,7 +87,7 @@ public sealed class TurnsTests(StudioFixture studio) : StudioTest(studio)
             {
                 var node = JsonNode.Parse(example.TrimStart().StartsWith('"') ? "{" + example + "}" : example);
                 if (example.TrimStart().StartsWith('"') && key != "attributes" && key != "flow" && key != "inputs" && key != "outputs" && key != "locals" && key != "widgets" && key != "access"
-                    && SpecHelp.UnknownKeys(node).Count > 0) failures.Add("turns: example for " + key + " uses unknown keys");
+                    && SpecHelp.UnknownKeys(node, typeof(Spec)).Count > 0) failures.Add("turns: example for " + key + " uses unknown keys");
             }
             catch (JsonException e) { failures.Add($"turns: example for {key} is not valid JSON: {e.Message}"); }
         var applied = string.Join(",", new[] { "entities", "structures", "staticEntities", "exceptions", "roles", "siteProperties", "serverActions", "clientActions", "blocks", "screens", "restClients", "timers" }

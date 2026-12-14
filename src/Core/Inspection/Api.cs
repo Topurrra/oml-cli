@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using OmlCli.Core.Specs;
+using OmlCli.Core.Authoring;
 using ServiceStudio.PluginAPI;
 
 namespace OmlCli.Core.Inspection;

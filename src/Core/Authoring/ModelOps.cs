@@ -1,8 +1,6 @@
 using System.Reflection;
 using System.Text.Json;
-using OmlCli.Core.Checks;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OutSystems.Model;
 
 namespace OmlCli.Core.Authoring;

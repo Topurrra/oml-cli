@@ -251,7 +251,7 @@ static partial class Apply
             return (1, new { saved = false, specs = specPaths, problems = new[] { c.Message } });
         }
 
-        if (SpecHelp.UnknownKeys(json) is { Count: > 0 } unknown)
+        if (SpecHelp.UnknownKeys(json, typeof(Spec)) is { Count: > 0 } unknown)
             return (1, new { saved = false, phase = "spec", problems = unknown });
         Spec spec;
         try
@@ -261,7 +261,7 @@ static partial class Apply
         }
         catch (JsonException e)
         {
-            return (1, new { saved = false, phase = "spec", problems = new[] { SpecHelp.TypeProblem(e) } });
+            return (1, new { saved = false, phase = "spec", problems = new[] { SpecHelp.TypeProblem(e, typeof(Spec)) } });
         }
         specPhase?.Dispose();
 

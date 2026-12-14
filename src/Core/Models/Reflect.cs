@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Text.Json;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;

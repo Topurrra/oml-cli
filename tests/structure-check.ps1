@@ -7,6 +7,7 @@
 #   5. The launcher names no Core type in a string (GetType("OmlCli....")): its one reflection step is Program.EntryOf.
 #   6. A file's namespace is its folder (OmlCli.Core.<Folder>, OmlCli.Shared.<Folder>, OmlCli.<Folder>).
 #   7. A Core command runs: ICoreEntry is one type for the launcher and Core, so the cast in Program.EntryOf holds.
+#   8. src/Core/Authoring, Checks and Specs are layers in that order: a file of a lower one names no type of a higher one.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
@@ -62,6 +63,40 @@ $wrong = @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cs | Where-Object 
 })
 Require ($wrong.Count -eq 0) "a file's namespace is not its folder:`n  $($wrong -join "`n  ")"
 Write-Host 'ok   structure: every namespace follows its folder'
+
+# Core layers, lowest first. Namespaces follow folders and none of these is a global using, so a file reaches a higher layer's
+# type only through `using OmlCli.Core.<Layer>` or a name qualified with it; each hit is reported with the types it names.
+$layers = 'Authoring', 'Checks', 'Specs'
+function Get-Code([string]$path) {
+  $text = [IO.File]::ReadAllText($path)
+  foreach ($pattern in '"""[\s\S]*?"""', '@"(?:[^"]|"")*"', '"(?:\\.|[^"\\\n])*"', '/\*[\s\S]*?\*/', '//[^\n]*') { $text = [regex]::Replace($text, $pattern, { param($m) $m.Value -replace '[^\n]', ' ' }) }
+  $text
+}
+$declared = @{}
+foreach ($layer in $layers) {
+  $declared[$layer] = @(Get-ChildItem -LiteralPath (Join-Path $src "Core\$layer") -Filter *.cs | ForEach-Object {
+    [regex]::Matches((Get-Code $_.FullName), '(?m)^(?:(?:public|internal|static|sealed|abstract|partial|readonly|file)\s+)*(?:class|record|struct|enum|interface)\s+([A-Z]\w*)') | ForEach-Object { $_.Groups[1].Value }
+  } | Sort-Object -Unique)
+}
+$globals = @(Get-ChildItem -LiteralPath (Join-Path $src 'Core') -Recurse -Filter *.cs | Where-Object { $_.FullName -notmatch '\\(bin|obj)\\' } |
+  Select-String -Pattern "global\s+using\s+(static\s+)?OmlCli\.Core\.($($layers -join '|'))\b" | ForEach-Object { "$($_.Path.Substring($src.Length + 1)):$($_.LineNumber)" })
+Require ($globals.Count -eq 0) "a global using of a Core layer hides which layer a file uses; write the using in each file instead: $($globals -join ', ')"
+$upward = @(for ($i = 0; $i -lt $layers.Count - 1; $i++) {
+  $higher = $layers[($i + 1)..($layers.Count - 1)]
+  foreach ($file in Get-ChildItem -LiteralPath (Join-Path $src "Core\$($layers[$i])") -Filter *.cs) {
+    $code = Get-Code $file.FullName
+    $rel = $file.FullName.Substring($src.Length + 1).Replace('\', '/')
+    foreach ($hit in [regex]::Matches($code, "OmlCli\.Core\.($($higher -join '|'))\b(\.([A-Z]\w*))?")) {
+      $layer = $hit.Groups[1].Value
+      $line = $code.Substring(0, $hit.Index).Split("`n").Count
+      $types = if ($hit.Groups[3].Success -and $declared[$layer] -contains $hit.Groups[3].Value) { @($hit.Groups[3].Value) }
+        else { @($declared[$layer] | Where-Object { $code -cmatch "(?<![\w.])$_\b" }) }
+      if ($types.Count -eq 0) { "${rel}:${line}: OmlCli.Core.$layer" } else { foreach ($t in $types) { "${rel}:${line}: $layer.$t" } }
+    }
+  }
+})
+Require ($upward.Count -eq 0) "a lower Core layer names a type of a higher one (layers, lowest first: $($layers -join ' -> ')); move the type down or pass in what it needs:`n  $(($upward | Sort-Object -Unique) -join "`n  ")"
+Write-Host "ok   structure: Core layers $($layers -join ' -> '): no file names a type of a higher layer"
 
 $work = New-TestFolder $Tmp 'structure'
 try {

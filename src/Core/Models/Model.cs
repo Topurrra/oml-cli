@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Runtime.Loader;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Commands;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Applications;

@@ -231,7 +231,7 @@ static partial class Apply
 
             StaticEntities.Populate(m, staticEntities, created, existing, problems, raw, rules);
             var platform = new Builder(m, services, created, existing, problems, rules) { Raw = raw };
-            platform.PlatformData(spec);
+            platform.PlatformData(spec.Roles, spec.SiteProperties);
             warnings.AddRange(platform.Warnings);
             changed.AddRange(platform.Changed);
         }
@@ -313,7 +313,7 @@ static partial class Apply
             }).Where(x => !refused.Contains(x.s)).ToList();
         }
 
-        // Pass 2: attributes. An existing attribute listed again goes through Reuse.Attribute (its type never changes,
+        // Pass 2: attributes. An existing attribute listed again goes through Apply.Attribute (its type never changes,
         // rule 2).
         void AddEntityAttributes(List<(EntitySpec s, IEntity e, bool isNew)> entities)
         {
@@ -344,7 +344,7 @@ static partial class Apply
                     if (old is not null)
                     {
                         if (!isNew)
-                            Reuse.Attribute(
+                            Apply.Attribute(
                                 m,
                                 old,
                                 a,
@@ -383,7 +383,7 @@ static partial class Apply
                     if (st.Attributes.FirstOrDefault(x => x.Name == a.Name) is { } old)
                     {
                         if (!rules.Existed(st)) { existing.Add($"attribute {s.Name}.{a.Name}"); continue; }
-                        Reuse.Attribute(
+                        Apply.Attribute(
                             m,
                             old,
                             a,
@@ -446,8 +446,10 @@ static partial class Apply
             foreach (var b in spec.Blocks ?? new()) builder.Screen(b, block: true);
             foreach (var sc in Scaffolding.Expand(m, spec.Screens ?? new(), problems)) builder.Screen(sc, block: false);
             builder.UiFlows(spec.UiFlows);   // entries go to the screens
-            builder.PlatformLogic(spec);
-            builder.LogicExtensions(spec);
+            builder.PlatformLogic(spec.Timers, spec.Processes);
+            builder.LogicExtensions(
+                spec.ClientVariables, spec.SessionVariables, spec.OnException, spec.GlobalExceptionHandler,
+                spec.SystemEvents);
             builder.Run(spec.Edits);
             if (builder.Unchanged.Count > 0 && skipEdits is not { Count: > 0 })
                 throw new UnchangedWidgets(builder.Unchanged);

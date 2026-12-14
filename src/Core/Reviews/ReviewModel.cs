@@ -1,8 +1,8 @@
 using System.Collections;
 using System.Globalization;
 using System.Reflection;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;
@@ -352,10 +352,10 @@ static class ReviewModel
                     "value " + (Get(value, "Attribute", snap) is { } attribute ? Model.NameOf(attribute) : "?")] =
                         Text(Get(value, "Value", snap));
         if (o is OutSystems.Model.Data.IEntitySignature)
-            foreach (var index in EntityOptions.Indexes(o))
-                item.Props["index " + EntityOptions.IndexName(index)] =
+            foreach (var index in EntityIndexes.Indexes(o))
+                item.Props["index " + EntityIndexes.IndexName(index)] =
                     string.Join(
-                        ", ", EntityOptions.Columns(index)) + (Reflect.Get(index, "Unique") is true ? " (unique)" : "");
+                        ", ", EntityIndexes.Columns(index)) + (Reflect.Get(index, "Unique") is true ? " (unique)" : "");
         var cases = 0;
         foreach (var c in Children(o, snap))
         {

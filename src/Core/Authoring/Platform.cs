@@ -1,5 +1,4 @@
 using System.Text.Json;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;
@@ -38,17 +37,17 @@ partial class Builder
     static void Write(IESpace module, object target, string key, object value) =>
         Reflect.Plan(module, target, key, JsonSerializer.SerializeToElement(value)).apply();
 
-    public void PlatformData(Spec spec)
+    public void PlatformData(List<JsonElement>? roles, List<JsonElement>? siteProperties)
     {
         // Adapted from OutSystems/outsystems11-mcp examples/AddSiteProperty.cs (MIT).
         var defaults = new List<(object property, string value)>();
-        foreach (var s in spec.Roles ?? new()) Try($"role {RequiredName(s)}", () =>
+        foreach (var s in roles ?? new()) Try($"role {RequiredName(s)}", () =>
         {
             if (PlatformElement("Roles", "CreateRole", s) is not { } role) return;
             foreach (var p in s.EnumerateObject().Where(p => p.Name != "name"))
                 Reflect.Plan(m, role, p.Name == "persistent" ? "IsPersistent" : p.Name, p.Value).apply();
         });
-        foreach (var s in spec.SiteProperties ?? new()) Try($"site property {RequiredName(s)}", () =>
+        foreach (var s in siteProperties ?? new()) Try($"site property {RequiredName(s)}", () =>
         {
             if (PlatformElement("SiteProperties", "CreateSiteProperty", s, false) is not { } property) return;
             var typeName = s.TryGetProperty("type", out var type) ? type.GetString()! : "Text";
@@ -66,10 +65,10 @@ partial class Builder
                 () => Reflect.Call(property, "SetDefaultValue", value));
     }
 
-    public void PlatformLogic(Spec spec)
+    public void PlatformLogic(List<JsonElement>? timers, List<JsonElement>? processes)
     {
         // Adapted from OutSystems/outsystems11-mcp examples/AddTimer.cs (MIT).
-        foreach (var s in spec.Timers ?? new()) Try($"timer {RequiredName(s)}", () =>
+        foreach (var s in timers ?? new()) Try($"timer {RequiredName(s)}", () =>
         {
             if (PlatformElement("Timers", "CreateTimer", s) is not { } timer) return;
             foreach (var p in s.EnumerateObject().Where(p => p.Name != "name"))
@@ -89,7 +88,7 @@ partial class Builder
                         p.Value);
             }
         });
-        foreach (var s in spec.Processes ?? new()) Try($"process {RequiredName(s)}", () => Process(s));
+        foreach (var s in processes ?? new()) Try($"process {RequiredName(s)}", () => Process(s));
     }
 
     void SetAccess(object owner, AccessSpec access)
