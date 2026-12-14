@@ -21,7 +21,7 @@
     { "op": "rename", "element": "FormatTotal/Prefix", "to": "LabelPrefix" },
     { "op": "addToAggregate", "aggregate": "SumOrders/GetOrders", "filters": ["Order.Total > 0"] },
     { "op": "set", "element": "Report/ReadTotals", "properties": { "statement": "SELECT {Order}.[Total] FROM {Order} WHERE {Order}.[Total] > 0" } },
-    { "op": "set", "element": "MaxItems", "properties": { "defaultValue": "100" } },
+    { "op": "set", "element": "MaxItems", "properties": { "defaultValue": "987654" } },
     { "op": "set", "element": "Nightly", "properties": { "timeoutInMinutes": 30 } },
     { "op": "set", "element": "Approval", "properties": { "detail": "\"Order approval\"" } },
     { "op": "addWidgets", "screen": "Card", "widgets": [{ "type": "Expression", "name": "CardFooter", "value": "\"Footer\"" }] },

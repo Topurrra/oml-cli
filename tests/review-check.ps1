@@ -128,7 +128,7 @@ $expect = [ordered]@{
     'Weather' = @('integrations', 'changed', @('REST method GetAlerts added'))
     'OrdersApi' = @('integrations', 'changed', @('REST method Health added'))
     'Auditor' = @('security', 'added', @())
-    'MaxItems' = @('settings', 'changed', @('default value 50 -> 100'))
+    'MaxItems' = @('settings', 'changed', @('default value 50 -> 987654'))
     'Nightly' = @('settings', 'changed', @('timeout in minutes 20 -> 30'))
     'Approval' = @('settings', 'changed', @('detail (none) -> "Order approval"'))
     'ReferenceProducer' = @('references', 'added', @('uses '))
@@ -188,7 +188,9 @@ Assert ($c.changes.Count -eq 0 -and $c.risks.Count -eq 0 -and $c.summary.info -e
 $more = Join-Path $dir 'more.json'; $after2 = Join-Path $dir 'After2.oml'
 Set-Content $more '{ "edits": [
   { "op": "set", "element": "Report/ReadTotals", "properties": { "statement": "SELECT {Order}.[Total]\n  FROM {Order}\n  WHERE {Order}.[Total] > 0" } },
-  { "op": "set", "element": "MaxItems", "properties": { "isSecret": true, "defaultValue": "987654", "description": "Changed text." } } ] }' -Encoding utf8
+  { "op": "set", "element": "MaxItems", "properties": { "isSecret": true, "defaultValue": "", "description": "Changed text." } } ] }' -Encoding utf8
+# Service Studio 11.55 refuses a secret site property that keeps a default value, so the property turns secret and
+# drops its default here: a value is hidden when either side is secret, so 987654 must not be printed below.
 Invoke-Oml @('apply', $after, $more, $after2) | Out-Null
 $md2 = Join-Path $dir 'more.md'; $html2 = Join-Path $dir 'more.html'
 $text2 = Invoke-Oml @('review', $after, $after2, '--md', $md2, '--out', $html2)
