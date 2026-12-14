@@ -155,7 +155,7 @@ static partial class AfkEvidence
         foreach (var page in pages)
         {
             var screen = ScreenOf(page);
-            void Add(string group, string kind, string severity, string title, string detail, double weight) =>
+            void Add(string group, string kind, Severity severity, string title, string detail, double weight) =>
                 list.Add(new Item("browser", "", "screen:" + screen, screen + "|" + group, kind, severity, title,
                     detail, null, weight, rel, null));
             foreach (var e in page["errors"] as JsonArray ?? [])

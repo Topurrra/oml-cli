@@ -95,7 +95,7 @@ static partial class Doctor
             catch (Exception e)
             {
                 context = null;
-                checks.Add(new Check("model", "fail", $"Service Studio's model API did not load: {Shorten(e.Message)}",
+                checks.Add(new Check("model", "fail", $"Service Studio's model API did not load: {e.Message}",
                     "Reinstall Service Studio 11, or install the .NET runtime it needs."));
             }
         }
@@ -254,12 +254,12 @@ static partial class Doctor
             return new Check(
                 "selfTest",
                 "fail",
-                $"Self-test failed on Service Studio {label}: {Shorten(first ?? "no details")}",
+                $"Self-test failed on Service Studio {label}: {first ?? "no details"}",
                 "Run oml doctor --selftest --show for the full report. The model API may have changed in this Service Studio build.");
         }
         catch (Exception e)
         {
-            return new Check("selfTest", "fail", $"Self-test could not run: {Shorten((e.InnerException ?? e).Message)}",
+            return new Check("selfTest", "fail", $"Self-test could not run: {(e.InnerException ?? e).Message}",
                 "Run oml doctor --selftest --show for the full report.");
         }
     }
@@ -332,6 +332,4 @@ static partial class Doctor
             string.Join(" ", notes.Prepend(detail)),
             fixes.Count == 0 ? null : string.Join(" ", fixes));
     }
-
-    static string Shorten(string text) => text; // whole: a detail is never cut
 }

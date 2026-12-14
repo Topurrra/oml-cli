@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using OmlCli.Core.Models;
 
 namespace OmlCli.Core.StudioLink;
 
@@ -65,6 +66,15 @@ static class StudioGuards
     internal static bool Blocked(JsonNode? result) =>
         result is JsonObject o && o["status"] is JsonValue v && v.TryGetValue<string>(out var s)
             && s.Equals("blocked", StringComparison.OrdinalIgnoreCase);
+
+    // Service Studio's tool errors are free text with no code, so this is the one place that reads them: the kind is
+    // set when the reply is first parsed, and every retry or recovery branches on CliError.Kind.
+    internal static CliErrorKind Classify(string studioMessage) =>
+        studioMessage.Contains("session token", StringComparison.OrdinalIgnoreCase) ? CliErrorKind.StudioStaleToken
+        : studioMessage.Contains("already", StringComparison.OrdinalIgnoreCase) ? CliErrorKind.StudioEditSessionTaken
+        : studioMessage.Contains("busy", StringComparison.OrdinalIgnoreCase) ? CliErrorKind.StudioBusy
+        : SnapshotRace(studioMessage) ? CliErrorKind.StudioSnapshotRace
+        : CliErrorKind.General;
 
     // A live read that lost the race for the module's snapshot: "OML not found: ...-in.oml" or "Could not find file
     // '...-in.oml'".

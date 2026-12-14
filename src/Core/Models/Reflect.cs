@@ -45,6 +45,8 @@ static class Reflect
                     })
                 .FirstOrDefault(p => p is not null && (!writable || p.CanWrite)));
 
+    // A throwing getter surfaces as the raw TargetInvocationException (Call and Set wrap theirs in ModelError): the model
+    // readers in checks, map and review catch that type around Get, and an active Unreadable collects it instead.
     public static object? Get(object o, string name)
     {
         var property = Property(o, name);

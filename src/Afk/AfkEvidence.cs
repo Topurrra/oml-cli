@@ -102,7 +102,7 @@ static partial class AfkEvidence
     static string S(JsonNode? n) => n is null ? "" : n is JsonValue v && v.TryGetValue<string>(out var s) ? s
         : n.ToJsonString();
 
-    sealed record Item(string Source, string Module, string Where, string Group, string Kind, string Severity,
+    sealed record Item(string Source, string Module, string Where, string Group, string Kind, Severity Severity,
         string Title, string Detail, string? Fix, double Weight, string? Ref, string? AiMentor);
 
     static readonly Dictionary<string, string> People = new()
@@ -115,7 +115,7 @@ static partial class AfkEvidence
         ["polish"] = "the next developer (weak for people who use the app: it loses ties)",
     };
 
-    static double SeverityWeight(string s) => s switch { "high" => 30, "medium" => 18, _ => 6 };
+    static double SeverityWeight(Severity s) => s.Rank switch { 0 => 30, 1 => 18, _ => 6 };
 
     static string KindOfCheck(JsonObject f)
     {
