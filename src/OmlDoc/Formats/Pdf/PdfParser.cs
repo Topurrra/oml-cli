@@ -67,7 +67,7 @@ internal static class PdfParser
         sink?.Begin(meta);
         var outDoc = PdfLayout.Assemble(extracted, provenance, options?.StripPageHeaders == true,
             legacyTables: options?.PdfTables == false, htmlTables: options?.HtmlTables == true,
-            tableModel: options?.TableModel == true, sink: sink, signedLines: options?.SignedLines == true);
+            tableModel: options?.TableModel == true, sink: sink);
         outDoc.Metadata = meta;
         return outDoc;
     }

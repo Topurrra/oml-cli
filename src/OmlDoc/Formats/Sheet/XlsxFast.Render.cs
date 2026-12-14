@@ -59,6 +59,10 @@ internal static partial class XlsxFast
             throw ConvertException.ResourceLimit("max_grid_slots", $"workbook extent covers {slots} grid positions");
         }
 
+        ulong filled = 0;
+        foreach (var fr in fast.Rows) filled += (ulong)fr.Cells.Count;
+        Xlsx.CheckSparseGrid(rowCount64 * colCount64, filled);
+
         int width = (int)colCount64;
         uint minRow = fast.MinRow;
         uint minCol = fast.MinCol;

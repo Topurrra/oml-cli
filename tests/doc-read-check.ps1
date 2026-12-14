@@ -36,6 +36,25 @@ $r = Call 'doc', 'read', (Join-Path $docs 'handmade-scanned.pdf')
 Require ($r.Exit -eq 1 -and $r.Json.code -eq 'needsOcr') "scanned pdf: $($r.Text)"
 $r = Call 'doc', 'read', (Join-Path $docs 'handmade-sparsenotes.ppt')
 Require ($r.Exit -eq 0 -and $r.Json.format -eq 'ppt' -and $r.Json.chars -eq $r.Json.markdown.Length -and $r.Json.chars -gt 0) "ppt: $($r.Text)"
+# a sheet whose range is huge and almost empty (two cells a thousand rows apart) is refused with the fix in the message
+Add-Type -AssemblyName System.IO.Compression
+$sparse = Join-Path $Tmp 'sparse.xlsx'
+$zip = [IO.Compression.ZipArchive]::new([IO.File]::Create($sparse), [IO.Compression.ZipArchiveMode]::Create)
+$rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+$pkg = 'http://schemas.openxmlformats.org/package/2006/relationships'
+$parts = [ordered]@{
+  '[Content_Types].xml' = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/></Types>'
+  '_rels/.rels' = "<Relationships xmlns=`"$pkg`"><Relationship Id=`"rId1`" Type=`"$rel/officeDocument`" Target=`"xl/workbook.xml`"/></Relationships>"
+  'xl/workbook.xml' = "<workbook xmlns=`"http://schemas.openxmlformats.org/spreadsheetml/2006/main`" xmlns:r=`"$rel`"><sheets><sheet name=`"Data`" sheetId=`"1`" r:id=`"rId1`"/></sheets></workbook>"
+  'xl/_rels/workbook.xml.rels' = "<Relationships xmlns=`"$pkg`"><Relationship Id=`"rId1`" Type=`"$rel/worksheet`" Target=`"worksheets/sheet1.xml`"/></Relationships>"
+  'xl/worksheets/sheet1.xml' = '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="1000"><c r="ALL1000"><v>2</v></c></row></sheetData></worksheet>'
+}
+foreach ($name in $parts.Keys) {
+  $w = [IO.StreamWriter]::new($zip.CreateEntry($name).Open()); $w.Write($parts[$name]); $w.Dispose()
+}
+$zip.Dispose()
+$r = Call 'doc', 'read', $sparse
+Require ($r.Exit -eq 1 -and $r.Json.code -eq 'resourceLimit' -and $r.Json.error -like '*max_sparse_grid*' -and $r.Json.error -like '*Open the file in Excel, delete the empty rows and columns*') "sparse sheet: $($r.Text)"
 $odd = Join-Path $Tmp 'odd.dat'
 [IO.File]::WriteAllBytes($odd, [byte[]](1..40))
 $r = Call 'doc', 'read', $odd

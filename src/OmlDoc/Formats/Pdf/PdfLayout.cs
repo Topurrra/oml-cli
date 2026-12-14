@@ -62,22 +62,13 @@ internal static partial class PdfLayout
 
     private static bool TableModelOn => t_tableModel && !t_legacyTables;
 
-    /// ConvertOptions.SignedLines: running notices, DOI lines and journal citations at the page edge are furniture.
-    [ThreadStatic]
-    private static bool t_signedLines;
-
-    private static bool SignedLines => t_signedLines && !t_legacyTables;
-
     public static Document Assemble(PdfPageExtract[] pages, bool provenance = false, bool stripPageHeaders = false,
-        bool legacyTables = false, bool htmlTables = false, bool tableModel = false, BlockSink? sink = null,
-        bool signedLines = false)
+        bool legacyTables = false, bool htmlTables = false, bool tableModel = false, BlockSink? sink = null)
     {
         bool previous = t_legacyTables, previousHtml = t_htmlTables, previousModel = t_tableModel;
-        bool previousSigned = t_signedLines;
         t_legacyTables = legacyTables;
         t_htmlTables = htmlTables;
         t_tableModel = tableModel;
-        t_signedLines = signedLines;
         try
         {
             return AssembleCore(pages, provenance, stripPageHeaders, sink);
@@ -87,7 +78,6 @@ internal static partial class PdfLayout
             t_legacyTables = previous;
             t_htmlTables = previousHtml;
             t_tableModel = previousModel;
-            t_signedLines = previousSigned;
         }
     }
 
