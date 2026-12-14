@@ -34,26 +34,37 @@ public sealed class ArchitectureTests(StudioFixture studio) : StudioTest(studio)
             Check(Architecture.Layer("Thing_CS", "Library", 0, 0, 0, overrides).layer == "Foundation", "library kind");
             Check(Architecture.Layer("Thing_CS", "Extension", 0, 0, 0, overrides).layer == "Foundation", "extension kind");
             // Layout (the page runs the same algorithm in JavaScript; tests/architecture-page-check.ps1 compares the two).
-            var ladder = ArchitectureLayout.Run([0, 0, 1, 1], [(0, 3), (1, 2)]);
-            Check(ladder.Crossings == 0 && ladder.Ranks.Count == 2, "sweeps must untangle a crossed ladder");
-            Check(ArchitectureLayout.Run([0, 0, 1, 1], [(0, 2), (0, 3), (1, 2), (1, 3)]).Crossings == 1, "two nodes fully joined to two nodes cross once");
-            var cyclic = ArchitectureLayout.Run([1, 1], [(0, 1), (1, 0)]);
-            Check(cyclic.Ranks.Count == 2 && cyclic.Crossings == 0, "a two-module cycle in one layer takes two rows");
-            var wide = ArchitectureLayout.Run(Enumerable.Repeat(1, 13).ToArray(), []);
-            Check(wide.Ranks.Count == 3 && wide.Ranks.All(r => r.Count is >= 4 and <= ArchitectureLayout.Cols), "13 modules in a layer wrap into three balanced rows");
-            // A, B in band 0 and C, D in band 2 with edges A to D and B to C; the long edges A to C and B to D skip the empty Core band without a row.
-            var skip = ArchitectureLayout.Run([0, 0, 2, 2], [(0, 3), (1, 2), (0, 2)]);
-            Check(skip.Ranks.Count == 2 && skip.Ranks.All(r => r.Count == 2), "an empty layer has no row and adds no dummy items");
-            string Order(ArchitectureLayout.Structure x) => string.Join("|", x.Ranks.Select(r => string.Join(",", r)));
-            Check(Order(ArchitectureLayout.Run([0, 0, 0, 1, 1, 1, 2, 2], [(0, 3), (1, 4), (2, 5), (3, 6), (5, 7), (0, 7), (2, 6)]))
-                == Order(ArchitectureLayout.Run([0, 0, 0, 1, 1, 1, 2, 2], [(0, 3), (1, 4), (2, 5), (3, 6), (5, 7), (0, 7), (2, 6)])), "layout is deterministic");
+            // Columns are layers, lanes are applications; nodes come sorted by column, lane and name.
+            string[] Names(int n) => Enumerable.Range(0, n).Select(i => ((char)('A' + i)).ToString()).ToArray();
+            // A, B in End-user and C, D in Core, one lane: A uses D and B uses C cross in name order; the sweeps untangle them.
+            var ladder = ArchitectureLayout.Run([0, 0, 1, 1], [0, 0, 0, 0], Names(4), [(0, 3), (1, 2)]);
+            Check(ladder.Crossings == 0 && ladder.Ranks == 2 && ladder.Row[0] == ladder.Row[3], "sweeps must untangle a crossed ladder");
+            Check(ArchitectureLayout.Run([0, 0, 1, 1], [0, 0, 0, 0], Names(4), [(0, 2), (0, 3), (1, 2), (1, 3)]).Crossings == 1, "two nodes fully joined to two nodes cross once");
+            Check(ArchitectureLayout.Run([1, 1, 1], [0, 0, 0], Names(3), [(0, 2), (2, 1), (1, 0), (0, 1)]).Crossings == 0, "links inside one column never cross");
+            // Two lanes: the second lane starts one empty row below the first, so A (row 0) and C (row 2) keep their order.
+            var lanes = ArchitectureLayout.Run([0, 0, 1, 1], [0, 1, 0, 1], Names(4), [(0, 3), (1, 2)]);
+            Check(lanes.Ranks == 2 && lanes.Row[1] == 2 && lanes.Crossings == 1, "lanes stack with one empty row between them, and a cell keeps its lane");
+            var wide = ArchitectureLayout.Run(Enumerable.Repeat(1, 13).ToArray(), new int[13], Names(13), []);
+            Check(wide.Ranks == 13 && wide.Cells.Count == 1 && string.Join("", wide.Cells[0]) == string.Join("", Enumerable.Range(0, 13)), "a cell without links keeps name order");
+            // Ties go by name: B and A both use D, so after Z moves up the cell orders them A, B whatever their node numbers.
+            var tie = ArchitectureLayout.Run([0, 0, 0, 1, 1], [0, 0, 0, 0, 0], ["B", "A", "Z", "C", "D"], [(2, 3), (0, 4), (1, 4)]);
+            Check(tie.Crossings == 0 && string.Join(",", tie.Cells[0]) == "2,1,0", "equal barycenters are ordered by name");
+            // Platform modules start at row 0 next to every lane, and links that skip a column count only against links between the same two columns.
+            var platform = ArchitectureLayout.Run([0, 0, 2, 3], [0, 1, 0, 0], Names(4), [(0, 2), (1, 3)]);
+            Check(platform.Ranks == 2 && platform.Row[3] == 0 && platform.Crossings == 0, "Platform column beside the lanes");
+            string Order(ArchitectureLayout.Structure x) => string.Join("|", x.Cells.Select(r => string.Join(",", r)));
+            int[] cols = [0, 0, 0, 1, 1, 1, 2, 2], laneOf = [0, 0, 0, 0, 0, 0, 0, 0];
+            (int, int)[] links = [(0, 3), (1, 4), (2, 5), (3, 6), (5, 7), (0, 7), (2, 6)];
+            Check(Order(ArchitectureLayout.Run(cols, laneOf, Names(8), [.. links])) == Order(ArchitectureLayout.Run(cols, laneOf, Names(8), [.. links.Reverse()])), "layout does not depend on the order of the links");
             var doc = JsonNode.Parse("""
-                {"modules":[{"name":"Web","application":"A","external":false,"layer":"EndUser"},{"name":"Lib","application":"A","external":false,"layer":"Foundation"},
+                {"applications":[{"name":"B"},{"name":"A"}],
+                 "modules":[{"name":"Web","application":"A","external":false,"layer":"EndUser"},{"name":"Lib","application":"A","external":false,"layer":"Foundation"},
+                 {"name":"Api","application":"B","external":false,"layer":"Core"},{"name":"Odd","application":"B","external":false,"layer":"Unknown"},
                  {"name":"System","application":"(external)","external":true,"layer":"Foundation"}],
-                 "edges":[{"from":"Web","to":"Lib"},{"from":"Web","to":"System"},{"from":"Lib","to":"System"},{"from":"Web","to":"Missing"},{"from":"Web","to":"Web"}]}
+                 "edges":[{"from":"Web","to":"Lib"},{"from":"Web","to":"System"},{"from":"Lib","to":"System"},{"from":"Web","to":"Missing"},{"from":"Web","to":"Web"},{"from":"Api","to":"Odd"}]}
                 """)!.AsObject();
             var layout = ArchitectureLayout.Compute(doc);
-            Check(layout["crossings"]!.GetValue<int>() == 0 && layout["ranks"]!.GetValue<int>() == 3, "document layout: external modules sit in a Platform row below Foundation");
+            Check(layout["crossings"]!.GetValue<int>() == 0 && layout["ranks"]!.GetValue<int>() == 2, "document layout: two lanes of one row, Platform beside them, an unknown layer in Foundation");
             using var built = Model.Load(builtPath);
             var snapshot = Architecture.ReadModule(built, "Test", overrides);
             Check(snapshot.data["counts"]!["screens"]!.GetValue<int>() == 2, "screen count");
