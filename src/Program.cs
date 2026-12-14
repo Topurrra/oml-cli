@@ -235,14 +235,8 @@ public static class Program
     // doctor`).
     internal static (int Code, string Output) RunCoreCaptured(string[] args)
     {
-        var (previousOut, previousError) = (Console.Out, Console.Error);
-        var (output, error) = (new StringWriter(), new StringWriter());
-        Console.SetOut(output);
-        Console.SetError(error);
-        var previousRun = TerminalOutput.InRun;
-        TerminalOutput.InRun = true; // captured output is machine JSON, never the human view
-        try { var code = RunCore(args); return (code, output.ToString() + error); }
-        finally { TerminalOutput.InRun = previousRun; Console.SetOut(previousOut); Console.SetError(previousError); }
+        var (code, stdout, stderr) = ConsoleCapture.Run(() => RunCore(args));
+        return (code, stdout + stderr);
     }
 
     internal static int RunCore(string[] args)
