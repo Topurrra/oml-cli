@@ -1,10 +1,11 @@
 ﻿# oml dashboard, end to end: start it on a free port, check the security rules, call each kind of endpoint, then stop it.
 # With Edge or Chrome installed it also takes light and dark screenshots of three pages into $Tmp and checks that the
 # page reported no JavaScript error (theme.js counts them on <html data-js-errors>), read from the dumped DOM.
-param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp")
+param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp", [switch]$KeepTmp)   # -KeepTmp: keep the work folder (screenshots) for a look
 $ErrorActionPreference = 'Stop'
 $Tmp = [IO.Path]::GetFullPath($Tmp)
 . (Join-Path $PSScriptRoot 'lib.ps1')
+if ($KeepTmp) { $global:TestKeepWork = $true }
 # Own fresh folder (the media fixture below has a junction, so nothing may be left behind for the next run).
 $Tmp = New-TestFolder $Tmp 'dashboard'
 try {
