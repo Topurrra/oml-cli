@@ -57,9 +57,10 @@ internal sealed partial class Host
         return sb.ToString();
     }
 
-    // The tools of the oml connector as the command table classifies them (CommandTable.McpSummary).
-    static readonly (string Name, string Text)[] OmlFallback =
-        [.. new[] { "read", "write", "gated" }.Select(t => (t, Cli.CommandTable.McpSummary(t)))];
+    // The tools of the oml connector as the command table classifies them (CommandTable.McpSummary); made when a
+    // prompt is asked for, not with every oml code call.
+    static (string Name, string Text)[] OmlFallback => [.. OmlToolNames.Select(t => (t, Cli.CommandTable.McpSummary(t)))];
+    static readonly string[] OmlToolNames = ["read", "write", "gated"];
 
     // oml_guide.prompt(tools): tools are (name, description, policy) as the server and the policy give them; none: the
     // fallback list.

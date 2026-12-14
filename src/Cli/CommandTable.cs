@@ -241,7 +241,17 @@ internal static class CommandTable
 
     // The one place a form of a command line gets other tools than its command (the first rule that fits decides);
     // McpTools, the tool descriptions and oml code's guide (Host.OmlPrompt) all read it.
-    internal static readonly McpRule[] McpRules =
+    internal static McpRule[] McpRules => Rules.Mcp;
+
+    // The rule tables are made on first use, not with the command table that every command reads at start: they name
+    // the command classes (AfkCommand, EvolveCommand), whose static fields would be built for every oml call.
+    static class Rules
+    {
+        internal static readonly McpRule[] Mcp = McpTable();
+        internal static readonly DashboardRule[] Dashboard = DashboardTable();
+    }
+
+    static McpRule[] McpTable() =>
     [
         new(new("afk", AfkCommand.ReadSubcommands), ["read"]),
         // plan, idea, note, verify and report write under .afk
@@ -285,7 +295,9 @@ internal static class CommandTable
     // (Cli.DashboardAllowed, which the unit tests hold equal to these).
     internal sealed record DashboardRule(LineForm Form, bool Launcher = false, string? Refusal = null);
 
-    internal static readonly DashboardRule[] DashboardRules =
+    internal static DashboardRule[] DashboardRules => Rules.Dashboard;
+
+    static DashboardRule[] DashboardTable() =>
     [
         new(new("doctor"), Launcher: true),
         new(new("spec"), Launcher: true),
