@@ -56,6 +56,7 @@ partial class Builder
             Reflect.Property(property, "DataType", true)!.SetValue(property, basic);
             foreach (var p in s.EnumerateObject().Where(p => p.Name is not ("name" or "type" or "default")))
                 if (p.Name == "multiTenant") Write(m, property, "IsMultiTenant", p.Value.GetBoolean() ? "Yes" : "No");
+                else if (p.Name == "secret") Reflect.Plan(m, property, "IsSecret", p.Value).apply();
                 else Reflect.Plan(m, property, p.Name, p.Value).apply();
             if (s.TryGetProperty("default", out var value)) defaults.Add((property, value.GetString()!));
         });

@@ -422,6 +422,7 @@ partial class Builder
                 "persistent" => "IsPersistent",
                 "timeout" => "TimeoutInMinutes",
                 "multiTenant" => "IsMultiTenant",
+                "secret" => "IsSecret",
                 "type" => "DataType",
                 "default" => "DefaultValue",
                 _ => char.ToUpperInvariant(p.Name[0]) + p.Name[1..],

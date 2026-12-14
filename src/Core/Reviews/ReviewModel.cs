@@ -345,6 +345,9 @@ static class ReviewModel
             // button's Label is its text.
             if (Value(m, o, p, snap) is { Length: > 0 } text
                 && !(p.Name is "Label" or "Identifier" && text == item.Name)) item.Props[p.Name] = text;
+        // A secret site property's default is never carried: the snapshot, the packet and the reports hold the mask.
+        if (SecretValue.IsSecret(o) && item.Props.ContainsKey("DefaultValue"))
+            item.Props["DefaultValue"] = SecretValue.Mask;
         // A static record's values share their keys with the entity's attributes: they are properties of the record.
         if (o is OutSystems.Model.Data.IRecord)
             foreach (var value in Get(o, "AttributeValues", snap) as IEnumerable ?? Array.Empty<object>())

@@ -226,7 +226,13 @@ public static partial class Cli
                 failed++;
                 if (failures.Count < 50)
                     failures.Add(
-                        new { owner = Model.OwnerName(o), property = prop.Name, text, error = parsed.Error?.Message });
+                        new
+                        {
+                            owner = Model.OwnerName(o),
+                            property = prop.Name,
+                            text = SecretValue.IsSecret(o) ? SecretValue.Mask : text,
+                            error = SecretValue.IsSecret(o) ? "not an expression (secret: details not shown)" : parsed.Error?.Message
+                        });
             }
         return Emit(
             new { module = Path.GetFullPath(path), expressions = count, failed, failures = failures.ToArray() });

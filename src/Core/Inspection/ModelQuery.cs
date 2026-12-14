@@ -76,6 +76,9 @@ static class ModelQuery
         }
         if (fields is not null) return EmitFields(module, fields, data, target, live);
 
+        // A secret site property's default is never printed: it is masked, and a query that did not ask for IsSecret
+        // cannot tell secret from plain, so its defaults are masked too.
+        var unknownSecret = SecretValue.MaskQuery(data);
         StableOrder(data);
         var shaped = Shape(data, limit, maxChars);
         if (!shaped.Fits)
@@ -100,6 +103,9 @@ static class ModelQuery
             report["next"] =
                 $"Lists were cut to {shaped.Limit} items. Narrow a list with (name: \"X\"), limit: N or @filter, or pass --limit.";
         }
+        if (unknownSecret)
+            Console.Error.WriteLine(
+                $"A site property's DefaultValue is shown as {SecretValue.Mask}: also select IsSecret, and a default that is not secret is shown.");
         if (Timings.Enabled) report["timings"] = Timings.Report();
         TerminalOutput.PrintNodeRaw(report);
         return 0;

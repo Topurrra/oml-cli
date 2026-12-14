@@ -111,7 +111,10 @@ static class ReviewPacket
         {
             var (i, was) = (b.Items[key], a.Items.GetValueOrDefault(key));
             if (was is null || keys.Contains(key) || InFlow(b, i, holders)) continue;
-            foreach (var prop in i.Props.Keys.Concat(was.Props.Keys).Distinct().Where(p => Kept(p) && IsExpression(p))
+            // A site property that is or was Secret: its default, before or after, is never shown.
+            var secret = i.Props.GetValueOrDefault("IsSecret") == "True" || was.Props.GetValueOrDefault("IsSecret") == "True";
+            foreach (var prop in i.Props.Keys.Concat(was.Props.Keys).Distinct()
+                .Where(p => Kept(p) && IsExpression(p) && !(secret && p == "DefaultValue"))
                 .Order(StringComparer.Ordinal))
                 if ((was.Props.GetValueOrDefault(prop) ?? "") is var x
                     && (i.Props.GetValueOrDefault(prop) ?? "") is var y && Squash(x) != Squash(y))

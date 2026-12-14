@@ -246,7 +246,8 @@ static partial class Inspect
             {
                 name = p.Name,
                 type = Model.Describe(m, p.DataType),
-                @default = p.DefaultValue?.Text,
+                @default = SecretValue.Default(p),
+                secret = p.IsSecret ? true : (bool?)null,
                 multiTenant = p.IsMultiTenant.ToString(),
                 description = p.Description,
                 lastModifiedBy = h.By(p),
