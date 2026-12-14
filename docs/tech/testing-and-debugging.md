@@ -49,10 +49,10 @@ Switches:
 
 | Switch | Effect |
 |---|---|
-| (none) | Every unit, all cold. About 36 minutes on a busy 32-thread machine (the sum of the unit times is 7.8 hours; five units take 5 to 8 minutes each); the last run's times are in `%LOCALAPPDATA%\oml-cli\regress-times.json`, longest units start first. A pass on a clean tree is recorded for `release.ps1`. |
+| (none) | Every unit, all cold. About 24 minutes on a quiet 32-thread machine, 36 on a busy one (the sum of the unit times is 7.8 hours; check-check, paths-check, recipes-check, model-ops-check and reapply-check take 5 to 8 minutes each); the last run's times are in `%LOCALAPPDATA%\oml-cli\regress-times.json`, longest units start first. A pass on a clean tree is recorded for `release.ps1`. |
 | `-Only a,b` | Those units plus the units they wait for (`-After`). An unknown name lists the closest names. |
-| `-Tier fast` | The units of `$fastUnits` (61 with what they wait for: unit tests, goldens, apply fixtures, structure, format, affected map, and the quick text, spec, config and map checks), timing assertions off. About 2 minutes on a 32-thread machine (100 to 115 s measured). Run it for every change. |
-| `-Tier timing` | Only the units of `$timingUnits`, one at a time, with their timing assertions on. Run it alone on a quiet machine; a timing failure under load means nothing until it fails here too. |
+| `-Tier fast` | The units of `$fastUnits` (61 with what they wait for: unit tests, goldens, apply fixtures, structure, format, affected map, and the quick text, spec, config and map checks), timing assertions off. About 2 minutes on a 32-thread machine (100 to 145 s measured). Run it for every change. |
+| `-Tier timing` | Only the units of `$timingUnits`, one at a time, with their timing assertions on. About 8 minutes (browser-e2e-check is 3 of them). Run it alone on a quiet machine; a timing failure under load means nothing until it fails here too. |
 | `-Tier full` | The default: every unit, behaviour and timing. |
 | `-Smoke` | The older quick tier (`$smokeUnits` in the script), with the real applications of `corpus.txt`. |
 | `-Warm` | Units use warm workers (a command takes about 0.1 s instead of 2.4 s) except `$coldUnits` (today: `timings-check`). The fast development run. |
