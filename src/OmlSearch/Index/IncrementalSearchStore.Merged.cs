@@ -169,16 +169,13 @@ public sealed partial class IncrementalSearchStore
         var shared = new SharedTopK(hybrid ? candidateLimit : shownCount);
         var shownTop = hybrid ? 0 : top;
 
-        var wantFacets = scope is { Facets.Count: > 0 };
-        var sinks = new FacetAccumulator?[n];
         var ps = new SourcePartial[n];
         var forceExhaustive = false;
         void Collect(int i)
         {
             var globalStats = stats.Get(i);
-            sinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
             ps[i] = sources[i].CollectPartialCore(
-                query, srcTop, filter, globalStats, scope, sinks[i], masks[i], forceExhaustive, mode, shared,
+                query, srcTop, filter, globalStats, scope, masks[i], forceExhaustive, mode, shared,
                 tombVersion, shownTop);
         }
 
@@ -195,12 +192,6 @@ public sealed partial class IncrementalSearchStore
 
         QueryProfiler.Stop(QueryProfiler.StoreCollect, tCollect);
         var tMerge = QueryProfiler.Start();
-
-        var facetTotal = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-        foreach (var s in sinks)
-        {
-            if (s is not null) facetTotal!.Merge(s);
-        }
 
         var rerankCap = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
         var matched = new HashSet<string>?[n];
@@ -277,7 +268,7 @@ public sealed partial class IncrementalSearchStore
                     if (!double.IsNaN(ps[i].LeftOutBelow) || !double.IsNaN(ps[i].LeftOutAtMost))
                     {
                         ps[i] = sources[i].CollectPartialCore(
-                            query, srcTop, filter, stats.Get(-1), scope, null, masks[i], true, mode, null,
+                            query, srcTop, filter, stats.Get(-1), scope, masks[i], true, mode, null,
                             tombVersion);
                     }
                 }
@@ -313,7 +304,6 @@ public sealed partial class IncrementalSearchStore
             liveCount,
             Math.Round(sw.Elapsed.TotalMilliseconds, 3),
             analyzed,
-            facetTotal?.ToResults(scope!.MaxFacetValues),
             parsed.Warnings is { Count: > 0 } w ? w : null);
     }
 

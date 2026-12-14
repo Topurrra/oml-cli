@@ -49,14 +49,7 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         _header = header;
         _options = options;
         _domain = new CompiledDomainPack(options.DomainPack);
-        _meta = header.HasMetaIndex ? MetaColumns.Open(buffer.Span, header.MetaColumns, header.DocCount) : null;
     }
-
-    /// <summary>The v7 metadata columns, or null for an index written without them.</summary>
-    private readonly MetaColumns? _meta;
-
-    /// <summary>True when this segment stores the metadata column index (format v7).</summary>
-    internal bool HasMetaIndex => _meta is not null;
 
     /// <summary>Set when opened from a file; locates the optional SymSpell cache file.</summary>
     private string? _path;

@@ -433,33 +433,17 @@ public static partial class ParallelSegmentBuilder
 
         var sigBytes = string.IsNullOrEmpty(signatureKey) ? [] : Encoding.UTF8.GetBytes(signatureKey);
 
-        // Optional Phase 2 quantized Int8 document embeddings (parallelized across CPU cores). A document's own Vector
-        // (an embedding
-        // computed elsewhere) takes the place of the embedder's; an index of external vectors alone needs no embedder.
+        // Optional Phase 2 quantized Int8 document embeddings (parallelized across CPU cores).
         byte[] vectorDataBytes = [];
         byte[] vectorModelBytes = [];
-        byte[] vectorBitsBytes = [];
         var vectorDim = 0;
         var vectorQuantType = 0;
         var embedder = options.Embedder;
-        var externalDim = 0;
-        if (formatVersion >= 4)
+        if (embedder is not null)
         {
-            foreach (var d in effectiveDocs)
-            {
-                if (d.Vector is { Length: > 0 } v)
-                {
-                    externalDim = v.Length;
-                    break;
-                }
-            }
-        }
-
-        if (embedder is not null || externalDim > 0)
-        {
-            vectorDim = embedder?.Dimensions ?? externalDim;
+            vectorDim = embedder.Dimensions;
             vectorQuantType = 1;
-            var modelId = embedder is null ? "external" : embedder.ModelId;
+            var modelId = embedder.ModelId;
             vectorModelBytes = string.IsNullOrEmpty(modelId) ? [] : Encoding.UTF8.GetBytes(modelId);
             if (docCount > 0 && vectorDim > 0)
             {
@@ -473,7 +457,7 @@ public static partial class ParallelSegmentBuilder
                     var sbyteBuf = new sbyte[vectorDim];
                     for (var d = 0; d < docCount; d++)
                     {
-                        EmbedSingleDoc(effectiveDocs[d], embedder, vectorDim, floatBuf, sbyteBuf,
+                        EmbedSingleDoc(effectiveDocs[d], embedder, floatBuf, sbyteBuf,
                             vectorDataBytes.AsSpan(d * rowStride, rowStride));
                     }
                 }
@@ -486,16 +470,11 @@ public static partial class ParallelSegmentBuilder
                         () => (FloatBuf: new float[vectorDim], SByteBuf: new sbyte[vectorDim]),
                         (d, _, local) =>
                         {
-                            EmbedSingleDoc(effectiveDocs[d], embedder, vectorDim, local.FloatBuf, local.SByteBuf,
+                            EmbedSingleDoc(effectiveDocs[d], embedder, local.FloatBuf, local.SByteBuf,
                                 vectorDataBytes.AsSpan(d * rowStride, rowStride));
                             return local;
                         },
                         static _ => { });
-                }
-
-                if (options.BinaryVectors && formatVersion >= SegmentHeader.VectorBitsVersion)
-                {
-                    vectorBitsBytes = BuildVectorBits(vectorDataBytes, docCount, vectorDim);
                 }
             }
         }
@@ -533,14 +512,6 @@ public static partial class ParallelSegmentBuilder
         var vectorModelSlice = new SectionSlice(cursor, vectorModelBytes.Length);
         cursor += vectorModelBytes.Length;
 
-        var metaIndex = formatVersion >= SegmentHeader.MetaIndexVersion && options.IndexMetadata && docCount > 0;
-        var metaBytes = metaIndex ? MetaColumnsBuilder.Build(effectiveDocs) : [];
-        var metaSlice = new SectionSlice(metaIndex ? cursor : 0, metaBytes.Length);
-        cursor += metaBytes.Length;
-
-        var bitsSlice = new SectionSlice(vectorBitsBytes.Length > 0 ? cursor : 0, vectorBitsBytes.Length);
-        cursor += vectorBitsBytes.Length;
-
         var flags = SegmentHeader.FlagHasPositions
                     | (options.Normalize ? SegmentHeader.FlagNormalize : 0)
                     | (options.Fields ? SegmentHeader.FlagFields : 0)
@@ -554,15 +525,12 @@ public static partial class ParallelSegmentBuilder
                     | (lazySym ? SegmentHeader.FlagLazySymTable : 0)
                     | (compressBody ? SegmentHeader.FlagCompressedBody : 0)
                     | (bitpack ? SegmentHeader.FlagBitpackedPostings : 0)
-                    | (posTable ? SegmentHeader.FlagPositionTable : 0)
-                    | (metaIndex ? SegmentHeader.FlagMetaIndex : 0)
-                    | (vectorBitsBytes.Length > 0 ? SegmentHeader.FlagVectorBits : 0);
+                    | (posTable ? SegmentHeader.FlagPositionTable : 0);
 
         var header = new SegmentHeader
         {
             MagicValue = SegmentHeader.Magic,
-            Version = lazySym ? SegmentHeader.LazySymVersion : vectorBitsBytes.Length > 0
-                ? SegmentHeader.VectorBitsVersion : metaIndex ? SegmentHeader.MetaIndexVersion : legacy ? 2 : posTable
+            Version = lazySym ? SegmentHeader.LazySymVersion : legacy ? 2 : posTable
                 ? SegmentHeader.PositionTableVersion : bitpack ? SegmentHeader.BitpackVersion
                 : Math.Min(formatVersion, SegmentHeader.FormatVersion),
             Flags = flags,
@@ -587,12 +555,9 @@ public static partial class ParallelSegmentBuilder
             VectorQuantType = vectorQuantType,
             VectorData = vectorDataSlice,
             VectorModelId = vectorModelSlice,
-            MetaColumns = metaSlice,
-            VectorBits = bitsSlice,
         };
 
-        return new SegmentParts(
-            header, payloads, vectorDataBytes, vectorModelBytes, metaBytes, vectorBitsBytes, cursor);
+        return new SegmentParts(header, payloads, vectorDataBytes, vectorModelBytes, cursor);
     }
 
     /// <summary>
@@ -607,8 +572,6 @@ public static partial class ParallelSegmentBuilder
         ReadOnlyMemory<byte>[] Payloads,
         byte[] VectorData,
         byte[] VectorModel,
-        byte[] MetaData,
-        byte[] VectorBits,
         long TotalBytes);
 
     private static byte[] AssembleBytes(SegmentParts p)
@@ -643,16 +606,6 @@ public static partial class ParallelSegmentBuilder
             p.VectorModel.AsSpan().CopyTo(output.AsSpan((int)p.Header.VectorModelId.Offset));
         }
 
-        if (p.MetaData.Length > 0)
-        {
-            p.MetaData.AsSpan().CopyTo(output.AsSpan((int)p.Header.MetaColumns.Offset));
-        }
-
-        if (p.VectorBits.Length > 0)
-        {
-            p.VectorBits.AsSpan().CopyTo(output.AsSpan((int)p.Header.VectorBits.Offset));
-        }
-
         return output;
     }
 
@@ -669,7 +622,5 @@ public static partial class ParallelSegmentBuilder
 
         stream.Write(p.VectorData);
         stream.Write(p.VectorModel);
-        stream.Write(p.MetaData);
-        stream.Write(p.VectorBits);
     }
 }

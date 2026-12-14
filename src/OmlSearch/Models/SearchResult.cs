@@ -33,5 +33,4 @@ public sealed record SearchResult(
     int TotalDocuments,
     double ElapsedMs,
     AnalyzedQuery? Analyzed = null,
-    IReadOnlyList<FacetResult>? Facets = null,
     IReadOnlyList<string>? Warnings = null);

@@ -28,20 +28,17 @@ public sealed partial class IncrementalSearchStore
     }
 
     /// <summary>
-    /// Search with metadata filters (applied before scoring) and facets (counts over the full lexical match set of all
-    /// live documents, after all filters; a document replaced by an upsert is counted once). See
+    /// Search with the id filter of <paramref name="scope"/> (applied before scoring). See
     /// <see cref="SearchScope"/>.
     /// </summary>
     public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        ScopedSearch.Validate(scope);
         query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
         var guarded = SegmentCorruption.Guard(filter);
         try
         {
-            var result = ScopedSearch.Run(scope, top, Count, (s, n) => SearchCore(query, n, guarded, s));
-            return Query.QueryGuard.WithWarning(result, capWarning);
+            return Query.QueryGuard.WithWarning(SearchCore(query, top, guarded, scope), capWarning);
         }
         catch (Exception ex) when (SegmentCorruption.Handles(ex))
         {
@@ -50,25 +47,14 @@ public sealed partial class IncrementalSearchStore
     }
 
     /// <summary>
-    /// Runs several queries, each with its own top and optional scope, and returns the results in query order. The same
-    /// as
-    /// calling <c>Search</c> once per query; <paramref name="maxParallelism"/> above 1 runs queries on that many
-    /// threads
-    /// (results do not depend on it).
+    /// Number of live documents the query matches, without scoring (a document replaced by an upsert counted once).
+    /// See <see cref="SegmentSearchIndex.CountMatches"/>.
     /// </summary>
-    public IReadOnlyList<SearchResult> SearchBatch(IReadOnlyList<BatchQuery> queries, int maxParallelism = 1) =>
-        ScopedSearch.Batch(queries, maxParallelism, q => q.Scope is null ? Search(q.Query, q.Top)
-            : Search(q.Query, q.Scope, q.Top));
-
-    /// <summary>
-    /// Number of live documents the query matches, without scoring: the set facets count (a document replaced by an
-    /// upsert counted once). See <see cref="SegmentSearchIndex.CountMatches"/>.
-    /// </summary>
-    public int CountMatches(string query, SearchScope? scope = null, Func<SearchDocument, bool>? filter = null)
+    public int CountMatches(string query, Func<SearchDocument, bool>? filter = null)
     {
         try
         {
-            return CountMatchesGuarded(query, scope, SegmentCorruption.Guard(filter));
+            return CountMatchesGuarded(query, SegmentCorruption.Guard(filter));
         }
         catch (Exception ex) when (SegmentCorruption.Handles(ex))
         {
@@ -76,7 +62,7 @@ public sealed partial class IncrementalSearchStore
         }
     }
 
-    private int CountMatchesGuarded(string query, SearchScope? scope, Func<SearchDocument, bool>? filter)
+    private int CountMatchesGuarded(string query, Func<SearchDocument, bool>? filter)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out _)!;
@@ -113,7 +99,7 @@ public sealed partial class IncrementalSearchStore
                 var seg = segments[i];
                 Interlocked.Add(
                     ref total,
-                    seg.Index.CountMatchesCore(query, scope, filter, LiveMask(seg.Id, tombstones), globalStats));
+                    seg.Index.CountMatchesCore(query, filter, LiveMask(seg.Id, tombstones), globalStats));
             }
 
             // Many segments (a split store): count them in parallel.
@@ -128,7 +114,7 @@ public sealed partial class IncrementalSearchStore
 
             if (bufferIndex is not null)
             {
-                total += bufferIndex.CountMatchesCore(query, scope, filter, null, globalStats);
+                total += bufferIndex.CountMatchesCore(query, filter, null, globalStats);
             }
 
             return total;
@@ -191,25 +177,19 @@ public sealed partial class IncrementalSearchStore
                 QueryProfiler.Stop(QueryProfiler.StoreStats, tStats);
             }
 
-            var wantFacets = scope is { Facets.Count: > 0 };
             var segmentHits = new List<(SearchHit Hit, double RawScore)>[segments.Length];
-            var segmentSinks = new FacetAccumulator?[segments.Length];
             if (segments.Length >= 2 && !_options.SingleThreadSearch)
             {
                 Parallel.For(0, segments.Length, i =>
-                {
-                    segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
                     segmentHits[i] = SearchSegment(
-                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
-                });
+                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope));
             }
             else
             {
                 for (var i = 0; i < segments.Length; i++)
                 {
-                    segmentSinks[i] = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
                     segmentHits[i] = SearchSegment(
-                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope, segmentSinks[i]);
+                        segments[i], query, perSegTop, tombstones, filter, globalStats, scope);
                 }
             }
 
@@ -219,19 +199,10 @@ public sealed partial class IncrementalSearchStore
                 all.AddRange(hits);
             }
 
-            var facetTotal = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-            foreach (var s in segmentSinks)
-            {
-                if (s is not null) facetTotal!.Merge(s);
-            }
-
             if (bufferIndex is not null)
             {
-                var bufSink = wantFacets ? new FacetAccumulator(scope!.Facets) : null;
-                bufferIndex.SearchWithGlobalStatsRaw(
-                    query, perSegTop, filter, globalStats, out var bufRaw, scope, bufSink);
+                bufferIndex.SearchWithGlobalStatsRaw(query, perSegTop, filter, globalStats, out var bufRaw, scope);
                 all.AddRange(bufRaw);
-                if (bufSink is not null) facetTotal!.Merge(bufSink);
             }
 
             all.Sort(static (a, b) =>
@@ -293,7 +264,6 @@ public sealed partial class IncrementalSearchStore
                 liveCount,
                 Math.Round(sw.Elapsed.TotalMilliseconds, 3),
                 analyzed,
-                facetTotal?.ToResults(scope!.MaxFacetValues),
                 warnings is { Count: > 0 } ? warnings : null);
         }
         finally
@@ -366,8 +336,7 @@ public sealed partial class IncrementalSearchStore
         Dictionary<string, int> tombstones,
         Func<SearchDocument, bool>? filter,
         GlobalSearchStats? globalStats,
-        SearchScope? scope = null,
-        FacetAccumulator? facetSink = null)
+        SearchScope? scope = null)
     {
         var hasMasking = false;
         foreach (var t in tombstones.Values)
@@ -388,7 +357,7 @@ public sealed partial class IncrementalSearchStore
         }
 
         seg.Index.SearchWithGlobalStatsRaw(
-            query, perSegTop, filter, globalStats, out var rawHits, scope, facetSink, live);
+            query, perSegTop, filter, globalStats, out var rawHits, scope, live);
         return rawHits;
     }
 

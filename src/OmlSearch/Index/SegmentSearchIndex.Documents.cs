@@ -10,16 +10,6 @@ namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
 {
-    private string? ReadMetadataValue(ReadOnlySpan<byte> span, int docId, ReadOnlySpan<byte> keyUtf8)
-    {
-        if (!_header.HasMetadata)
-        {
-            return null;
-        }
-
-        return ParallelSegmentBuilder.DecodeMetadataValue(DocBlobSpan(span, docId), keyUtf8);
-    }
-
     private ReadOnlySpan<byte> DocBlobSpan(ReadOnlySpan<byte> span, int docId)
     {
         var metaOff = (int)_header.Section(SegmentSection.DocMeta).Offset + docId * 24;
@@ -118,10 +108,7 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// Decodes the stored document at <paramref name="docId"/> (0-based internal segment id). In an index of external
-    /// vectors
-    /// the document carries its stored vector (dequantised) in <see cref="SearchDocument.Vector"/>, so a rebuild keeps
-    /// it.
+    /// Decodes the stored document at <paramref name="docId"/> (0-based internal segment id).
     /// </summary>
     public SearchDocument GetDocument(int docId)
     {
@@ -133,8 +120,7 @@ public sealed partial class SegmentSearchIndex
 
         try
         {
-            var doc = DecodeDoc(_buffer.Span, docId);
-            return ExternalVectors && DequantisedVector(_buffer.Span, docId) is { } v ? WithVector(doc, v) : doc;
+            return DecodeDoc(_buffer.Span, docId);
         }
         catch (Exception ex) when (SegmentCorruption.Handles(ex))
         {

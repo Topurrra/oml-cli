@@ -138,7 +138,7 @@ public sealed partial class SegmentSearchIndex
                 // Documents the top list left out score at most the threshold: from here on they could interleave.
                 Interlocked.Increment(ref s_exactScanFallbacks);
                 return SearchWithGlobalStatsCore(
-                    query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg,
+                    query, top, filter, globalStats, out rawScoredHits, scope, idFilterArg,
                     forceExhaustive: true);
             }
 
@@ -172,7 +172,7 @@ public sealed partial class SegmentSearchIndex
         {
             Interlocked.Increment(ref s_exactScanFallbacks);
             return SearchWithGlobalStatsCore(
-                query, top, filter, globalStats, out rawScoredHits, scope, null, idFilterArg, forceExhaustive: true);
+                query, top, filter, globalStats, out rawScoredHits, scope, idFilterArg, forceExhaustive: true);
         }
 
         if (_options.Reranker is { } reranker && shown.Count > 1)
@@ -239,57 +239,8 @@ public sealed partial class SegmentSearchIndex
         QueryProfiler.Stop(QueryProfiler.Materialize, tPhase);
         sw.Stop();
         return new SearchResult(
-            query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed, null,
+            query, hits, weak, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), analyzed,
             WarningsOf(parsed));
-    }
-
-    /// <summary>
-    /// Counts facet values over the full lexical match set: every document that holds at least one expanded query term
-    /// (or is an exact-name match) and passes phrases, required words, exclusions and filters, regardless of top.
-    /// </summary>
-    private void CollectFacets(
-        ReadOnlySpan<byte> span,
-        ParsedQuery parsed,
-        Dictionary<string, double> weights,
-        Dictionary<int, (int Tier, double Boost)>? exactMap,
-        DocExclusion? excludedDocs,
-        Func<SearchDocument, bool>? userFilter,
-        IdGate? idFilter,
-        FacetAccumulator sink)
-    {
-        VisitMatches(span, parsed, weights, exactMap, excludedDocs, userFilter, idFilter, sink);
-    }
-
-    private void AddFacets(ReadOnlySpan<byte> span, int docId, FacetAccumulator sink, byte[][] keyBytes)
-    {
-        {
-            for (var f = 0; f < sink.Fields.Length; f++)
-            {
-                switch (sink.Fields[f])
-                {
-                    case "kind":
-                        sink.Add(f, DecodeKind(span, docId));
-                        break;
-                    case "tag":
-                        var tags = DecodeDocLight(span, docId).Tags;
-                        if (tags.Length == 0) sink.Add(f, null);
-                        else foreach (var t in tags.Distinct(StringComparer.Ordinal)) sink.Add(f, t);
-                        break;
-                    default:
-                        if (_meta is { } meta && meta.CanHandle(sink.Fields[f]))
-                        {
-                            var col = meta.Find(sink.Fields[f]);
-                            sink.Add(f, col < 0 ? null : meta.Value(span, col, docId));
-                        }
-                        else
-                        {
-                            sink.Add(f, ReadMetadataValue(span, docId, keyBytes[f]));
-                        }
-
-                        break;
-                }
-            }
-        }
     }
 
     /// <summary>

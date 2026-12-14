@@ -47,10 +47,9 @@ public sealed partial class SegmentSearchIndex
     private IdGate? MakeIdGate(Func<string, bool>? mask, long maskVersion, SearchScope? scope)
     {
         var combined = CombineIdFilters(mask, scope?.IdFilter);
-        var docBits = PlanMeta(scope)?.Bits;
         if (combined is null)
         {
-            return docBits is null ? null : new IdGate(null, null, null, docBits);
+            return null;
         }
 
         var scopeFilter = scope?.IdFilter;
@@ -59,7 +58,7 @@ public sealed partial class SegmentSearchIndex
         {
             // No key, so answers cannot be remembered: the decoded ids can (second unkeyed use on, small segments
             // only).
-            return new IdGate(combined, null, DecodedIdsForUnkeyedUse(), docBits);
+            return new IdGate(combined, null, DecodedIdsForUnkeyedUse());
         }
 
         var key = new IdMemoKey(mask is null ? -1 : maskVersion, scopeFilter is null ? null : scope!.IdFilterKey);
@@ -70,7 +69,7 @@ public sealed partial class SegmentSearchIndex
             Volatile.Write(ref _idMemo, memo);
         }
 
-        return new IdGate(combined, memo, null, docBits);
+        return new IdGate(combined, memo);
     }
 
     /// <summary>
@@ -384,16 +383,7 @@ public sealed partial class SegmentSearchIndex
             foreach (var f in filters)
             {
                 bool match;
-                if (f.Expr is not null)
-                {
-                    doc ??= DecodeDocLight(span, docId);
-                    match = f.Expr.Matches(doc);
-                }
-                else if (f.Meta)
-                {
-                    match = MetaMatches(span, docId, f, ref doc);
-                }
-                else if (f.Field is "title" or "keys" or "body")
+                if (f.Field is "title" or "keys" or "body")
                 {
                     match = ScopedTermsMatch(span, docId, f);
                 }
@@ -417,26 +407,6 @@ public sealed partial class SegmentSearchIndex
         }
 
         return true;
-    }
-
-    /// <summary>Metadata (or kind / id / tag) comparison for a <c>--filter</c> style filter; a missing value never
-    /// matches.</summary>
-    private bool MetaMatches(ReadOnlySpan<byte> span, int docId, FieldFilter f, ref SearchDocument? doc)
-    {
-        var mf = f.AsMetadataFilter();
-        switch (f.Field)
-        {
-            case "kind":
-                return mf.Compare(DecodeKind(span, docId));
-            case "id":
-                return mf.Compare(DecodeDocId(span, docId));
-            case "tag":
-                doc ??= DecodeDocLight(span, docId);
-                return doc.Tags.Any(mf.Compare);
-            default:
-                var v = ReadMetadataValue(span, docId, f.KeyUtf8);
-                return v is not null && mf.Compare(v);
-        }
     }
 
     /// <summary>title:/keys:/body: scope: every analysed word of the value occurs in that field of the
