@@ -12,16 +12,6 @@ record ExtensionSpec(List<RecordSpec>? Structures = null, List<ActionSpec>? Acti
 
 static class Extensions
 {
-    internal static E.IType Resolve(E.IExtension extension, string name)
-    {
-        if (name.StartsWith("List of ", StringComparison.OrdinalIgnoreCase))
-            return (E.IType)Reflect.Call(extension, "GetOrCreateListType", Resolve(extension, name[8..]))!;
-        var basic =
-            typeof(E.IExtension).GetProperties()
-                .FirstOrDefault(p => p.Name.Equals(name.Replace(" ", "") + "Type", StringComparison.OrdinalIgnoreCase));
-        return basic?.GetValue(extension) as E.IType ?? extension.Structures.SingleOrDefault(s => s.Name == name)
-            ?? throw new ModelError($"Unknown extension type '{name}'");
-    }
     static string Type(E.IExtension extension, E.IType type) =>
         type is E.IListType list ? "List of " + Type(extension, list.ElementType)
         : typeof(E.IExtension).GetProperties()
@@ -96,7 +86,7 @@ static class Extensions
         foreach (var (s, st) in structures) foreach (var a in s.Attributes ?? new())
         {
             var attr = (E.IStructureAttribute)Reflect.Call(st, "CreateAttribute", a.Name, services.NewKey())!;
-            Named(attr, a.Name); Set(attr, "DataType", Resolve(extension, a.Type));
+            Named(attr, a.Name); Set(attr, "DataType", ExtensionTypes.Resolve(extension, a.Type));
             Set(attr, "IsMandatory", a.Mandatory);
             if (a.Length is { } length) Set(attr, "Length", length);
             if (a.Decimals is { } decimals) Set(attr, "Decimals", decimals);
@@ -118,7 +108,7 @@ static class Extensions
                 foreach (var p in parameters ?? new())
                 {
                     var parameter = Reflect.Call(action, factory, p.Name, services.NewKey())!;
-                    Named(parameter, p.Name); Set(parameter, "DataType", Resolve(extension, p.Type));
+                    Named(parameter, p.Name); Set(parameter, "DataType", ExtensionTypes.Resolve(extension, p.Type));
                     if (parameter is E.IInputParameter) Set(parameter, "IsMandatory", p.Mandatory ?? false);
                     if (p.Default is not null) Reflect.Call(parameter, "SetDefaultValue", p.Default);
                     if (p.Description is not null) Set(parameter, "Description", p.Description);

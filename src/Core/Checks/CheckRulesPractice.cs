@@ -1,6 +1,5 @@
 using System.Text.RegularExpressions;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Logic.Nodes;

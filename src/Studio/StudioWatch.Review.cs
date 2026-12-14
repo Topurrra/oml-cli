@@ -92,7 +92,7 @@ static partial class StudioBridge
     }
 
     // System Objects, which every environment has and the module list never shows: oml inspect names it "(System)" (as
-    // Core/Specs/ModuleReferences.cs and Core/Specs/SystemActions.cs read it), an older answer "System".
+    // Core/Authoring/ModuleReferences.cs and Core/Authoring/SystemActions.cs read it), an older answer "System".
     static bool IsSystemReference(string module) =>
         module.Trim().Trim('(', ')').Trim().Equals("System", StringComparison.OrdinalIgnoreCase);
 

@@ -7,7 +7,6 @@ using OmlCli.Core.Authoring;
 using OmlCli.Core.Commands;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Packaging;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OmlCli.Shared.Checks;
 using OmlCli.Shared.Terminal;
