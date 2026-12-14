@@ -9,7 +9,7 @@ marked "enforced" fail a check; the rest are review rules.
 - `AnalysisMode` is `Recommended` and `TreatWarningsAsErrors` is true: the build is at 0 warnings. Enforced by the build.
   `NU1900` (the NuGet vulnerability feed is unreachable) is a warning, so an offline build works; a real advisory fails.
 - A rule is turned off only in [.editorconfig](../../.editorconfig), for named files, with a comment that gives the
-  reason (generated interop, a public API of a vendored library, a test that throws on purpose). Never turn a rule off
+  reason (generated interop, a public API of `OmlDoc`, a test that throws on purpose). Never turn a rule off
   for the whole repository to get a build through. The only global exception is CA1716 ("Shared" is a Visual Basic
   keyword). The test projects use `AnalysisMode` Default and keep the culture rules at suggestion.
 - Culture rules (CA1304, CA1305, CA1310, CA1862) are warnings in the product. Use `StringComparison.Ordinal`,

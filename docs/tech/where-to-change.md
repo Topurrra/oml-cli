@@ -26,9 +26,9 @@ Every change also runs the units in the map's `always` list: `affected-map-check
 | Change the architecture page or layout | `src/Core/Checks/ArchitectureLayout.cs` **and** the script in `architecture-template.html` | `architecture-page-check`, `architecture-check`, `describe-check` |
 | Change the review page | `src/Core/Reviews/`, `review-template.html` | `review-check`, `review-page-check` |
 | Change the Traditional to Reactive migration | `src/Migrate/`, `src/Data/ui-library-map.json` | `migrate-check`, `traditional-check`, `ui-update-check` |
-| Change `oml doc`, search or the document parser | `src/Docs/`, `src/Shared/Search/`, vendored `OmlSearch`, `OmlDoc` | `doc-check`, `doc-read-check`, `search-check`, `parsers-check`, `library-check` |
-| Change `oml memory` | `src/Memory/`, vendored `OmlMemory` | `memory-check` (also times 1k, 10k and 100k records) |
-| Change `oml code` | `src/CodeHost/`, `src/Cli/CodeMode.cs`, `codemode/`; `src/OmlCodeMode/` only through a sync | `code-check`, `gate-check`, `mcp-check` |
+| Change `oml doc`, search or the document parser | `src/Docs/`, `src/Shared/Search/`, `src/OmlSearch/`, `src/OmlDoc/` | `doc-check`, `doc-read-check`, `search-check`, `parsers-check`, `library-check` |
+| Change `oml memory` | `src/Memory/`, `src/OmlMemory/` | `memory-check` (also times 1k, 10k and 100k records) |
+| Change `oml code` | `src/CodeHost/`, `src/Cli/CodeMode.cs`, `codemode/`, `src/OmlCodeMode/` | `code-check`, `gate-check`, `mcp-check` |
 | Change `oml browser` | `src/Qa/` | `qa-check`, `qa-replay-check`, `qa-attach-check`, `browser-*-check` |
 | Change the agent skill text | `skill/` (also embedded; sizes are budgeted) | `doc-check`, `agents-check`, `skills-check`, `prompts-check` |
 | Change the Spec Kit extension | `speckit/` | `speckit-check` |

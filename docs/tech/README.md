@@ -12,7 +12,7 @@ Start with [ARCHITECTURE.md](../ARCHITECTURE.md) (one page), then the page for y
 | [adding-features.md](adding-features.md) | Follow the steps for a command, check rule, spec key, MCP tool, dashboard page, studio tool, or Spec Kit change, and change output safely. |
 | [safety-and-gates.md](safety-and-gates.md) | Change anything that gates, refuses, launches Service Studio or handles crashes. |
 | [testing-and-debugging.md](testing-and-debugging.md) | Run the checks, pick the units for a change, measure, and fix a failing check. |
-| [fork-and-release.md](fork-and-release.md) | Update a vendored library, cut a release, or build the test package. |
+| [fork-and-release.md](fork-and-release.md) | Change the parser, search, memory or code-mode libraries, cut a release, or build the test package. |
 | [conventions.md](conventions.md) | Match the code style, analyzer, comment and file rules. |
 | [traps.md](traps.md) | Avoid the mistakes that cost a day. |
 | [../../CONTRIBUTING.md](../../CONTRIBUTING.md) | Build, run the suite, add a regression check, report a bug. |
@@ -30,7 +30,7 @@ Start with [ARCHITECTURE.md](../ARCHITECTURE.md) (one page), then the page for y
 
 Break one and a named check fails. Each line says which.
 
-1. The build has 0 warnings and warnings are errors (`Directory.Build.props`). Vendored `OmlCodeMode` is the exception.
+1. The build has 0 warnings and warnings are errors (`Directory.Build.props`). `OmlCodeMode` is the exception.
 2. A file's namespace is its folder, except `src/` root files and `src/Dashboard/` (`structure-check`).
 3. The launcher references Shared, not Core. Core references Shared, not the launcher. Shared references neither, and no
    Service Studio assembly (`structure-check`).

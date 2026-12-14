@@ -12,7 +12,7 @@
 2. **`Builder` is one partial class over about 24 files** in `src/Core/Authoring/`, and `Cli` over 11 files in
    `src/Core/Commands/`. A partial class stays in one folder and one namespace, so you cannot split it by topic into
    other folders. Add a part file; do not start a second class to dodge the size.
-3. **Core and Shared are not compiled by `src/OmlCli.csproj`.** It excludes `Core\`, `Shared\` and the vendored folders
+3. **Core and Shared are not compiled by `src/OmlCli.csproj`.** It excludes `Core\`, `Shared\` and the library folders
    (`DefaultItemExcludes`). A new project folder under `src/` is compiled into the launcher unless you add it there.
 4. **Shared must load without Service Studio.** One Service Studio type in `src/Shared/` breaks every command that needs
    no model, and `structure-check` fails. Keep such code in Core.
@@ -26,7 +26,7 @@
    needs its own `EmbeddedResource` line, and a file that is not embedded works from the source tree but not from a
    release zip. Rebuild after editing any embedded file.
 9. **`OmlCodeMode` is outside the analyzers, the warnings-as-errors setting and `format-check`.** Do not copy its style
-   into the rest, and do not "fix" it to match; merge upstream changes instead.
+   into the rest. If you bring it under those settings, do it as its own commit and run `format-check` and the build.
 10. **`dotnet format` must run on `oml-cli.slnx`.** On `src/OmlCli.csproj` alone it misses Core and Shared files.
 11. **Shell edits break backslashes.** `sed`, heredocs and one-off scripts turn `"\x1b"`, `"\n"` and `\U` into other
     characters without an error. Use an editor tool. PowerShell scripts are CRLF by `.gitattributes`; keep them so.

@@ -1,4 +1,4 @@
-# Vendored libraries, forks and releases
+# The libraries, local state and releases
 
 [Back to the map](README.md).
 
@@ -6,41 +6,38 @@
 
 [.gitignore](../../.gitignore) lists what stays on one machine: `bin/`, `obj/`, `tmp/`, `dist/`, `.oml/`,
 `.codemode/`, `.codemode-work/`, `codemode.json`, `corpus.txt` (paths of your own real applications),
-`CLAUDE.md`, `GEMINI.md`, `SERVICE-STUDIO-RESEARCH.md` and `codemode/VENDORED.md`. Personal paths and agent state must
+`CLAUDE.md`, `GEMINI.md`, `SERVICE-STUDIO-RESEARCH.md` and a local notes file in `codemode/`. Personal paths and agent state must
 never reach history. Company URLs, skills and `oml-config.json` defaults belong in your own project repositories, not
 in `src/`.
 
 `.github/CODEOWNERS` names one default owner. Change it when ownership moves.
 
-## Vendored libraries
+## The libraries
 
-| Folder | Origin note | Under the shared build settings? |
+oml's document parser, search, memory and code mode are parts of oml, each in its own project under `src/`.
+
+| Folder | What it does | Under the shared build settings? |
 |---|---|---|
-| `src/OmlDoc/` | [VENDORED.md](../../src/OmlDoc/VENDORED.md) | Yes |
-| `src/OmlSearch/` | [VENDORED.md](../../src/OmlSearch/VENDORED.md) | Yes |
-| `src/OmlMemory/` | [VENDORED.md](../../src/OmlMemory/VENDORED.md) | Yes |
-| `src/OmlSearch.Adapters.OutSystems/`, `src/OmlMemory.Adapters.OutSystems/` | none; part of oml | Yes |
-| `src/OmlCodeMode/` | [VENDORED.md](../../src/OmlCodeMode/VENDORED.md) | No |
-| `src/Qa/E2e/` | [VENDORED.md](../../src/Qa/E2e/VENDORED.md) (generated JavaScript) | Not C# |
-| `codemode/engine/sandbox_runner*.py` | in `src/OmlCodeMode/VENDORED.md` | Not C#; copy only, never edit |
+| `src/OmlDoc/` | The document parser: Word, Excel, PowerPoint, PDF and more to Markdown. Used by `oml doc`. | Yes |
+| `src/OmlSearch/`, `src/OmlSearch.Adapters.OutSystems/` | Search: memory-mapped segments, ranked and semantic search, and the OutSystems domain pack. Used by `oml doc` and `find`. | Yes |
+| `src/OmlMemory/`, `src/OmlMemory.Adapters.OutSystems/` | Memory: the record store, its search index, the entity graph. Used by `oml memory`. | Yes |
+| `src/OmlCodeMode/` | Code mode: the C# host of `oml code` (policy, approvals, execution log). Its Python guest is in `codemode/`, including `engine/sandbox_runner*.py`. | No |
 
 "Shared build settings" means [Directory.Build.props](../../Directory.Build.props): analyzers at `Recommended`,
 warnings as errors, `.editorconfig`, and `format-check`. `OmlCodeMode` is excluded from all of that: the props file
 skips it by project name, it keeps its own `Directory.Build.props` section in `src/Directory.Build.props`, and
-`format-check` passes `--exclude src/OmlCodeMode/`. Its VENDORED.md says the repository's `.editorconfig` and line
-wrap were applied once and that the C# is maintained here now.
+`format-check` passes `--exclude src/OmlCodeMode/`. Its project also adds the `net11.0` target only when the SDK is 11
+(an SDK 10 machine fails restore otherwise); keep that condition.
 
-To update a vendored library:
+When you change one of these libraries:
 
-1. Copy the new upstream sources over a clean branch. For `OmlCodeMode`, merge the upstream copy
-   (`git archive <commit> src/OmlCodeMode`) with the local changes listed in its VENDORED.md; do not paste over it.
-   Keep the local csproj condition that adds `net11.0` only on an SDK 11, until upstream has it.
-2. Change the commit and date in that library's VENDORED.md.
-3. Fix whatever the shared analyzers now report in the libraries that are under them. Do not turn a rule off for a whole
-   library; `.editorconfig` has per-file entries with a reason, and new ones need a reason too.
-4. Run `pwsh -NoProfile -File tests/affected.ps1 -Run`, `tests/golden-check.ps1` and `dotnet test tests/OmlCli.Tests`.
+1. Build with 0 warnings. For the three libraries under the shared settings, fix what the analyzers report. Do not turn
+   a rule off for a whole library; `.editorconfig` has per-file entries with a reason, and new ones need a reason too.
+2. Keep the Python guest files and the C# host of code mode in step: `tests/CodeHostTests` compares the C# policy table
+   with the Python runtime's `policy.py`.
+3. Run `pwsh -NoProfile -File tests/affected.ps1 -Run`, `tests/golden-check.ps1` and `dotnet test tests/OmlCli.Tests`.
    The map sends `src/OmlSearch/**`, `src/OmlMemory/**`, `src/OmlDoc/**` and `src/OmlCodeMode/**` to their own units.
-5. Keep every licence notice that is already there ([THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md),
+4. Keep every licence notice that is already there ([THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md),
    [licenses/](../../licenses)). Do not copy GPL, LGPL or unlicensed code.
 
 ## Release
@@ -70,7 +67,7 @@ Build releases locally on Windows with PowerShell 7, Service Studio 11 and the .
      the expected files are there, including `studio/ServiceStudioBridge.dll` with oml's version, and that no Service
      Studio file is included;
    - the zip `oml-<version>-win-x64.zip` with `bin/`, `skill/`, `prompts/`, `speckit/`, `codemode/` (without tests,
-     caches and `VENDORED.md`), `licenses/` and the docs it names, then a SHA-256 file and `release-notes.md`, in `dist/`
+     caches and the local notes file), `licenses/` and the docs it names, then a SHA-256 file and `release-notes.md`, in `dist/`
      (or `-OutDir`);
    - it extracts the zip and runs `bin/oml.exe version` and `--help`.
 7. It prints the exact `git tag`, `git push origin <tag>` and `gh release create` commands. Run them yourself, or use

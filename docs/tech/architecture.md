@@ -63,11 +63,11 @@ Studio assembly, when a project compiles another project's file, when the launch
 
 | Project | Notes |
 |---|---|
-| `src/OmlCli.csproj` | Excludes `Core\`, `Shared\` and the vendored folders from its own compile (`DefaultItemExcludes`). Everything else under `src/` is compiled in. A new top-level folder with its own project must be added to that exclude list. Embeds the skill files, the dashboard `web/` files, templates and data. Copies the studio add-on next to `oml.exe` (`CopyStudioAddin`, `PublishStudioAddin`). |
+| `src/OmlCli.csproj` | Excludes `Core\`, `Shared\` and the library folders (`OmlDoc`, `OmlSearch*`, `OmlMemory*`, `OmlCodeMode`) from its own compile (`DefaultItemExcludes`). Everything else under `src/` is compiled in. A new top-level folder with its own project must be added to that exclude list. Embeds the skill files, the dashboard `web/` files, templates and data. Copies the studio add-on next to `oml.exe` (`CopyStudioAddin`, `PublishStudioAddin`). |
 | `src/Shared/OmlCli.Shared.csproj` | `InternalsVisibleTo` for `oml`, `OmlCli.Core` and the unit tests. Embeds `platform-apps.json` and `warnings.md`. |
 | `src/Core/OmlCli.Core.csproj` | References Shared and OmlSearch, and Service Studio's DLLs with `Private=false`. Embeds the three page templates. |
-| `src/OmlDoc`, `OmlSearch*`, `OmlMemory*` | Vendored. Under the shared build settings: same analyzers, same warnings as errors, same format check. |
-| `src/OmlCodeMode` | Vendored, and outside those settings (see [fork-and-release.md](fork-and-release.md)). Targets net11.0 as well when the SDK is 11. |
+| `src/OmlDoc`, `OmlSearch*`, `OmlMemory*` | oml's document parser, search and memory libraries. Under the shared build settings: same analyzers, same warnings as errors, same format check. |
+| `src/OmlCodeMode` | oml's code-mode library, outside those settings (see [fork-and-release.md](fork-and-release.md)). Targets net11.0 as well when the SDK is 11. |
 | `studio/src/ServiceStudioBridge.csproj` and `Hook/` | The add-on and the hook. Version comes from `src/Directory.Build.props`. |
 | `tests/OmlCli.Tests` | xUnit v3 on Microsoft.Testing.Platform. |
 | `tests/AssetsTests`, `CodeHostTests`, `ShotTests`, `studio/tests/*` | Small console projects that regress units build and run. `CodeHostTests` and `ShotTests` compile product files in with `Compile Include`; that is allowed for a test project, never for the product. |
