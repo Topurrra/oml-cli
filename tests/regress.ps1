@@ -194,6 +194,8 @@ $runner = {
     . ([scriptblock]::Create($preamble))
     . ([scriptblock]::Create($bodyText)) *>&1 | ForEach-Object { $lines.Add($_) }
   } catch { $global:fail++; $lines.Add("FAIL ${name}: $_") }
+  # A -Warm run starts workers by design (the run config says warm on): stop this unit's own, so the leak check at the end of the run stays meaningful.
+  if ($warmRun) { try { Push-Location (Split-Path $tests -Parent); & $oml warm stop *> $null } catch { } finally { Pop-Location } }
   if ($publish) {
     Get-ChildItem $work -Filter 'out-*.oml' | Where-Object { $before -notcontains $_.Name } |
       ForEach-Object { Move-Item $_.FullName $base -Force }
@@ -969,9 +971,8 @@ while ($true) {
   Flush-Output
 }
 } finally { Remove-RunConfig }
-# No warm worker of this build may outlive the suite (warm-check stops its own; this covers an interrupted unit).
-& $oml warm stop | Out-Null
-# Safety net: no oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
+# Safety net, before anything else stops workers (oml warm stop ends every worker of this build, which would hide a leak): no
+# oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
 # stopped and fails the run, naming the unit folder, so a new leak cannot hide.
 $tmpPrefix = $tmp.TrimEnd([char]92) + [char]92
 foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmpPrefix, [StringComparison]::OrdinalIgnoreCase) })) {
@@ -979,6 +980,8 @@ foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-
   Stop-Process -Id $leak.Id -Force -ErrorAction SilentlyContinue
   $fail++; Write-Host "FAIL ${leakUnit}: left an oml.exe running after the unit ended (pid $($leak.Id), $($leak.Path)); the unit must stop its warm workers in a finally (oml warm stop)"
 }
+# No warm worker of this build may outlive the suite (the units stop their own; this covers an interrupted unit).
+& $oml warm stop | Out-Null
 foreach ($u in @($units | Where-Object { -not $_.Started })) {
   $fail++
   $done[$u.Name] = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): never started, waiting for $($u.After -join ', ')"; Seconds = 0 }
