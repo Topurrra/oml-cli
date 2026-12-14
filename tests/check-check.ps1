@@ -664,6 +664,7 @@ foreach ($f in $hashes.Keys) { Assert ((Get-FileHash $f).Hash -eq $hashes[$f]) "
 Write-Host ("ok   check: {0} rules once on the bad fixture, none on the clean ones, rules file, ignore, baseline, --fail-on, two modules in {1:N1}s ({2}s and {3}s per module)" -f $once.Count, $seconds, $team.modules[0].seconds, $team.modules[1].seconds)
 } finally {
   # The project folders above carry an older profile without performance.warm (warm is on there): never leave a worker behind.
-  try { Push-Location (Split-Path $PSScriptRoot -Parent); & $Oml warm stop *> $null } catch { } finally { Pop-Location }
+  # (Only the workers below this check's own LOCALAPPDATA: oml warm stop would end the workers of units that run at the same time.)
+  Stop-OwnWarmWorkers
   Remove-TestWorkFolder $Tmp
 }

@@ -208,7 +208,7 @@ $runner = {
     . ([scriptblock]::Create($bodyText)) *>&1 | ForEach-Object { $lines.Add($_) }
   } catch { $global:fail++; $lines.Add("FAIL ${name}: $_") }
   # A -Warm run starts workers by design (the run config says warm on): stop this unit's own, so the leak check at the end of the run stays meaningful.
-  if ($warmRun) { try { Push-Location (Split-Path $tests -Parent); & $oml warm stop *> $null } catch { } finally { Pop-Location } }
+  if ($warmRun) { Stop-OwnWarmWorkers }
   if ($publish) {
     Get-ChildItem $work -Filter 'out-*.oml' | Where-Object { $before -notcontains $_.Name } |
       ForEach-Object { Move-Item $_.FullName $base -Force }
