@@ -27,7 +27,39 @@ static partial class Studio
         sessionUrl = Url;
         token = null;
         serverLine = null;
+        toolContract = null;
         toolNames = null;
+    }
+
+    // The highest MCP contract oml's tests cover (tests/studio-mock.ps1 imitates it). A higher one only adds a warning.
+    internal const int MaxTestedContract = 3;
+
+    static int? toolContract;           // "This server speaks MCP contract N" from the createSessionToken description
+
+    // The tool rows as they came; remembers the contract number the createSessionToken description states.
+    static JsonArray ReadToolList(JsonArray tools)
+    {
+        foreach (var t in tools)
+            if (t?["name"]?.GetValue<string>() == "createSessionToken"
+                && ContractNumber(t["description"]?.GetValue<string>()) is { } n)
+                toolContract = n;
+        return tools;
+    }
+
+    // N from "... MCP contract N ..."; null when the text has none.
+    internal static int? ContractNumber(string? text) =>
+        text is not null
+        && System.Text.RegularExpressions.Regex.Match(text, @"MCP contract (\d+)") is { Success: true } m
+        && int.TryParse(m.Groups[1].ValueSpan, out var n) ? n : null;
+
+    // The contract Service Studio reported (server instructions first, else the tool description) and, when it is above
+    // what oml is tested on, a warning. Uses only what Connect and Has already read.
+    internal static (int? Contract, string? Warning) ContractInfo()
+    {
+        var n = ContractNumber(serverLine) ?? toolContract;
+        return (n, n > MaxTestedContract
+            ? $"Service Studio speaks MCP contract {n}; oml was tested up to contract {MaxTestedContract}. Run: oml doctor --selftest, and report any problem."
+            : null);
     }
 
     static bool Has(string tool)
@@ -37,7 +69,7 @@ static partial class Studio
             try
             {
                 toolNames =
-                    ((Rpc("tools/list", new JsonObject())["tools"] as JsonArray) ?? new())
+                    ((Rpc("tools/list", new JsonObject())["tools"] is JsonArray tools ? ReadToolList(tools) : new()))
                         .Select(t => t?["name"]?.GetValue<string>()).OfType<string>().ToHashSet();
             }
             catch (CliError) { toolNames = []; }   // no tool list: behave as the early builds (listApps)

@@ -50,7 +50,10 @@ static partial class Studio
         Connect();
         // Connect got a token (cached or just approved) and the list call below proves it: approved by now.
         var apps = ListApps()["apps"];
-        return new { url = Url, server = serverLine, canOpen = Has("openModule"), apps, publishApproval = PublishApproval(true) };
+        var canOpen = Has("openModule");   // reads the tool list, which also gives the contract number
+        var (contract, warning) = ContractInfo();
+        if (warning is not null) Console.Error.WriteLine("warning: " + warning);
+        return new { url = Url, server = serverLine, canOpen, apps, publishApproval = PublishApproval(true), mcpContract = contract, warning };
     });
 
     // The names of the modules open now; the batch publish checks them before it publishes anything.
