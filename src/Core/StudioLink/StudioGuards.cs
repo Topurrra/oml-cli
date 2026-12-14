@@ -99,6 +99,12 @@ static class StudioGuards
             : null;
     }
 
+    // The second cause of that answer, said after the first: a file that was published already (or was open when it
+    // was published) is one version behind the server, and edits made to the older file do not carry over.
+    internal static string ConcurrentAfterPublish(string module) =>
+        $"If this file was published before and then changed, the server is one version ahead of it: get the latest with oml studio pull {module} --out <latest.oml>, " +
+        "apply the spec to that file again (the changes made to the older file are not in it), then publish the new file.";
+
     internal static bool ConcurrentPublication(JsonNode? result) =>
         result?.ToJsonString().Contains("concurrent publication", StringComparison.OrdinalIgnoreCase) == true;
 

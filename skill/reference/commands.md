@@ -822,7 +822,7 @@ Use **Edit > MCP Server > Start MCP server**. The default port is 41820; for ano
 
 Publish exits `0` only when `published` is true.
 
-**Write-back after a push.** When `oml publish <file>` pushes texts into the open module and publishes, oml writes the open copy over the file and keeps a `<file>.<time>.bak` (`fileUpdated`, `backup`). The next cycle then starts from the server's version. A file built from an older version than the open module is refused before anything changes, with the steps to get the current one; Service Studio would answer "A concurrent publication was detected".
+**Write-back after a push.** When `oml publish <file>` pushes texts into the open module and publishes, oml writes the open copy over the file and keeps a `<file>.<time>.bak` (`fileUpdated`, `backup`). The next cycle then starts from the server's version. Before it overwrites, oml compares the file with the fresh open copy again: a file that differs in anything (changed after the first comparison, or Service Studio's save is the file itself) is kept as it is and `warning` says its changes are not published. A file built from an older version than the open module is refused before anything changes, with the steps to get the current one; Service Studio would answer "A concurrent publication was detected".
 
 **Consumers.** A consumer serves its own copy of a producer's theme and scripts, made when the consumer is compiled. Theme and script changes reach a consumer only when it is republished. `consumers` lists the modules to republish, each with `open` and `next`. They come from the publish result's Outdated Consumer message and, after a theme or script push, from the `.oml` files next to the file.
 

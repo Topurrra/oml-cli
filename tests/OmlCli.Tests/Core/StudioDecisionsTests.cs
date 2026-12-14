@@ -117,6 +117,24 @@ public class StudioDecisionsTests
     }
 
     [Fact]
+    public void A_session_save_that_is_the_file_itself_is_no_open_copy()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "oml-cli", "M.oml");
+        Assert.True(StudioPush.IsTheFile(file, file), "the same path");
+        Assert.True(StudioPush.IsTheFile(file.ToUpperInvariant(), file), "the same path in another case");
+        Assert.True(!StudioPush.IsTheFile(Path.Combine(Path.GetTempPath(), "oml-cli", "other", "M.oml"), file), "another folder");
+    }
+
+    [Fact]
+    public void Concurrent_publication_after_a_publish_names_the_pull_and_apply_again()
+    {
+        var text = StudioGuards.ConcurrentAfterPublish("Mod");
+        Assert.True(text.Contains("oml studio pull Mod --out", StringComparison.Ordinal), "the pull command");
+        Assert.True(text.Contains("apply the spec", StringComparison.Ordinal) && text.Contains("publish the new file", StringComparison.Ordinal), "apply again, then publish");
+        Assert.True(!text.Contains("concurrent publication", StringComparison.OrdinalIgnoreCase), "the phrase stays once in the warning");
+    }
+
+    [Fact]
     public void ReplaceWithBackup_keeps_the_old_file()
     {
         var dir = Path.Combine(Path.GetTempPath(), "oml-cli", "writeback-test-" + Guid.NewGuid().ToString("N"));
