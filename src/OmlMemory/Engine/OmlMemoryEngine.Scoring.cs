@@ -8,7 +8,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;
@@ -500,50 +499,5 @@ public sealed partial class OmlMemoryEngine
         }
 
         return sum;
-    }
-
-    /// <summary>
-    /// Query expansion along entity links, for a query that names no known entity: the entities of the best hits seed
-    /// the graph's activation, and the records it reaches that the direct pass did not find join the list, scored below
-    /// the best direct hit by <see cref="MemoryOptions.ExpansionWeight"/>. Records already found keep their score.
-    /// </summary>
-    private void ExpandAlongEntities(
-        List<(MemoryRecord Record, double Score, string Snippet)> scored,
-        DateTime at,
-        string? scope,
-        string? kind,
-        int maxSeq)
-    {
-        EnsureGraphBuilt();
-        if (_graph.EntityCount == 0) return;
-
-        var seeds = scored
-            .OrderByDescending(static s => s.Score)
-            .Take(Math.Max(1, _options.ExpansionSeeds))
-            .Select(static s => s.Record.Seq)
-            .ToList();
-        var anchor = scored.Max(static s => s.Score);
-        var activation = _graph.SpreadActivation(
-            [],
-            seeds,
-            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at) && MatchesScopeKind(rec, scope, kind)
-                ? rec
-                : null,
-            trapIntent: false);
-        if (activation.Count == 0) return;
-
-        var have = new HashSet<int>(scored.Select(static s => s.Record.Seq));
-        var maxGraph = Math.Max(1e-9, activation.Values.Max());
-        var added = 0;
-        foreach (var (seq, raw) in activation.OrderByDescending(static kv => kv.Value)
-                     .ThenByDescending(static kv => kv.Key))
-        {
-            if (added >= _options.ExpansionMax) break;
-            if (have.Contains(seq) || !_liveBySeq.TryGetValue(seq, out var rec)) continue;
-            var recency = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
-            var conf = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
-            scored.Add((rec, anchor * _options.ExpansionWeight * (raw / maxGraph) * recency * conf, rec.Text));
-            added++;
-        }
     }
 }

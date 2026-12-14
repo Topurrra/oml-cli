@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;
@@ -124,7 +123,6 @@ public sealed partial class OmlMemoryEngine
             var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
             var scored = new List<(MemoryRecord Record, double Score, string Snippet)>(sr.Hits.Count);
-            Dictionary<int, int>? scoredIdx = null; // only when fact documents can put one record in the hits twice
             foreach (var hit in sr.Hits)
             {
                 if (!ParentSeq(hit.Document.Id, out var id))
@@ -140,36 +138,18 @@ public sealed partial class OmlMemoryEngine
                 var recencyFactor = 1.0 + 0.02 * ((double)rec.Seq / maxSeq);
                 var confFactor = 0.96 + 0.04 * (Math.Clamp(rec.Confidence, 0, 100) / 100.0);
                 var adjusted = hit.Score * recencyFactor * confFactor;
-                if (_options.IndexFacts)
-                {
-                    scoredIdx ??= new Dictionary<int, int>();
-                    if (scoredIdx.TryGetValue(id, out var at0))
-                    {
-                        // The record and one of its facts both matched: the better score counts, once.
-                        if (adjusted > scored[at0].Score)
-                        {
-                            scored[at0] = (rec, adjusted, hit.Snippet);
-                        }
-
-                        continue;
-                    }
-
-                    scoredIdx[id] = scored.Count;
-                }
-
                 scored.Add((rec, adjusted, hit.Snippet));
             }
 
             var graphActivated = false;
             var graphByQuery = _options.EnableGraphRecall &&
-                (MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames) ||
-                 (_options.EntityAliases && QueryMayHoldEntityAlias(query)));
+                MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames);
             if (graphByQuery)
             {
                 EnsureGraphBuilt();
                 if (_graph.EntityCount > 0)
                 {
-                    var queryEntities = _graph.ExtractQueryEntities(query, _options.EntityAliases);
+                    var queryEntities = _graph.ExtractQueryEntities(query);
                     if (queryEntities.Count > 0)
                     {
                         var seedRecs = scored.Take(3).Select(static s => s.Record.Seq).ToList();
@@ -228,11 +208,6 @@ public sealed partial class OmlMemoryEngine
                         }
                     }
                 }
-            }
-
-            if (_options.ExpandViaEntities && _options.EnableGraphRecall && !graphByQuery && scored.Count > 0)
-            {
-                ExpandAlongEntities(scored, at, scope, kind, maxSeq);
             }
 
             // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity
@@ -321,8 +296,8 @@ public sealed partial class OmlMemoryEngine
     /// <summary>
     /// Whether a global recall may search without its live filter and get exactly the same result. The filter costs a
     /// decoded document per scored document (all of them for a word like "the"), and it accepts every document when:
-    /// no kind is asked for, no live record has a validity window, no record failed its hash, there are no fact
-    /// documents, and the index holds exactly the live records (checked after the search: its live document count must
+    /// no kind is asked for, no live record has a validity window, no record failed its hash,
+    /// and the index holds exactly the live records (checked after the search: its live document count must
     /// equal the live record count, else the caller searches again with the filter). The search must also not be
     /// hybrid (the semantic scan keeps a shorter list without a filter, which can break exact-score ties differently)
     /// and must already be exhaustive, i.e. the index has more than one segment or a buffer (one segment alone takes
@@ -331,7 +306,7 @@ public sealed partial class OmlMemoryEngine
     private bool CanSkipLiveFilter(string? kind, IncrementalSearchStore search)
     {
         if (kind is not null || _liveBySeq.Count < LiveFilterSkipMinRecords || _boundedLiveCount != 0 ||
-            _badCount != 0 || _options.IndexFacts)
+            _badCount != 0)
         {
             return false;
         }

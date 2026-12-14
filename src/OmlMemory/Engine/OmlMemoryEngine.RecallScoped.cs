@@ -9,7 +9,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;
@@ -123,9 +122,7 @@ public sealed partial class OmlMemoryEngine
         }
 
         var graphActivated = false;
-        if (_options.EnableGraphRecall &&
-            (MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames) ||
-             (_options.EntityAliases && QueryMayHoldEntityAlias(query))))
+        if (_options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames))
         {
             var scopedGraph = new MemoryGraphIndex();
             foreach (var rec in scopedAllLive)
@@ -142,7 +139,7 @@ public sealed partial class OmlMemoryEngine
 
             if (scopedGraph.EntityCount > 0)
             {
-                var queryEntities = scopedGraph.ExtractQueryEntities(query, _options.EntityAliases);
+                var queryEntities = scopedGraph.ExtractQueryEntities(query);
                 if (queryEntities.Count > 0)
                 {
                     var seedRecs = new List<int>(3);
@@ -227,7 +224,6 @@ public sealed partial class OmlMemoryEngine
             }
         }
 
-        ApplyEvidenceBoost(scored);
         var kept = ResolveOverrideCandidates(scored);
 
         var finalHits = BuildFinalHits(kept, top);

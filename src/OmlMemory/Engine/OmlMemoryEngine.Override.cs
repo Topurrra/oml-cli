@@ -10,7 +10,6 @@ using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
-using OmlMemory.Extraction;
 using OmlMemory.Models;
 using OmlMemory.Storage;
 using OmlSearch.Index;
@@ -33,7 +32,6 @@ public sealed partial class OmlMemoryEngine
             candidates.Add(new OverrideCandidate(s.Record, s.Score, s.Snippet, Mode, Analysis(s.Record)));
         }
 
-        ApplyEvidenceBoost(candidates);
         var kept = ResolveOverrideCandidates(candidates);
         var result = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(kept.Count);
         foreach (var k in kept)
@@ -42,22 +40,6 @@ public sealed partial class OmlMemoryEngine
         }
 
         return result;
-    }
-
-    /// <summary>
-    /// Evidence boost (Phase 6): a consolidated record backed by many sources scores slightly higher than a
-    /// comparable single record (Hindsight boosts observations by proof count). Off (0) by default; capped so it
-    /// stays a tie-breaker between comparable matches, never a way past a clearly stronger one.
-    /// </summary>
-    private void ApplyEvidenceBoost(List<OverrideCandidate> candidates)
-    {
-        if (_options.EvidenceBoost <= 0 || candidates.Count == 0) return;
-        foreach (var c in candidates)
-        {
-            var ev = c.Record.Evidence.Length;
-            if (ev == 0) continue;
-            c.Score *= 1.0 + Math.Min(_options.EvidenceBoostCap, _options.EvidenceBoost * Math.Log2(1 + ev));
-        }
     }
 
     /// <summary>Stable insertion sort (small lists only); our own code so ReadyToRun precompiles it.</summary>
