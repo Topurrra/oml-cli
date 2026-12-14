@@ -1,7 +1,16 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
@@ -26,14 +35,7 @@ public sealed partial class IncrementalSearchStore
         var dfs = new Dictionary<string, int>[n];
         void Expand(int i) => ExpandForStats(sources[i], query, out terms[i], out dfs[i]);
 
-        if (n >= 4)
-        {
-            Parallel.For(0, n, Expand);
-        }
-        else
-        {
-            for (var i = 0; i < n; i++) Expand(i);
-        }
+        Fan.For(n, n < 4 || _options.SingleThreadSearch, Expand);
 
         return FinishGlobalStats(sources, terms, dfs, query);
     }
@@ -88,8 +90,7 @@ public sealed partial class IncrementalSearchStore
                 }
             }
 
-            if (n >= 4) Parallel.For(0, n, Fill);
-            else for (var i = 0; i < n; i++) Fill(i);
+            Fan.For(n, n < 4 || _options.SingleThreadSearch, Fill);
         }
 
         var denom = Math.Max(1, totalDocs);
@@ -106,9 +107,9 @@ public sealed partial class IncrementalSearchStore
         }
 
         var stats = new GlobalSearchStats(totalDocs, avgT, avgK, avgB, globalDf);
-        if (n >= 2 && !LocalTypoChoice && _options.Typos)
+        if (n >= 2 && _options.Typos)
         {
-            PickGlobalTypos(sources, query, stats);
+            PickGlobalTypos(sources, query, stats, _options.SingleThreadSearch);
         }
 
         return stats;
@@ -156,31 +157,17 @@ public sealed partial class IncrementalSearchStore
         }
     }
 
-    /// <summary>Tests: every segment picks its own typo corrections (before S12).</summary>
-    internal static bool LocalTypoChoice { get; set; }
-
-    /// <summary>
-    /// Tests and benchmarks: CountMatches builds store statistics even when they cannot change the count (before S15a).
-    /// </summary>
-    internal static bool LegacyCountStats { get; set; }
-
-    /// <summary>
-    /// Tests and benchmarks: lexical sources prune against the k-th best of perSegTop, not of the shown count
-    /// (before S13).
-    /// </summary>
-    internal static bool LegacyPerSegTopBound { get; set; }
-
     /// <summary>
     /// A query word that no source knows is corrected by the best three candidates over all sources, ordered by edit
     /// distance, then global document count, then spelling: what one segment holding every document picks. The picks
     /// (and their document counts) go into the statistics every segment then uses.
     /// </summary>
-    private static void PickGlobalTypos(SegmentSearchIndex[] sources, string query, GlobalSearchStats stats)
+    private static void PickGlobalTypos(
+        SegmentSearchIndex[] sources, string query, GlobalSearchStats stats, bool oneThread)
     {
         var byRaw = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-        if (sources.Length >= 4)
-            Parallel.For(0, sources.Length, i => sources[i].GatherTypoCandidates(query, stats, byRaw));
-        else foreach (var s in sources) s.GatherTypoCandidates(query, stats, byRaw);
+        Fan.For(sources.Length, sources.Length < 4 || oneThread, i =>
+            sources[i].GatherTypoCandidates(query, stats, byRaw));
         if (byRaw.Count == 0) return;
 
         var picks = new Dictionary<string, string[]>(StringComparer.Ordinal);

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OmlSearch.Models;
 
 namespace OmlSearch.Index;
@@ -110,17 +111,25 @@ internal sealed class SourcePartial(SegmentSearchIndex index)
 /// parallel and prune against it: a document scoring below it (less the proximity bonus it can still get) cannot be
 /// among the k best of the store.
 /// </summary>
+[StructLayout(LayoutKind.Explicit)]
 internal sealed class SharedTopK
 {
-    private readonly int _k;
-    private readonly PriorityQueue<double, double> _heap;
-    private readonly object _lock = new();
-    private double _kth = double.NegativeInfinity;
+    // The k best scores, ascending ([0] is the k-th best once full). Writers take _busy; _kth sits on a cache line of
+    // its own, so the sources that read it for every accepted document do not lose it each time a writer takes the
+    // lock.
+    [FieldOffset(0)] private readonly double[] _best;
+    [FieldOffset(8)] private readonly int _k;
+    [FieldOffset(12)] private int _count;
+    [FieldOffset(16)] private int _busy;
+    [FieldOffset(88)] private double _kth;
+    [FieldOffset(152)] private long _pad;
 
     public SharedTopK(int k)
     {
         _k = Math.Max(1, k);
-        _heap = new PriorityQueue<double, double>(_k + 1);
+        _best = new double[_k];
+        _kth = double.NegativeInfinity;
+        _pad = 0;
     }
 
     /// <summary>The k-th best score offered so far; negative infinity until k scores were offered.</summary>
@@ -133,21 +142,50 @@ internal sealed class SharedTopK
             return;
         }
 
-        lock (_lock)
+        var spin = new SpinWait();
+        while (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
         {
-            if (_heap.Count < _k)
+            spin.SpinOnce(sleep1Threshold: -1);
+            if (score <= Kth)
             {
-                _heap.Enqueue(score, score);
-                if (_heap.Count == _k)
+                return;
+            }
+        }
+
+        try
+        {
+            var best = _best;
+            if (_count < _k)
+            {
+                var i = _count++;
+                while (i > 0 && best[i - 1] > score)
                 {
-                    Volatile.Write(ref _kth, _heap.Peek());
+                    best[i] = best[i - 1];
+                    i--;
+                }
+
+                best[i] = score;
+                if (_count == _k)
+                {
+                    Volatile.Write(ref _kth, best[0]);
                 }
             }
-            else if (score > _heap.Peek())
+            else if (score > best[0])
             {
-                _heap.EnqueueDequeue(score, score);
-                Volatile.Write(ref _kth, _heap.Peek());
+                var i = 0;
+                while (i + 1 < _k && best[i + 1] < score)
+                {
+                    best[i] = best[i + 1];
+                    i++;
+                }
+
+                best[i] = score;
+                Volatile.Write(ref _kth, best[0]);
             }
+        }
+        finally
+        {
+            Volatile.Write(ref _busy, 0);
         }
     }
 }

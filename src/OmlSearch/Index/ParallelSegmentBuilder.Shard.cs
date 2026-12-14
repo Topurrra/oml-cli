@@ -1,33 +1,96 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
 using OmlSearch.Semantic;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public static partial class ParallelSegmentBuilder
 {
     private static void EmbedSingleDoc(
         SearchDocument doc,
-        ITextEmbedder embedder,
+        ITextEmbedder? embedder,
+        int dim,
         float[] floatBuf,
         sbyte[] sbyteBuf,
         Span<byte> destRow)
     {
-        var text = doc.Title;
-        if (doc.Keys.Length > 0) text = text + " " + doc.Keys;
-        if (doc.Body.Length > 0)
+        if (doc.Vector is { Length: > 0 } own)
         {
-            var bodySlice = doc.Body.Length > 1500 ? doc.Body[..1500] : doc.Body;
-            text = text + " " + bodySlice;
+            if (own.Length != dim)
+            {
+                throw new ArgumentException(
+                    $"Document '{doc.Id}' has a vector of {own.Length} dimensions, but the index uses {dim}. Every " +
+                        "vector of an index must have the same dimensions (as the embedder's, when one is set).");
+            }
+
+            foreach (var x in own)
+            {
+                if (!float.IsFinite(x))
+                {
+                    throw new ArgumentException(
+                        $"Document '{doc.Id}' has a vector with a value that is not a finite number.");
+                }
+            }
+
+            own.CopyTo(floatBuf, 0);
+            if (!doc.VectorIsStored)
+            {
+                SimdVectorMath.NormalizeInPlace(floatBuf);
+            }
+        }
+        else if (embedder is not null)
+        {
+            var text = doc.Title;
+            if (doc.Keys.Length > 0) text = text + " " + doc.Keys;
+            if (doc.Body.Length > 0)
+            {
+                var bodySlice = doc.Body.Length > 1500 ? doc.Body[..1500] : doc.Body;
+                text = text + " " + bodySlice;
+            }
+
+            embedder.Embed(text.AsSpan(), floatBuf);
+        }
+        else
+        {
+            // An index of external vectors: a document without one has no vector (scale 0, never a match).
+            destRow.Clear();
+            return;
         }
 
-        embedder.Embed(text.AsSpan(), floatBuf);
         var scale = SimdVectorMath.QuantizeInt8(floatBuf, sbyteBuf);
         BinaryPrimitives.WriteSingleLittleEndian(destRow, scale);
         System.Runtime.InteropServices.MemoryMarshal.AsBytes(sbyteBuf.AsSpan()).CopyTo(destRow[4..]);
+    }
+
+    /// <summary>The 1-bit sign code of every stored Int8 vector: bit i of a document's words is set when component i is
+    /// positive.</summary>
+    internal static byte[] BuildVectorBits(byte[] vectorData, int docCount, int dim)
+    {
+        var rowStride = 4 + dim;
+        var bitStride = SegmentHeader.VectorBitsStride(dim);
+        var bits = new byte[(long)docCount * bitStride];
+        Parallel.For(0, docCount, d =>
+        {
+            var row = vectorData.AsSpan((int)((long)d * rowStride) + 4, dim);
+            var dest = bits.AsSpan((int)((long)d * bitStride), bitStride);
+            for (var i = 0; i < dim; i++)
+            {
+                if ((sbyte)row[i] > 0)
+                {
+                    dest[i >> 3] |= (byte)(1 << (i & 7));
+                }
+            }
+        });
+        return bits;
     }
 
     private static IReadOnlyList<SearchDocument> ExpandDocs(IReadOnlyList<SearchDocument> docs, SearchOptions options)

@@ -1,9 +1,16 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -385,7 +392,7 @@ public sealed partial class SegmentSearchIndex
 
             // The target lies in the decoded block when it is not past the block's last decoded id (the header walk
             // below would stop at this block too): then only the in-block search runs.
-            if (LegacyAdvance || _decodedBlockIdx != _blockCursorIdx || _inBlockCount == 0 ||
+            if (_decodedBlockIdx != _blockCursorIdx || _inBlockCount == 0 ||
                 targetDocId > _docIds[_inBlockCount - 1])
             {
                 var s = Span;
@@ -416,18 +423,7 @@ public sealed partial class SegmentSearchIndex
                 }
             }
 
-            if (LegacyAdvance)
-            {
-                while (_inBlockPos < _inBlockCount && _docIds[_inBlockPos] < targetDocId)
-                {
-                    _inBlockPos++;
-                }
-            }
-            else
-            {
-                _inBlockPos = SeekInBlock(_inBlockPos, targetDocId);
-            }
-
+            _inBlockPos = SeekInBlock(_inBlockPos, targetDocId);
             CurrentDocId = _inBlockPos < _inBlockCount ? _docIds[_inBlockPos] : int.MaxValue;
         }
 

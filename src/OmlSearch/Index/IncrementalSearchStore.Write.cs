@@ -1,5 +1,16 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
-
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
@@ -314,6 +325,18 @@ public sealed partial class IncrementalSearchStore
     }
 
     public void Flush()
+    {
+        try
+        {
+            FlushGuarded();
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
+
+    private void FlushGuarded()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _lock.EnterWriteLock();

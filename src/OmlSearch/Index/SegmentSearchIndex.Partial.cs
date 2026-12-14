@@ -1,7 +1,16 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -147,8 +156,11 @@ public sealed partial class SegmentSearchIndex
         }
 
         var cursors = cursorList.ToArray();
+        // A filter the column index turned into a document bit set does not stop Block-Max WAND: a document the set
+        // rejects is skipped like one the bounds skip, and only accepted documents raise the threshold.
+        var bitsOnly = idFilter is { BitsOnly: true } && parsed.Filters.Count == 0 && filter is null;
         var canUseWand = globalStats is null &&
-                         !hasFilters &&
+                         (!hasFilters || bitsOnly) &&
                          !hasPosPhrases &&
                          (excludedDocs is null || excludedDocs.Count == 0) &&
                          ParametersMatchBuild();
@@ -166,12 +178,14 @@ public sealed partial class SegmentSearchIndex
         var candidateLimit = Math.Max(top * (scoreFusion ? Math.Max(1, _options.FusionDepthFactor) : 8), 64);
 
         // A store fusing hybrid results across sources keeps, like the WAND path of one segment, the best
-        // candidateLimit lexical candidates (by score before the proximity bonus) when the query has no filters,
-        // phrases or exclusions, and every match otherwise. Global statistics switch the WAND path off, so the exact
-        // scan with a heap does it.
-        var globalWandLike = globalHybrid && parsed.Filters.Count == 0 && filter is null && scope?.IdFilter is null &&
-                             parsed.PositivePhrases.Count == 0 && parsed.NegativeTerms.Count == 0 &&
-                             parsed.NegativePhrases.Count == 0 &&
+        // candidateLimit
+        // lexical candidates (by score before the proximity bonus) when the query has no filters, phrases or
+        // exclusions,
+        // and every match otherwise. Global statistics switch the WAND path off, so the exact scan with a heap does it.
+        var globalWandLike = globalHybrid && parsed.Filters.Count == 0 && filter is null && scope?.IdFilter is null
+            && idFilter?.DocBits is null &&
+                             parsed.PositivePhrases.Count == 0 && parsed.NegativeTerms.Count == 0
+                                 && parsed.NegativePhrases.Count == 0 &&
                              ParametersMatchBuild();
         var exactHeap = globalHybrid
             ? (globalWandLike ? candidateLimit : 0)
@@ -190,7 +204,7 @@ public sealed partial class SegmentSearchIndex
                         _options.Embedder is not null &&
                         _header.HasVectors &&
                         !string.IsNullOrWhiteSpace(parsed.PositiveText) &&
-                        !canUseWand && !forceExhaustive && !ForceExhaustiveScan && !RankedRrf.Disabled &&
+                        !canUseWand && !forceExhaustive && !ForceExhaustiveScan &&
                         !hasPosPhrases && exactHeap == 0 && !globalWandLike &&
                         mode != PartialMode.GlobalLexical &&
                         ParametersMatchBuild();
@@ -201,9 +215,7 @@ public sealed partial class SegmentSearchIndex
         // Most sources keep a few candidates; the list grows when more are kept (a 320-entry list per source and
         // query was most of a search's allocation).
         var candidateDocs = new List<CandidateDoc>(
-            LegacyCapacity
-                ? Math.Min(candidateLimit, _header.DocCount)
-                : Math.Min(Math.Min(candidateLimit, _header.DocCount), 16));
+            Math.Min(Math.Min(candidateLimit, _header.DocCount), 16));
         var seenExact = new HashSet<int>();
 
         // Exact-match candidates are scored directly: their +25/+6/+tier bonus puts them outside the term upper bounds.
@@ -254,7 +266,7 @@ public sealed partial class SegmentSearchIndex
         // same top candidateLimit list but prunes against the shown count's k-th best, like the store's sources; a
         // document left out that way sends the search back here with forceExhaustive (the plain WAND scan below).
         var tightWand = canUseWand && cursors.Length is > 0 and <= 2 && mode == PartialMode.Local && !forceExhaustive &&
-                        !ForceExhaustiveScan && !LegacyWandScan &&
+                        !ForceExhaustiveScan &&
                         !(_options.Hybrid && _options.Embedder is not null && _header.HasVectors);
 
         if (tightWand)
@@ -289,12 +301,13 @@ public sealed partial class SegmentSearchIndex
                 seenExact,
                 excludedDocs,
                 hasPosPhrases ? parsed.PositivePhrases : null,
-                hasFilters ? parsed.Filters : null,
+                hasFilters && !bitsOnly ? parsed.Filters : null,
                 filter,
                 avgT,
                 avgK,
                 avgB,
-                candidateDocs);
+                candidateDocs,
+                bitsOnly ? idFilter!.DocBits : null);
         }
         else if (cursors.Length > 0 && rankedRrf)
         {
@@ -302,7 +315,7 @@ public sealed partial class SegmentSearchIndex
             dense = ArrayPool<double>.Shared.Rent(_header.DocCount);
             Array.Fill(dense, double.NaN, 0, _header.DocCount);
             var denseParts = Math.Clamp(_header.DocCount / 16384, 1, 4);
-            if (denseParts >= 2 && mode != PartialMode.Local && !LegacyDenseScan)
+            if (denseParts >= 2 && mode != PartialMode.Local && !_options.SingleThreadSearch)
             {
                 // A store's source (whose filters are already called from several sources at once) splits the scan
                 // into document ranges: every document's score is computed alone, so the array is the same.

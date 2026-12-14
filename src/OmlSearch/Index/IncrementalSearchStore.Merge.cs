@@ -1,5 +1,16 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
-
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
@@ -92,7 +103,7 @@ public sealed partial class IncrementalSearchStore
         foreach (var s in toMerge)
         {
             s.Index.Dispose();
-            TryDeleteFile(Path.Combine(_directory, s.FileName));
+            TryDeleteSegmentFiles(Path.Combine(_directory, s.FileName));
         }
     }
 
@@ -105,6 +116,18 @@ public sealed partial class IncrementalSearchStore
     /// that builds glossary documents the old in-memory rewrite is used (it needs every document at once).
     /// </summary>
     public void Compact()
+    {
+        try
+        {
+            CompactGuarded();
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
+
+    private void CompactGuarded()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _lock.EnterWriteLock();
@@ -155,7 +178,7 @@ public sealed partial class IncrementalSearchStore
             foreach (var s in old)
             {
                 s.Index.Dispose();
-                TryDeleteFile(Path.Combine(_directory, s.FileName));
+                TryDeleteSegmentFiles(Path.Combine(_directory, s.FileName));
             }
         }
         finally
@@ -281,7 +304,8 @@ public sealed partial class IncrementalSearchStore
         catch (ParallelSegmentBuilder.SegmentTooLargeException ex)
         {
             throw new InvalidOperationException(
-                $"One document alone would make a segment file of {ex.TotalBytes / 1048576} MB, more than the 2 GB one segment can be.");
+                $"One document alone would make a segment file of {ex.TotalBytes / 1048576} MB, more than the 2 GB " +
+                    "one segment can be.");
         }
     }
 

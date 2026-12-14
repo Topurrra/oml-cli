@@ -1,13 +1,34 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
 {
-    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
-        SearchCore(query, top, filter, null);
+
+    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null)
+    {
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
+        try
+        {
+            return Query.QueryGuard.WithWarning(
+                SearchCore(query, top, SegmentCorruption.Guard(filter), null), capWarning);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
 
     /// <summary>
     /// Search with metadata filters (applied before scoring) and facets (counts over the full lexical match set of all
@@ -17,8 +38,30 @@ public sealed partial class IncrementalSearchStore
     public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        return SearchCore(query, top, filter, scope);
+        ScopedSearch.Validate(scope);
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
+        var guarded = SegmentCorruption.Guard(filter);
+        try
+        {
+            var result = ScopedSearch.Run(scope, top, Count, (s, n) => SearchCore(query, n, guarded, s));
+            return Query.QueryGuard.WithWarning(result, capWarning);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
+
+    /// <summary>
+    /// Runs several queries, each with its own top and optional scope, and returns the results in query order. The same
+    /// as
+    /// calling <c>Search</c> once per query; <paramref name="maxParallelism"/> above 1 runs queries on that many
+    /// threads
+    /// (results do not depend on it).
+    /// </summary>
+    public IReadOnlyList<SearchResult> SearchBatch(IReadOnlyList<BatchQuery> queries, int maxParallelism = 1) =>
+        ScopedSearch.Batch(queries, maxParallelism, q => q.Scope is null ? Search(q.Query, q.Top)
+            : Search(q.Query, q.Scope, q.Top));
 
     /// <summary>
     /// Number of live documents the query matches, without scoring: the set facets count (a document replaced by an
@@ -26,7 +69,20 @@ public sealed partial class IncrementalSearchStore
     /// </summary>
     public int CountMatches(string query, SearchScope? scope = null, Func<SearchDocument, bool>? filter = null)
     {
+        try
+        {
+            return CountMatchesGuarded(query, scope, SegmentCorruption.Guard(filter));
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
+
+    private int CountMatchesGuarded(string query, SearchScope? scope, Func<SearchDocument, bool>? filter)
+    {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out _)!;
         if (string.IsNullOrWhiteSpace(query))
         {
             return 0;
@@ -41,7 +97,7 @@ public sealed partial class IncrementalSearchStore
 
             // A query with nothing left to match (stop words only, say) counts 0 in every source: answered here,
             // without the fan-out (S17). Every source decides from its own options and header, as its count would.
-            if (!LegacyCountFanOut && CannotMatchAll(segments, bufferIndex, query))
+            if (CannotMatchAll(segments, bufferIndex, query))
             {
                 return 0;
             }
@@ -49,7 +105,7 @@ public sealed partial class IncrementalSearchStore
             // Store statistics only change which terms a query matches through typo corrections and synonyms (both
             // read global document counts) and the substring mode; without them every segment expands the query the
             // same way.
-            var countNeedsStats = _options.Typos || _options.Synonyms || _options.Substring || LegacyCountStats;
+            var countNeedsStats = _options.Typos || _options.Synonyms || _options.Substring;
             var globalStats = sourceCount > 1 && countNeedsStats
                 ? BuildGlobalStats(segments, bufferIndex, query)
                 : null;
@@ -64,7 +120,7 @@ public sealed partial class IncrementalSearchStore
             }
 
             // Many segments (a split store): count them in parallel.
-            if (segments.Length >= 4)
+            if (segments.Length >= 4 && !_options.SingleThreadSearch)
             {
                 Parallel.For(0, segments.Length, CountSegment);
             }
@@ -85,9 +141,6 @@ public sealed partial class IncrementalSearchStore
             _lock.ExitReadLock();
         }
     }
-
-    /// <summary>Tests and benchmarks: CountMatches fans out even when no source can match (before S17).</summary>
-    internal static bool LegacyCountFanOut { get; set; }
 
     private static bool CannotMatchAll(SegmentEntry[] segments, SegmentSearchIndex? bufferIndex, string query)
     {
@@ -128,17 +181,7 @@ public sealed partial class IncrementalSearchStore
             {
                 // The statistics are built inside the sources' parallel collection (see StatsJob): one fan-out, not
                 // two.
-                StatsJob stats;
-                if (SeparateStatsPass)
-                {
-                    var tStats = QueryProfiler.Start();
-                    stats = StatsJob.Done(BuildGlobalStats(segments, bufferIndex, query));
-                    QueryProfiler.Stop(QueryProfiler.StoreStats, tStats);
-                }
-                else
-                {
-                    stats = new StatsJob(this, SourcesOf(segments, bufferIndex), query);
-                }
+                var stats = new StatsJob(this, SourcesOf(segments, bufferIndex), query);
 
                 return SearchMerged(query, top, filter, scope, segments, bufferIndex, tombstones, stats, liveCount, sw);
             }
@@ -154,7 +197,7 @@ public sealed partial class IncrementalSearchStore
             var wantFacets = scope is { Facets.Count: > 0 };
             var segmentHits = new List<(SearchHit Hit, double RawScore)>[segments.Length];
             var segmentSinks = new FacetAccumulator?[segments.Length];
-            if (segments.Length >= 2)
+            if (segments.Length >= 2 && !_options.SingleThreadSearch)
             {
                 Parallel.For(0, segments.Length, i =>
                 {
@@ -263,6 +306,18 @@ public sealed partial class IncrementalSearchStore
     }
 
     public AnalyzedQuery AnalyzeQuery(string query)
+    {
+        try
+        {
+            return AnalyzeQueryGuarded(query);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
+
+    private AnalyzedQuery AnalyzeQueryGuarded(string query)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _lock.EnterReadLock();

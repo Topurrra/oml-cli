@@ -1,10 +1,16 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
 using OmlSearch.Semantic;
-
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -120,8 +126,9 @@ public sealed partial class SegmentSearchIndex
         bool anyFilter)
     {
         if (!_options.Hybrid || _options.Embedder is not { } embedder || !_header.HasVectors ||
-            string.IsNullOrWhiteSpace(parsed.PositiveText) || !SplitSemanticScan)
+            string.IsNullOrWhiteSpace(parsed.PositiveText) || !SplitSemanticScan || _options.SingleThreadSearch)
         {
+            // One thread: the same scan runs after the lexical scan instead of beside it.
             return null;
         }
 
@@ -154,7 +161,8 @@ public sealed partial class SegmentSearchIndex
                 && !string.Equals(segModel, embedder.ModelId, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    $"Segment vectors were built with model '{segModel}', which does not match query embedder '{embedder.ModelId}'.");
+                    $"Segment vectors were built with model '{segModel}', which does not match query embedder " +
+                        $"'{embedder.ModelId}'.");
             }
         }
     }
@@ -163,12 +171,27 @@ public sealed partial class SegmentSearchIndex
     /// How many semantic hits each shard keeps before filtering: the hit limit without filters, four times it (at
     /// least 128) with any, never more than the documents.
     /// </summary>
+    /// <summary>The sign code of a quantised query: word w has bit j set when component 64w + j is positive.</summary>
+    private static ulong[] QuerySignBits(sbyte[] q, int words)
+    {
+        var bits = new ulong[words];
+        for (var i = 0; i < q.Length; i++)
+        {
+            if (q[i] > 0)
+            {
+                bits[i >> 6] |= 1UL << (i & 63);
+            }
+        }
+
+        return bits;
+    }
+
     private int SemanticRawLimit(int semLimit, bool anyFilter) =>
         Math.Min(_header.DocCount, anyFilter ? Math.Max(semLimit * 4, 128) : semLimit);
 
     /// <summary>True when the semantic scan takes the split path (<see cref="ComputeSemanticTops"/>, then
     /// <see cref="TakeSemanticTops"/>).</summary>
-    private bool SplitSemanticScan => _header.DocCount >= 8192 && !LegacySemanticScan;
+    private bool SplitSemanticScan => _header.DocCount >= 8192;
 
     /// <summary>
     /// First half of the semantic scan of a large segment: the same shards as the priority-queue scan (one per
@@ -177,13 +200,22 @@ public sealed partial class SegmentSearchIndex
     /// keys instead of a priority queue, cosines come from the exact integer dot product, and a few workers walk the
     /// shards (a task per core cost more than it saved). Reads no filter, so it may run beside the lexical scan.
     /// </summary>
-    private unsafe SemanticTops ComputeSemanticTops(sbyte[] qArr, float qScale, int rawLimit)
+    private unsafe SemanticTops ComputeSemanticTops(
+        sbyte[] qArr, float qScale, int rawLimit, float? floorOverride = null, ulong[]? docBits = null,
+        bool allowBinary = true)
     {
         var tScan = QueryProfiler.Start();
         var dim = _header.VectorDim;
         var docCount = _header.DocCount;
         var stride = 4 + dim;
-        var vecFloor = (float)_options.SemanticFloor;
+        var vecFloor = floorOverride ?? (float)_options.SemanticFloor;
+        // 1-bit prefilter (S22): per shard, the closest by Hamming distance of the sign codes, then the exact Int8 dot
+        // product of just those.
+        var useBits = allowBinary && _options.BinaryPrefilter && _header.HasVectorBits
+            && docCount >= _options.BinaryPrefilterMinDocs;
+        var bitWords = SegmentHeader.VectorBitsStride(dim) >> 3;
+        var qBits = useBits ? QuerySignBits(qArr, bitWords) : null;
+        var candidates = useBits ? Math.Max(128, rawLimit * Math.Max(1, _options.BinaryOversample)) : 0;
         var dop = Environment.ProcessorCount;
         var chunk = (docCount + dop - 1) / dop;
         var qSum = SimdVectorMath.SumInt8(qArr);
@@ -191,13 +223,15 @@ public sealed partial class SegmentSearchIndex
         var cosAll = ArrayPool<float>.Shared.Rent(docCount);
         var tops = ArrayPool<ulong>.Shared.Rent(dop * rawLimit);
         var topCounts = new int[dop];
+        var shardCutoff = new ulong[dop];
         var span = _buffer.Span;
         fixed (byte* pSeg = span)
         fixed (sbyte* pQuery = qArr)
         {
             var baseAddr = (nint)(pSeg + _header.VectorData.Offset);
+            var bitsAddr = qBits is null ? (nint)0 : (nint)(pSeg + _header.VectorBits.Offset);
             var qAddr = (nint)pQuery;
-            Parallel.For(0, workers, w =>
+            Fan.For(workers, _options.SingleThreadSearch, w =>
             {
                 var keys = ArrayPool<ulong>.Shared.Rent(chunk);
                 try
@@ -210,27 +244,81 @@ public sealed partial class SegmentSearchIndex
                         var start = s * chunk;
                         var end = Math.Min(docCount, start + chunk);
                         var m = 0;
-                        for (var d = start; d < end; d++)
+                        if (qBits is not null)
                         {
-                            var row = vb + (long)d * stride;
-                            var docScale = BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(row, 4));
-                            if (docScale == 0f) continue;
+                            var bb = (byte*)bitsAddr;
+                            for (var d = start; d < end; d++)
+                            {
+                                if (docBits is not null && (docBits[d >> 6] & (1UL << (d & 63))) == 0) continue;
+                                if (BinaryPrimitives.ReadSingleLittleEndian(
+                                    new ReadOnlySpan<byte>(vb + (long)d * stride, 4)) == 0f) continue;
+                                var words = (ulong*)(bb + (long)d * bitWords * 8);
+                                var h = 0;
+                                for (var wi = 0; wi < bitWords; wi++)
+                                {
+                                    h += System.Numerics.BitOperations.PopCount(
+                                        System.Runtime.CompilerServices.Unsafe.ReadUnaligned<ulong>(
+                                        words + wi) ^ qBits[wi]);
+                                }
 
-                            // Bit for bit SimdVectorMath.DotInt8(doc, docScale, query, qScale).
-                            var abScale = docScale * qScale;
-                            var cos = abScale == 0f
-                                ? 0f
-                                : SimdVectorMath.DotInt8Sum((sbyte*)(row + 4), q, dim, qSum) * abScale;
-                            if (cos < vecFloor) continue;
+                                // Largest key = fewest differing bits, then the smaller document id.
+                                keys[m++] = ((ulong)(0xFFFFu - (uint)h) << 32) | (uint)(int.MaxValue - d);
+                            }
 
-                            cosAll[d] = cos;
-                            keys[m++] = SemOrderKey(cos, d);
+                            if (m > candidates)
+                            {
+                                SelectLargest(keys.AsSpan(0, m), candidates);
+                                m = candidates;
+                            }
+
+                            var kept = 0;
+                            for (var i = 0; i < m; i++)
+                            {
+                                var d = int.MaxValue - (int)(keys[i] & 0xFFFFFFFFu);
+                                var row = vb + (long)d * stride;
+                                var docScale = BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(row, 4));
+                                var abScale = docScale * qScale;
+                                var cos = abScale == 0f ? 0f
+                                    : SimdVectorMath.DotInt8Sum((sbyte*)(row + 4), q, dim, qSum) * abScale;
+                                if (cos < vecFloor) continue;
+
+                                cosAll[d] = cos;
+                                keys[kept++] = SemOrderKey(cos, d);
+                            }
+
+                            m = kept;
+                        }
+                        else
+                        {
+                            for (var d = start; d < end; d++)
+                            {
+                                if (docBits is not null && (docBits[d >> 6] & (1UL << (d & 63))) == 0) continue;
+                                var row = vb + (long)d * stride;
+                                var docScale = BinaryPrimitives.ReadSingleLittleEndian(new ReadOnlySpan<byte>(row, 4));
+                                if (docScale == 0f) continue;
+
+                                // Bit for bit SimdVectorMath.DotInt8(doc, docScale, query, qScale).
+                                var abScale = docScale * qScale;
+                                var cos = abScale == 0f ? 0f
+                                    : SimdVectorMath.DotInt8Sum((sbyte*)(row + 4), q, dim, qSum) * abScale;
+                                if (cos < vecFloor) continue;
+
+                                cosAll[d] = cos;
+                                keys[m++] = SemOrderKey(cos, d);
+                            }
                         }
 
                         if (m > rawLimit)
                         {
                             SelectLargest(keys.AsSpan(0, m), rawLimit);
                             m = rawLimit;
+                            var lowest = ulong.MaxValue;
+                            for (var i = 0; i < m; i++)
+                            {
+                                if (keys[i] < lowest) lowest = keys[i];
+                            }
+
+                            shardCutoff[s] = lowest;
                         }
 
                         keys.AsSpan(0, m).CopyTo(tops.AsSpan(s * rawLimit, m));
@@ -253,7 +341,7 @@ public sealed partial class SegmentSearchIndex
         }
 
         QueryProfiler.Stop(QueryProfiler.SemanticScan, tScan);
-        return new SemanticTops(cosAll, tops, total);
+        return new SemanticTops(cosAll, tops, total, shardCutoff.Max());
     }
 
     /// <summary>
@@ -387,7 +475,7 @@ public sealed partial class SegmentSearchIndex
                 var baseAddr = (nint)pVecBase;
                 var qAddr = (nint)pQuery;
 
-                Parallel.For(0, dop, s =>
+                Fan.For(dop, _options.SingleThreadSearch, s =>
                 {
                     var start = s * chunk;
                     var end = Math.Min(docCount, start + chunk);

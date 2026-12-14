@@ -1,7 +1,16 @@
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 /// <summary>
@@ -146,7 +155,7 @@ public static partial class ParallelSegmentBuilder
         long maxBytes)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var parts = BuildParts(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.PositionTableVersion);
+        var parts = BuildParts(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.MaxReadableVersion);
         if (parts.TotalBytes > maxBytes)
         {
             throw new SegmentTooLargeException(parts.TotalBytes);
@@ -190,7 +199,7 @@ public static partial class ParallelSegmentBuilder
         SearchOptions? options = null,
         string? signatureKey = null,
         int? maxDegreeOfParallelism = null) =>
-        BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.PositionTableVersion);
+        BuildBytes(docs, options, signatureKey, maxDegreeOfParallelism, SegmentHeader.MaxReadableVersion);
 
     /// <summary>
     /// Internal: <paramref name="formatVersion"/> is the highest version to write (compatibility tests):

@@ -13,6 +13,23 @@ internal sealed class SymTable
     public required ReadOnlyMemory<byte> Pool { get; init; }
     public required int BucketCount { get; init; }
     public required int DirBits { get; init; }
+
+    /// <summary>
+    /// A table read from its cache file (<see cref="SymSidecar"/>) stays in the mapped file instead of the managed
+    /// heap:
+    /// <see cref="Buckets"/> and <see cref="Pool"/> are then empty and the sections are read from here.
+    /// </summary>
+    public MmapBuffer? Mapped { get; init; }
+
+    public int MappedBucketsOffset { get; init; }
+    public int MappedBucketsLength { get; init; }
+    public int MappedPoolOffset { get; init; }
+    public int MappedPoolLength { get; init; }
+
+    public ReadOnlySpan<byte> BucketsSpan => Mapped is { } m ? m.Slice(MappedBucketsOffset, MappedBucketsLength)
+        : Buckets;
+
+    public ReadOnlySpan<byte> PoolSpan => Mapped is { } m ? m.Slice(MappedPoolOffset, MappedPoolLength) : Pool.Span;
 }
 
 /// <summary>

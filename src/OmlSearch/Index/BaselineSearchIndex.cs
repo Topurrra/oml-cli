@@ -299,6 +299,13 @@ public sealed class BaselineSearchIndex : ISearchEngine
 
     public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
+        var capped = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning);
+        return capWarning is null ? SearchUncapped(query, top, filter)
+            : Query.QueryGuard.WithWarning(SearchUncapped(capped!, top, filter), capWarning);
+    }
+
+    private SearchResult SearchUncapped(string query, int top, Func<SearchDocument, bool>? filter)
+    {
         var sw = Stopwatch.StartNew();
         top = Math.Max(1, top);
 

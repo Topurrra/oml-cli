@@ -1,9 +1,16 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -16,7 +23,14 @@ public sealed partial class SegmentSearchIndex
             return new AnalyzedQuery(query ?? "", "", [], [], new Dictionary<string, double>(), []);
         }
 
-        return AnalyzeQueryInternal(query, globalStats: null);
+        try
+        {
+            return AnalyzeQueryInternal(query, globalStats: null);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     internal AnalyzedQuery AnalyzeQueryInternal(string query, GlobalSearchStats? globalStats)
@@ -38,8 +52,20 @@ public sealed partial class SegmentSearchIndex
             conceptAdditions);
     }
 
-    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null) =>
-        SearchWithGlobalStatsCore(query, top, filter, globalStats: null, out _);
+    public SearchResult Search(string query, int top = 10, Func<SearchDocument, bool>? filter = null)
+    {
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
+        try
+        {
+            return Query.QueryGuard.WithWarning(
+                SearchWithGlobalStatsCore(query, top, SegmentCorruption.Guard(filter), globalStats: null, out _),
+                capWarning);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
 
     /// <summary>
     /// Search with metadata filters (applied before scoring) and facets (counts per value over the full lexical match
@@ -48,9 +74,59 @@ public sealed partial class SegmentSearchIndex
     public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        var sink = scope.Facets.Count > 0 ? new FacetAccumulator(scope.Facets) : null;
-        var result = SearchWithGlobalStatsCore(query, top, filter, globalStats: null, out _, scope, sink);
-        return sink is null ? result : result with { Facets = sink.ToResults(scope.MaxFacetValues) };
+        ScopedSearch.Validate(scope);
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
+        var guarded = SegmentCorruption.Guard(filter);
+        try
+        {
+            var result = ScopedSearch.Run(scope, top, Count, (s, n) =>
+            {
+                var sink = s.Facets.Count > 0 ? new FacetAccumulator(s.Facets) : null;
+                var r = SearchWithGlobalStatsCore(query, n, guarded, globalStats: null, out _, s, sink);
+                return sink is null ? r : r with { Facets = sink.ToResults(s.MaxFacetValues) };
+            }, (s, t) =>
+            {
+                var sink = s.Facets.Count > 0 ? new FacetAccumulator(s.Facets) : null;
+                var r = TrySearchByColumns(query, s, t, guarded, sink);
+                return r is null || sink is null ? r : r with { Facets = sink.ToResults(s.MaxFacetValues) };
+            });
+            return Query.QueryGuard.WithWarning(result, capWarning);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
+
+    private bool? _dedupeFree;
+
+    /// <summary>
+    /// True when no document has a Parent and no two documents share an Open text, so the Parent/Open de-duplication of
+    /// a result
+    /// list can never drop a hit and ordering the matches first gives the same list. Computed once from the stored
+    /// documents.
+    /// </summary>
+    private bool DedupeFree()
+    {
+        if (_dedupeFree is { } known)
+        {
+            return known;
+        }
+
+        var span = _buffer.Span;
+        var opens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var free = true;
+        for (var d = 0; d < _header.DocCount && free; d++)
+        {
+            var open = ParallelSegmentBuilder.ReadOpenAndParent(DocBlobSpan(span, d), out var hasParent);
+            if (hasParent || (open.Length > 0 && !opens.Add(open)))
+            {
+                free = false;
+            }
+        }
+
+        _dedupeFree = free;
+        return free;
     }
 
     internal SearchResult SearchWithGlobalStats(
@@ -68,17 +144,32 @@ public sealed partial class SegmentSearchIndex
         Func<string, bool>? idFilter = null) =>
         SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, facetSink, idFilter);
 
-    private static ParsedQuery ApplyScope(ParsedQuery parsed, SearchScope? scope)
+    private ParsedQuery ApplyScope(ParsedQuery parsed, SearchScope? scope)
     {
-        if (scope is null || scope.Filters.Count == 0)
+        if (scope is null || (scope.Filters.Count == 0 && scope.Where is null))
+        {
+            return parsed;
+        }
+
+        // Filters the column index answers become a document bit set (see MakeIdGate); the rest are tested per
+        // document.
+        var plan = PlanMeta(scope);
+        IReadOnlyList<MetadataFilter> filters = plan?.LeftoverFilters ?? scope.Filters;
+        var where = plan is { WhereHandled: true } ? null : scope.Where;
+        if (filters.Count == 0 && where is null)
         {
             return parsed;
         }
 
         var all = new List<FieldFilter>(parsed.Filters);
-        foreach (var f in scope.Filters)
+        foreach (var f in filters)
         {
             all.Add(new FieldFilter(f.Field, f.Value, f.Negated, f.Op, f.Upper, Meta: true));
+        }
+
+        if (where is not null)
+        {
+            all.Add(new FieldFilter("", "", false, Expr: where));
         }
 
         return parsed with { Filters = all };
@@ -226,9 +317,16 @@ public sealed partial class SegmentSearchIndex
     public double Coverage(SearchDocument doc, string query)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        var parsed = QueryMemo.Parse(query, _options.ParseOperators);
-        var (own, _, _, _) = ExpandQuery(_buffer.Span, parsed, globalStats: null);
-        return CoverageWithOwn(doc, own);
+        try
+        {
+            var parsed = QueryMemo.Parse(query, _options.ParseOperators);
+            var (own, _, _, _) = ExpandQuery(_buffer.Span, parsed, globalStats: null);
+            return CoverageWithOwn(doc, own);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     private double CoverageWithOwn(SearchDocument doc, List<(string Term, string[] Matches)> own)

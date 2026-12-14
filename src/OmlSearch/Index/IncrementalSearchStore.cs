@@ -1,6 +1,16 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
-
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 /// <summary>
@@ -10,7 +20,7 @@ namespace OmlSearch.Index;
 /// </summary>
 public sealed partial class IncrementalSearchStore : ISearchEngine
 {
-    private const int ManifestVersion = 1;
+    internal const int ManifestVersion = 1;
     private const string ManifestFileName = "manifest.json";
 
     private sealed class SegmentEntry
@@ -166,7 +176,22 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         var full = Path.GetFullPath(directory);
         Directory.CreateDirectory(full);
         var store = new IncrementalSearchStore(full, options ?? new SearchOptions());
-        store.LoadOrCreate();
+        try
+        {
+            store.LoadOrCreate();
+        }
+        catch (Exception ex)
+        {
+            // Segments opened before the failure would keep their files mapped (and locked on Windows).
+            store.Dispose();
+            if (SegmentCorruption.IsDecodeFailure(ex))
+            {
+                throw SegmentCorruption.Translate(ex);
+            }
+
+            throw;
+        }
+
         return store;
     }
 
@@ -209,39 +234,33 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             }
 
             var version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.Number
-                ? v.GetInt32()
-                : -1;
+                && v.TryGetInt32(out var vn) ? vn : -1;
             if (version != ManifestVersion)
             {
                 throw new InvalidDataException($"Unsupported store manifest version {version}.");
             }
 
-            _generation = root.TryGetProperty("generation", out var g) && g.ValueKind == JsonValueKind.Number
-                ? g.GetInt64()
-                : 0;
-            _nextSegmentId = root.TryGetProperty("nextSegmentId", out var ns) && ns.ValueKind == JsonValueKind.Number
-                ? ns.GetInt32()
-                : 1;
+            _generation = OptionalInt64(root, "generation", 0);
+            _nextSegmentId = OptionalInt32(root, "nextSegmentId", 1);
 
             var manifestModelId = root.TryGetProperty("modelId", out var mid) && mid.ValueKind == JsonValueKind.String
-                ? mid.GetString()
-                : null;
-            var manifestDim = root.TryGetProperty("vectorDim", out var vd) && vd.ValueKind == JsonValueKind.Number
-                ? vd.GetInt32()
-                : 0;
+                ? StringOf(mid) : null;
+            var manifestDim = OptionalInt32(root, "vectorDim", 0);
             if (_options.Embedder is { } embedder)
             {
                 if (manifestDim > 0 && embedder.Dimensions != manifestDim)
                 {
                     throw new InvalidOperationException(
-                        $"Store vectors use dimension {manifestDim}, but the configured embedder uses {embedder.Dimensions}.");
+                        $"Store vectors use dimension {manifestDim}, but the configured embedder uses " +
+                            $"{embedder.Dimensions}.");
                 }
 
                 if (!string.IsNullOrEmpty(manifestModelId) && !string.IsNullOrEmpty(embedder.ModelId) &&
                     !string.Equals(manifestModelId, embedder.ModelId, StringComparison.Ordinal))
                 {
                     throw new InvalidOperationException(
-                        $"Store vectors were built with model '{manifestModelId}', which does not match embedder '{embedder.ModelId}'.");
+                        $"Store vectors were built with model '{manifestModelId}', which does not match embedder " +
+                            $"'{embedder.ModelId}'.");
                 }
             }
 
@@ -249,13 +268,31 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             {
                 foreach (var s in segs.EnumerateArray())
                 {
-                    var id = s.GetProperty("id").GetInt32();
-                    var fileName = s.GetProperty("fileName").GetString()
-                        ?? throw new InvalidDataException("Manifest segment missing fileName.");
-                    var docCount = s.GetProperty("docCount").GetInt32();
-                    var createdUtc = s.TryGetProperty("createdUtc", out var cu) && cu.ValueKind == JsonValueKind.String
-                        ? DateTimeOffset.Parse(cu.GetString()!, System.Globalization.CultureInfo.InvariantCulture)
-                        : DateTimeOffset.UtcNow;
+                    if (s.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidDataException("Corrupted store manifest: a segment entry is not an object.");
+                    }
+
+                    var id = RequiredInt32(s, "id");
+                    var fileName = RequiredString(s, "fileName", "Manifest segment missing fileName.");
+                    if (!IsPlainFileName(fileName))
+                    {
+                        // The store deletes superseded segment files by this name: it must not reach outside the
+                        // folder.
+                        throw new InvalidDataException(
+                            $"Corrupted store manifest: segment file name '{fileName}' is not a plain file name.");
+                    }
+
+                    var docCount = RequiredInt32(s, "docCount");
+                    var createdUtc = DateTimeOffset.UtcNow;
+                    if (s.TryGetProperty("createdUtc", out var cu) && cu.ValueKind == JsonValueKind.String
+                        && !DateTimeOffset.TryParse(
+                            StringOf(cu), System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out createdUtc))
+                    {
+                        throw new InvalidDataException(
+                            "Corrupted store manifest: a segment's createdUtc is not a date.");
+                    }
 
                     var path = Path.Combine(_directory, fileName);
                     if (!File.Exists(path))
@@ -276,10 +313,7 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             }
 
             _idMapReady = false;
-            _frozenThroughSegmentId = root.TryGetProperty("frozenThroughSegmentId", out var fz)
-                && fz.ValueKind == JsonValueKind.Number
-                    ? fz.GetInt32()
-                    : 0;
+            _frozenThroughSegmentId = OptionalInt32(root, "frozenThroughSegmentId", 0);
 
             _segments.Sort(static (a, b) => a.Id.CompareTo(b.Id));
 
@@ -287,8 +321,15 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             {
                 foreach (var t in tombs.EnumerateArray())
                 {
-                    var docId = t.GetProperty("docId").GetString() ?? "";
-                    var at = t.GetProperty("deletedAtSegmentId").GetInt32();
+                    if (t.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidDataException("Corrupted store manifest: a tombstone is not an object.");
+                    }
+
+                    var docId = t.TryGetProperty("docId", out var di) && di.ValueKind == JsonValueKind.Null
+                        ? ""
+                        : RequiredString(t, "docId", "Corrupted store manifest: a tombstone has no docId.");
+                    var at = RequiredInt32(t, "deletedAtSegmentId");
                     if (docId.Length > 0)
                     {
                         _tombstones[docId] = at;
@@ -311,10 +352,54 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         }
     }
 
-    /// <summary>
-    /// Fills the id map from the segments (decodes every document id once). Callers hold the write lock or are
-    /// loading.
-    /// </summary>
+    // Manifest fields: a missing or mistyped field is a damaged manifest (InvalidDataException), never a JSON
+    // accessor's
+    // KeyNotFoundException, InvalidOperationException or FormatException. A manifest the store wrote reads as before.
+    private static int OptionalInt32(JsonElement obj, string name, int fallback)
+    {
+        if (!obj.TryGetProperty(name, out var e) || e.ValueKind != JsonValueKind.Number) return fallback;
+        return e.TryGetInt32(out var n) ? n
+            : throw new InvalidDataException($"Corrupted store manifest: '{name}' is not a 32-bit integer.");
+    }
+
+    private static long OptionalInt64(JsonElement obj, string name, long fallback)
+    {
+        if (!obj.TryGetProperty(name, out var e) || e.ValueKind != JsonValueKind.Number) return fallback;
+        return e.TryGetInt64(out var n) ? n
+            : throw new InvalidDataException($"Corrupted store manifest: '{name}' is not a 64-bit integer.");
+    }
+
+    private static int RequiredInt32(JsonElement obj, string name) =>
+        obj.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.Number && e.TryGetInt32(out var n)
+            ? n
+            : throw new InvalidDataException($"Corrupted store manifest: '{name}' is missing or not a 32-bit integer.");
+
+    private static string RequiredString(JsonElement obj, string name, string message) =>
+        obj.TryGetProperty(name, out var e) && e.ValueKind == JsonValueKind.String ? StringOf(e)
+            : throw new InvalidDataException(message);
+
+    /// <summary>A JSON string's text; a string that is not valid UTF-8, or a lone surrogate escape, is a damaged
+    /// manifest.</summary>
+    private static string StringOf(JsonElement e)
+    {
+        try
+        {
+            return e.GetString()!;
+        }
+        catch (InvalidOperationException ex)
+        {
+            // The element is a string (checked by the callers): GetString only fails on text it cannot transcode.
+            throw new InvalidDataException("Corrupted store manifest: a string is not valid UTF-8.", ex);
+        }
+    }
+
+    /// <summary>A name of a file directly in the store folder: no directory part, not "." or "..", no NUL.</summary>
+    internal static bool IsPlainFileName(string name) =>
+        name.Length > 0 && name is not ("." or "..") && name.IndexOf('\0') < 0
+        && name.IndexOfAny(['/', '\\']) < 0 && string.Equals(Path.GetFileName(name), name, StringComparison.Ordinal);
+
+    /// <summary>Fills the id map from the segments (decodes every document id once). Callers hold the write lock or are
+    /// loading.</summary>
     private void EnsureIdMap()
     {
         if (_idMapReady)
@@ -342,6 +427,15 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
             var isTmp = name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase);
             var isSegment = name.StartsWith("seg_", StringComparison.Ordinal)
                 && name.EndsWith(".oml2", StringComparison.Ordinal);
+            // A typo table cache (seg_N.oml2.sym) lives as long as its segment.
+            var isSymCache = name.StartsWith("seg_", StringComparison.Ordinal)
+                && name.EndsWith(".oml2.sym", StringComparison.Ordinal);
+            if (isSymCache && !referenced.Contains(name[..^4]))
+            {
+                try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                continue;
+            }
+
             if ((isTmp || isSegment) && !referenced.Contains(name))
             {
                 BestEffortFile.Delete(file); // a locked orphan stays for the next open
@@ -407,6 +501,13 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         }
 
         File.Move(temp, path, overwrite: true);
+    }
+
+    /// <summary>A superseded segment file and its typo table cache file (<see cref="SymSidecar"/>), if any.</summary>
+    private static void TryDeleteSegmentFiles(string path)
+    {
+        TryDeleteFile(path);
+        TryDeleteFile(SymSidecar.PathFor(path));
     }
 
     private static void TryDeleteFile(string path)

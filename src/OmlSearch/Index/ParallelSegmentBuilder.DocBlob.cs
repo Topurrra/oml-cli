@@ -1,9 +1,16 @@
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public static partial class ParallelSegmentBuilder
@@ -56,6 +63,13 @@ public static partial class ParallelSegmentBuilder
         if (field[0] == BodyRaw) return Encoding.UTF8.GetString(field[1..]);
         var p = 1;
         var rawLen = (int)Varint.ReadUInt32(field, ref p);
+        // Deflate expands at most 1032:1, so a longer stated length can only come from a damaged blob; checked before
+        // the buffer is rented, so a damaged length cannot ask for gigabytes.
+        if (rawLen < 0 || rawLen > (long)(field.Length - p) * MaxDeflateRatio + 64)
+        {
+            throw new InvalidDataException("Corrupt compressed document body.");
+        }
+
         var rented = ArrayPool<byte>.Shared.Rent(rawLen);
         try
         {
@@ -136,12 +150,47 @@ public static partial class ParallelSegmentBuilder
         }
     }
 
+    /// <summary>Upper bound of the Deflate expansion ratio (a 258-byte match per bit pair of the longest
+    /// code).</summary>
+    private const int MaxDeflateRatio = 1032;
+
+    /// <summary>
+    /// Reads an item count of a document blob and checks it against the bytes left: each item takes at least
+    /// <paramref name="minBytesEach"/> bytes, so a larger count is a damaged blob (and would size an array from it).
+    /// </summary>
+    private static int ReadCount(ReadOnlySpan<byte> blob, ref int off, int minBytesEach)
+    {
+        var n = Varint.ReadUInt32(blob, ref off);
+        if (n > (uint)Math.Max(0, blob.Length - off) / (uint)minBytesEach)
+        {
+            throw new InvalidDataException("Corrupted document blob: an item count exceeds the stored bytes.");
+        }
+
+        return (int)n;
+    }
+
     private static int PeekLength(ReadOnlySpan<byte> blob, int off) => (int)Varint.ReadUInt32(blob, ref off);
 
     private static void SkipStr(ReadOnlySpan<byte> blob, ref int off)
     {
         var len = (int)Varint.ReadUInt32(blob, ref off);
         off += len;
+    }
+
+    /// <summary>The Open text of a stored document, and whether it has a Parent (the two fields the shown list is
+    /// de-duplicated by), without decoding anything else.</summary>
+    internal static string ReadOpenAndParent(ReadOnlySpan<byte> blob, out bool hasParent)
+    {
+        var off = 0;
+        SkipStr(blob, ref off); // id
+        SkipStr(blob, ref off); // kind
+        SkipStr(blob, ref off); // title
+        var open = ReadStr(blob, ref off);
+        SkipStr(blob, ref off); // keys
+        SkipStr(blob, ref off); // body
+        SkipStr(blob, ref off); // shown
+        hasParent = PeekLength(blob, off) > 0;
+        return open;
     }
 
     /// <summary>Offset of the optional metadata trailer (just past the timestamp), without decoding any text.</summary>
@@ -185,7 +234,7 @@ public static partial class ParallelSegmentBuilder
     private static IReadOnlyDictionary<string, string> ReadMetadata(ReadOnlySpan<byte> blob, int off)
     {
         if (off >= blob.Length) return SearchDocument.EmptyMetadata;
-        var count = (int)Varint.ReadUInt32(blob, ref off);
+        var count = ReadCount(blob, ref off, 2);
         var dict = new Dictionary<string, string>(count, StringComparer.Ordinal);
         for (var i = 0; i < count; i++)
         {
@@ -245,8 +294,8 @@ public static partial class ParallelSegmentBuilder
             SkipStr(blob, ref off);
             var stored = blob[start..off].ToArray();
             pendingBody = compressedBody
-                ? () => { var o = 0; return ReadBodyCompressed(stored, ref o); }
-            : () => { var o = 0; return ReadStr(stored, ref o); };
+                ? () => DecodeStoredBody(stored, compressed: true)
+                : () => DecodeStoredBody(stored, compressed: false);
             body = "";
         }
         else
@@ -257,11 +306,11 @@ public static partial class ParallelSegmentBuilder
         var parent = ReadStr(blob, ref off);
         var titleIsName = blob[off++] != 0;
 
-        var nameCount = (int)Varint.ReadUInt32(blob, ref off);
+        var nameCount = ReadCount(blob, ref off, 1);
         var names = nameCount == 0 ? [] : new string[nameCount];
         for (var i = 0; i < nameCount; i++) names[i] = ReadStr(blob, ref off);
 
-        var tagCount = (int)Varint.ReadUInt32(blob, ref off);
+        var tagCount = ReadCount(blob, ref off, 1);
         var tags = tagCount == 0 ? [] : new string[tagCount];
         for (var i = 0; i < tagCount; i++) tags[i] = ReadStr(blob, ref off);
 
@@ -272,7 +321,7 @@ public static partial class ParallelSegmentBuilder
         if (hasLex)
         {
             var moff = off + 8;
-            var count = (int)Varint.ReadUInt32(blob, ref moff);
+            var count = ReadCount(blob, ref moff, 2);
             if (count == 0)
             {
                 metadata = SearchDocument.EmptyMetadata;
@@ -314,6 +363,21 @@ public static partial class ParallelSegmentBuilder
             TimestampUtc = ts,
             Metadata = metadata,
         };
+    }
+
+    /// <summary>A body kept for decoding on first read: runs outside any index call, so it reports damage
+    /// itself.</summary>
+    private static string DecodeStoredBody(byte[] stored, bool compressed)
+    {
+        try
+        {
+            var o = 0;
+            return compressed ? ReadBodyCompressed(stored, ref o) : ReadStr(stored, ref o);
+        }
+        catch (Exception ex) when (SegmentCorruption.IsDecodeFailure(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     private static string ReadStr(ReadOnlySpan<byte> blob, ref int off)

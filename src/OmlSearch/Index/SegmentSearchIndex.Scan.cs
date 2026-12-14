@@ -1,6 +1,16 @@
+using System.Buffers;
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -19,8 +29,10 @@ public sealed partial class SegmentSearchIndex
         double avgT,
         double avgK,
         double avgB,
-        List<CandidateDoc> results)
+        List<CandidateDoc> results,
+        ulong[]? docBits = null)
     {
+        t_daatWandScans++;
         var active = cursors.Length;
         // Min-heap storing top candidateLimit non-exact documents with deterministic DocId tie-breaking
         var heap = new PriorityQueue<CandidateDoc, MinHeapKey>(candidateLimit + 1);
@@ -135,7 +147,8 @@ public sealed partial class SegmentSearchIndex
                 if (!excluded)
                 {
                     if ((positivePhrases is null || MatchesAllPositivePhrases(span, pivotDoc, positivePhrases)) &&
-                        (filters is null && userFilter is null || PassesFilters(span, pivotDoc, filters, userFilter)))
+                        (filters is null && userFilter is null || PassesFilters(span, pivotDoc, filters, userFilter)) &&
+                        (docBits is null || (docBits[pivotDoc >> 6] & (1UL << (pivotDoc & 63))) != 0))
                     {
                         double score = 0;
                         for (var i = 0; i <= pivotIdx; i++)
