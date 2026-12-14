@@ -77,5 +77,5 @@
     non-empty `sandbox.envPassthrough` (see `src/CodeHost/Host.cs`). Never approve a paused program or change the policy
     to get past a block.
 30. **The docs are tested too.** `doc-check` budgets the skill files and the usage text in tokens, and `prompts-check`
-    checks that relative links in several files resolve and that nothing names `FirstPrompt.md` or `PromptAfterUpdate.md`
-    without the `prompts/` folder. A broken link in these docs is yours to fix.
+    checks that relative links in several files resolve and that a prompt file is never named without its
+    `prompts/` folder (`prompts/FirstPrompt.md`). A broken link in these docs is yours to fix.
