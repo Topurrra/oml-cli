@@ -100,7 +100,7 @@ try {
         '-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin
     ))
     foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlCli.Shared.dll',
-        # oml doc read: the vendored omldoc (src/OmlDoc) and its two NuGet packages.
+        # oml doc read: the document parser (src/OmlDoc) and its two NuGet packages.
         'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
         # oml doc --search: the bundled Model2Vec model of the semantic search (models/NOTICE.md), next to oml.exe.
         'potion-base-8M.omlv')) {
@@ -131,8 +131,8 @@ try {
     foreach ($extra in @(Get-ChildItem -LiteralPath (Join-Path $stage 'codemode') -Recurse -Directory -Force | Where-Object { $_.Name -in '__pycache__', 'tests' })) {
         if (Test-Path -LiteralPath $extra.FullName) { Remove-Item -LiteralPath $extra.FullName -Recurse -Force }
     }
-    # VENDORED.md is the maintainer's local sync notes (gitignored): never in the package.
-    Remove-Item -LiteralPath (Join-Path $stage 'codemode/VENDORED.md') -ErrorAction SilentlyContinue
+    # NOTES.md is the maintainer's local notes (gitignored): never in the package.
+    Remove-Item -LiteralPath (Join-Path $stage 'codemode/NOTES.md') -ErrorAction SilentlyContinue
     foreach ($required in @('codemode/oml_code.py', 'codemode/codemode_runtime/cli.py', 'codemode/oml_helpers/oml.py', 'codemode/LICENSE')) {
         if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) { throw "Package is missing $required." }
     }

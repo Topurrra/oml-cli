@@ -1,5 +1,5 @@
-# oml's own patches of the vendored runtime (codemode/oml_code.py, upstream b4c0cc1): never cut, the daemon, and what
-# the runtime now does itself (UpstreamFixesStay, UpstreamNow).
+# oml's own patches of the runtime (codemode/oml_code.py): never cut, the daemon, and what
+# the runtime now does itself (EarlierFixesStay, RuntimeNow).
 import http.server
 import json
 import os
@@ -185,8 +185,8 @@ class NeverCutMore(unittest.TestCase):
         self.assertEqual(seen, [catalog.MAX_SEARCH_RESULTS])
 
 
-class UpstreamFixesStay(unittest.TestCase):
-    """oml's own stopgaps for these were removed at 4315326: a later sync that loses the fixes fails here."""
+class EarlierFixesStay(unittest.TestCase):
+    """oml's own stopgaps for these were removed: a later change that loses the fixes fails here."""
 
     def test_keep_alive_retries_only_safe_methods(self):
         self.assertEqual(set(http_pool._SAFE_RETRY_METHODS), {"GET", "HEAD", "OPTIONS"})
@@ -237,7 +237,7 @@ class _ManyTools(catalog.Connector):
 
 
 class NeverCutCatalog(unittest.TestCase):
-    """The caps added upstream after 4315326 (catalog(), describe_many's flag, examples) and the 200 before them."""
+    """The caps added later (catalog(), describe_many's flag, examples) and the 200 before them."""
 
     def cat(self, count, examples=0, cache=None):
         return catalog.Catalog({"ns": _ManyTools(count, examples)}, catalog.Policy(default="allow"), lambda: [], cache=cache)
@@ -302,8 +302,8 @@ class NeverCutCatalog(unittest.TestCase):
         self.assertEqual(cache.load_args_example("kanzo.list_tasks"), {"status": "str[4]"})
 
 
-class UpstreamNow(unittest.TestCase):
-    """What oml wrapped until b4c0cc1 and the runtime now does itself: a later sync that loses it fails here."""
+class RuntimeNow(unittest.TestCase):
+    """What oml once wrapped and the runtime now does itself: a later change that loses it fails here."""
 
     def rt(self, **raw):
         folder = tempfile.mkdtemp(prefix="oml-up-")

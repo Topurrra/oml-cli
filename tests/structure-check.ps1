@@ -47,7 +47,7 @@ Require ($strings.Count -eq 0) "the launcher names a Core type in a string; call
 Write-Host 'ok   structure: no file is compiled into two projects, and the launcher names no Core type in a string'
 
 # A namespace is its folder: OmlCli.Core.<Folder>, OmlCli.Shared[.<Folder>], OmlCli.<Folder>; the launcher's own files and the
-# Dashboard folder (its class Dashboard would be hidden by a namespace of that name) stay in OmlCli. The vendored projects keep theirs.
+# Dashboard folder (its class Dashboard would be hidden by a namespace of that name) stay in OmlCli. The library projects keep theirs.
 $wrong = @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cs | Where-Object { $_.Name -ne 'GlobalUsings.cs' -and $_.FullName -notmatch '\\(bin|obj|OmlCodeMode|OmlDoc|OmlSearch[^\\]*|OmlMemory[^\\]*)\\' } | ForEach-Object {
   $rel = $_.FullName.Substring($src.Length + 1).Replace('\', '/')
   $parts = $rel.Split('/')

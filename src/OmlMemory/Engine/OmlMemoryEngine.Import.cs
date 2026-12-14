@@ -408,8 +408,15 @@ public sealed partial class OmlMemoryEngine
             var supId = supIds[i];
             if (supId is null && oldSupersedes[i] >= 0
                 && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq)) supId = viaSeq;
-            result.Add(new JsonlLine { Record = parsed[i], Id = ids[i], SupersedesId = supId,
-                EvidenceIds = evidenceIds[i], File = fileIndex, Position = i });
+            result.Add(new JsonlLine
+            {
+                Record = parsed[i],
+                Id = ids[i],
+                SupersedesId = supId,
+                EvidenceIds = evidenceIds[i],
+                File = fileIndex,
+                Position = i
+            });
         }
 
         return result;

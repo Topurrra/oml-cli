@@ -1,4 +1,4 @@
-# oml doc read and documents in oml doc --search --in (the vendored omldoc, src/OmlDoc). Fixtures in tests/fixtures/docs
+# oml doc read and documents in oml doc --search --in (the document parser, src/OmlDoc). Fixtures in tests/fixtures/docs
 # are small files of anydoc's corpus (MIT), copied from omldoc's tests: a .docx, an .xls and an .xlsx convert; the scanned PDF exits 1 with
 # code needsOcr and the binary .ppt converts (OmlDoc 3.3, 20 formats), plus HTML, email and text, --anydoc-compat, --hidden, --formulas, --no-front-matter. Also a long document printed whole (--full accepted), --out (and --force), --assets,
 # --format, refused options (exit 2), and a search over a folder with a .docx, twice: the second reads the doc cache

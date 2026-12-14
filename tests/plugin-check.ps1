@@ -176,7 +176,7 @@ foreach ($e in 'oml/oml.exe', 'oml/oml.dll', 'oml/skill/SKILL.md', 'oml/skill/AG
   'plugin/.claude-plugin/marketplace.json', 'install.ps1', 'README-install.md') {
   Require ($entries | Where-Object { $_ -eq $e -or ($e.EndsWith('/') -and $_.StartsWith($e)) }) "the zip lacks $e"
 }
-Require (-not ($entries | Where-Object { $_ -match '(^|/)(__pycache__|tests)/|VENDORED\.md' })) 'the zip holds codemode tests, caches or VENDORED.md'
+Require (-not ($entries | Where-Object { $_ -match '(^|/)(__pycache__|tests)/|NOTES\.md' })) 'the zip holds codemode tests, caches or NOTES.md'
 Write-Host "ok   pack: zip $([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB and nupkg $([math]::Round((Get-Item $nupkg).Length / 1MB, 1)) MB built in a scratch dist"
 
 # The nupkg: a tool with everything oml needs at run time.
@@ -187,7 +187,7 @@ foreach ($e in 'tools/net10.0/any/DotnetToolSettings.xml', 'tools/net10.0/any/om
 }
 $z = [IO.Compression.ZipFile]::OpenRead($nupkg); try { $settings = (New-Object IO.StreamReader($z.GetEntry('tools/net10.0/any/DotnetToolSettings.xml').Open())).ReadToEnd() } finally { $z.Dispose() }
 Require ($settings -match 'Name="oml"' -and $settings -match 'EntryPoint="oml.dll"') "DotnetToolSettings.xml: $settings"
-Require (-not ($tn | Where-Object { $_ -match '__pycache__|/tests/|VENDORED\.md' })) 'the nupkg holds codemode tests, caches or VENDORED.md'
+Require (-not ($tn | Where-Object { $_ -match '__pycache__|/tests/|NOTES\.md' })) 'the nupkg holds codemode tests, caches or NOTES.md'
 $tool = Join-Path $Tmp 'tool'
 $ti = & dotnet tool install oml --tool-path $tool --add-source $dist --ignore-failed-sources --version $version 2>&1 | ForEach-Object { "$_" }
 Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $tool 'oml.exe'))) "dotnet tool install failed:`n$($ti -join "`n")"

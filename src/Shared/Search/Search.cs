@@ -6,7 +6,7 @@ using OmlSearch.Text;
 namespace OmlCli.Shared.Search;
 
 // The text helpers of oml's search (`oml doc --search`, `oml spec --search`, `oml doc warning`, `oml find --text`,
-// memory recall). The engine itself is the user's OmlSearch (src\OmlSearch, vendored: BM25F, Block-Max WAND, proximity,
+// memory recall). The engine itself is oml's search engine (src\OmlSearch: BM25F, Block-Max WAND, proximity,
 // SymSpell, memory-mapped OML2 segments) with its OutSystems domain pack (synonyms, glossary, kind ranks); this file
 // only keeps the names the rest of oml uses for the normalization, so the words of a query and of a text are cut the
 // same way everywhere. The launcher (doc search) and Core (module search) both use it.

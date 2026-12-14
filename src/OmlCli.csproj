@@ -20,15 +20,15 @@
     <ProjectReference Include="Shared\OmlCli.Shared.csproj" />
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
     <ProjectReference Include="Core\OmlCli.Core.csproj" />
-    <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): vendored omldoc, see OmlDoc\VENDORED.md. No Service Studio. -->
+    <!-- Documents to Markdown (oml doc read, and documents in doc search over a folder): the document parser, see OmlDoc\README.md. No Service Studio. -->
     <ProjectReference Include="OmlDoc\OmlDoc.csproj" />
-    <!-- oml code's host (policy, approvals, the hash-chained execution log, batch fan-out): vendored OmlCodeMode, see
-         OmlCodeMode\VENDORED.md. Programs run in its sandbox (codemode\engine\sandbox_runner.py with oml's codemode\engine\oml_guest.py); CodeHost\ is the glue. -->
+    <!-- oml code's host (policy, approvals, the hash-chained execution log, batch fan-out): OmlCodeMode, see
+         OmlCodeMode\README.md. Programs run in its sandbox (codemode\engine\sandbox_runner.py with oml's codemode\engine\oml_guest.py); CodeHost\ is the glue. -->
     <ProjectReference Include="OmlCodeMode\OmlCodeMode.csproj" />
-    <!-- The search engine (the user's OmlSearch, vendored: OmlSearch\VENDORED.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
+    <!-- The search engine (OmlSearch, see OmlSearch\README.md) and its OutSystems domain pack: memory-mapped OML2 segments, Block-Max WAND. AllowUnsafeBlocks stays inside them. -->
     <ProjectReference Include="OmlSearch\OmlSearch.csproj" />
     <ProjectReference Include="OmlSearch.Adapters.OutSystems\OmlSearch.Adapters.OutSystems.csproj" />
-    <!-- The memory engine (the user's OmlMemory, vendored: OmlMemory\VENDORED.md): WAL store, persistent search index, entity graph, pack. The launcher only; Core keeps MemorySecrets.cs. -->
+    <!-- The memory engine (OmlMemory, see OmlMemory\README.md): WAL store, persistent search index, entity graph, pack. The launcher only; Core keeps MemorySecrets.cs. -->
     <ProjectReference Include="OmlMemory\OmlMemory.csproj" />
     <ProjectReference Include="OmlMemory.Adapters.OutSystems\OmlMemory.Adapters.OutSystems.csproj" />
     <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
@@ -52,7 +52,7 @@
     <None Include="..\LICENSE" Pack="true" PackagePath="/" />
     <None Include="..\README.md" Pack="true" PackagePath="/" />
     <None Include="..\skill\**\*" Pack="true" PackagePath="tools/net10.0/any/skill/" />
-    <None Include="..\codemode\**\*" Exclude="..\codemode\VENDORED.md;..\codemode\**\__pycache__\**;..\codemode\**\tests\**" Pack="true" PackagePath="tools/net10.0/any/codemode/" />
+    <None Include="..\codemode\**\*" Exclude="..\codemode\NOTES.md;..\codemode\**\__pycache__\**;..\codemode\**\tests\**" Pack="true" PackagePath="tools/net10.0/any/codemode/" />
     <None Include="..\prompts\**\*" Pack="true" PackagePath="tools/net10.0/any/prompts/" />
     <None Include="..\speckit\**\*" Pack="true" PackagePath="tools/net10.0/any/speckit/" />
     <None Include="..\licenses\**\*" Pack="true" PackagePath="tools/net10.0/any/licenses/" />

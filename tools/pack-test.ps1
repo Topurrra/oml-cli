@@ -60,7 +60,7 @@ try {
     foreach ($extra in @(Get-ChildItem -LiteralPath (Join-Path $bin 'codemode') -Recurse -Directory -Force | Where-Object { $_.Name -in '__pycache__', 'tests' })) {
         if (Test-Path -LiteralPath $extra.FullName) { Remove-Item -LiteralPath $extra.FullName -Recurse -Force }
     }
-    Remove-Item -LiteralPath (Join-Path $bin 'codemode/VENDORED.md') -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path $bin 'codemode/NOTES.md') -ErrorAction SilentlyContinue
     foreach ($required in @('codemode/oml_code.py', 'codemode/codemode_runtime/cli.py', 'codemode/oml_helpers/oml.py', 'codemode/LICENSE', 'skill/SKILL.md', 'skill/AGENTS.md', 'prompts/FirstPrompt.md', 'speckit/extension.yml', 'models/NOTICE.md')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bin $required) -PathType Leaf)) { throw "Package is missing $required." }
     }

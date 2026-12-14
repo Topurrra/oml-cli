@@ -3,7 +3,7 @@
 # a backslash that survives), a program on stdin, the helpers' list form, a top-level return, --arg text and numbers, a 2 MB value
 # and a failure that holds 20 MB, a gated call that pauses (exit 3) and is approved together with its
 # neighbour, get, approve refused without a terminal (a pipe and NUL), reject, a missing program file, the merge of
-# .oml/codemode.json (rules added, the limits and approval keys win, a bad file refused), prompt and instructions, and the vendored runtime's own unit
+# .oml/codemode.json (rules added, the limits and approval keys win, a bad file refused), prompt and instructions, and the runtime's own unit
 # cases, and the python programs of prompts/*.md run against a small project (they must return what the prompt promises). The oml calls go to this oml's `oml mcp`, as the default config says. No Service Studio window, nothing is
 # published, installed or pulled: the gated calls are only paused and rejected. Skips the Python part with a message when no Python 3.9+ is found.
 param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
@@ -233,7 +233,7 @@ before
     Set-Content -LiteralPath $own -Value '{}' -Encoding utf8NoBOM
   }
 
-  # 6a3. The policy table: oml code's policy (OmlPolicy on the vendored PolicyEngine) decides every case of
+  # 6a3. The policy table: oml code's policy (OmlPolicy on the PolicyEngine) decides every case of
   #      tests/code/policy-cases.py as the Python runtime's policy.py does: action, rule and observe mode.
   $cases = Join-Path $work 'policy-cases.json'
   & $python (Join-Path $PSScriptRoot 'code\policy-cases.py') (Join-Path $repo 'codemode') $cases | Out-Null
@@ -433,7 +433,7 @@ before
   Assert ($raceFails.Count -eq 0) "parallel oml code calls in one folder: $($raceFails -join '; ')"
   Write-Host 'ok   code: 3 rounds of 12 parallel oml code calls in one fresh folder all write the config and print the usage'
 
-  # 10. The vendored runtime's own unit cases (pure logic, isolated states): a few seconds.
+  # 10. The runtime's own unit cases (pure logic, isolated states): a few seconds.
   Push-Location (Join-Path $repo 'codemode\tests')
   try { $unit = & $python -m unittest test_pure_logic test_isolated test_oml_patches 2>&1 | Out-String; $unitExit = $LASTEXITCODE } finally { Pop-Location }
   Assert ($unitExit -eq 0 -and $unit -match '(?m)^OK') "codemode unit cases: $unit"

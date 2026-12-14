@@ -435,7 +435,8 @@ public sealed partial class OmlMemoryEngine
         {
             var p = profiles[matchedAt[j]];
             topHits.Add(new ScopedMatch(
-                p.Rec, [], [], [], p.Len0, p.Len1, p.Len2, bonusOf[j], distinctOf[j]) { Score = scores[j] });
+                p.Rec, [], [], [], p.Len0, p.Len1, p.Len2, bonusOf[j], distinctOf[j])
+            { Score = scores[j] });
         }
 
         var topCov = topHits[0].MatchedDistinct / (double)m;

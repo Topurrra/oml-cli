@@ -87,12 +87,12 @@ internal static class CodeMode
         Environment.SetEnvironmentVariable(InternalEnv.CodeProject, root);
         // The code daemon is retired (2.6.x): the C# host with the engine's warm sandbox answers a run faster
         // (interleaved medians: 1 + 1 211 vs 278 ms, one oml call 248 vs 304 ms, 20 calls 378 vs 422 ms). code.daemon
-        // has no effect. The vendored Python host still starts its daemon when this is not "0", so oml always says "0"
+        // has no effect. The Python host still starts its daemon when this is not "0", so oml always says "0"
         // (the host reads it, it is no option).
         Environment.SetEnvironmentVariable(InternalEnv.CodeDaemon, "0");
     }
 
-    // The vendored Python host in codemode/, for what the C# host does not take: its exit code.
+    // The Python host in codemode/, for what the C# host does not take: its exit code.
     static int RunPythonHost(string[] args, string root, string home, string folder, string config)
     {
         var python = FindPython(out var problem);

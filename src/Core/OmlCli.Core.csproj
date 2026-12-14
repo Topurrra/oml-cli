@@ -11,7 +11,7 @@
   <ItemGroup>
     <!-- Resolved at run time from the default load context, so the launcher and Core share one copy (ServiceStudioContext). -->
     <ProjectReference Include="..\Shared\OmlCli.Shared.csproj" />
-    <!-- The search engine (vendored OmlSearch); resolved at run time from next to oml.exe. -->
+    <!-- The search engine (OmlSearch); resolved at run time from next to oml.exe. -->
     <ProjectReference Include="..\OmlSearch\OmlSearch.csproj" />
     <EmbeddedResource Include="Checks\architecture-template.html" LogicalName="OmlCli.Architecture.template.html" />
     <EmbeddedResource Include="Checks\check-template.html" LogicalName="OmlCli.Check.template.html" />
