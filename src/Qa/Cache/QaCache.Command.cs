@@ -1,8 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using OmlCli.Cli;
 using OmlCli.Project;
 using OmlCli.Qa.Engines;
+using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Qa.Cache;
