@@ -44,6 +44,13 @@ static class Locations
     // Service Studio's MCP server (Edit > MCP Server > Start MCP server).
     public static int StudioPort =>
         ProjectSettings.Current.StudioPort ?? 41820;
+    // The session token Service Studio granted oml-cli after a person clicked Approve: an authorization secret, so it
+    // lives in the temp folder, never in a project.
+    public static string StudioTokenFile =>
+        Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{StudioPort}");
+    // Whether that token is cached (a file read: no MCP message, no dialog).
+    public static bool StudioTokenCached() =>
+        File.Exists(StudioTokenFile) && File.ReadAllText(StudioTokenFile).Trim().Length > 0;
     // The whole address, when it is not the default one (outsystems.mcpServer of the project configuration, set by
     // ApplyEnvironment).
     public static string StudioUrl =>

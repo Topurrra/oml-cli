@@ -18,7 +18,7 @@ static partial class Studio
     // Live, not cached: a long-lived process (mcp, dashboard, warm worker) can switch project profile between commands.
     internal static string Url => Locations.StudioUrl;
     // The token is an authorization secret: keep it in the temp folder, never in a project.
-    internal static string TokenFile => Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{Locations.StudioPort}");
+    internal static string TokenFile => Locations.StudioTokenFile;
     // No client-wide timeout: every call waits as long as Service Studio's own timeout for its tool, plus a grace
     // (StudioSettings.WaitFor).
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
@@ -26,6 +26,18 @@ static partial class Studio
     static TimeSpan? callTimeout; // set around one best-effort call; null means the tool's own wait
     // createSessionToken waits for a person to answer Service Studio's approval dialog, which has no Studio timeout.
     static readonly TimeSpan ApprovalWait = TimeSpan.FromMinutes(5);
+
+    // Said on stderr before oml waits for the approval, so a person (or an agent that tells them) knows what the wait is.
+    internal static string ApprovalNeededLine(TimeSpan wait) =>
+        $"Service Studio is showing an Approve dialog for 'oml-cli'. A person must click Approve in Service Studio; oml waits up to {(int)wait.TotalMinutes} minutes.";
+
+    // The failure after a refused or timed-out approval: what to click, then the same command again.
+    internal static string ApprovalFailure(string studioText) =>
+        $"Service Studio did not approve oml-cli: {(studioText.Trim() is var t && (t.EndsWith('.') || t.Length == 0) ? t : t + ".")} Click Approve on the 'oml-cli' dialog in Service Studio, then run the same command again.";
+
+    // "approved" when a session token is cached (Service Studio may still have dropped it after a restart: oml asks
+    // again then), else "needed". Reads a file only, so it never opens a dialog.
+    internal static string PublishApproval(bool tokenCached) => tokenCached ? "approved" : "needed";
 
     const string ManualPublish =
         "Publish it manually instead: open the module in Service Studio and use 1-Click Publish.";
@@ -36,7 +48,9 @@ static partial class Studio
         Guard("Reading Service Studio's open modules", "Check Edit > MCP Server in Service Studio.", () =>
     {
         Connect();
-        return new { url = Url, server = serverLine, canOpen = Has("openModule"), apps = ListApps()["apps"] };
+        // Connect got a token (cached or just approved) and the list call below proves it: approved by now.
+        var apps = ListApps()["apps"];
+        return new { url = Url, server = serverLine, canOpen = Has("openModule"), apps, publishApproval = PublishApproval(true) };
     });
 
     // The names of the modules open now; the batch publish checks them before it publishes anything.

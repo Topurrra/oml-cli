@@ -87,14 +87,14 @@ static partial class Studio
     // Service Studio shows the user an approval dialog naming this client; the call returns once they answer.
     static void NewToken()
     {
-        Console.Error.WriteLine("Approve 'oml-cli' in the Service Studio dialog...");
+        Console.Error.WriteLine(ApprovalNeededLine(ApprovalWait));
         var result = Rpc("tools/call", new JsonObject
         {
             ["name"] = "createSessionToken",
             ["arguments"] = new JsonObject { ["clientName"] = "oml-cli" },
         });
         if (result["isError"]?.GetValue<bool>() == true)
-            throw new CliError("Service Studio did not approve oml-cli: " + Text(result), 2);
+            throw new CliError(ApprovalFailure(Text(result)), 2);
         token = Text(result).Trim();
         Directory.CreateDirectory(Path.GetDirectoryName(TokenFile)!);
         File.WriteAllText(TokenFile, token);
