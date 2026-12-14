@@ -45,6 +45,10 @@ oml review modules\Orders.oml staged\Orders.oml --out review.html
 oml install staged\Orders.oml modules\Orders.oml
 ```
 
+## What Changed in the Architecture
+
+`oml architecture --in <folder> --json now.json` writes the architecture page and its data. Next time, add `--compare now.json` to a new run: the data and the page then list the modules and dependencies added or removed since that earlier run.
+
 ## Two Parts of oml
 
 - **Launcher (`oml.exe`):** Handles fast, Service Studio-free commands (`doc`, `memory`, `map`, `browser`, `menu`, `dashboard`, `code`, `mcp` routing). Starts in ~85 ms.

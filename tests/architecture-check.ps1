@@ -163,16 +163,16 @@ $oldData = Get-Content $oldJson -Raw | ConvertFrom-Json
 Check-Architecture (-not ($oldData.PSObject.Properties.Name -contains 'compare')) 'Without --compare the document has no compare object'
 $newHtml2 = Join-Path $dir 'compare-new.html'; $newJson2 = Join-Path $dir 'compare-new.json'
 $cmp = Run-ArchitectureCommand @('architecture','--in',$inputs,'--compare',$oldJson,'--out',$newHtml2,'--json',$newJson2)
-Check-Architecture ($cmp.compare.since -eq $oldData.generatedAt -and $cmp.compare.addedModules -eq 1 -and $cmp.compare.addedEdges -eq 1 -and -not ($cmp.compare.PSObject.Properties.Name -contains 'removedModules' -and $cmp.compare.removedModules -ne 0) ) "Compare summary: $($cmp | ConvertTo-Json -Depth 6 -Compress)"
+Check-Architecture ($cmp.compare.since -eq $oldData.generatedAt -and $cmp.compare.addedModules -eq 1 -and $cmp.compare.addedEdges -eq @($data.edges | Where-Object from -eq 'Large_CS').Count -and $cmp.compare.removedModules -eq 0 -and $cmp.compare.removedEdges -eq 0) "Compare summary: $($cmp | ConvertTo-Json -Depth 6 -Compress)"
 $cmpData = Get-Content $newJson2 -Raw | ConvertFrom-Json
 $c = $cmpData.compare
-Check-Architecture ($c.since -eq $oldData.generatedAt -and $c.file -eq $oldJson -and (@($c.addedModules) -join ',') -eq 'Large_CS' -and @($c.removedModules).Count -eq 0 -and @($c.addedEdges).Count -eq 1 -and $c.addedEdges[0].from -eq 'Large_CS' -and $c.addedEdges[0].to -eq 'Shop_CS' -and @($c.removedEdges).Count -eq 0) "Compare object: $($c | ConvertTo-Json -Depth 6 -Compress)"
+Check-Architecture ($c.since -eq $oldData.generatedAt -and $c.file -eq $oldJson -and (@($c.addedModules) -join ',') -eq 'Large_CS' -and @($c.removedModules).Count -eq 0 -and (@($c.addedEdges | ForEach-Object { "$($_.from)>$($_.to)" }) -join ',') -eq (@($data.edges | Where-Object from -eq 'Large_CS' | ForEach-Object { "$($_.from)>$($_.to)" } | Sort-Object { $_ } -CaseSensitive) -join ',') -and @($c.addedEdges | Where-Object { $_.from -eq 'Large_CS' -and $_.to -eq 'Shop_CS' }).Count -eq 1 -and @($c.removedEdges).Count -eq 0) "Compare object: $($c | ConvertTo-Json -Depth 6 -Compress)"
 $cmpPage = Get-Content $newHtml2 -Raw
 Check-Architecture ($cmpPage -match '<script type="application/json" id="oml-architecture">([\s\S]*?)</script>') 'Compare page: embedded JSON script'
 Check-Architecture (($Matches[1] | ConvertFrom-Json | ConvertTo-Json -Depth 80 -Compress) -eq ($cmpData | ConvertTo-Json -Depth 80 -Compress)) 'Compare page embeds the same document as --json'
 # The other way round, the module is removed.
 $back = Run-ArchitectureCommand @('architecture','--in',$oldIn,'--compare',$newJson2,'--out',(Join-Path $dir 'compare-back.html'))
-Check-Architecture ($back.compare.removedModules -eq 1 -and $back.compare.removedEdges -eq 1 -and $back.compare.addedModules -eq 0 -and $back.compare.addedEdges -eq 0) "Compare removal: $($back | ConvertTo-Json -Depth 6 -Compress)"
+Check-Architecture ($back.compare.removedModules -eq 1 -and $back.compare.removedEdges -eq $cmp.compare.addedEdges -and $back.compare.addedModules -eq 0 -and $back.compare.addedEdges -eq 0) "Compare removal: $($back | ConvertTo-Json -Depth 6 -Compress)"
 $badFile = Join-Path $dir 'bad.json'
 $badCases = @(
     @{ name = 'missing'; text = $null; file = (Join-Path $dir 'no-such.json') },

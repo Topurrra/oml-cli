@@ -7,7 +7,7 @@
       "args": ["architecture", "--help"],
       "exit": 0,
       "stdout": [
-        "oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]\r\n",
+        "oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--compare <earlier.json>] [--force]\r\n",
         "oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)\r\n"
       ],
       "stderr": []
@@ -27,6 +27,33 @@
       "exit": 0,
       "stdout": [
         "{\"modules\":6,\"applications\":1,\"edges\":5,\"findings\":{\"high\":0,\"medium\":0,\"low\":2},\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"],\"html\":\"<JOB>\\\\architecture.html\",\"json\":\"<JOB>\\\\out\\\\arch.json\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "ok-compare",
+      "args": ["architecture", "--in", "{mods}", "--compare", "{out}/arch.json", "--out", "{out}/arch-compare.html", "--json", "{out}/arch-compare.json"],
+      "exit": 0,
+      "stdout": [
+        "{\"modules\":6,\"applications\":1,\"edges\":5,\"findings\":{\"high\":0,\"medium\":0,\"low\":2},\"compare\":{\"since\":\"<TIME>\",\"addedModules\":0,\"removedModules\":0,\"addedEdges\":0,\"removedEdges\":0},\"warnings\":[\"1 module(s) are in more than one input (a loose .oml beside its package, or two files); each was read once, loose files first: GoldA.\"],\"html\":\"<JOB>\\\\out\\\\arch-compare.html\",\"json\":\"<JOB>\\\\out\\\\arch-compare.json\",\"elapsedSeconds\":<N>}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-compare-missing",
+      "args": ["architecture", "--in", "{mods}", "--compare", "{out}/no-such.json"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"--compare file not found: <JOB>/out/no-such.json. Give the --json file that an earlier 'oml architecture' run wrote.\"}\r\n"
+      ],
+      "stderr": []
+    },
+    {
+      "id": "err-compare-publish-order",
+      "args": ["architecture", "--in", "{mods}", "--publish-order", "--compare", "{out}/arch.json"],
+      "exit": 2,
+      "stdout": [
+        "{\"error\":\"--compare does not work with --publish-order: it compares the page and --json file, and --publish-order writes neither. Drop one of them.\"}\r\n"
       ],
       "stderr": []
     },
