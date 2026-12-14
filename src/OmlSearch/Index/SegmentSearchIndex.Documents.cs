@@ -10,14 +10,6 @@ namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
 {
-    private ReadOnlySpan<byte> DocBlobSpan(ReadOnlySpan<byte> span, int docId)
-    {
-        var metaOff = (int)_header.Section(SegmentSection.DocMeta).Offset + docId * 24;
-        var blobOff = BinaryPrimitives.ReadInt64LittleEndian(span[metaOff..]);
-        var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
-        return span.Slice((int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff, blobLen);
-    }
-
     /// <summary>
     /// A hit for a document this segment found, with the lazy snippet and matched fields of a search result.
     /// </summary>
@@ -33,8 +25,7 @@ public sealed partial class SegmentSearchIndex
             () => PassageSnippet.Extract(
                 doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms, normalize,
                 int.MaxValue, mode),
-            () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode),
-            _options.Highlight is { } ho ? new HighlightSource(matchedTerms, normalize, mode, ho) : null);
+            () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -169,9 +160,4 @@ public sealed partial class SegmentSearchIndex
             throw SegmentCorruption.Translate(ex);
         }
     }
-
-    /// <summary>
-    /// True when this segment was built with domain glossary expansion materialized into the document set.
-    /// </summary>
-    public bool GlossaryExpanded => (_header.Flags & SegmentHeader.FlagGlossaryExpanded) != 0;
 }

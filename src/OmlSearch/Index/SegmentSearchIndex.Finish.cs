@@ -136,7 +136,6 @@ public sealed partial class SegmentSearchIndex
                 (candidateDocs[idx].Score < leftOut.StrictlyBelow || candidateDocs[idx].Score <= leftOut.AtMost))
             {
                 // Documents the top list left out score at most the threshold: from here on they could interleave.
-                Interlocked.Increment(ref s_exactScanFallbacks);
                 return SearchWithGlobalStatsCore(
                     query, top, filter, globalStats, out rawScoredHits, scope, idFilterArg,
                     forceExhaustive: true);
@@ -170,7 +169,6 @@ public sealed partial class SegmentSearchIndex
 
         if (truncated && shown.Count < rerankCap)
         {
-            Interlocked.Increment(ref s_exactScanFallbacks);
             return SearchWithGlobalStatsCore(
                 query, top, filter, globalStats, out rawScoredHits, scope, idFilterArg, forceExhaustive: true);
         }
@@ -197,8 +195,6 @@ public sealed partial class SegmentSearchIndex
         var normalize = _options.Normalize;
         var fields = _options.Fields;
         var mode = Mode;
-        var highlightSource = _options.Highlight is { } ho ? new HighlightSource(matchedTerms, normalize, mode, ho)
-            : null;
         foreach (var (doc, _, score, tier) in shown)
         {
             // Snippet and matched fields tokenize the whole document: computed on first access only.
@@ -209,8 +205,7 @@ public sealed partial class SegmentSearchIndex
                 () => PassageSnippet.Extract(
                     doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms,
                     normalize, int.MaxValue, mode),
-                () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode),
-                highlightSource);
+                () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
             hits.Add(hit);
             rawScoredHits.Add((hit, score));
         }

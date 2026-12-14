@@ -61,39 +61,6 @@ public sealed class Model2VecEmbedder : ITextEmbedder
 
     public string ModelId { get; }
     public int Dimensions => _dim;
-    public int VocabRows => _vocabRows;
-
-    public static Model2VecEmbedder CreateInMemory(
-        string modelId,
-        int dim,
-        Dictionary<string, int> vocab,
-        float[] f32Weights,
-        string subwordPrefix = "##",
-        bool isUnigram = false)
-    {
-        ArgumentNullException.ThrowIfNull(modelId);
-        ArgumentNullException.ThrowIfNull(vocab);
-        ArgumentNullException.ThrowIfNull(f32Weights);
-
-        if (dim <= 0 || f32Weights.Length % dim != 0)
-        {
-            throw new ArgumentException("f32Weights length must be a positive multiple of dim.");
-        }
-
-        var rows = f32Weights.Length / dim;
-        var qWeights = new sbyte[f32Weights.Length];
-        var scales = new float[rows];
-
-        for (var r = 0; r < rows; r++)
-        {
-            scales[r] = SimdVectorMath.QuantizeInt8(
-                f32Weights.AsSpan(r * dim, dim),
-                qWeights.AsSpan(r * dim, dim));
-        }
-
-        var tok = HfTokenizer.CreateInMemory(vocab, subwordPrefix, isUnigram);
-        return new Model2VecEmbedder(modelId, tok, qWeights, scales, rows, dim);
-    }
 
     /// <summary>
     /// Loads a model from an .omlv file or a HuggingFace directory. With <paramref name="lazy"/> an .omlv file
@@ -218,59 +185,6 @@ public sealed class Model2VecEmbedder : ITextEmbedder
             matrix.Scales,
             matrix.Rows,
             matrix.Cols);
-    }
-
-    public static void ExportOmlv(string hfModelDir, string outputOmlvPath, string? modelId = null)
-    {
-        using var embedder = LoadFromDirectory(hfModelDir, modelId);
-        embedder.SaveOmlv(outputOmlvPath);
-    }
-
-    public void SaveOmlv(string outputOmlvPath)
-    {
-        ArgumentNullException.ThrowIfNull(outputOmlvPath);
-        var full = Path.GetFullPath(outputOmlvPath);
-        var dir = Path.GetDirectoryName(full);
-        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-        var temp = full + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            using (var w = new BinaryWriter(new BufferedStream(File.Create(temp), 1 << 20), Encoding.UTF8))
-            {
-                w.Write(OmlvMagic);
-                w.Write(OmlvVersion);
-                w.Write(ModelId);
-                w.Write(_vocabRows);
-                w.Write(_dim);
-
-                _tokenizer.WriteBinary(w);
-
-                for (var i = 0; i < _vocabRows; i++)
-                {
-                    w.Write(ScaleOf(i));
-                }
-
-                if (_map is not null)
-                {
-                    w.Write(_map.Slice(_weightsOffset, checked(_vocabRows * _dim)));
-                }
-                else
-                {
-                    var rawBytes = System.Runtime.InteropServices.MemoryMarshal.AsBytes(_weights.AsSpan());
-                    w.Write(rawBytes);
-                }
-            }
-
-            File.Move(temp, full, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(temp))
-            {
-                BestEffortFile.Delete(temp);
-            }
-        }
     }
 
     public static Model2VecEmbedder LoadFromOmlv(string omlvPath)

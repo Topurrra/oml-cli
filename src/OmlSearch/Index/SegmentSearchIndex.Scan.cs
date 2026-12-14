@@ -29,7 +29,6 @@ public sealed partial class SegmentSearchIndex
         double avgB,
         List<CandidateDoc> results)
     {
-        t_daatWandScans++;
         var active = cursors.Length;
         // Min-heap storing top candidateLimit non-exact documents with deterministic DocId tie-breaking
         var heap = new PriorityQueue<CandidateDoc, MinHeapKey>(candidateLimit + 1);

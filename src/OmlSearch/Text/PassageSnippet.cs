@@ -117,43 +117,6 @@ internal static class PassageSnippet
         return (from > 0 ? "..." : "") + text[from..sliceEnd].Trim() + (sliceEnd < text.Length ? "..." : "");
     }
 
-    /// <summary>
-    /// The words of <paramref name="snippet"/> that match one of the query <paramref name="terms"/> (their analysed
-    /// forms, as the
-    /// index matches them), in order, as UTF-16 spans of the whole word. Overlap-free by construction.
-    /// </summary>
-    public static Models.HighlightSpan[] Highlights(
-        string snippet, IReadOnlyCollection<string> terms, bool normalize, AnalyzerMode mode)
-    {
-        if (snippet.Length == 0 || terms.Count == 0)
-        {
-            return [];
-        }
-
-        var spans = new List<Models.HighlightSpan>();
-        var pos = 0;
-        foreach (var word in TextAnalyzer.Words(snippet, mode))
-        {
-            var at = snippet.IndexOf(word, pos, StringComparison.Ordinal);
-            if (at < 0)
-            {
-                continue;
-            }
-
-            pos = at + word.Length;
-            foreach (var t in TextAnalyzer.Terms(word, normalize, mode))
-            {
-                if (terms.Contains(t))
-                {
-                    spans.Add(new Models.HighlightSpan(at, word.Length));
-                    break;
-                }
-            }
-        }
-
-        return spans.ToArray();
-    }
-
     private static int CountDistinctMatches(
         string line, IReadOnlyCollection<string> terms, bool normalize, AnalyzerMode mode)
     {

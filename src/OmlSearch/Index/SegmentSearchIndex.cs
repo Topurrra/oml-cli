@@ -67,18 +67,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// (no top-list pruning).</summary>
     internal bool ForceExhaustiveScan { get; set; }
 
-    [ThreadStatic]
-    private static long t_daatWandScans;
-
-    /// <summary>Tests and benchmarks: how many Block-Max WAND scans the calling thread ran (a single-segment search
-    /// runs on its caller).</summary>
-    internal static long DaatWandScans => t_daatWandScans;
-
-    private static long s_exactScanFallbacks;
-
-    /// <summary>Benchmarks: how many pruned scans had to be redone exhaustively (process-wide).</summary>
-    internal static long ExactScanFallbacks => Interlocked.Read(ref s_exactScanFallbacks);
-
     /// <summary>Semantic top-list key: cosine, then the smaller document id wins a tie (it is kept, the larger is
     /// evicted).</summary>
     private readonly record struct SemKey(float Cos, int DocId) : IComparable<SemKey>
@@ -109,10 +97,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     private string[]? _decodedIds;
     private int _unkeyedGates;
     private readonly object _decodedIdsLock = new();
-
-    /// <summary>Bytes held by the decoded id cache (0 until the second search with an unkeyed id filter).</summary>
-    internal long DecodedIdCacheBytes =>
-        Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
 
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads
     /// (0 = off).</summary>
@@ -187,12 +171,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
 
     /// <summary>The best <c>rawLimit</c> cosines of each shard, packed as <see cref="SemOrderKey"/>, plus every cosine
     /// by document.</summary>
-    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count, ulong cutoffKey = 0) : IDisposable
+    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count) : IDisposable
     {
-        /// <summary>The largest of the shards' smallest kept keys among shards that dropped some (0: none did).
-        /// Anything not kept has a smaller key.</summary>
-        public ulong CutoffKey { get; } = cutoffKey;
-
         public float[] CosAll { get; } = cosAll;
 
         public ulong[] Tops { get; } = tops;

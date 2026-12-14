@@ -85,7 +85,6 @@ public static partial class ParallelSegmentBuilder
     private static void EncodeDocBlob(
         ArrayBufferWriter<byte> w,
         SearchDocument doc,
-        bool hasMetadata,
         bool hasLex,
         bool compressBody = false)
     {
@@ -111,38 +110,12 @@ public static partial class ParallelSegmentBuilder
         BinaryPrimitives.WriteInt64LittleEndian(ticksSpan, doc.TimestampUtc?.UtcTicks ?? -1L);
         w.Advance(8);
 
-        // v4 optional trailer: count, then (key, value) pairs sorted by key (deterministic). Absent when empty, so a
-        // document without metadata encodes to exactly the v3 bytes.
+        // Optional trailer with lexical keys: a metadata pair count (always 0, kept so the bytes of an index do not
+        // change), then the string.
         if (hasLex)
         {
-            // With lexical keys the trailer is always present: metadata count (may be 0), pairs, then the string.
-            var n = hasMetadata ? doc.Metadata.Count : 0;
-            Varint.WriteUInt32(w, (uint)n);
-            if (n > 0)
-            {
-                foreach (var kv in doc.Metadata
-                    .Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value))
-                    .OrderBy(static p => p.Key, StringComparer.Ordinal))
-                {
-                    WriteStr(w, kv.Key);
-                    WriteStr(w, kv.Value ?? "");
-                }
-            }
-
+            Varint.WriteUInt32(w, 0);
             WriteStr(w, doc.LexicalKeys);
-        }
-        else if (hasMetadata && doc.Metadata.Count > 0)
-        {
-            var pairs = doc.Metadata
-                .Select(static kv => (Key: kv.Key.ToLowerInvariant(), kv.Value))
-                .OrderBy(static p => p.Key, StringComparer.Ordinal)
-                .ToArray();
-            Varint.WriteUInt32(w, (uint)pairs.Length);
-            foreach (var (key, value) in pairs)
-            {
-                WriteStr(w, key);
-                WriteStr(w, value ?? "");
-            }
         }
     }
 
@@ -171,74 +144,6 @@ public static partial class ParallelSegmentBuilder
     {
         var len = (int)Varint.ReadUInt32(blob, ref off);
         off += len;
-    }
-
-    /// <summary>The Open text of a stored document, and whether it has a Parent (the two fields the shown list is
-    /// de-duplicated by), without decoding anything else.</summary>
-    internal static string ReadOpenAndParent(ReadOnlySpan<byte> blob, out bool hasParent)
-    {
-        var off = 0;
-        SkipStr(blob, ref off); // id
-        SkipStr(blob, ref off); // kind
-        SkipStr(blob, ref off); // title
-        var open = ReadStr(blob, ref off);
-        SkipStr(blob, ref off); // keys
-        SkipStr(blob, ref off); // body
-        SkipStr(blob, ref off); // shown
-        hasParent = PeekLength(blob, off) > 0;
-        return open;
-    }
-
-    /// <summary>Offset of the optional metadata trailer (just past the timestamp), without decoding any text.</summary>
-    private static int MetadataOffset(ReadOnlySpan<byte> blob)
-    {
-        var off = 0;
-        for (var i = 0; i < 8; i++) SkipStr(blob, ref off);
-        off++; // TitleIsName
-        var n = (int)Varint.ReadUInt32(blob, ref off);
-        for (var i = 0; i < n; i++) SkipStr(blob, ref off);
-        n = (int)Varint.ReadUInt32(blob, ref off);
-        for (var i = 0; i < n; i++) SkipStr(blob, ref off);
-        return off + 8;
-    }
-
-    /// <summary>Reads only the metadata of a stored document blob (no title/body strings are allocated).</summary>
-    internal static IReadOnlyDictionary<string, string> DecodeMetadata(ReadOnlySpan<byte> blob)
-    {
-        var off = MetadataOffset(blob);
-        return ReadMetadata(blob, off);
-    }
-
-    /// <summary>Reads one metadata value by (lower-case) key without materializing the others.</summary>
-    internal static string? DecodeMetadataValue(ReadOnlySpan<byte> blob, ReadOnlySpan<byte> keyUtf8)
-    {
-        var off = MetadataOffset(blob);
-        if (off >= blob.Length) return null;
-        var count = (int)Varint.ReadUInt32(blob, ref off);
-        for (var i = 0; i < count; i++)
-        {
-            var kl = (int)Varint.ReadUInt32(blob, ref off);
-            var match = blob.Slice(off, kl).SequenceEqual(keyUtf8);
-            off += kl;
-            if (match) return ReadStr(blob, ref off);
-            SkipStr(blob, ref off);
-        }
-
-        return null;
-    }
-
-    private static IReadOnlyDictionary<string, string> ReadMetadata(ReadOnlySpan<byte> blob, int off)
-    {
-        if (off >= blob.Length) return SearchDocument.EmptyMetadata;
-        var count = ReadCount(blob, ref off, 2);
-        var dict = new Dictionary<string, string>(count, StringComparer.Ordinal);
-        for (var i = 0; i < count; i++)
-        {
-            var k = ReadStr(blob, ref off);
-            dict[k] = ReadStr(blob, ref off);
-        }
-
-        return dict;
     }
 
     private static void WriteStr(ArrayBufferWriter<byte> w, string value)
@@ -312,33 +217,13 @@ public static partial class ParallelSegmentBuilder
 
         var ticks = BinaryPrimitives.ReadInt64LittleEndian(blob[off..]);
         DateTimeOffset? ts = ticks < 0 ? null : new DateTimeOffset(ticks, TimeSpan.Zero);
-        IReadOnlyDictionary<string, string> metadata;
         var lexKeys = "";
         if (hasLex)
         {
             var moff = off + 8;
             var count = ReadCount(blob, ref moff, 2);
-            if (count == 0)
-            {
-                metadata = SearchDocument.EmptyMetadata;
-            }
-            else
-            {
-                var dict = new Dictionary<string, string>(count, StringComparer.Ordinal);
-                for (var i = 0; i < count; i++)
-                {
-                    var k = ReadStr(blob, ref moff);
-                    dict[k] = ReadStr(blob, ref moff);
-                }
-
-                metadata = dict;
-            }
-
+            for (var i = 0; i < count * 2; i++) SkipStr(blob, ref moff); // metadata pairs, none written any more
             lexKeys = ReadStr(blob, ref moff);
-        }
-        else
-        {
-            metadata = ReadMetadata(blob, off + 8);
         }
 
         return new SearchDocument
@@ -357,7 +242,6 @@ public static partial class ParallelSegmentBuilder
             Names = names,
             Tags = tags,
             TimestampUtc = ts,
-            Metadata = metadata,
         };
     }
 

@@ -77,7 +77,6 @@ public static partial class ParallelSegmentBuilder
         int count,
         SearchOptions options,
         AnalyzerMode mode,
-        bool hasMetadata,
         bool hasLex,
         bool compressBody)
     {
@@ -100,7 +99,7 @@ public static partial class ParallelSegmentBuilder
             var doc = docs[docId];
 
             blobWriter.Clear();
-            EncodeDocBlob(blobWriter, doc, hasMetadata, hasLex, compressBody);
+            EncodeDocBlob(blobWriter, doc, hasLex, compressBody);
             blobs[i] = blobWriter.WrittenSpan.ToArray();
 
             string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body;

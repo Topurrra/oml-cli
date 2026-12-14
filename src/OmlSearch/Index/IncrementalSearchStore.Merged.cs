@@ -207,7 +207,6 @@ public sealed partial class IncrementalSearchStore
             if (rankedFallback)
             {
                 // A plain match outside the ranked candidates could rank among the shown ones: the full lists decide.
-                RankedRrf.CountFallback();
                 forceExhaustive = true;
                 ForEachSource(n, sequential, Collect);
                 matched = new HashSet<string>?[n];

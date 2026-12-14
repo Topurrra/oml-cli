@@ -125,9 +125,6 @@ internal readonly struct SegmentHeader
     /// <summary>v4: stems were produced with <see cref="Text.AnalyzerMode.FoldDiacritics"/>.</summary>
     public const int FlagFoldDiacritics = 1 << 6;
 
-    /// <summary>v4: at least one stored document carries metadata fields (a trailer in its blob).</summary>
-    public const int FlagHasMetadata = 1 << 7;
-
     /// <summary>How terms in this segment were analyzed; queries must use the same mode. v2/v3 files: always
     /// None.</summary>
     public Text.AnalyzerMode AnalyzerMode =>
@@ -181,12 +178,8 @@ internal readonly struct SegmentHeader
     /// <summary>v7: the file carries the metadata column section (<see cref="MetaColumns"/>).</summary>
     public const int FlagMetaIndex = 1 << 13;
 
-    public bool HasMetaIndex => (Flags & FlagMetaIndex) != 0;
-
     /// <summary>v8: the file carries the 1-bit vector codes (<see cref="VectorBits"/>).</summary>
     public const int FlagVectorBits = 1 << 14;
-
-    public bool HasVectorBits => (Flags & FlagVectorBits) != 0 && VectorDim > 0;
 
     /// <summary>v9: no typo table is stored (<see cref="FlagNoSymTable"/> is set too) and readers build it on first
     /// use.</summary>
@@ -201,8 +194,6 @@ internal readonly struct SegmentHeader
     public bool NoSymTable => (Flags & FlagNoSymTable) != 0;
 
     public bool CompressedBody => (Flags & FlagCompressedBody) != 0;
-
-    public bool HasMetadata => (Flags & FlagHasMetadata) != 0;
 
     public bool HasLexicalKeys => (Flags & FlagHasLexicalKeys) != 0;
 
@@ -249,7 +240,6 @@ internal readonly struct SegmentHeader
 
     public bool Normalize => (Flags & FlagNormalize) != 0;
     public bool Fields => (Flags & FlagFields) != 0;
-    public bool HasPositions => (Flags & FlagHasPositions) != 0;
     public bool HasVectors => (Flags & FlagHasVectors) != 0 && VectorDim > 0;
 
     public void WriteTo(Span<byte> dest)

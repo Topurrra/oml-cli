@@ -99,29 +99,6 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    /// <summary>
-    /// Benchmarks: decodes every posting block of every term with at least <paramref name="minDf"/> documents once
-    /// (doc ids; with <paramref name="withTf"/> the frequencies too; positions never). Returns blocks decoded and a
-    /// checksum of the last ids, so the work cannot be dropped.
-    /// </summary>
-    internal (long Blocks, long Checksum) DecodeAllBlocksForBench(int minDf, bool withTf)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        var span = _buffer.Span;
-        long blocks = 0, sum = 0;
-        for (var tid = 0; tid < _header.TermCount; tid++)
-        {
-            var meta = ReadTermMeta(span, tid);
-            if (meta.Df < minDf) continue;
-            using var c = new TermCursor(span, _header, tid, 1.0, 1.0, meta);
-            var (b, s) = c.DecodeEveryBlock(withTf);
-            blocks += b;
-            sum += s;
-        }
-
-        return (blocks, sum);
-    }
-
     public SegmentSearchIndex WithQueryOptions(SearchOptions options)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));

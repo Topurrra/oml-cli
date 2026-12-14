@@ -260,24 +260,6 @@ public sealed partial class SegmentSearchIndex
             return all;
         }
 
-        /// <summary>Benchmarks: decodes each block once (see <see cref="DecodeAllBlocksForBench"/>); leaves the cursor
-        /// exhausted.</summary>
-        internal (long Blocks, long Checksum) DecodeEveryBlock(bool withTf)
-        {
-            long sum = 0;
-            for (var bi = 0; bi < _blockCount; bi++)
-            {
-                DecodeBlock(bi);
-                _inBlockPos = _inBlockCount - 1;
-                sum += _docIds[_inBlockPos];
-                if (withTf) sum += CurrentTf(2);
-            }
-
-            CurrentDocId = int.MaxValue;
-            _blockCursorIdx = _blockCount;
-            return (_blockCount, sum);
-        }
-
         public void Reset()
         {
             if (_blockCount == 0)

@@ -83,37 +83,6 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    private bool? _dedupeFree;
-
-    /// <summary>
-    /// True when no document has a Parent and no two documents share an Open text, so the Parent/Open de-duplication of
-    /// a result
-    /// list can never drop a hit and ordering the matches first gives the same list. Computed once from the stored
-    /// documents.
-    /// </summary>
-    private bool DedupeFree()
-    {
-        if (_dedupeFree is { } known)
-        {
-            return known;
-        }
-
-        var span = _buffer.Span;
-        var opens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var free = true;
-        for (var d = 0; d < _header.DocCount && free; d++)
-        {
-            var open = ParallelSegmentBuilder.ReadOpenAndParent(DocBlobSpan(span, d), out var hasParent);
-            if (hasParent || (open.Length > 0 && !opens.Add(open)))
-            {
-                free = false;
-            }
-        }
-
-        _dedupeFree = free;
-        return free;
-    }
-
     internal SearchResult SearchWithGlobalStatsRaw(
         string query,
         int top,

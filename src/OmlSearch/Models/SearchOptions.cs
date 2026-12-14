@@ -178,45 +178,6 @@ public sealed record SearchOptions
     public bool PositionTable { get; init; } = true;
 
     /// <summary>
-    /// Build option. When true, each segment also stores a columnar metadata index (format v7): one dictionary-coded
-    /// column
-    /// per metadata key and for the kind. Filters (<see cref="SearchScope.Filters"/>, <see cref="SearchScope.Where"/>)
-    /// then become a
-    /// document bit set before scoring, facets and sorting read the columns instead of decoding stored documents, and
-    /// Block-Max WAND skipping stays on for filtered queries. Every result is the same as without it. Builds before S20
-    /// cannot open such an index (they report an unsupported version). Default false.
-    /// </summary>
-    public bool IndexMetadata { get; init; }
-
-    /// <summary>
-    /// Build option. When true and the index has vectors, each segment also stores a 1-bit sign code of every vector
-    /// (format v8:
-    /// <c>dimensions / 8</c> bytes per document) for <see cref="BinaryPrefilter"/>. Builds before S22 cannot open such
-    /// an index.
-    /// Default false.
-    /// </summary>
-    public bool BinaryVectors { get; init; }
-
-    /// <summary>
-    /// Query option. When true, a vector scan of a segment that has the 1-bit codes (<see cref="BinaryVectors"/>) and
-    /// at least
-    /// <see cref="BinaryPrefilterMinDocs"/> documents first picks the <see cref="BinaryOversample"/> times the wanted
-    /// hits
-    /// with the smallest Hamming distance (a popcount per 64 dimensions), then rescoring just those exactly with the
-    /// Int8 dot product.
-    /// Used by <c>SearchByVector</c>, <c>SearchSimilar</c> and the semantic half of hybrid search. Default false: every
-    /// scan is exact.
-    /// </summary>
-    public bool BinaryPrefilter { get; init; }
-
-    /// <summary>Query option: candidates kept by the 1-bit scan, as a multiple of the hits wanted (at least 128 in
-    /// all). Default 20.</summary>
-    public int BinaryOversample { get; init; } = 20;
-
-    /// <summary>Query option: segments with fewer documents are always scanned exactly. Default 8,192.</summary>
-    public int BinaryPrefilterMinDocs { get; init; } = 8192;
-
-    /// <summary>
     /// Query option for search-as-you-type. When true, the last word of the query, if the query does not end in white
     /// space and
     /// the word is plain text of at least two letters or digits (not an operator, a quoted phrase, a field scope or a
@@ -229,14 +190,6 @@ public sealed record SearchOptions
     /// before. Default false.
     /// </summary>
     public bool PrefixLastToken { get; init; }
-
-    /// <summary>
-    /// Query option. When set, every hit also carries <see cref="SearchHit.Highlights"/> and <see
-    /// cref="SearchHit.HighlightedSnippet"/>
-    /// (computed on first read, like the snippet); <see cref="SearchHit.Snippet"/> itself never changes. Default null
-    /// (off).
-    /// </summary>
-    public HighlightOptions? Highlight { get; init; }
 
     /// <summary>
     /// Query option for servers that answer many queries at once (<c>a server</c>). When true, a

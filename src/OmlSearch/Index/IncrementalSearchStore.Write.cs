@@ -31,28 +31,6 @@ public sealed partial class IncrementalSearchStore
         }
     }
 
-    public void UpsertBatch(IReadOnlyList<SearchDocument> docs)
-    {
-        ArgumentNullException.ThrowIfNull(docs);
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        _lock.EnterWriteLock();
-        try
-        {
-            foreach (var doc in docs)
-            {
-                UpsertCore(doc);
-                if (_buffer.Count >= AutoFlushThreshold)
-                {
-                    FlushCore();
-                }
-            }
-        }
-        finally
-        {
-            _lock.ExitWriteLock();
-        }
-    }
-
     /// <summary>
     /// Buffers all supplied documents and flushes them as a single consolidated segment instead of
     /// emitting multiple intermediate <see cref="AutoFlushThreshold"/> segments.

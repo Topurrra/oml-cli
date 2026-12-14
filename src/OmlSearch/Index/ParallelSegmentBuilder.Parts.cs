@@ -27,7 +27,6 @@ public static partial class ParallelSegmentBuilder
 
         // v2/v3 segments never carried script handling, so keep them exactly as they were.
         var mode = formatVersion >= 4 ? options.Analyzer : AnalyzerMode.None;
-        var hasMetadata = formatVersion >= 4 && effectiveDocs.Any(static d => d.Metadata.Count > 0);
         var hasLex = formatVersion >= 4 && effectiveDocs.Any(static d => d.LexicalKeys.Length > 0);
         var compressBody = formatVersion >= 4 && options.CompressStoredText;
         var dop = maxDegreeOfParallelism is { } m && m > 0
@@ -45,7 +44,7 @@ public static partial class ParallelSegmentBuilder
 
         if (shardCount == 1)
         {
-            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasMetadata, hasLex, compressBody);
+            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasLex, compressBody);
         }
         else
         {
@@ -54,7 +53,7 @@ public static partial class ParallelSegmentBuilder
                 var start = s * chunkSize;
                 var count = Math.Min(chunkSize, docCount - start);
                 shards[s] = count > 0
-                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasMetadata, hasLex, compressBody)
+                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasLex, compressBody)
                     : EmptyShard(s, start);
             });
         }
@@ -519,7 +518,6 @@ public static partial class ParallelSegmentBuilder
                     | (vectorDim > 0 ? SegmentHeader.FlagHasVectors : 0)
                     | ((mode & AnalyzerMode.Scripts) != 0 ? SegmentHeader.FlagScripts : 0)
                     | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
-                    | (hasMetadata ? SegmentHeader.FlagHasMetadata : 0)
                     | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0)
                     | (storeSym ? 0 : SegmentHeader.FlagNoSymTable)
                     | (lazySym ? SegmentHeader.FlagLazySymTable : 0)
