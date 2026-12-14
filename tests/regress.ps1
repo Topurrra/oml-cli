@@ -44,6 +44,10 @@ $tmp = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\tmp"))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 # Start from nothing: a leftover from an earlier or interrupted run (a junction, an old r0.oml) must not matter. Links are
 # removed as links. release.ps1 keeps its own tmp\release-* folder while this runs, so that one stays.
+# Workers an interrupted earlier run left under tmp are stopped first (they would hold their folders and fail the leak check at the end).
+foreach ($orphan in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmp.TrimEnd([char]92) + [char]92, [StringComparison]::OrdinalIgnoreCase) -and $_.Path -notlike '*\tmp\release-*' })) {
+  Stop-Process -Id $orphan.Id -Force -ErrorAction SilentlyContinue; Write-Host "note stopped $($orphan.Path): left by an interrupted earlier run"
+}
 foreach ($child in @(Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.Name -notlike 'release-*' })) { Remove-TestFolder $child.FullName }
 $base = Join-Path $tmp "base"; New-Item -ItemType Directory -Force $base | Out-Null
 $env:TEMP = $tmp; $env:TMP = $tmp
@@ -975,7 +979,7 @@ while ($true) {
 # oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
 # stopped and fails the run, naming the unit folder, so a new leak cannot hide.
 $tmpPrefix = $tmp.TrimEnd([char]92) + [char]92
-foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmpPrefix, [StringComparison]::OrdinalIgnoreCase) })) {
+foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmpPrefix, [StringComparison]::OrdinalIgnoreCase) -and $_.Path.Substring($tmpPrefix.Length) -notlike 'release-*' })) {
   $leakUnit = $leak.Path.Substring($tmpPrefix.Length).Split([char]92)[0]
   Stop-Process -Id $leak.Id -Force -ErrorAction SilentlyContinue
   $fail++; Write-Host "FAIL ${leakUnit}: left an oml.exe running after the unit ended (pid $($leak.Id), $($leak.Path)); the unit must stop its warm workers in a finally (oml warm stop)"
