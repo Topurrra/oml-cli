@@ -63,7 +63,7 @@ for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
         Remove-Item -LiteralPath $file -Force
         $dirLeft = Split-Path $file -Parent
         if (-not (Get-ChildItem -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue }
-        Write-Host "note removed $file: the run config of an interrupted earlier run"
+        Write-Host "note removed ${file}: the run config of an interrupted earlier run"
         continue
       }
       throw "A project profile applies to every unit: $file. It is not the run config of an earlier run, so it is yours. Move it away for the run: Remove-Item -LiteralPath '$file' (or run from a clone without it); the units must see the defaults."
