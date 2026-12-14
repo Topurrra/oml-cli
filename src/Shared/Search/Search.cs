@@ -64,16 +64,8 @@ static class SearchText
     public static IEnumerable<string> Words(string text) => TextAnalyzer.Words(text);
     public static List<string> Parts(string word) => TextAnalyzer.Parts(word);
     public static List<string> Terms(string text, bool normalize = true) => TextAnalyzer.Terms(text, normalize);
-    public static List<(string Raw, string Term)> Tokens(string text, bool normalize = true) =>
-        TextAnalyzer.Tokens(text, normalize);
     public static bool IsStopWord(string word) => TextAnalyzer.IsStopWord(word);
     public static string Stem(string w) => TextAnalyzer.Stem(w);
-    public static int Distance(string a, string b, int max = int.MaxValue) => TextAnalyzer.Distance(a, b, max);
-    public static string Snippet(
-        string body,
-        IReadOnlyCollection<string> terms,
-        bool normalize,
-        int max = int.MaxValue) => TextAnalyzer.Snippet(body, terms, normalize, max);
 
     // oml's searches take words, as they always did: the engine's own operators (a "phrase", -term to exclude, kind:x
     // tag:x id:x filters, prefix*) are not part of any oml command, so every options object oml searches with turns
@@ -94,7 +86,7 @@ sealed class SearchVocabulary
     {
         foreach (var doc in docs)
             foreach (var field in new[] { doc.Title, doc.Keys, doc.Body })
-                foreach (var (raw, term) in SearchText.Tokens(field, normalize))
+                foreach (var (raw, term) in TextAnalyzer.Tokens(field, normalize))
                 {
                     words.TryAdd(raw, term);
                     counts[raw] = counts.GetValueOrDefault(raw) + 1;

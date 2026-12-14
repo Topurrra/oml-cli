@@ -252,7 +252,7 @@ static class SpecDocs
         return bad.Count == 0 ? 0 : 1;
     }
 
-    public static int Distance(string a, string b) => SearchText.Distance(a, b);
+    public static int Distance(string a, string b) => OmlSearch.Text.TextAnalyzer.Distance(a, b);
 
     // Top-level key descriptions for the schema, from the same key index.
     public static Dictionary<string, string> KeyDescriptions()

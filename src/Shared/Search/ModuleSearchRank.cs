@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using OmlSearch.Index;
 using OmlSearch.Models;
+using OmlSearch.Text;
 
 namespace OmlCli.Shared.Search;
 
@@ -32,7 +33,7 @@ static class ModuleSearchRank
         var terms = index.AnalyzeQuery(query).WeightedTerms.Keys.ToHashSet(StringComparer.Ordinal);
         return index.Ask(query, top).Hits
             .Select(h => (h, string.Join("; ", h.MatchedFields.Select(f => f == 0 ? FieldNames[f]
-            : $"{FieldNames[f]}: {SearchText.Snippet(f == 1 ? h.Document.Keys : h.Document.Body, terms, true)}"))))
+            : $"{FieldNames[f]}: {TextAnalyzer.Snippet(f == 1 ? h.Document.Keys : h.Document.Body, terms, true)}"))))
                 .ToList();
     }
 
