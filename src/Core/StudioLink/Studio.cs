@@ -15,10 +15,10 @@ namespace OmlCli.Core.StudioLink;
 // Publishing and refreshing references need the live Service Studio session, so these commands drive it there.
 static partial class Studio
 {
-    static readonly int Port = Locations.StudioPort;
-    static readonly string Url = Locations.StudioUrl;
+    // Live, not cached: a long-lived process (mcp, dashboard, warm worker) can switch project profile between commands.
+    internal static string Url => Locations.StudioUrl;
     // The token is an authorization secret: keep it in the temp folder, never in a project.
-    static readonly string TokenFile = Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{Port}");
+    internal static string TokenFile => Path.Combine(Path.GetTempPath(), "oml-cli", $"studio-token-{Locations.StudioPort}");
     // No client-wide timeout: every call waits as long as Service Studio's own timeout for its tool, plus a grace
     // (StudioSettings.WaitFor).
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
@@ -67,9 +67,9 @@ static partial class Studio
                     LiveRead("runQuery", new JsonObject { ["eSpaceName"] = module, ["query"] = query }).DeepClone()
             };
         }
-        catch (CliError e) when (e.Message.StartsWith("runQuery: ", StringComparison.Ordinal))
+        catch (StudioToolError e) when (e.Tool == "runQuery")
         {
-            return new JsonObject { ["error"] = new JsonObject { ["message"] = e.Message["runQuery: ".Length..] } };
+            return new JsonObject { ["error"] = new JsonObject { ["message"] = e.Detail } };
         }
     });
 
@@ -280,7 +280,7 @@ static partial class Studio
                 finally { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); }
                 return (path, StudioPush.ReplaceWithBackup(path, temp));
             }
-            catch (CliError e) when (attempt < 4 && e.Message.Contains("busy", StringComparison.OrdinalIgnoreCase))
+            catch (CliError e) when (attempt < 4 && e.Kind == CliErrorKind.StudioBusy)
             {
                 Thread.Sleep(5000);
             }
@@ -403,7 +403,7 @@ static partial class Studio
                             errors.Select(e => new StudioCompare.Message(e.Id, e.Message)).ToList(), studio);
                     found = flags.Count(f => f);
                 }
-                catch (Exception e) { failure = Shorten(e.Message); }   // best effort, and Studio calls throw odd types: the failure is reported in the result
+                catch (Exception e) { failure = e.Message; }   // best effort, and Studio calls throw odd types: the failure is reported in the result
                 finally { callTimeout = null; }
                 var byMessage =
                     flags is null ? null
@@ -463,10 +463,8 @@ static partial class Studio
 
     static bool Flag(JsonNode result, string field, string tool) =>
         result[field] is JsonValue v && v.TryGetValue<bool>(out var flag) ? flag
-            : throw new CliError($"{tool} returned no '{field}' field (got: {Shorten(result.ToJsonString())}); " +
+            : throw new CliError($"{tool} returned no '{field}' field (got: {result.ToJsonString()}); " +
                                  "Service Studio's MCP tool may have changed in this release.", 2);
-
-    static string Shorten(string text) => text; // whole: Service Studio's message is the answer
 
     // A module name must already be open ("module"). A file is opened in Service Studio first ("opened"). When a module
     // with the file's name is already open, publishing would act on that copy: if the file differs from it only in

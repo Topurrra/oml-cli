@@ -171,9 +171,7 @@ static class Content
                         $"copy needs missing references from {reference.Name}: {string.Join(", ", added.Select(Model.NameOf))}; add them explicitly with references");
             }
         }
-        catch (Exception e) when (e is NotImplementedException
-            || e.Message.Contains("Not implemented", StringComparison.OrdinalIgnoreCase)
-            || e.Message.Contains("IPP", StringComparison.OrdinalIgnoreCase))
+        catch (Exception e) when (ModelFaults.IsPasteRefused(e))
         {
             // Service Studio's paste checks the activation codes of both modules (IP protection:
             // ClipboardManager.IPPCanPaste, ServerLicensingInfo.CheckLocalForeignCodes). They differ when the modules
@@ -427,8 +425,7 @@ static class Content
                 else if (files.Length == 1) File.Move(files[0], Path.GetFullPath(path));
                 else throw new ModelError("Excel export returned more than one file");
             }
-            catch (ModelError e) when (e.Message.Contains("AbortCommandException")
-                || e.Message.Contains("not implemented", StringComparison.OrdinalIgnoreCase))
+            catch (ModelError e) when (ModelFaults.IsTextResourcesRefused(e))
             {
                 throw new ModelError(
                     "SaveTextResources is unavailable in this headless build (11.55.92 ResX writer throws NotImplementedException; Excel also refuses). Use translate to store values or export in Service Studio. " + e.Message);

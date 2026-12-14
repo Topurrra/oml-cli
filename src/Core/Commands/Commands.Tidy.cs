@@ -30,7 +30,7 @@ public static partial class Cli
             File.WriteAllText(spec, JsonSerializer.Serialize(new { tidyFlows = patterns }));
             return Apply.Run(positional[0], [spec], positional.Count == 2 ? positional[1] : null, null, null);
         }
-        catch (CliError e) when (e.Message == Apply.InPlaceRefused)
+        catch (CliError e) when (e.Kind == CliErrorKind.InPlaceRefused)
         {
             throw new CliError(
                 e.Message.Replace("<spec.json> ", "").Replace("oml apply <module.oml>", "oml tidy <module.oml>")

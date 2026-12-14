@@ -201,7 +201,7 @@ static class ModuleReferences
                 $"{Path.GetFileName(path)} references '{spec.Extension}' without an action named '{name}'. Only the actions it uses can be copied: {string.Join(", ", reference.ServerActions.Select(a => a.Name))}");
         E.IExtension standIn;
         try { standIn = StandIn(source, reference, names); }
-        catch (ModelError e) when (e.Message.Contains("reserved", StringComparison.OrdinalIgnoreCase))
+        catch (ModelError e) when (ModelFaults.IsReservedKey(e))
         {
             // A platform extension: Service Studio reserves its key, so no stand-in. Copy the reference as Service
             // Studio's copy and paste does.

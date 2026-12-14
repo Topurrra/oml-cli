@@ -210,8 +210,7 @@ partial class Builder(
                 if (v.Default is not null)
                     Defer(p, ($"{where}.default", () => Reflect.Call(p, "SetDefaultValue", v.Default)));
             }
-            catch (ModelError e) when (factory == "CreateOutputParameter"
-                && e.Message.Contains("not implemented", StringComparison.OrdinalIgnoreCase))
+            catch (ModelError e) when (factory == "CreateOutputParameter" && ModelFaults.IsNotImplemented(e))
             {
                 // A screen or block action has no outputs in OutSystems; the model only throws NotImplementedException.
                 problems.Add(

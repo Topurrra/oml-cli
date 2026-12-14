@@ -14,12 +14,25 @@ namespace OmlCli.Core.StudioLink;
 // The HTTP side of the client: the session token, the tool list and one JSON-RPC call.
 static partial class Studio
 {
-    static string? token;
+    internal static string? token;
     static string? serverLine;          // the first line of the server's instructions: "Service Studio <v>, MCP contract <N>." (none on contract 1)
     static HashSet<string>? toolNames;  // from tools/list, once per run
+    static string? sessionUrl;          // the address token, serverLine and toolNames belong to
+
+    // A long-lived process (mcp, dashboard, warm worker) can switch project profile, and with it the Studio address: what
+    // was learned from the old server must not be used on the new one.
+    internal static void ForgetOtherServer()
+    {
+        if (sessionUrl == Url) return;
+        sessionUrl = Url;
+        token = null;
+        serverLine = null;
+        toolNames = null;
+    }
 
     static bool Has(string tool)
     {
+        ForgetOtherServer();
         if (toolNames is null)
             try
             {
@@ -46,6 +59,7 @@ static partial class Studio
 
     static void Connect()
     {
+        ForgetOtherServer();
         if (token is not null) return;
         try
         {
@@ -93,7 +107,7 @@ static partial class Studio
         if (input is not null) args["input"] = input;
         JsonNode result;
         try { result = Rpc("tools/call", new JsonObject { ["name"] = tool, ["arguments"] = args }); }
-        catch (CliError e) when (!retried && e.Message.Contains("session token", StringComparison.OrdinalIgnoreCase))
+        catch (CliError e) when (!retried && e.Kind == CliErrorKind.StudioStaleToken)
         {
             NewToken(); // stale after a Service Studio restart or a revoke; ask once, never loop
             return Call(tool, input, retried: true);
@@ -101,18 +115,19 @@ static partial class Studio
         if (result["isError"]?.GetValue<bool>() == true)
         {
             var message = Text(result);
+            var kind = StudioGuards.Classify(message);
             if (StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
-                throw new CliError(explained, 2);
-            throw new CliError($"{tool}: {Shorten(message)}" + (
+                throw new CliError(explained, 2, kind);
+            throw new StudioToolError(tool, message + (
                 message.Contains("MODULE_AMBIGUOUS")
                     ? " Close the other tabs of that module in Service Studio, then run again." :
                 message.Contains("ENVIRONMENT_REQUIRED")
-                    ? " Pass --environment <host>, one of the environments the message names." : ""), 2);
+                    ? " Pass --environment <host>, one of the environments the message names." : ""), kind);
         }
         if (result["structuredContent"] is { } structured) return structured;
         var text = Text(result);
         try { return JsonNode.Parse(text) ?? new JsonObject(); }
-        catch (JsonException) { throw new CliError($"{tool} returned text instead of JSON: {Shorten(text)}", 2); }
+        catch (JsonException) { throw new CliError($"{tool} returned text instead of JSON: {text}", 2); }
     }
 
     // A read outside an edit session (runQuery, getValidationMessages). The first read after openModule or
@@ -122,7 +137,7 @@ static partial class Studio
     static JsonNode LiveRead(string tool, JsonObject input)
     {
         try { return Call(tool, (JsonObject)input.DeepClone()); }
-        catch (CliError e) when (StudioGuards.SnapshotRace(e.Message))
+        catch (CliError e) when (e.Kind == CliErrorKind.StudioSnapshotRace)
         {
             Thread.Sleep(500 + Random.Shared.Next(1000));
             return Call(tool, (JsonObject)input.DeepClone());
@@ -143,14 +158,19 @@ static partial class Studio
         if (response?["error"] is { } error)
         {
             var message = error["message"]?.ToString() ?? error.ToJsonString();
+            var kind = StudioGuards.Classify(message);
             if (tool is not null && StudioToolErrors.Explain(tool, message, StudioSettings.Current) is { } explained)
-                throw new CliError(explained, 2);
+                throw new CliError(explained, 2, kind);
             // -32601/-32602: unknown method or tool; it may have been renamed or removed in this release.
-            var unknown = error["code"]?.ToString() is "-32601" or "-32602"
-                          && !message.Contains("session token", StringComparison.OrdinalIgnoreCase);
-            throw new CliError(tool is not null && unknown
-                ? $"Service Studio does not accept the tool '{tool}' ({message}); it may have been renamed or removed in this release."
-                : $"{tool ?? method}: {message}", 2);
+            var unknown = error["code"]?.ToString() is "-32601" or "-32602" && kind != CliErrorKind.StudioStaleToken;
+            if (tool is not null && unknown)
+                throw new CliError(
+                    $"Service Studio does not accept the tool '{tool}' ({message}); it may have been renamed or removed in this release.",
+                    2,
+                    kind);
+            throw tool is not null
+                ? new StudioToolError(tool, message, kind)
+                : new CliError($"{method}: {message}", 2, kind);
         }
         return response?["result"] ?? throw new CliError($"{method}: empty response", 2);
     }
@@ -197,7 +217,7 @@ static partial class Studio
                     .Select(l => l[5..].Trim()));
         if (!response.IsSuccessStatusCode && !json.TrimStart().StartsWith('{'))
             throw new CliError(
-                $"HTTP {(int)response.StatusCode} {response.ReasonPhrase} from {Url}: {Shorten(text)}", 2);
+                $"HTTP {(int)response.StatusCode} {response.ReasonPhrase} from {Url}: {text}", 2, StudioGuards.Classify(text));
         return json.Length == 0 ? null : JsonNode.Parse(json);
     }
 }

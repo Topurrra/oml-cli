@@ -576,9 +576,31 @@ static class Model
     public static string UnknownType(string type) => $"unknown type '{type}'. {Refs.ReferenceHint}";
 }
 
-class CliError(string message, int exitCode = 1) : Exception(message)
+class CliError(string message, int exitCode = 1, CliErrorKind kind = CliErrorKind.General) : Exception(message)
 {
     public int ExitCode { get; } = exitCode;
+
+    // What went wrong, set where the error is raised: recovery and retry branch on it, never on the message text.
+    public CliErrorKind Kind { get; } = kind;
+}
+
+enum CliErrorKind
+{
+    General,
+    InPlaceRefused,          // oml apply without a staged path in a project that asks first
+    StudioStaleToken,        // Service Studio no longer knows the session token
+    StudioEditSessionTaken,  // another client already has the module's edit session
+    StudioBusy,              // Service Studio is busy with another call
+    StudioSnapshotRace,      // a read hit the moment Service Studio swapped its module snapshot
+}
+
+// A tool call Service Studio answered with an error: Tool is the MCP tool, Detail the answer without the "<tool>: "
+// prefix the message carries.
+sealed class StudioToolError(string tool, string detail, CliErrorKind kind)
+    : CliError($"{tool}: {detail}", 2, kind)
+{
+    public string Tool { get; } = tool;
+    public string Detail { get; } = detail;
 }
 
 // A module that may be shared with the next command of an `oml batch`; disposing it closes it only when it is not

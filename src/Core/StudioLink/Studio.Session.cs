@@ -112,7 +112,7 @@ static partial class Studio
             var merged = Call("omlMerge", new JsonObject { ["eSpaceName"] = name, ["mutatedOmlPath"] = edited });
             if (merged["merged"] is JsonValue ok && ok.TryGetValue<bool>(out var done) && !done)
                 throw new CliError(
-                    $"Service Studio did not merge the texts into '{name}' ({Shorten(merged.ToJsonString())}).", 2);
+                    $"Service Studio did not merge the texts into '{name}' ({merged.ToJsonString()}).", 2);
             return edits.Select(e => $"{e.Kind} {e.Name}").ToList();
         }
         finally
@@ -125,7 +125,7 @@ static partial class Studio
     static void StartSession(string name, string command)
     {
         try { Call("startOmlEditSession", new JsonObject { ["eSpaceName"] = name }); }
-        catch (CliError e) when (e.Message.Contains("already", StringComparison.OrdinalIgnoreCase))
+        catch (CliError e) when (e.Kind == CliErrorKind.StudioEditSessionTaken)
         {
             // Never end a session another agent started: it would discard that agent's unmerged work.
             throw new CliError(
@@ -145,11 +145,11 @@ static partial class Studio
         });
         if (applied["exceptionMessage"] is JsonValue ex && ex.TryGetValue<string>(out var message)
             && message.Length > 0)
-            throw new CliError($"applyModelApiCode failed: {Shorten(message)}", 2);
+            throw new CliError($"applyModelApiCode failed: {message}", 2);
         var saved = applied["mutatedOmlPath"]?.GetValue<string>();
         if (string.IsNullOrEmpty(saved) || !File.Exists(saved))
             throw new CliError(
-                $"applyModelApiCode returned no saved file (got: {Shorten(applied.ToJsonString())}).", 2);
+                $"applyModelApiCode returned no saved file (got: {applied.ToJsonString()}).", 2);
         return saved;
     }
 
