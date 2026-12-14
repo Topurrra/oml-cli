@@ -109,8 +109,9 @@ static class SpecCommand
         }
         catch (JsonException) { } // SpecChecker reports the invalid JSON
         var problems = files.Concat(SpecChecker.Check(text)).ToList();
-        if (module is not null && problems.Count == 0) problems.AddRange(ModuleNames(file, module));
-        else if (problems.Count == 0 && UsesModelTypes(text)) problems.AddRange(ModelOps(text));
+        var clean = problems.All(p => p.message.StartsWith("warning ", StringComparison.Ordinal));
+        if (module is not null && clean) problems.AddRange(ModuleNames(file, module));
+        else if (clean && UsesModelTypes(text)) problems.AddRange(ModelOps(text));
         // New warnings the build would add (a Long Integer into an Integer, an action nothing calls yet): shown with
         // their lines, as apply reports them, but they do not fail the check; apply saves with them.
         var warnings = problems.Where(p => p.message.StartsWith("warning ", StringComparison.Ordinal)).ToList();

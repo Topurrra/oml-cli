@@ -636,7 +636,7 @@ Verified on Service Studio `11.55.92.65269` in a fresh CrossDevice module. See `
 | Element | Keys | Rules |
 |---|---|---|
 | `roles` | name, description, persistent; other installed properties | Persistent maps to IsPersistent. |
-| `siteProperties` | name, type, default, description, multiTenant; other installed properties | Basic type; defaults to Text. Default is an expression. |
+| `siteProperties` | name, type, default, description, multiTenant, secret; other installed properties | Basic type; defaults to Text. Default is an expression. A secret property takes no default (the build refuses one; `spec check` warns): set its value per environment in Service Center. oml prints a secret property's default as `[redacted]` and never stores it. |
 | `timers` | name, action, schedule, timeout, priority, description; other installed properties | Action must be a module-owned server action. Timeout maps to TimeoutInMinutes. |
 | `processes` | name, launchOn, inputs, flow, detail, onProcessStart, onActivityOpen, onActivityStart, onActivityReady, onActivityClose, onActivitySkip; other installed properties | Launch On names a module entity (Create) or `{ "entity", "event": "Create" | "Update" }`. A callback is a flow array or `{ "locals", "flow" }`. Listed again, an existing process gets the nodes it lacks, updates the listed ones and connects them as listed (other nodes stay; delete removes them). `next` may list several nodes (a Start with `"next": ["A", "B"]`): they run at the same time and may join again; `executeProcess` takes `process` and `args`. |
 | Screen `access` | anonymous, registered, roles | Replaces memberships. Flags default false; roles defaults empty. |

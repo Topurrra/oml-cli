@@ -77,8 +77,29 @@ sealed partial class SpecChecker
             checker.Lint(doc.RootElement, "");
             checker.Indexes(doc.RootElement);
             if (checker.problems.Count == 0) checker.CallOutputs(doc.RootElement);
+            // Last: a warning is not a problem, and must not stop the checks that run only on a clean spec.
+            checker.SecretDefaults(doc.RootElement);
         }
         return checker.Problems;
+    }
+
+    // A site property marked secret that also gives a default: warning only (apply still sets it, and never prints it).
+    // Service Studio's own MCP never merges a secret default; the value belongs in Service Center, per environment.
+    void SecretDefaults(JsonElement root)
+    {
+        foreach (var (i, p) in ArrayItems(root, "siteProperties"))
+        {
+            if (p.ValueKind != JsonValueKind.Object || !p.TryGetProperty("default", out _)) continue;
+            var secret = p.EnumerateObject().Any(
+                x => (x.Name.Equals("secret", StringComparison.OrdinalIgnoreCase)
+                    || x.Name.Equals("isSecret", StringComparison.OrdinalIgnoreCase))
+                    && x.Value.ValueKind == JsonValueKind.True);
+            if (!secret) continue;
+            var name = p.TryGetProperty("name", out var n) && n.ValueKind == JsonValueKind.String ? n.GetString() : "?";
+            Add(
+                Key(Item("siteProperties", i), "default"),
+                $"warning site property {name} is secret and gives a default: Service Studio's own MCP never merges a secret site property's default, and oml never prints it, and the build refuses a secret property that has a default (SecretSitePropertyHasDefaultValue). Drop \"default\" from the spec and set the value per environment in Service Center.");
+        }
     }
 
     // Values the shape check accepts but apply or the platform refuses, with the fix: a flow node named Start or End

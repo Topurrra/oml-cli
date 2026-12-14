@@ -124,7 +124,8 @@ static class ModuleSearch
                 if (!seen.Add(c) || c is IReference) continue;
                 if (c is IExpression e)
                 {
-                    if (item.owner is not null
+                    // A secret site property's default is never put in the index.
+                    if (item.owner is not null && !SecretValue.IsSecret(item.o)
                         && Unreadable.Try(
                             () => "text of " + Unreadable.Where(c),
                             () => e.Text,
