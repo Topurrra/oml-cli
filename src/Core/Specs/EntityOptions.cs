@@ -45,8 +45,8 @@ static class EntityOptions
         UpdateEntityBehaviorType? update = s.UpdateBehavior?.ToLowerInvariant() switch
         {
             null => null,
-            "changedattributes" => UpdateEntityBehaviorType.Optimized,
-            "allattributes" => UpdateEntityBehaviorType.Full,
+            "changedattributes" or "optimized" => UpdateEntityBehaviorType.Optimized,
+            "allattributes" or "full" => UpdateEntityBehaviorType.Full,
             _ => Fail<UpdateEntityBehaviorType>(
                 problems,
                 $"entity {s.Name}: updateBehavior '{s.UpdateBehavior}' is not changedAttributes or allAttributes"),
