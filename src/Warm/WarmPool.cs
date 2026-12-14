@@ -66,9 +66,12 @@ internal static class WarmPool
             }
             var build = File.ReadAllText(version).Split(' ', '\r', '\n')[0];
             var bin = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+            // The state folder is part of the key: a worker records its state (and the self-test) there, so a caller
+            // with another state folder (another LOCALAPPDATA) must not reach it, or oml warm there never sees it.
+            var state = Path.GetFullPath(StateDir).ToLowerInvariant();
             var text =
                 new StringBuilder(
-                    $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}");
+                    $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}|{state}");
             foreach (var name in KeyFiles.Append("oml.exe"))
             {
                 var file = new FileInfo(Path.Combine(bin, name));
