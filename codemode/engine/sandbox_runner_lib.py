@@ -4,15 +4,14 @@
 sandbox_runner.py is the guest's __main__ script, so CPython compiles all of it on every start (there is no .pyc for a
 script). Everything a plain program never touches lives here instead, and sandbox_runner.py reads and compiles this file
 (it sits in the same folder) the first time a program, or the warm pool's preload, needs one of these:
-  - shape, pick, table, summarize, diff, describe_many, catalog, snippet (compiled again from the source strings below,
-    each on its first call; shape, pick and table are also kept as a copy by OmlCodeMode.PocketPy, and a test keeps the
-    two equal);
+  - shape, pick, table, compact, summarize, diff, describe_many, catalog, snippet (compiled again from the source
+    strings below, each on its first call);
   - repeat, grep, head, tail;
   - the run context: typed --arg text, the repr, notes, failure variables, the session and the prepared namespace;
   - the helper modules a warm guest preloads.
 
 The runner puts these names in this module's namespace before it runs: ToolError, _jsonable, _HOLD, _NOTES, _LAZY_NAMES and
-_PY_KEYWORDS. Vendor both files together; a missing copy of this one is an error that names it, only when one of the
+_PY_KEYWORDS. Keep both files together; a missing copy of this one is an error that names it, only when one of the
 above is used.
 """
 
@@ -125,9 +124,14 @@ def _build_tools():
     return {"repeat": repeat, "grep": grep, "head": head, "tail": tail}
 
 
+def params(channel, path):
+    # Not cached: a warm guest outlives a run.
+    return channel.request({"op": "describe", "target": path}).get("result", {}).get("params", []) or []
+
+
 def positional(channel, path, pos):
     # Positional arguments of a tool call follow the stub: required first, then optional.
-    names = channel.request({"op": "describe", "target": path}).get("result", {}).get("params", [])
+    names = params(channel, path)
     if len(pos) > len(names):
         raise TypeError("%s takes at most %d positional arguments (%d given)" % (path, len(names), len(pos)))
     return dict(zip(names, pos))
@@ -170,6 +174,7 @@ def search_tools(query="", namespace=None, limit=20, detail="summary"):
         if mode == "full":
             item["schema"] = d.get("schema")
             item["stub"] = d.get("stub")
+            item["fields"] = d.get("fields") or []
         out.append(item)
     return out
 
@@ -291,8 +296,7 @@ class Preloaded(object):
 
 
 # -- pure helpers over values (ported from oml's runner) ------------------------------------------------------------
-# shape, pick and table avoid what PocketPy lacks, so the PocketPy tier runs the same text (OmlCodeMode.PocketPy keeps a
-# copy; a test keeps the two equal). summarize needs `re` and diff needs `difflib`, imported inside the functions.
+# summarize needs `re` and diff needs `difflib`, imported inside the functions.
 
 _PURE_SRC = r'''
 def shape(value, depth=3, keys=12):
@@ -385,6 +389,99 @@ def table(rows, cols=None, format="compact"):
             lines.append("| " + " | ".join("" if v is None else str(v).replace("|", "\\|").replace("\n", " ") for v in r) + " |")
         return "\n".join(lines)
     return {"cols": cols, "rows": matrix}
+
+
+def compact(value, max_chars=2000, keep=3):
+    """Deterministic, token-saving rendering of a value (tool results, rows, logs).
+
+    Lists and dicts longer than 2 * keep entries show the first and last keep entries
+    with an explicit "... (+N omitted) ..." marker between them; multi-line text keeps
+    the first and last keep lines with the same marker; the whole rendering is finally
+    middle-trimmed to max_chars. Dict keys are rendered in sorted order, so the text
+    depends on the value alone - never on insertion order - and both guest tiers
+    produce byte-identical output. Single-line strings render JSON-quoted; multi-line
+    strings render raw so the line structure stays visible.
+    """
+    return _compact_trim(_compact_render(value, 0, keep), max_chars)
+
+
+def _compact_render(v, depth, keep):
+    if v is None:
+        return "null"
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return str(v)  # both VMs render floats with the CPython shortest round-trip repr (a test pins this)
+    if isinstance(v, str):
+        return _compact_text(v, keep)
+    if isinstance(v, dict):
+        if depth >= 6:
+            return "dict[%d keys]" % len(v)
+        by = {}
+        for k in v.keys():
+            by[str(k)] = k
+        names = list(by.keys())
+        names.sort()
+        parts = []
+        if len(names) <= keep * 2:
+            for name in names:
+                parts.append(_compact_quote(name) + ": " + _compact_render(v[by[name]], depth + 1, keep))
+        else:
+            for name in names[:keep]:
+                parts.append(_compact_quote(name) + ": " + _compact_render(v[by[name]], depth + 1, keep))
+            parts.append(_compact_quote("... (+%d omitted) ..." % (len(names) - keep * 2)))
+            for name in names[len(names) - keep:]:
+                parts.append(_compact_quote(name) + ": " + _compact_render(v[by[name]], depth + 1, keep))
+        return "{" + ", ".join(parts) + "}"
+    if isinstance(v, list) or isinstance(v, tuple):
+        if depth >= 6:
+            return "list[%d]" % len(v)
+        n = len(v)
+        parts = []
+        if n <= keep * 2:
+            for item in v:
+                parts.append(_compact_render(item, depth + 1, keep))
+        else:
+            for item in v[:keep]:
+                parts.append(_compact_render(item, depth + 1, keep))
+            parts.append(_compact_quote("... (+%d omitted) ..." % (n - keep * 2)))
+            for item in v[n - keep:]:
+                parts.append(_compact_render(item, depth + 1, keep))
+        return "[" + ", ".join(parts) + "]"
+    return _compact_quote(str(v))
+
+
+def _compact_text(s, keep):
+    if "\n" in s:
+        lines = s.split("\n")
+        if len(lines) > keep * 2:
+            middle = "... (+%d omitted) ..." % (len(lines) - keep * 2)
+            return "\n".join(lines[:keep] + [middle] + lines[len(lines) - keep:])
+        return s
+    return _compact_quote(s)
+
+
+def _compact_quote(s):
+    out = s.replace("\\", "\\\\").replace('"', '\\"')
+    out = out.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    return '"' + out + '"'
+
+
+def _compact_trim(s, max_chars):
+    n = len(s)
+    if n <= max_chars:
+        return s
+    room = max_chars - 40
+    if room < 10:
+        room = 10
+    head = room // 2
+    tail = room - head
+    return s[:head] + "... (+%d omitted) ..." % (n - room) + s[n - tail:]
+
 '''
 
 _PURE_CPY_SRC = r'''

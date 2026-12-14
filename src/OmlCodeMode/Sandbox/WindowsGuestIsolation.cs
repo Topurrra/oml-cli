@@ -127,9 +127,12 @@ internal static partial class WindowsGuestIsolation
     private static bool IsPyLauncher(string exe) =>
         Path.GetFileNameWithoutExtension(exe).Equals("py", StringComparison.OrdinalIgnoreCase);
 
+    private static readonly System.Buffers.SearchValues<char> VersionChars =
+        System.Buffers.SearchValues.Create("0123456789.-");
+
     private static bool IsLauncherFlag(string a) =>
         a.StartsWith("-V:", StringComparison.OrdinalIgnoreCase) ||
-        (a.Length >= 2 && a[0] == '-' && char.IsAsciiDigit(a[1]) && a.AsSpan(1).IndexOfAnyExcept("0123456789.-") < 0);
+        (a.Length >= 2 && a[0] == '-' && char.IsAsciiDigit(a[1]) && a.AsSpan(1).IndexOfAnyExcept(VersionChars) < 0);
 
     private static bool IsPythonLike(string exe)
     {
@@ -175,7 +178,8 @@ internal static partial class WindowsGuestIsolation
                     return outText.Trim();
                 try { p.Kill(); }
                 catch (Exception ex) when (ex is InvalidOperationException
-                    or Win32Exception) { } // the probe may be gone
+                    or Win32Exception)
+                { } // the probe may be gone
             }
         }
         catch (Exception) { } // any probe failure becomes the config error below

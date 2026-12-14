@@ -6,7 +6,7 @@ namespace OmlCli.CodeHost;
 
 // The old Python-format code-mode config (what CodeMode.WriteConfig writes to .oml/codemode/config.json: connectors as
 // an object by name, policy allow/ask/deny lists, limits in seconds snake_case) translated to the engine's format
-// (OmlCodeMode CodemodeConfig: version 1, connectors as a list with namespace and type, policy defaultAction + rules,
+// (the engine config: version 1, connectors as a list with namespace and type, policy defaultAction + rules,
 // sandbox, limits in milliseconds camelCase). Pure: JSON in, JSON out, no oml state, so tests/CodeHostTests compiles
 // this file alone. Not wired into the run path yet (that comes with the runner switch); `oml code config --engine`
 // prints it.

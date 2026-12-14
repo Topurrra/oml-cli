@@ -33,46 +33,46 @@ public static class JsonPathSelector
         switch (el.ValueKind)
         {
             case JsonValueKind.Object:
+            {
+                var keys = new List<string>();
+                var total = 0;
+                foreach (var prop in el.EnumerateObject())
                 {
-                    var keys = new List<string>();
-                    var total = 0;
-                    foreach (var prop in el.EnumerateObject())
+                    total++;
+                    if (keys.Count < 8)
                     {
-                        total++;
-                        if (keys.Count < 8)
-                        {
-                            var valDesc = depth >= maxDepth
-                                ? DescribeLeafOrShallow(prop.Value)
-                                : DescribeElement(prop.Value, depth + 1, maxDepth);
-                            keys.Add($"{prop.Name}: {valDesc}");
-                        }
+                        var valDesc = depth >= maxDepth
+                            ? DescribeLeafOrShallow(prop.Value)
+                            : DescribeElement(prop.Value, depth + 1, maxDepth);
+                        keys.Add($"{prop.Name}: {valDesc}");
                     }
-
-                    if (total == 0)
-                        return depth == 0 ? "object({})" : "{}";
-
-                    var suffix = total > 8 ? $", +{total - 8} more" : string.Empty;
-                    var body = "{" + string.Join(", ", keys) + suffix + "}";
-                    return depth == 0 ? $"object({body})" : body;
                 }
+
+                if (total == 0)
+                    return depth == 0 ? "object({})" : "{}";
+
+                var suffix = total > 8 ? $", +{total - 8} more" : string.Empty;
+                var body = "{" + string.Join(", ", keys) + suffix + "}";
+                return depth == 0 ? $"object({body})" : body;
+            }
 
             case JsonValueKind.Array:
-                {
-                    var len = el.GetArrayLength();
-                    if (len == 0)
-                        return "[] (0 items)";
-                    if (depth >= maxDepth)
-                        return $"[{len} items]";
+            {
+                var len = el.GetArrayLength();
+                if (len == 0)
+                    return "[] (0 items)";
+                if (depth >= maxDepth)
+                    return $"[{len} items]";
 
-                    var first = DescribeElement(el[0], depth + 1, maxDepth);
-                    return $"[{first} x {len}]";
-                }
+                var first = DescribeElement(el[0], depth + 1, maxDepth);
+                return $"[{first} x {len}]";
+            }
 
             case JsonValueKind.String:
-                {
-                    var s = el.GetString() ?? "";
-                    return s.Length > 64 ? $"string ({s.Length} chars)" : "string";
-                }
+            {
+                var s = el.GetString() ?? "";
+                return s.Length > 64 ? $"string ({s.Length} chars)" : "string";
+            }
 
             case JsonValueKind.Number:
                 return "number";

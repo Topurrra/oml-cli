@@ -128,16 +128,6 @@ public sealed partial class PolicyEngine
         }
     }
 
-    public static PolicyEngine CreateDemoDefault() => new(
-    [
-        new PolicyRule("demo.drop_*", PolicyAction.Deny, "deny-destructive-drop"),
-        new PolicyRule("demo.echo", PolicyAction.Allow, "allow-read"),
-        new PolicyRule("demo.add", PolicyAction.Allow, "allow-read"),
-        new PolicyRule("demo.list_*", PolicyAction.Allow, "allow-read"),
-        new PolicyRule("demo.get_*", PolicyAction.Allow, "allow-read"),
-        new PolicyRule("demo.delete_*", PolicyAction.Ask, "ask-delete"),
-    ]);
-
     public PolicyDecision Evaluate(
         string toolPath,
         IReadOnlyList<StandingApproval>? standingApprovals,

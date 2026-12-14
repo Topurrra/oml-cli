@@ -28,8 +28,7 @@ public interface IHostGateway
     /// <summary>
     /// The host's run context as one JSON object (typed <c>--arg</c> text, prepared namespace, session, which extra
     /// results to report), or null when the run uses none. A guest that implements it gets it as the run frame's
-    /// <c>ctx</c> property; the program never sees it. An executor that cannot honor it falls back to one that can
-    /// (PocketPy does). </summary>
+    /// <c>ctx</c> property; the program never sees it. An executor that cannot honor it must say so.</summary>
     string? RunContextJson => null;
 }
 

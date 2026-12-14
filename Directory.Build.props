@@ -1,9 +1,8 @@
 <Project>
   <!-- Settings every project in the repo shares. A project keeps only what is its own: its output type, references,
        resources and the few settings that differ (a different target framework, trimming, unsafe code).
-       src/OmlCodeMode is the user's vendored runtime: it keeps its own settings (src/Directory.Build.props) and is left out here.
        src/Directory.Build.props and studio/src/Directory.Build.props import this file first. -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' != 'OmlCodeMode'">
+  <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

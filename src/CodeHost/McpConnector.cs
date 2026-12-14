@@ -14,14 +14,11 @@ namespace OmlCli.CodeHost;
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
 // unwrapped the same way (structured content, one JSON text parsed, an oml envelope {exit, output} kept as data even
-// when marked isError). OmlCodeMode's McpStdioConnector has tool schemas (ListToolInfos), a lazy start (Create),
-// notifications/cancelled, a 2 s shutdown grace and protocol negotiation, but oml keeps this one. What the library's
-// lacks: a reply nested deeper than 64 levels (JsonDocument's default) is dropped as stray output, so the call hangs
-// until its time limit (this connector parses with PyJson.Deep); inherit_env with glob patterns, "!" exclusions and
-// true (the connector takes exact names); the secrets of env and inherited variables masked as "[redacted]" in results
-// and failures; the result unwrapping above; startup_timeout_s and max_concurrency; ${NAME} expansion with a clear "not
-// set" error; the server's stderr in a failure; the tool-name mapping (Sanitize, "!" decision suffix). An adapter would
-// re-do all of it around the same JSON-RPC loop, and the deep-reply hang is in the library itself.
+// when marked isError). Replies nested deeper than 64 levels (JsonDocument's default) are parsed with PyJson.Deep, so
+// a deep reply does not hang the call until its time limit; inherit_env takes glob patterns and "!" exclusions; the
+// secrets of env and inherited variables are masked as "[redacted]" in results and failures; ${NAME} expansion gives a
+// clear "not set" error; a failure carries the server's stderr; startup_timeout_s and max_concurrency apply; and the
+// tool-name mapping (Sanitize, "!" decision suffix) is the Python host's. OmlCodeMode has no MCP client of its own.
 //
 // A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
 // same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when

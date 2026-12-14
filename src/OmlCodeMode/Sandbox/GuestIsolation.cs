@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
-using OmlCodeMode.Connectors;
 using OmlCodeMode.Errors;
 using OmlCodeMode.Models;
 
@@ -214,11 +214,11 @@ internal sealed class PlainGuestProcess : IGuestProcess
         proc.BeginErrorReadLine();
     }
 
-    /// <summary>What a clean-environment guest may inherit: the MCP safe list plus what Python and the py launcher need
-    /// to start.</summary>
+    /// <summary>What a clean-environment guest may inherit: the basic system variables plus what Python and the py
+    /// launcher need to start.</summary>
     internal static readonly string[] CleanEnvAllowList =
     [
-        .. McpStdioConnector.DefaultSafeInheritEnv,
+        "PATH", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "HOME", "USERPROFILE", "LANG", "LC_ALL",
         "SYSTEMDRIVE", "WINDIR", "PYTHONHOME", "PYTHONPATH", "PYTHONNOUSERSITE", "PYTHONDONTWRITEBYTECODE",
     ];
 
@@ -416,7 +416,7 @@ internal static class GuestSession
                     parts.Add("Win32 error " + we.NativeErrorCode);
                     break;
                 case IOException ioe:
-                    parts.Add("HRESULT 0x" + ioe.HResult.ToString("X8"));
+                    parts.Add("HRESULT 0x" + ioe.HResult.ToString("X8", CultureInfo.InvariantCulture));
                     break;
                 default:
                     continue;

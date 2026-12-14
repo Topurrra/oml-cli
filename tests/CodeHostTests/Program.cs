@@ -1,6 +1,6 @@
 // Every case of the policy table (tests/code/policy-cases.py: Python's policy.py decided it) decided again by oml code's
-// OmlPolicy, and by the vendored PolicyEngine alone on the same rules. Exit 1 when OmlPolicy differs from policy.py in
-// action, rule or effective action, or when the engine alone differs from it in action: a vendor update that changes a
+// OmlPolicy, and by the OmlCodeMode PolicyEngine alone on the same rules. Exit 1 when OmlPolicy differs from policy.py in
+// action, rule or effective action, or when the engine alone differs from it in action: an engine update that changes a
 // decision fails here. The engine alone may name another rule of the same action when two match (it looks at exact
 // names first); those cases are counted, not failed: OmlPolicy names Python's.
 using System.Text.Json.Nodes;
