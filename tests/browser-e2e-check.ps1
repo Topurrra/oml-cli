@@ -225,10 +225,10 @@ try {
     $xml = [xml](Get-Content -LiteralPath $junitFile -Raw)
     $suite = $xml.testsuites.testsuite
     Require ($suite.tests -eq '4' -and $suite.failures -eq '1' -and $suite.skipped -eq '1') "junit: counts $($suite.tests)/$($suite.failures)/$($suite.skipped) are not 4/1/1"
-    $cases = @($suite.testcase)
-    Require ($cases[0].classname -eq 'junit.run' -and $cases[0].name -like '1. open *' -and -not $cases[0].failure) 'junit: first testcase'
-    Require ($cases[2].failure.message -match 'not on the screen: "missing' -and $cases[2].failure.'#text' -match 'after 300 ms' -and $cases[2].failure.type -eq 'step') "junit: the failed step has no failure with its message: $($cases[2].failure.message)"
-    Require ($cases[3].skipped) 'junit: the step after the failure is not skipped'
+    $testcases = @($suite.testcase)   # not $cases: that is the -Cases parameter (PowerShell names ignore case)
+    Require ($testcases[0].classname -eq 'junit.run' -and $testcases[0].name -like '1. open *' -and -not $testcases[0].failure) 'junit: first testcase'
+    Require ($testcases[2].failure.message -match 'not on the screen: "missing' -and $testcases[2].failure.'#text' -match 'after 300 ms' -and $testcases[2].failure.type -eq 'step') "junit: the failed step has no failure with its message: $($testcases[2].failure.message)"
+    Require ($testcases[3].skipped) 'junit: the step after the failure is not skipped'
     $fx = [xml](Get-Content -LiteralPath (Join-Path $Tmp 'flaky.xml') -Raw)
     Require (($fx.testsuites.testsuite.properties.property | Where-Object name -eq 'flaky').value -eq 'true' -and @($fx.testsuites.testsuite.testcase)[1].flakyFailure) 'junit: a flaky run has no flaky property or flakyFailure'
     Write-Host 'ok   browser e2e: --junit writes one testcase per step with failures, skips and the flaky mark'
