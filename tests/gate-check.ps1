@@ -356,6 +356,9 @@ finally {
   if ($mcp) { try { $mcp.Kill($true) } catch { } }
   if ($dash -and -not $dash.HasExited) { try { $dash.Kill($true) } catch { } }
   Pop-Location
+  # The projects of this check write profiles without performance.warm (warm is on there): stop the workers they started
+  # (LOCALAPPDATA is still this check's own here; run from the repository, not from the project with the broken profile).
+  try { Push-Location (Split-Path $PSScriptRoot -Parent); & $Oml warm stop *> $null } catch { } finally { Pop-Location }
   foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestFolder $Tmp
 }
