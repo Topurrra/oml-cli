@@ -1,4 +1,4 @@
-param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 # oml check: every rule fires exactly once on tests/check-bad.json and never on tests/check-clean.json,
 # then the rules file, ignore globs, baseline, --fail-on, several modules, input errors and timing.
 $ErrorActionPreference = 'Stop'
@@ -136,6 +136,7 @@ Assert (($r.findings | Where-Object rule -eq 'render-assign').severity -eq 'medi
 Assert (($r.findings | Where-Object rule -eq 'sql-expand-inline-input').aiMentorName -eq 'Vulnerable SQL injection' -and ($r.findings | Where-Object rule -eq 'sql-expand-inline').aiMentorName -eq '') 'Reactive AI Mentor names of the SQL rules'
 Assert ($r.summary.findings -eq $once.Count -and ($r.summary.high + $r.summary.medium + $r.summary.low) -eq $once.Count -and $r.summary.ignored -eq 0) 'Summary counts'
 Assert ($r.modules.Count -eq 1 -and $r.modules[0].name -eq 'CheckBad' -and ($Parts -eq 'functional' -or $r.modules[0].seconds -lt 10)) "Module timing: $($r.modules | ConvertTo-Json -Compress)"
+if ($Parts -eq 'timing') { Write-Host "ok   check: one module checked in $($r.modules[0].seconds) s (the rest of the check is not a timing part)"; return }
 $saved = Get-Content $json -Raw | ConvertFrom-Json
 Assert ($saved.findings.Count -eq $once.Count -and $saved.schema -eq 1) 'JSON report file'
 Assert (-not (Has $saved 'rules') -and $saved.findings[0].title) 'The --json file is flat, as stdout'

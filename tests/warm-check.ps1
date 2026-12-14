@@ -6,7 +6,7 @@
 # The rest of the suite runs cold (performance.warm false in the run config regress.ps1 writes); this check runs its
 # commands in project folders of its own whose config says performance.warm true or false (the config of the folder oml
 # runs in decides), and stops every worker of this build at the end, so it never leaves a process behind.
-param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'warm'
@@ -119,6 +119,7 @@ try {
     Require ($warmMs * 3 -lt $coldDescribe) "warm: the second warm describe ($warmMs ms) is not far faster than a cold one ($coldDescribe ms)"
     Write-Host "ok   warm: cold inspect $coldMs ms, cold describe $coldDescribe ms, second warm describe $warmMs ms"
   }
+  if ($Parts -eq 'timing') { return }   # sections 4 to 9 are not timing parts
 
   # 4. A changed module file loads again: the worker keeps WarmApp.oml open from the calls above.
   $changing = Join-Path $Tmp 'Changing.oml'

@@ -1,6 +1,6 @@
 # Checks `oml batch <steps.json>`: result shape, same output as separate commands, module cache, refusals,
 # stopping on exit code 2, --continue, stdin input, and the time of 5 separate processes against one run.
-param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -80,6 +80,7 @@ Require ($cache.Code -eq 0 -and (-not $timed -or $cache.Json.results[1].ms -lt $
   "run: cached describe was not faster ($($cache.Json.results.ms -join ', ') ms)"
 Require (Same $cache.Json.results[1].output $cache.Json.results[0].output) 'run: cached describe changed its output'
 Write-Host "ok   run: module cache (step ms $($cache.Json.results.ms -join ', '))"
+if ($Parts -eq 'timing') { return }   # the rest is not a timing part
 
 # A module that a step writes is new to the next step: a missing file fails, then apply makes it, then it loads.
 $later = Join-Path $dir 'Later.oml'
