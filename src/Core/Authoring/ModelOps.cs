@@ -237,7 +237,7 @@ partial class Builder
         foreach (var factory in factories)
         {
             var method = factory.IsGenericMethodDefinition ? factory.MakeGenericMethod(wanted) : factory;
-            var values = new List<object?>();
+            List<object?>? values = [];
             foreach (var p in method.GetParameters())
             {
                 if (p.ParameterType == typeof(IKey)) { values.Add(services.NewKey()); continue; }
@@ -253,7 +253,7 @@ partial class Builder
                 if (p.HasDefaultValue) { values.Add(p.DefaultValue); continue; }
                 why =
                     $"{ModelTypes.Signature(factory)} needs \"{(p.Name == "name" ? "name" : "args." + p.Name)}\" ({ModelTypes.ValueKind(p.ParameterType)})";
-                values = null!;
+                values = null;
                 break;
             }
             if (values is null) continue;

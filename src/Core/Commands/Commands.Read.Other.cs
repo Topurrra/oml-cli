@@ -202,8 +202,8 @@ public static partial class Cli
     static int ExprCorpus(string path)
     {
         using var m = Model.Load(path);
-        var failures = new List<object>();
-        var count = 0;
+        var failures = new List<object>(); // the first 50 only; `failed` counts all
+        var (count, failed) = (0, 0);
         foreach (var o in ModuleReferences.Descendants((OutSystems.Model.IObjectSignature)m))
             foreach (var prop in o.GetType().GetProperties()
                 .Where(
@@ -222,14 +222,14 @@ public static partial class Cli
                 if (string.IsNullOrWhiteSpace(text)) continue;
                 count++;
                 var parsed = Expressions.TryParse(text);
-                if (!parsed.Ok && failures.Count < 50)
+                if (parsed.Ok) continue;
+                failed++;
+                if (failures.Count < 50)
                     failures.Add(
                         new { owner = Model.OwnerName(o), property = prop.Name, text, error = parsed.Error?.Message });
-                else if (!parsed.Ok) failures.Add(null!);
             }
-        var shown = failures.Where(f => f is not null).ToArray();
         return Emit(
-            new { module = Path.GetFullPath(path), expressions = count, failed = failures.Count, failures = shown });
+            new { module = Path.GetFullPath(path), expressions = count, failed, failures = failures.ToArray() });
     }
     static int? CmdOpenApi(List<string> args) => args.Count >= 2 ? OpenApi.Run(args) : null;
 
