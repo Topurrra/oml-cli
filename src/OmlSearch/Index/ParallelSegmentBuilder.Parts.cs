@@ -28,7 +28,6 @@ public static partial class ParallelSegmentBuilder
         // v2/v3 segments never carried script handling, so keep them exactly as they were.
         var mode = formatVersion >= 4 ? options.Analyzer : AnalyzerMode.None;
         var hasLex = formatVersion >= 4 && effectiveDocs.Any(static d => d.LexicalKeys.Length > 0);
-        var compressBody = formatVersion >= 4 && options.CompressStoredText;
         var dop = maxDegreeOfParallelism is { } m && m > 0
             ? m
             : Math.Min(Environment.ProcessorCount, Math.Max(1, docCount / 256));
@@ -44,7 +43,7 @@ public static partial class ParallelSegmentBuilder
 
         if (shardCount == 1)
         {
-            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasLex, compressBody);
+            shards[0] = BuildShard(0, effectiveDocs, 0, docCount, options, mode, hasLex);
         }
         else
         {
@@ -53,7 +52,7 @@ public static partial class ParallelSegmentBuilder
                 var start = s * chunkSize;
                 var count = Math.Min(chunkSize, docCount - start);
                 shards[s] = count > 0
-                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasLex, compressBody)
+                    ? BuildShard(s, effectiveDocs, start, count, options, mode, hasLex)
                     : EmptyShard(s, start);
             });
         }
@@ -183,7 +182,7 @@ public static partial class ParallelSegmentBuilder
 
         var encodedTerms =
             new (int Df, float TermMax, int BlockCount, byte[] BlockIdxBytes, byte[] PostingsBytes)[sortedTerms.Length];
-        var bitpack = formatVersion >= SegmentHeader.BitpackVersion && options.BitpackPostings;
+        var bitpack = formatVersion >= SegmentHeader.BitpackVersion;
         var posTable = formatVersion >= SegmentHeader.PositionTableVersion && options.PositionTable;
 
         void EncodeSingleTerm(int tid)
@@ -516,7 +515,6 @@ public static partial class ParallelSegmentBuilder
                     | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
                     | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0)
                     | (storeSym ? 0 : SegmentHeader.FlagNoSymTable)
-                    | (compressBody ? SegmentHeader.FlagCompressedBody : 0)
                     | (bitpack ? SegmentHeader.FlagBitpackedPostings : 0)
                     | (posTable ? SegmentHeader.FlagPositionTable : 0);
 

@@ -49,14 +49,6 @@ public sealed record SearchOptions
     public int MaxQueryLength { get; init; } = Query.QueryGuard.DefaultMaxLength;
 
     /// <summary>
-    /// Script-aware tokenization (default on): CJK bigrams, Georgian suffix stripper, Greek final sigma. It only
-    /// changes
-    /// words with non-Latin letters, so English/ASCII results are identical whether it is on or off. Stored in the
-    /// index.
-    /// </summary>
-    public bool ScriptAware { get; init; } = true;
-
-    /// <summary>
     /// Fold accents out of stems ("cafe" matches the accented spelling; Greek tonos, Cyrillic yo). Off by default so
     /// Latin text with accents keeps its legacy terms. Stored in the index: queries follow the index, not this
     /// option.
@@ -66,7 +58,7 @@ public sealed record SearchOptions
     /// <summary>The analyzer mode these options index and query with, for hosts that tokenize text the same
     /// way.</summary>
     public Text.AnalyzerMode Analyzer =>
-        (ScriptAware ? Text.AnalyzerMode.Scripts : Text.AnalyzerMode.None) |
+        Text.AnalyzerMode.Scripts |
         (FoldDiacritics ? Text.AnalyzerMode.FoldDiacritics : Text.AnalyzerMode.None);
 
     public double TitleWeight { get; init; } = 5.0;
@@ -126,26 +118,11 @@ public sealed record SearchOptions
     public bool BuildSymSpellTable { get; init; } = true;
 
     /// <summary>
-    /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on
-    /// abstracts); the text is decompressed when a hit is displayed. Everything else, including every score, is
-    /// unchanged. Default false.
-    /// </summary>
-    public bool CompressStoredText { get; init; }
-
-    /// <summary>
-    /// Build option. When true, full posting blocks (128 documents) store document ids and term frequencies bit-packed
-    /// instead of as varints (format v5): faster to decode, every result and score unchanged. Builds before S16b cannot
-    /// open such an index (they report an unsupported version). Default true since S16c (owner decision 2026-12-06);
-    /// set false to write the v4 format that older builds can read.
-    /// </summary>
-    public bool BitpackPostings { get; init; } = true;
-
-    /// <summary>
     /// Build option. When true, every posting block of 16 or more documents also stores where each document's positions
     /// end (format v6), so phrase and proximity checks read one document's positions without walking the others before
     /// it. Every result and score is unchanged; the index grows by the tables. Builds before S18b cannot open such an
     /// index (they report an unsupported version). Default true since S18c (owner decision 2026-12-07); set false to
-    /// write v5 (or v4 with BitpackPostings = false) for older builds.
+    /// write v5 for older builds. Full posting blocks (128 documents) are always bit-packed from v5 on.
     /// </summary>
     public bool PositionTable { get; init; } = true;
 

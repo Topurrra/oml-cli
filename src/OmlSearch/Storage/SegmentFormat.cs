@@ -61,10 +61,8 @@ internal readonly struct SegmentHeader
     public const int MinReadableVersion = 2;
 
     /// <summary>
-    /// v5 (S16b, opt-in with <see cref="Models.SearchOptions.BitpackPostings"/>): v4 plus
-    /// <see cref="FlagBitpackedPostings"/>.
-    /// Written only when asked for, so builds that read up to v4 refuse such a file with their version message instead
-    /// of misreading its postings. Default writes stay v4.
+    /// v5 (S16b): v4 plus <see cref="FlagBitpackedPostings"/>. Builds that read up to v4 refuse such a file with their
+    /// version message instead of misreading its postings.
     /// </summary>
     public const int BitpackVersion = 5;
 
@@ -114,8 +112,8 @@ internal readonly struct SegmentHeader
     /// (<see cref="Models.SearchOptions.BuildSymSpellTable"/> false).</summary>
     public const int FlagNoSymTable = 1 << 9;
 
-    /// <summary>Each stored body is a raw Deflate stream
-    /// (<see cref="Models.SearchOptions.CompressStoredText"/>).</summary>
+    /// <summary>Reserved: the engine's own builds could once store each body as a raw Deflate stream; oml never wrote
+    /// one and this build no longer reads them (the header check rejects the flag, so a cache rebuilds).</summary>
     public const int FlagCompressedBody = 1 << 10;
 
     /// <summary>
@@ -147,8 +145,6 @@ internal readonly struct SegmentHeader
     public const int DefaultPositionTableShift = 1;
 
     public bool PositionTable => (Flags & FlagPositionTable) != 0;
-
-    public bool CompressedBody => (Flags & FlagCompressedBody) != 0;
 
     public bool HasLexicalKeys => (Flags & FlagHasLexicalKeys) != 0;
 
@@ -256,6 +252,12 @@ internal readonly struct SegmentHeader
         }
 
         var flags = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[8..]);
+        if ((flags & FlagCompressedBody) != 0)
+        {
+            throw new InvalidDataException(
+                "Unsupported OML2 index: compressed stored bodies (oml never wrote this). Rebuild the index.");
+        }
+
         if ((flags & FlagBitpackedPostings) != 0 && version < BitpackVersion)
         {
             throw new InvalidDataException(

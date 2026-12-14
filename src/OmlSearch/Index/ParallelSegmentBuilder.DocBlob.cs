@@ -11,90 +11,17 @@ namespace OmlSearch.Index;
 
 public static partial class ParallelSegmentBuilder
 {
-    /// <summary>
-    /// Compressed-body form (segment flag <see cref="SegmentHeader.FlagCompressedBody"/>): the usual length-prefixed
-    /// field, whose bytes are empty for an empty body, else a tag (0 raw UTF-8, 1 Deflate), then for Deflate the raw
-    /// UTF-8 length as a varint and the raw Deflate stream. A body that does not shrink is stored raw.
-    /// </summary>
-    private static void WriteBodyCompressed(ArrayBufferWriter<byte> w, string body)
-    {
-        if (string.IsNullOrEmpty(body))
-        {
-            Varint.WriteUInt32(w, 0);
-            return;
-        }
-
-        var raw = Encoding.UTF8.GetBytes(body);
-        if (raw.Length >= MinCompressedBodyBytes)
-        {
-            var frame = BodyCodec.Compress(raw);
-            var lenPrefix = new ArrayBufferWriter<byte>(8);
-            Varint.WriteUInt32(lenPrefix, (uint)raw.Length);
-            var total = 1 + lenPrefix.WrittenCount + frame.Length;
-            if (total < 1 + raw.Length)
-            {
-                Varint.WriteUInt32(w, (uint)total);
-                var span = w.GetSpan(total);
-                span[0] = BodyCompressedTag;
-                lenPrefix.WrittenSpan.CopyTo(span[1..]);
-                frame.AsSpan().CopyTo(span[(1 + lenPrefix.WrittenCount)..]);
-                w.Advance(total);
-                return;
-            }
-        }
-
-        Varint.WriteUInt32(w, (uint)(1 + raw.Length));
-        var s = w.GetSpan(1 + raw.Length);
-        s[0] = BodyRaw;
-        raw.CopyTo(s[1..]);
-        w.Advance(1 + raw.Length);
-    }
-
-    private static string ReadBodyCompressed(ReadOnlySpan<byte> blob, ref int off)
-    {
-        var len = (int)Varint.ReadUInt32(blob, ref off);
-        if (len == 0) return "";
-        var field = blob.Slice(off, len);
-        off += len;
-        if (field[0] == BodyRaw) return Encoding.UTF8.GetString(field[1..]);
-        var p = 1;
-        var rawLen = (int)Varint.ReadUInt32(field, ref p);
-        // Deflate expands at most 1032:1, so a longer stated length can only come from a damaged blob; checked before
-        // the buffer is rented, so a damaged length cannot ask for gigabytes.
-        if (rawLen < 0 || rawLen > (long)(field.Length - p) * MaxDeflateRatio + 64)
-        {
-            throw new InvalidDataException("Corrupt compressed document body.");
-        }
-
-        var rented = ArrayPool<byte>.Shared.Rent(rawLen);
-        try
-        {
-            if (!BodyCodec.TryDecompress(field[p..], rented, rawLen))
-            {
-                throw new InvalidDataException("Corrupt compressed document body.");
-            }
-
-            return Encoding.UTF8.GetString(rented, 0, rawLen);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented);
-        }
-    }
-
     private static void EncodeDocBlob(
         ArrayBufferWriter<byte> w,
         SearchDocument doc,
-        bool hasLex,
-        bool compressBody = false)
+        bool hasLex)
     {
         WriteStr(w, doc.Id);
         WriteStr(w, doc.Kind);
         WriteStr(w, doc.Title);
         WriteStr(w, doc.Open);
         WriteStr(w, doc.Keys);
-        if (compressBody) WriteBodyCompressed(w, doc.Body);
-        else WriteStr(w, doc.Body);
+        WriteStr(w, doc.Body);
         WriteStr(w, doc.Shown);
         WriteStr(w, doc.Parent ?? "");
         w.GetSpan(1)[0] = doc.TitleIsName ? (byte)1 : (byte)0;
@@ -118,10 +45,6 @@ public static partial class ParallelSegmentBuilder
             WriteStr(w, doc.LexicalKeys);
         }
     }
-
-    /// <summary>Upper bound of the Deflate expansion ratio (a 258-byte match per bit pair of the longest
-    /// code).</summary>
-    private const int MaxDeflateRatio = 1032;
 
     /// <summary>
     /// Reads an item count of a document blob and checks it against the bytes left: each item takes at least
@@ -170,7 +93,6 @@ public static partial class ParallelSegmentBuilder
     internal static SearchDocument DecodeDocBlob(
         ReadOnlySpan<byte> blob,
         bool hasLex = false,
-        bool compressedBody = false,
         bool skipBody = false,
         bool lazyBody = false)
     {
@@ -194,14 +116,12 @@ public static partial class ParallelSegmentBuilder
             var start = off;
             SkipStr(blob, ref off);
             var stored = blob[start..off].ToArray();
-            pendingBody = compressedBody
-                ? () => DecodeStoredBody(stored, compressed: true)
-                : () => DecodeStoredBody(stored, compressed: false);
+            pendingBody = () => DecodeStoredBody(stored);
             body = "";
         }
         else
         {
-            body = compressedBody ? ReadBodyCompressed(blob, ref off) : ReadStr(blob, ref off);
+            body = ReadStr(blob, ref off);
         }
         var shown = ReadStr(blob, ref off);
         var parent = ReadStr(blob, ref off);
@@ -247,12 +167,12 @@ public static partial class ParallelSegmentBuilder
 
     /// <summary>A body kept for decoding on first read: runs outside any index call, so it reports damage
     /// itself.</summary>
-    private static string DecodeStoredBody(byte[] stored, bool compressed)
+    private static string DecodeStoredBody(byte[] stored)
     {
         try
         {
             var o = 0;
-            return compressed ? ReadBodyCompressed(stored, ref o) : ReadStr(stored, ref o);
+            return ReadStr(stored, ref o);
         }
         catch (Exception ex) when (SegmentCorruption.IsDecodeFailure(ex))
         {

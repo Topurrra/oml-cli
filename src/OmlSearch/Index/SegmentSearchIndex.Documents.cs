@@ -55,7 +55,7 @@ public sealed partial class SegmentSearchIndex
         var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
         return ParallelSegmentBuilder.DecodeDocBlob(
-            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody, skipBody: true);
+            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, skipBody: true);
     }
 
     /// <param name="lazyBody">
@@ -68,8 +68,7 @@ public sealed partial class SegmentSearchIndex
         var blobLen = BinaryPrimitives.ReadInt32LittleEndian(span[(metaOff + 8)..]);
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
         return ParallelSegmentBuilder.DecodeDocBlob(
-            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody,
-            lazyBody: lazyBody);
+            span.Slice(blobBase, blobLen), _header.HasLexicalKeys, lazyBody: lazyBody);
     }
 
     internal string DecodeDocIdInternal(ReadOnlySpan<byte> span, int docId) => DecodeDocId(span, docId);

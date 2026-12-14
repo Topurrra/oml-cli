@@ -200,9 +200,8 @@ public static partial class ParallelSegmentBuilder
 
     /// <summary>
     /// Internal: <paramref name="formatVersion"/> is the highest version to write (compatibility tests):
-    /// 2 writes the legacy SymSpell layout, 3 and 4 exactly those versions, 5 v5 when
-    /// <see cref="SearchOptions.BitpackPostings"/> is on and v4 when it is off, 6 (the public default) also v6 when
-    /// <see cref="SearchOptions.PositionTable"/> is on.
+    /// 2 writes the legacy SymSpell layout, 3 and 4 exactly those versions, 5 v5 (bit-packed postings), 6 (the public
+    /// default) also v6 when <see cref="SearchOptions.PositionTable"/> is on.
     /// </summary>
     internal static byte[] BuildBytes(
         IReadOnlyList<SearchDocument> docs,
