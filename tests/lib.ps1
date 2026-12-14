@@ -51,9 +51,10 @@ function Stop-OwnWarmWorkers {
 
 # Removes the folder a check worked in. Keeps it (screenshots, reports) for a look when $global:TestKeepWork is true: regress.ps1
 # -KeepTmp sets it in each unit's preamble; a check run by hand sets it from its own -KeepTmp switch. Not an environment variable.
-if ($null -eq $global:TestKeepWork) { $global:TestKeepWork = $false }
+# Read through Get-Variable: a caller under Set-StrictMode (release.ps1) refuses a global that was never set.
+if (-not (Get-Variable -Name TestKeepWork -Scope Global -ErrorAction SilentlyContinue)) { $global:TestKeepWork = $false }
 function Remove-TestWorkFolder([string]$Path) {
-  if ($global:TestKeepWork) { return }
+  if ((Get-Variable -Name TestKeepWork -Scope Global -ErrorAction SilentlyContinue).Value) { return }
   Remove-TestFolder $Path
 }
 

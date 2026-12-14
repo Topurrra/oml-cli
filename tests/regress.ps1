@@ -843,6 +843,8 @@ $coldUnits = @(
 # Chosen for speed and breadth: text and parser checks, the spec and doc tooling, hooks, the usage log, encoding, and a few apply fixtures.
 $smokeUnits = 'improvements-check', 'corpus-check', 'map-check', 'scenarios-check', 'logic.json', 'service.json', 'web.json', 'datamodel.json', 'edits.json', 'edits-check', 'names-check', 'validate-check', 'parsers-check', 'encoding-check',
   'hooks-check', 'agents-check', 'prompts-check', 'migrate-check', 'spec-check', 'doc-check', 'evolve-check', 'upskill-check', 'inspect-check', 'inspect-only-check', 'check-golden-check', 'turns-check', 'log-check', 'aliases-check'
+# Every unit, before -Smoke (or a tier) narrows $units: the tier lists are checked against all of them.
+$allUnits = @($units)
 if ($Smoke) {
   $unknown = @($smokeUnits | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
   if ($unknown) { throw "-Smoke names units that do not exist: $($unknown -join ', ')" }
@@ -936,11 +938,11 @@ $timingUnits = [ordered]@{
   'studio-timeouts-check'  = 'a hung Service Studio is waited for read timeout plus 30 s'
 }
 # A unit takes -Parts exactly when it is in $timingUnits: the two must not drift apart.
-$partsUnits = @($units | Where-Object { $_.Body -match '-Parts \$parts' } | ForEach-Object Name)
+$partsUnits = @($allUnits | Where-Object { $_.Body -match '-Parts \$parts' } | ForEach-Object Name)
 $drift = @(@($partsUnits | Where-Object { $_ -notin $timingUnits.Keys }) + @($timingUnits.Keys | Where-Object { $_ -notin $partsUnits }))
 if ($drift) { throw "`$timingUnits and the units that pass -Parts differ: $($drift -join ', ')" }
 foreach ($list in $fastUnits, $timingUnits) {
-  $unknownTier = @($list.Keys | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
+  $unknownTier = @($list.Keys | Where-Object { $n = $_; -not ($allUnits | Where-Object { $_.Name -eq $n }) })
   if ($unknownTier) { throw "A tier names units that do not exist: $($unknownTier -join ', ')" }
 }
 # --- -Only (and the tiers): the named units and, transitively, the units their -After lists wait for. ---
