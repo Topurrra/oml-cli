@@ -184,7 +184,11 @@ window.probe=(body)=>{
  const click=n=>n.dispatchEvent(new MouseEvent('click',{bubbles:true}));
  const key=(k,target=document.body)=>target.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}));
  const xy=n=>{const m=/translate\(([^,]+),([^)]+)\)/.exec(n.getAttribute('transform'));return {x:+m[1],y:+m[2]};};
- const noOverlap=()=>{const r=cards().map(xy);return r.every((a,i)=>r.every((b,j)=>i===j||Math.abs(a.x-b.x)>=184||Math.abs(a.y-b.y)>=52));};
+ const noOverlap=()=>{const r=cards().map(n=>{const b=n.querySelector('rect.box');return {...xy(n),w:+b.getAttribute('width'),h:+b.getAttribute('height')};});return r.every((a,i)=>r.every((b,j)=>i===j||Math.abs(a.x-b.x)>=a.w||Math.abs(a.y-b.y)>=a.h));};
+ // At most one link per pair of cards, whichever way its dependencies point.
+ const onePerPair=()=>{const ks=links().map(g=>g.dataset.link.split('>').map(Number).sort((x,y)=>x-y).join('|'));return new Set(ks).size===ks.length;};
+ // The real dependencies a link stands for, read from its title.
+ const itemsOf=g=>g.querySelector('path title').textContent.split('\n').map(t=>/^(\S+) uses (\S+?)(?::|$)/.exec(t)).filter(Boolean).map(m=>data.edges.find(e=>e.from===m[1]&&e.to===m[2]));
  const gr=()=>$('graph').getBoundingClientRect();
  const visible=n=>{const a=n.querySelector('rect.box').getBoundingClientRect(),g=gr();return a.left>=g.left-1&&a.right<=g.right+1&&a.top>=g.top-1&&a.bottom<=g.bottom+1;};
  const segments=p=>{const t=p.getAttribute('d').match(/[MLQ]|-?\d+(?:\.\d+)?(?:e-?\d+)?/g),out=[];let i=0,cur=null;const num=()=>Number(t[i++]);
@@ -200,7 +204,7 @@ window.probe=(body)=>{
  const inCanvas=()=>{const w=$('world').getBoundingClientRect(),g=gr();return w.left<g.left+g.width/2&&w.right>g.left+g.width/2&&w.top<g.top+g.height/2&&w.bottom>g.top+g.height/2;};
  const search=q=>{$('search').value=q;$('search').dispatchEvent(new Event('input'));};
  const colOf=m=>{if(m.external)return 3;const i=['EndUser','Core','Foundation'].indexOf(m.layer);return i<0?2:i;};
- try { body({check,$,data,stat,view,tf,cards,cells,links,card,click,key,xy,noOverlap,gr,visible,segments,rightAngles,markers,drag,wheel,inCanvas,search,colOf}); } catch(e) { window.pageErrors.push(e.message); }
+ try { body({check,$,data,stat,view,tf,cards,cells,links,card,click,key,xy,noOverlap,onePerPair,itemsOf,gr,visible,segments,rightAngles,markers,drag,wheel,inCanvas,search,colOf}); } catch(e) { window.pageErrors.push(e.message); }
  const wanted='__THEME__';if(document.documentElement.dataset.theme!==wanted)$('theme').click();
  const result=document.createElement('pre');result.id='browser-check-result';result.hidden=true;result.textContent=JSON.stringify({checks,errors:window.pageErrors,ms:window.moduleMs||stat().ms});document.body.append(result);
 };
@@ -208,7 +212,7 @@ window.probe=(body)=>{
 '@
 $sampleProbe = @'
 <script>
-probe(({check,$,data,stat,view,tf,cards,cells,links,card,click,key,xy,noOverlap,gr,visible,segments,rightAngles,markers,drag,wheel,inCanvas,search,colOf})=>{
+probe(({check,$,data,stat,view,tf,cards,cells,links,card,click,key,xy,noOverlap,onePerPair,itemsOf,gr,visible,segments,rightAngles,markers,drag,wheel,inCanvas,search,colOf})=>{
  const byName=new Map(data.modules.map(m=>[m.name,m]));
  const pairKey=g=>g.dataset.from+'>'+g.dataset.to;
  check(cards().length===data.modules.length,'module cards');
@@ -292,9 +296,16 @@ probe(({check,$,data,stat,view,tf,cards,cells,links,card,click,key,xy,noOverlap,
  const expectCells=new Set(data.modules.filter(m=>!m.external).map(m=>m.application+'|'+m.layer)).size;
  $('view-apps').click();
  check(cells()===expectCells&&$('view-apps').getAttribute('aria-pressed')==='true'&&stat().moduleView==='false'&&noOverlap(),'applications view: one card per application and layer');
- check(links().length===new Set(links().map(g=>g.dataset.link)).size&&rightAngles()&&markers(),'applications view: one link per pair of cards');
+ check(onePerPair()&&rightAngles()&&markers(),'applications view: at most one link per pair of cards');
+ const merged=links().map(g=>({g,items:itemsOf(g)}));
+ check(merged.every(x=>x.items.length>0&&x.items.every(Boolean))&&merged.reduce((s,x)=>s+x.items.length,0)===data.edges.filter(e=>e.from!==e.to&&!(byName.get(e.from).application===byName.get(e.to).application&&colOf(byName.get(e.from))===colOf(byName.get(e.to))&&!byName.get(e.from).external)).length,'merged links stand for every dependency between cards');
+ check(merged.every(x=>x.g.classList.contains('bad')===x.items.some(e=>bad.has(e.from+'>'+e.to)))&&merged.some(x=>x.g.classList.contains('bad')),'a merged link is red when any of its dependencies is');
+ check(merged.every(x=>x.g.classList.contains('weak')===x.items.every(e=>!e.strong)),'a merged link is dashed only when all its dependencies are weak');
+ check(merged.filter(x=>x.items.length>1).every(x=>[...document.querySelectorAll('.badge')].some(b=>b.dataset.link===x.g.dataset.link&&b.querySelector('text').textContent===String(x.items.length)))&&document.querySelectorAll('.badge').length===merged.filter(x=>x.items.length>1).length,'a merged link shows how many dependencies it stands for');
  click(cards().find(n=>(n.getAttribute('aria-label')||'').startsWith('Application Operations,')));
  check(card('Inventory_CS')!==null&&cells()===expectCells-new Set(data.modules.filter(m=>m.application==='Operations').map(m=>m.layer)).size&&$('view-apps').getAttribute('aria-pressed')==='false'&&$('view-modules').getAttribute('aria-pressed')==='false','clicking a card opens its application');
+ const opsOut=data.edges.filter(e=>byName.get(e.from).application==='Operations'&&byName.get(e.to).application!=='Operations');
+ check($('app-uses')!==null&&opsOut.length>0&&opsOut.every(e=>$('app-uses').textContent.includes(e.from+' → '+e.to))&&$('app-used-by')!==null,'a card, once clicked, lists the real module dependencies of its application');
  search('ManageUsers');click(document.querySelector('#search-results button'));
  check(card('Identity_CS')!==null&&document.querySelector('#nodes .n.sel')===card('Identity_CS')&&$('details').textContent.includes('Identity_CS'),'picking a hidden module opens its application');
  const open=document.querySelector('.lane-toggle[aria-expanded="true"]');const n0=cells();open.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));check(cells()>n0,'a lane collapses from the keyboard');
@@ -332,15 +343,14 @@ probe(({check,$,data,stat,cards,links,card,click,key,rightAngles,markers})=>{
 '@
 $syntheticProbe = @'
 <script>
-probe(({check,$,data,stat,tf,cards,cells,links,card,click,key,noOverlap,rightAngles,markers,search})=>{
+probe(({check,$,data,stat,tf,cards,cells,links,card,click,key,noOverlap,onePerPair,rightAngles,markers,search})=>{
  const appCount=data.applications.length;
  check(cells()===appCount&&document.querySelectorAll('#nodes .n.platform').length===1&&cards().length===appCount+1,'opens on the applications view with one Platform card');
  check($('weak').getAttribute('aria-checked')==='false'&&$('platform').getAttribute('aria-checked')==='false'&&$('view-apps').getAttribute('aria-pressed')==='true','weak links hidden and Platform collapsed above 30 modules');
  check(Number(stat().rows)===appCount,'a collapsed application is one row');
- // Every link has its own channel, so the gaps widen with the links; the start view shows everything, and zooming in makes names readable.
- check(tf().k*13>=5,'card names are at least 5 px at the start ('+(tf().k*13).toFixed(1)+' px in a '+innerWidth+' px window)');
- for(let i=0;i<8&&tf().k*13<11;i++)$('zoom-in').click();check(tf().k*13>=11,'zooming in reaches 11 px names ('+(tf().k*13).toFixed(1)+' px)');$('fit').click();
- check(links().length>0&&links().length===new Set(links().map(g=>g.dataset.link)).size&&noOverlap()&&rightAngles()&&markers(),'applications view: one link per pair of cards, no overlap');
+ const w=$('world').getBoundingClientRect(),g=$('graph').getBoundingClientRect();
+ check(tf().k*13>=11&&w.left>=g.left&&w.right<=g.right&&w.top>=g.top&&w.bottom<=g.bottom,'card names are at least 11 px at the start, with the whole graph visible ('+(tf().k*13).toFixed(1)+' px in a '+innerWidth+' px window)');
+ check(links().length>0&&onePerPair()&&document.querySelectorAll('.badge').length>0&&noOverlap()&&rightAngles()&&markers(),'applications view: at most one link per pair of cards, with counts; no overlap');
  check(Number(stat().ms)<3000,'applications layout under 3 s ('+stat().ms+' ms)');
  click(cards().find(n=>(n.getAttribute('aria-label')||'').startsWith('Application App07,')));check(cells()===appCount-1&&card('App07_CS')!==null,'an application opens on click');
  search('App08_API');click(document.querySelector('#search-results button'));check(card('App08_API')!==null&&cells()===appCount-2,'search opens the application of a hidden module');
@@ -357,8 +367,8 @@ probe(({check,$,data,stat,tf,cards,cells,links,card,click,key,noOverlap,rightAng
 '@
 $largeProbe = @'
 <script>
-probe(({check,$,data,stat,cards,cells,noOverlap})=>{
- check(cells()===data.applications.length&&Number(stat().ms)<3000,'large portfolio: applications view, layout '+stat().ms+' ms');
+probe(({check,$,data,stat,tf,cards,cells,noOverlap,onePerPair})=>{
+ check(cells()===data.applications.length&&Number(stat().ms)<3000&&onePerPair(),'large portfolio: applications view, one link per pair of cards, layout '+stat().ms+' ms, names '+(tf().k*13).toFixed(1)+' px at the start');
  $('view-modules').click();$('platform').click();$('weak').click();
  check(cards().length===data.modules.length&&noOverlap()&&stat().moduleView==='true'&&Number(stat().crossings)===data.layout.crossings&&Number(stat().ms)<3000,'large portfolio: module view agrees with the CLI ('+data.layout.crossings+' crossings, '+stat().ms+' ms)');
  window.moduleMs=stat().ms;$('view-apps').click();$('platform').click();$('weak').click();

@@ -172,6 +172,9 @@ header { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-wid
 .e.added path { stroke: var(--ok); stroke-width: 1.5; }
 .e.removed path { stroke: var(--danger); stroke-dasharray: 3 4; }
 .e.hl path { stroke: var(--accent); stroke-width: 1.75; }
+.badge rect { fill: var(--surface); stroke: var(--line2); stroke-width: 1; }
+.badge text { font-size: 10px; fill: var(--text2); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.badge { transition: opacity .15s; }
 .mk-edge { fill: var(--edge); } .mk-bad, .mk-removed { fill: var(--danger); } .mk-added { fill: var(--ok); } .mk-hl { fill: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .n, .e { transition: none; } }
 
@@ -337,7 +340,7 @@ const sinceLabel = C ? String(C.since || '').slice(0, 10) || 'the earlier run' :
 const big = inputMods.length > BIG;
 const state = {
   expanded: new Set(big ? [] : laneApps.map((_, l) => l)), platform: !big && externals.length <= 8, weak: !big,
-  diff: false, selected: null, finding: null, tab: 'apps', query: '',
+  diff: false, selected: null, finding: null, app: null, tab: 'apps', query: '',
 };
 const laneOpen = l => laneApps[l] === null || state.expanded.has(l);
 
@@ -433,17 +436,24 @@ function buildView() {
     if (!state.platform && (byName.get(e.to).external || byName.get(e.from).external)) continue;
     const a = nodeIndex.get(e.from), b = nodeIndex.get(e.to);
     if (a === undefined || b === undefined || a === b) continue;
-    let l = byPair.get(a + '>' + b);
-    if (!l) { l = { a, b, items: [], strong: false, bad: false, added: false }; byPair.set(a + '>' + b, l); links.push(l); pairs.push([a, b]); }
+    // Between two modules a link has a direction; a link to a card (application cell or Platform group) stands for
+    // every dependency between the two cards, both ways, and is drawn once.
+    const merged = nodes[a].type !== 'module' || nodes[b].type !== 'module';
+    const pk = merged ? Math.min(a, b) + '|' + Math.max(a, b) : a + '>' + b;
+    let l = byPair.get(pk);
+    if (!l) { l = { a, b, items: [], strong: false, bad: false, added: false, merged }; byPair.set(pk, l); links.push(l); pairs.push([a, b]); }
+    if (l.a !== a) l.both = true;
     l.items.push(e); l.strong = l.strong || Boolean(e.strong); l.bad = l.bad || isBad(e);
     l.added = l.added || addedEdges.has(key(e.from, e.to));
   }
   if (state.diff) for (const e of removedEdges) {
     const a = nodeIndex.get(e.from), b = nodeIndex.get(e.to);
-    if (a === undefined || b === undefined || a === b || byPair.has(a + '>' + b)) continue;
+    // Removed links are drawn between modules only; a collapsed card lists nothing that is gone.
+    if (a === undefined || b === undefined || a === b || byPair.has(a + '>' + b) || nodes[a].type !== 'module' || nodes[b].type !== 'module') continue;
     const l = { a, b, items: [e], strong: true, bad: false, added: false, removed: true };
     byPair.set(a + '>' + b, l); links.push(l);
   }
+  sizes();
   const t0 = performance.now();
   S = layout(nodes.map(nd => nd.col), nodes.map(nd => nd.lane), nodes.map(nd => nd.name), pairs);
   G = geometry();
@@ -457,7 +467,14 @@ function buildView() {
 //   to a column on the left (against the layers): out of the left side, into the right side of the target;
 //   inside one column: down on the right side, up on the left side, so a two-way pair does not overlap;
 //   past a whole column: through the free space between two lanes, each link on its own track.
-const NW = 184, NH = 52, GY = 14, THIN = 64, LEFT = 16, TOP = 52, CORRIDOR = 26, TRACK = 5, CHANNEL = 5, MINGAP = 96, MAXGAP = 320, MARGIN = 28, R = 8;
+const THIN = 64, LEFT = 16, TOP = 52, CORRIDOR = 26, CHANNEL = 5, MARGIN = 28, R = 8;
+// The applications view (no module of an application open) is compact: smaller cards, fixed gaps and corridors in
+// which the channels and tracks share the room, so a big portfolio still reads at the start view.
+let NW = 184, NH = 52, GY = 14, TRACK = 5, MINGAP = 96, MAXGAP = 320, CORRIDOR_MAX = Infinity, compact = false;
+function sizes() {
+  compact = nodes.length > 0 && nodes.every(nd => nd.type !== 'module' || nd.col === PLATFORM);
+  [NW, NH, GY, MINGAP, MAXGAP, CORRIDOR_MAX] = compact ? [128, 40, 10, 88, 88, 30] : [184, 52, 14, 96, 320, Infinity];
+}
 // An open lane has a head with its name; a collapsed lane has none, its cards carry the name.
 const LANE_HEAD = appNames.length ? 26 : 0;
 const head = l => (LANE_HEAD && laneOpen(l) ? LANE_HEAD : 0);
@@ -479,7 +496,8 @@ function geometry() {
     }
     return s;
   });
-  const corrH = corrLinks.map(list => Math.max(CORRIDOR, 14 + list.length * TRACK));
+  const corrH = corrLinks.map(list => Math.min(CORRIDOR_MAX, Math.max(CORRIDOR, 14 + list.length * TRACK)));
+  const trackOf = k => Math.min(TRACK, (corrH[k] - 8) / Math.max(1, corrLinks[k].length - 1));
   const laneY = [], laneH = [], corrY = [];
   let y = TOP;
   for (let k = 0; k < L; k++) {
@@ -495,7 +513,7 @@ function geometry() {
   // Tracks inside a corridor, ordered by where the links start and end.
   for (const list of corrLinks) {
     list.sort((u, v) => Math.min(u.ca, u.cb) - Math.min(v.ca, v.cb) || pos[u.l.a].y - pos[v.l.a].y || u.i - v.i);
-    list.forEach((s, t) => { s.cy = corrY[s.corridor] + (t - (list.length - 1) / 2) * TRACK; });
+    list.forEach((s, t) => { s.cy = corrY[s.corridor] + (t - (list.length - 1) / 2) * trackOf(s.corridor); });
   }
   // Ports: the links on one side of a module, spread over its height in the order of where they go.
   const sides = new Map();
@@ -539,7 +557,25 @@ function geometry() {
       : [[x1, s.sy], [s.vx0, s.sy], [s.vx0, s.cy], [s.vx1, s.cy], [s.vx1, s.ty], [x2, s.ty]];
     return rounded(pts.map(([px, py]) => [Math.round(px * 10) / 10, Math.round(py * 10) / 10]));
   });
-  return { pos, routes, colX, colW, laneY, laneH, width, height, ncol };
+  // A merged link's count sits on its level run between two lanes when it has one, else on its upright run; each count
+  // takes the first free place along the run, starting from the middle.
+  const placed = [];
+  const free = (x, y, w) => placed.every(([px, py, pw]) => Math.abs(px - x) >= (pw + w) / 2 + 2 || Math.abs(py - y) >= 16);
+  const badges = segs.map(s => {
+    if (!s.l.merged || s.l.items.length < 2) return null;
+    const w = 8 + String(s.l.items.length).length * 6;
+    const level = s.cy !== undefined;
+    const [lo, hi] = level ? [Math.min(s.vx0, s.vx1) + w, Math.max(s.vx0, s.vx1) - w] : [Math.min(s.sy, s.ty) + 10, Math.max(s.sy, s.ty) - 10];
+    const at = t => (level ? [t, s.cy] : [s.vx0, t]);
+    let best = at((lo + hi) / 2);
+    for (let d = 0, step = level ? 24 : 16; lo <= hi && d <= (hi - lo) / 2 + step; d += step) {
+      const c = [(lo + hi) / 2 + d, (lo + hi) / 2 - d].filter(t => t >= lo && t <= hi).map(at).find(([x, y]) => free(x, y, w));
+      if (c) { best = c; break; }
+    }
+    placed.push([best[0], best[1], w]);
+    return best;
+  });
+  return { pos, routes, badges, colX, colW, laneY, laneH, width, height, ncol };
 }
 function rounded(raw) {
   // Drop repeated points and points in the middle of a straight run; every remaining segment is level or upright.
@@ -618,6 +654,16 @@ function draw() {
     p.append(title); g.append(p); ef.append(g);
     linkViews.push({ g, p, l, kind });
   });
+  // Counts on merged links go above every line, so no line covers them.
+  links.forEach((l, i) => {
+    if (!G.badges[i]) return;
+    const [bx, by] = G.badges[i], text = String(l.items.length), w = 8 + text.length * 6;
+    const b = el('svg:g', { class: 'badge', 'data-link': l.a + '>' + l.b, transform: `translate(${bx},${by})` },
+      el('svg:rect', { x: -w / 2, y: -7, width: w, height: 14, rx: 7 }), el('svg:text', { y: 3.5, 'text-anchor': 'middle' }, text));
+    b.append(el('svg:title', {}, linkViews[i].p.querySelector('title').textContent));
+    linkViews[i].badge = b;
+    ef.append(b);
+  });
   edgesG.append(ef);
 
   const nf = document.createDocumentFragment();
@@ -636,7 +682,7 @@ function draw() {
       nameText = nd.name;
       aria = `${nd.name}, ${m.external ? 'platform module' : (m.kind || 'module') + ' in ' + LAYERS[nd.col].label}${appOf(m) ? ', ' + appOf(m) : ''}`;
     } else if (nd.type === 'cell') {
-      kindText = clip(nd.name, 24); nameText = plural(nd.mods.length, 'module', 'modules');
+      kindText = nd.name; nameText = plural(nd.mods.length, 'module', 'modules');
       aria = `Application ${nd.name}, ${LAYERS[nd.col].label}: ${nameText}, collapsed. Press Enter to open the application.`;
       g.setAttribute('aria-expanded', 'false');
     } else {
@@ -646,10 +692,14 @@ function draw() {
     }
     if (count) aria += `, ${plural(count, 'finding', 'findings')}`;
     g.setAttribute('aria-label', aria);
-    g.append(el('svg:text', { class: 'kind', x: 12, y: 20 }, clip(kindText, 26)));
-    g.append(el('svg:text', { class: 'nm', x: 12, y: 39 }, clip(nameText, sev ? 18 : 21)));
+    // A card carries its application's name on its main line; a module card its module name.
+    const room = n => Math.max(4, Math.floor((NW - 24 - n) / 7.8));
+    const [kindY, nameY] = nd.type === 'cell' ? (compact ? [33, 18] : [42, 26]) : compact ? [15, 32] : [20, 39];
+    if (nd.type === 'cell') [kindText, nameText] = [nameText, nd.name];
+    g.append(el('svg:text', { class: 'kind', x: 12, y: kindY }, clip(kindText, Math.floor((NW - 24) / 6.2))));
+    g.append(el('svg:text', { class: 'nm', x: 12, y: nameY }, clip(nameText, room(sev && nameY < 30 ? 30 : 0))));
     if (sev) {
-      const fy = added ? 35 : 16;
+      const fy = added ? 35 : compact ? 12 : 16;
       g.append(el('svg:circle', { class: 'fd ' + sev, cx: NW - 30, cy: fy, r: 3 }, el('svg:title', {}, plural(count, 'finding', 'findings'))));
       g.append(el('svg:text', { class: 'fc', x: NW - 22, y: fy + 4 }, count));
     }
@@ -687,6 +737,7 @@ function highlight() {
     const hl = !!on && v.kind === 'edge';
     v.g.classList.toggle('hl', hl);
     v.g.classList.toggle('dim', ((act !== undefined || fset) && !on) || q !== '');
+    if (v.badge) v.badge.classList.toggle('dim', v.g.classList.contains('dim'));
     const k = hl ? 'hl' : v.kind;
     v.p.setAttribute('marker-start', `url(#m-dot-${k})`); v.p.setAttribute('marker-end', `url(#m-arrow-${k})`);
   }
@@ -722,7 +773,7 @@ function select(name, center) {
   listView(); details();
   say(name + ' selected');
 }
-function clearSelection() { state.selected = null; state.finding = null; highlight(); listView(); details(); }
+function clearSelection() { state.selected = null; state.finding = null; state.app = null; highlight(); listView(); details(); }
 function pickFinding(f) {
   state.finding = f; state.selected = null; state.tab = 'find';
   if (reveal(f.modules || [])) render(); else highlight();
@@ -730,7 +781,8 @@ function pickFinding(f) {
   fitTo([...new Set(f.modules || [])]);
   say('Finding: ' + (f.title || f.id));
 }
-function openLane(l) { state.expanded.add(l); render(); listView(); details(); say(laneApps[l] + ' opened'); }
+// Opening an application from its card also selects it: the details list its real module dependencies.
+function openLane(l) { state.expanded.add(l); state.app = l; state.selected = null; state.finding = null; render(); listView(); details(); say(laneApps[l] + ' opened'); }
 function closeLane(l) {
   state.expanded.delete(l);
   if (state.selected && byName.get(state.selected) && laneOf(byName.get(state.selected)) === l && !byName.get(state.selected).external) state.selected = null;
@@ -743,6 +795,7 @@ function setPlatform(open) {
 }
 function setMode(all) {
   state.expanded = new Set(all ? laneApps.map((_, l) => l) : []);
+  state.app = null;
   if (!all && state.selected && !byName.get(state.selected).external) state.selected = null;
   render(); listView(); details(); say(all ? 'Showing every module' : 'Showing applications');
 }
@@ -751,12 +804,44 @@ function setMode(all) {
 function details() {
   const d = $('details');
   d.replaceChildren();
-  d.classList.toggle('flush', !!state.selected);
+  d.classList.toggle('flush', !!state.selected || (!state.finding && state.app !== null));
   if (state.selected) return moduleDetails(d, state.selected);
   if (state.finding) return findingDetails(d, state.finding);
+  if (state.app !== null) return appDetails(d, state.app);
   overview(d);
 }
 const chip = n => el('button', { class: 'chip mono', onclick: () => select(n, true) }, n);
+// One real module dependency; `label` names the other side (or both sides, for an application's list).
+function linkRow(e, other, dir, label = other) {
+  const els = e.elements || [];
+  const what = els.length === 1 ? `${ELEMENT_NAMES[els[0].kind] || els[0].kind} ${els[0].name}` : els.map(v => v.name).join(', ');
+  return el('button', { class: 'link', title: els.map(v => v.kind + ' ' + v.name).join(', '), onclick: () => select(other, true) },
+    el('span', { class: 'arrow', 'aria-hidden': 'true' }, dir), el('span', { class: 'mono' }, label),
+    !e.strong ? el('span', { class: 'tag weak' }, 'weak') : null,
+    isBad(e) ? el('span', { class: 'tag del' }, 'wrong way') : null,
+    state.diff && addedEdges.has(key(e.from, e.to)) ? el('span', { class: 'tag add' }, 'Added') : null,
+    el('span', { class: 'what' }, what));
+}
+// An application opened from its card: its modules and every real module dependency that leaves or enters it.
+function appDetails(d, l) {
+  const app = laneApps[l], ms = laneMods[l], set = new Set(ms.map(m => m.name));
+  const owner = n => { const m = byName.get(n); return m.external ? 'Platform' : appOf(m) || 'No application'; };
+  const out = usable.filter(e => set.has(e.from) && !set.has(e.to)), inn = usable.filter(e => set.has(e.to) && !set.has(e.from));
+  const open = laneOpen(l);
+  d.append(el('div', { class: 'card-h' },
+    el('div', { style: 'flex:1;min-width:0' }, el('h2', {}, app), el('p', {}, `Application · ${plural(ms.length, 'module', 'modules')}`)),
+    el('button', { class: 'icon-btn', 'aria-label': 'Close the details', onclick: clearSelection }, icon('i-x'))));
+  d.append(el('div', { class: 'sec' }, el('h3', {}, 'Modules'), el('div', { class: 'mods', style: 'margin:0' }, ms.map(m => chip(m.name))),
+    el('p', { style: 'margin-top:10px' }, el('button', { class: 'chip', id: 'app-toggle', onclick: () => (open ? closeLane(l) : openLane(l)) }, open ? 'Collapse ' + app : 'Open ' + app))));
+  const group = (list, outward) => {
+    const by = new Map();
+    for (const e of list) { const o = owner(outward ? e.to : e.from); (by.get(o) || by.set(o, []).get(o)).push(e); }
+    return [...by].sort((a, b) => cmp(a[0], b[0])).map(([o, es]) => el('div', { style: 'margin-top:6px' }, el('h3', {}, `${o} · ${es.length}`),
+      es.map(e => linkRow(e, outward ? e.to : e.from, outward ? '→' : '←', `${e.from} → ${e.to}`))));
+  };
+  d.append(el('div', { class: 'sec', id: 'app-uses' }, el('h3', {}, `Uses ${out.length}`), out.length ? group(out, true) : el('p', {}, 'Nothing outside the application.')));
+  d.append(el('div', { class: 'sec', id: 'app-used-by' }, el('h3', {}, `Used by ${inn.length}`), inn.length ? group(inn, false) : el('p', {}, 'Nothing outside the application.')));
+}
 function moduleDetails(d, name) {
   const m = byName.get(name), app = appOf(m);
   d.append(el('div', { class: 'card-h' },
@@ -770,16 +855,6 @@ function moduleDetails(d, name) {
   if (fs.length) d.append(el('div', { class: 'sec' }, el('h3', {}, plural(fs.length, 'finding', 'findings')),
     fs.map(f => el('div', { class: 'f-item' }, el('span', { class: 'dot ' + f.severity }), el('button', { onclick: () => pickFinding(f) }, f.title || f.id)))));
   const out = usable.filter(e => e.from === name), inn = usable.filter(e => e.to === name);
-  const linkRow = (e, other, dir) => {
-    const els = e.elements || [];
-    const what = els.length === 1 ? `${ELEMENT_NAMES[els[0].kind] || els[0].kind} ${els[0].name}` : els.map(v => v.name).join(', ');
-    return el('button', { class: 'link', title: els.map(v => v.kind + ' ' + v.name).join(', '), onclick: () => select(other, true) },
-      el('span', { class: 'arrow', 'aria-hidden': 'true' }, dir), el('span', { class: 'mono' }, other),
-      !e.strong ? el('span', { class: 'tag weak' }, 'weak') : null,
-      isBad(e) ? el('span', { class: 'tag del' }, 'wrong way') : null,
-      state.diff && addedEdges.has(key(e.from, e.to)) ? el('span', { class: 'tag add' }, 'Added') : null,
-      el('span', { class: 'what' }, what));
-  };
   d.append(el('div', { class: 'sec' }, el('h3', {}, `Uses ${out.length}`), out.length ? out.map(e => linkRow(e, e.to, '→')) : el('p', {}, 'Nothing.')));
   d.append(el('div', { class: 'sec' }, el('h3', {}, `Used by ${inn.length}`), inn.length ? inn.map(e => linkRow(e, e.from, '←')) : el('p', {}, 'Nothing.')));
   if (state.diff) {
