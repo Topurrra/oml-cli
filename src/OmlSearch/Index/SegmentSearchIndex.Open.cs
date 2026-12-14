@@ -38,32 +38,8 @@ public sealed partial class SegmentSearchIndex
         string? expectedSignatureKey = null)
     {
         var buf = MmapBuffer.OpenFile(path);
-        var index = OpenBuffer(buf, options, expectedSignatureKey);
-        index._path = Path.GetFullPath(path);
-        return index;
+        return OpenBuffer(buf, options, expectedSignatureKey);
     }
-
-    /// <summary>
-    /// True when typo candidates can be found: the index stores its SymSpell table, or
-    /// <see cref="SearchOptions.LazySymSpell"/> builds it on first use. False for an index written without the
-    /// table and opened without lazy building (corrections are then off; everything else is unchanged).
-    /// </summary>
-    public bool TypoToleranceAvailable => !_header.NoSymTable || BuildsSymTableOnUse;
-
-    /// <summary>The typo table is not stored and is built on first use: a v9 index, or an older one opened with <see
-    /// cref="SearchOptions.LazySymSpell"/>.</summary>
-    private bool BuildsSymTableOnUse => _header.NoSymTable && (_header.LazySymTable || _options.LazySymSpell);
-
-    /// <summary>Tests: true once this segment's typo table was built or loaded on first use.</summary>
-    internal bool LazySymTableReady => Volatile.Read(ref _lazySym) is not null;
-
-    /// <summary>Tests: the typo table built on first use is read from its mapped cache file, not held in the managed
-    /// heap.</summary>
-    internal bool LazySymTableMapped => Volatile.Read(ref _lazySym)?.Mapped is not null;
-
-    /// <summary>Tests and benchmarks: how the typo table of the last first use was obtained (built, or loaded from the
-    /// cache file).</summary>
-    internal bool LazySymLoadedFromCache { get; private set; }
 
     private static SegmentSearchIndex OpenBuffer(
         MmapBuffer buf,
@@ -111,6 +87,5 @@ public sealed partial class SegmentSearchIndex
         if (_disposed) return;
         _disposed = true;
         _buffer.Dispose();
-        DisposeLazySym();
     }
 }

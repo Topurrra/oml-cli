@@ -23,21 +23,10 @@ public sealed partial class SegmentSearchIndex
             return [];
         }
 
-        SymTable? lazy = null;
         if (_header.SymBucketCount == 0)
         {
-            // Written without a table: a v9 index builds it on first use; an older one only when the host asked for it
-            // (LazySymSpell), otherwise typo tolerance is off (BuildSymSpellTable false).
-            if (!BuildsSymTableOnUse)
-            {
-                return [];
-            }
-
-            lazy = GetLazySymTable(span);
-            if (lazy.BucketCount == 0)
-            {
-                return [];
-            }
+            // Written without a table: typo tolerance is off (BuildSymSpellTable false).
+            return [];
         }
 
         // The delete-neighborhood probe is O(len^2); the SymSpell vocab only stores words up to
@@ -51,15 +40,15 @@ public sealed partial class SegmentSearchIndex
         var seenVocab = new HashSet<int>();
 
         var rawSpan = raw.AsSpan();
-        ProbeSymHash(span, Varint.Fnv1a64(rawSpan), seenVocab, rawSpan, -1, -1, lazy);
+        ProbeSymHash(span, Varint.Fnv1a64(rawSpan), seenVocab, rawSpan, -1, -1);
         for (var i = 0; i < rawSpan.Length; i++)
         {
-            ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i), seenVocab, rawSpan, i, -1, lazy);
+            ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i), seenVocab, rawSpan, i, -1);
             if (max >= 2)
             {
                 for (var j = i + 1; j < rawSpan.Length; j++)
                 {
-                    ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i, j), seenVocab, rawSpan, i, j, lazy);
+                    ProbeSymHash(span, Varint.Fnv1a64WithSkip(rawSpan, i, j), seenVocab, rawSpan, i, j);
                 }
             }
         }
@@ -105,79 +94,12 @@ public sealed partial class SegmentSearchIndex
             .Select(static c => c.Key);
     }
 
-    /// <summary>
-    /// The SymSpell table of a segment written without one, built from its vocabulary on first use by the same code
-    /// the builder runs, so the table is byte-identical to a stored one. Thread-safe; built once.
-    /// </summary>
-    private SymTable GetLazySymTable(ReadOnlySpan<byte> span)
-    {
-        var t = Volatile.Read(ref _lazySym);
-        if (t is not null) return t;
-        lock (_lazySymLock)
-        {
-            if (_lazySym is { } done) return done;
-
-            string? sidecar = null;
-            ulong sidecarKey = 0;
-            if (_options.PersistLazySymSpell && _path is not null)
-            {
-                var vi = _header.Section(SegmentSection.VocabIndex);
-                var vb = _header.Section(SegmentSection.VocabBytes);
-                sidecar = SymSidecar.PathFor(_path);
-                sidecarKey = SymSidecar.KeyOf(
-                    span[..SegmentHeader.HeaderBytes], span.Slice((int)vi.Offset, (int)vi.Length),
-                    span.Slice((int)vb.Offset, (int)vb.Length), _buffer.Length);
-                if (SymSidecar.TryLoad(sidecar, sidecarKey, _header.VocabCount) is { } cached)
-                {
-                    LazySymLoadedFromCache = true;
-                    Volatile.Write(ref _lazySym, cached);
-                    return cached;
-                }
-            }
-
-            var n = _header.VocabCount;
-            var words = new string[n];
-            var counts = new int[n];
-            var eligible = new List<int>(n);
-            for (var vid = 0; vid < n; vid++)
-            {
-                var utf8 = GetVocabUtf8(span, vid, out var tid, out var count);
-                words[vid] = Encoding.UTF8.GetString(utf8);
-                counts[vid] = count;
-                if (SymTableBuilder.IsEligible(tid, words[vid])) eligible.Add(vid);
-            }
-
-            var built = SymTableBuilder.Build(words, counts, eligible, null);
-            if (sidecar is not null && built.BucketCount > 0 && SymSidecar.TrySave(sidecar, sidecarKey, built) &&
-                SymSidecar.TryLoad(sidecar, sidecarKey, _header.VocabCount) is { } saved)
-            {
-                // Read back from the mapped cache file: the built arrays (175 MB on 300k Wikipedia) go back to the GC
-                // and the
-                // table lives in the page cache, as a stored table would.
-                built = saved;
-            }
-
-            Volatile.Write(ref _lazySym, built);
-            return built;
-        }
-    }
-
-    /// <summary>Unmaps a typo table read from its cache file (<see cref="Dispose"/>).</summary>
-    private void DisposeLazySym()
-    {
-        lock (_lazySymLock)
-        {
-            _lazySym?.Mapped?.Dispose();
-        }
-    }
-
     private void ProbeSymHash(
-        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2,
-        SymTable? lazy)
+        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2)
     {
         if (_header.Version >= 3)
         {
-            ProbeSymHashV3(span, h, seenVocab, raw, skip1, skip2, lazy);
+            ProbeSymHashV3(span, h, seenVocab, raw, skip1, skip2);
             return;
         }
 
@@ -205,28 +127,14 @@ public sealed partial class SegmentSearchIndex
     /// the membership the full 64-bit v2 bucket encoded, so the candidate set is unchanged.
     /// </summary>
     private void ProbeSymHashV3(
-        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2,
-        SymTable? lazy)
+        ReadOnlySpan<byte> span, ulong h, HashSet<int> seenVocab, ReadOnlySpan<char> raw, int skip1, int skip2)
     {
-        // Either the stored sections of the file, or the table built in memory for a segment written without one.
-        int n, dirBits;
-        ReadOnlySpan<byte> tbl, pool;
-        if (lazy is null)
-        {
-            n = _header.SymBucketCount;
-            dirBits = _header.SymDirBits;
-            var bucketSec = _header.Section(SegmentSection.SymBuckets);
-            var poolSec0 = _header.Section(SegmentSection.SymPool);
-            tbl = span.Slice((int)bucketSec.Offset, (int)bucketSec.Length);
-            pool = span.Slice((int)poolSec0.Offset, (int)poolSec0.Length);
-        }
-        else
-        {
-            n = lazy.BucketCount;
-            dirBits = lazy.DirBits;
-            tbl = lazy.BucketsSpan;
-            pool = lazy.PoolSpan;
-        }
+        var n = _header.SymBucketCount;
+        var dirBits = _header.SymDirBits;
+        var bucketSec = _header.Section(SegmentSection.SymBuckets);
+        var poolSec0 = _header.Section(SegmentSection.SymPool);
+        var tbl = span.Slice((int)bucketSec.Offset, (int)bucketSec.Length);
+        var pool = span.Slice((int)poolSec0.Offset, (int)poolSec0.Length);
 
         if (n == 0) return;
 

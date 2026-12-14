@@ -120,38 +120,10 @@ public sealed record SearchOptions
 
     /// <summary>
     /// Build option. When false the index is written without its SymSpell typo table (about 45% of an index on
-    /// natural text). Searches over that index then have typo tolerance off unless <see cref="LazySymSpell"/> is set;
-    /// every other result is unchanged. Default true (the table is stored, as before).
+    /// natural text). Searches over that index then have typo tolerance off; every other result is unchanged.
+    /// Default true (the table is stored).
     /// </summary>
     public bool BuildSymSpellTable { get; init; } = true;
-
-    /// <summary>
-    /// Build option, with <see cref="BuildSymSpellTable"/>. When false the typo table is not stored: the index is
-    /// written as format v9 (a smaller file) and every reader builds the identical table on the first query that
-    /// needs a typo correction, then keeps it in a cache file next to the index (<see cref="PersistLazySymSpell"/>).
-    /// Older builds refuse a v9 file. Default true: the table is stored in the index (v4 to v8, readable by older
-    /// builds).
-    /// </summary>
-    public bool StoreSymSpellTable { get; init; } = true;
-
-    /// <summary>
-    /// Query option. For an index written with <see cref="BuildSymSpellTable"/> false: build the identical table in
-    /// memory on the first query that needs it (a one-off wait, same corrections and scores as a stored table).
-    /// Ignored for indexes that store their table, and not needed for v9 indexes (<see cref="StoreSymSpellTable"/>
-    /// false), which
-    /// always build it on first use. Default false: an index written without a table before v9 has typo tolerance off.
-    /// </summary>
-    public bool LazySymSpell { get; init; }
-
-    /// <summary>
-    /// Query option, for an index opened from a file whose typo table is built on first use (v9, or
-    /// <see cref="LazySymSpell"/>): keep the table in a cache file next to the index (<c>.sym</c>), and load it from
-    /// there in later processes instead of building it again. It is only a cache: it is written atomically, carries a
-    /// key of the index it belongs to and a checksum of its contents, and a missing, stale, truncated or damaged file
-    /// is ignored and rebuilt; a read-only folder means it is not written. It is about as big as the table the index
-    /// omitted. Default false: nothing extra is written.
-    /// </summary>
-    public bool PersistLazySymSpell { get; init; }
 
     /// <summary>
     /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on

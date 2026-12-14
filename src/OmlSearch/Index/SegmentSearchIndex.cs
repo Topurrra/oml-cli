@@ -51,9 +51,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         _domain = new CompiledDomainPack(options.DomainPack);
     }
 
-    /// <summary>Set when opened from a file; locates the optional SymSpell cache file.</summary>
-    private string? _path;
-
     /// <summary>How this segment's terms were analyzed (from the header); queries and snippets must match it.</summary>
     private AnalyzerMode Mode => _header.AnalyzerMode;
 
@@ -101,9 +98,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads
     /// (0 = off).</summary>
     internal static int PrefetchAhead = 6;
-
-    private SymTable? _lazySym;
-    private readonly object _lazySymLock = new();
 
     /// <summary>
     /// The last word of the query when <see cref="SearchOptions.PrefixLastToken"/> treats it as being typed (lower

@@ -415,13 +415,9 @@ public static partial class ParallelSegmentBuilder
             }
         }
 
-        // The SymSpell delete table is the biggest part of the index; a host that does not want it stored (or wants
-        // typo tolerance off) skips it, and a reader can build the identical table on first use (SymTableBuilder).
+        // The SymSpell delete table is the biggest part of the index; a host that wants typo tolerance off skips it.
         var legacy = formatVersion == 2;
-        // v9 (the default): the table is left out and every reader builds it on first use.
-        var lazySym = formatVersion >= SegmentHeader.LazySymVersion && options.BuildSymSpellTable
-            && !options.StoreSymSpellTable;
-        var storeSym = formatVersion < 4 || (options.BuildSymSpellTable && !lazySym);
+        var storeSym = formatVersion < 4 || options.BuildSymSpellTable;
         // Without a table the section holds an empty one (zero buckets, an 8-byte directory), a valid table that older
         // readers open and find no typo candidates in.
         var symTable = SymTableBuilder.Build(
@@ -520,7 +516,6 @@ public static partial class ParallelSegmentBuilder
                     | ((mode & AnalyzerMode.FoldDiacritics) != 0 ? SegmentHeader.FlagFoldDiacritics : 0)
                     | (hasLex ? SegmentHeader.FlagHasLexicalKeys : 0)
                     | (storeSym ? 0 : SegmentHeader.FlagNoSymTable)
-                    | (lazySym ? SegmentHeader.FlagLazySymTable : 0)
                     | (compressBody ? SegmentHeader.FlagCompressedBody : 0)
                     | (bitpack ? SegmentHeader.FlagBitpackedPostings : 0)
                     | (posTable ? SegmentHeader.FlagPositionTable : 0);
@@ -528,7 +523,7 @@ public static partial class ParallelSegmentBuilder
         var header = new SegmentHeader
         {
             MagicValue = SegmentHeader.Magic,
-            Version = lazySym ? SegmentHeader.LazySymVersion : legacy ? 2 : posTable
+            Version = legacy ? 2 : posTable
                 ? SegmentHeader.PositionTableVersion : bitpack ? SegmentHeader.BitpackVersion
                 : Math.Min(formatVersion, SegmentHeader.FormatVersion),
             Flags = flags,

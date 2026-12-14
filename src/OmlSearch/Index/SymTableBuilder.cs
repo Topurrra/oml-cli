@@ -13,29 +13,10 @@ internal sealed class SymTable
     public required ReadOnlyMemory<byte> Pool { get; init; }
     public required int BucketCount { get; init; }
     public required int DirBits { get; init; }
-
-    /// <summary>
-    /// A table read from its cache file (<see cref="SymSidecar"/>) stays in the mapped file instead of the managed
-    /// heap:
-    /// <see cref="Buckets"/> and <see cref="Pool"/> are then empty and the sections are read from here.
-    /// </summary>
-    public MmapBuffer? Mapped { get; init; }
-
-    public int MappedBucketsOffset { get; init; }
-    public int MappedBucketsLength { get; init; }
-    public int MappedPoolOffset { get; init; }
-    public int MappedPoolLength { get; init; }
-
-    public ReadOnlySpan<byte> BucketsSpan => Mapped is { } m ? m.Slice(MappedBucketsOffset, MappedBucketsLength)
-        : Buckets;
-
-    public ReadOnlySpan<byte> PoolSpan => Mapped is { } m ? m.Slice(MappedPoolOffset, MappedPoolLength) : Pool.Span;
 }
 
 /// <summary>
-/// Builds the SymSpell delete table from the segment vocabulary. Used by the segment builder (table stored in the
-/// file) and by a reader that builds it on first use for a segment written without it: both run this same code over
-/// the same vocabulary, so the bytes, and therefore every search result, are identical.
+/// Builds the SymSpell delete table from the segment vocabulary, for the segment builder (table stored in the file).
 /// </summary>
 internal static class SymTableBuilder
 {

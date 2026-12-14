@@ -17,9 +17,7 @@ Public entry points:
 What oml uses it for: the docs search (`oml doc`), the library search, `oml find --text`, and the memory store's recall.
 The OutSystems vocabulary lives in `OmlSearch.Adapters.OutSystems`.
 
-Index format: oml writes format v6 and reads v2 to v9. A v9 index (written with `StoreSymSpellTable = false`) is
-refused by older oml builds, whose caches then rebuild it. Typo tables built on first use are written to a `.sym` file
-next to the index only when `PersistLazySymSpell` is true (off by default).
+Index format: oml writes format v6 and reads v2 to v6. The typo table is stored in the index.
 
 Tested through `tests/search-check.ps1`, `tests/library-check.ps1`, `tests/doc-read-check.ps1` and the 380-query
 benchmark `oml doc --search-bench tests/search-bench.json`.
