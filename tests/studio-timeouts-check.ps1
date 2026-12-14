@@ -1,4 +1,4 @@
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 # How long oml waits for Service Studio's MCP server, and what it says when Service Studio's own timeout (or another OML_TOOL_*
 # error) answers: against the local mock (tests/studio-mock.ps1), never a real Service Studio. Service Studio's Settings.xml is a
 # fake one under a redirected LOCALAPPDATA; it also holds a sensitive element that must never show up anywhere. The doctor lines
@@ -96,12 +96,15 @@ try {
 
   # 4. A Service Studio that does not answer at all: oml waits the tool's own timeout plus 30 s (not 15 minutes), then says so.
   Set-Settings -Read 1 -Write 200
-  $watch = [Diagnostics.Stopwatch]::StartNew()
-  $r = Run 1 @('query', 'Orders', 'Root { Name } # OMLHANG', '--live')
-  $watch.Stop()
-  Assert ($r.Exit -eq 2 -and $r.Out -match 'Service Studio did not answer runQuery within 31 s \(its own timeout of 1 s plus 30 s\)' -and $r.Out -match 'Answer any dialog in Service Studio, then run the same command again') "a hung Service Studio: $($r.Out)"
-  Assert ($watch.Elapsed.TotalSeconds -ge 30 -and $watch.Elapsed.TotalSeconds -lt 55) "the wait was $([int]$watch.Elapsed.TotalSeconds) s, expected 31 s (Read 1 s + 30 s)"
-  Write-Host "ok   studio timeouts: a hung Service Studio is waited for Read timeout + 30 s ($([int]$watch.Elapsed.TotalSeconds) s here), then reported"
+  # The whole case is a 31 s wait with a time window, so it is a timing part (the other cases do not wait).
+  if ($Parts -ne 'functional') {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    $r = Run 1 @('query', 'Orders', 'Root { Name } # OMLHANG', '--live')
+    $watch.Stop()
+    Assert ($r.Exit -eq 2 -and $r.Out -match 'Service Studio did not answer runQuery within 31 s \(its own timeout of 1 s plus 30 s\)' -and $r.Out -match 'Answer any dialog in Service Studio, then run the same command again') "a hung Service Studio: $($r.Out)"
+    Assert ($watch.Elapsed.TotalSeconds -ge 30 -and $watch.Elapsed.TotalSeconds -lt 55) "the wait was $([int]$watch.Elapsed.TotalSeconds) s, expected 31 s (Read 1 s + 30 s)"
+    Write-Host "ok   studio timeouts: a hung Service Studio is waited for Read timeout + 30 s ($([int]$watch.Elapsed.TotalSeconds) s here), then reported"
+  }
 
   # 5. oml doctor: the timeouts, the publish permission and a port that differs from outsystems.mcpServer; the secret never appears.
   function Doctor-Settings {

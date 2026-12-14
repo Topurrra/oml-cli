@@ -3,7 +3,7 @@
 # ProgramFiles(x86), USERPROFILE, APPDATA and LOCALAPPDATA): several oml.exe on PATH, no Python, no Service Studio
 # (exit 1), the add-on files (only the studio folder next to oml.exe count), MCP configs with and without an oml MCP server (read only: the files stay as written).
 # The real system is never changed. Throws on the first failure.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'doctor-install'
@@ -38,7 +38,7 @@ try {
     if ($c.status -in 'warn', 'fail') { Require ([bool]$c.fix) "$($c.name) is $($c.status) without a fix" }
   }
   Require ($r.Json.ok -is [bool] -and $r.Exit -eq $(if ($r.Json.ok) { 0 } else { 1 })) "exit $($r.Exit) does not match ok=$($r.Json.ok)"
-  Require ($r.Json.totalMs -lt 8000) "total $($r.Json.totalMs) ms is over the budget"
+  Require ($Parts -eq 'functional' -or $r.Json.totalMs -lt 8000) "total $($r.Json.totalMs) ms is over the budget"
   Require ((Check $r 'mcpServer').status -eq 'ok' -and (Check $r 'mcpServer').detail -match 'read, write, gated') "oml mcp: $((Check $r 'mcpServer').detail)"
   Require ((Check $r 'dotnet').status -eq 'ok' -and (Check $r 'dotnet').detail -match '\.NET 1\d') "dotnet: $((Check $r 'dotnet').detail)"
   Write-Host "ok   doctor --install shape: 8 checks, detail and fix, exit code agrees with ok, total $($r.Json.totalMs) ms"

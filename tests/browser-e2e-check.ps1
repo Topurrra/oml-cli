@@ -5,7 +5,7 @@
 # every case is judged from the report of its own steps. Needs a DevTools browser; the check skips on a machine without one.
 # Also checks that the generated reader is current when Node is installed. (The UI Automation refusal of these forms needs a
 # real window, so it is not run here.)
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-e2e'
@@ -113,7 +113,7 @@ try {
         $at = if ($case.failAt) { [int]$case.failAt - 1 } else { $mine.Count - 1 }
         if ($mine.Count -eq 0 -or $mine[$at].ok -or $bad.Count -ne 1) { $failures.Add("$name did not fail at step $($at + 1) alone (it must): $(($mine | ConvertTo-Json -Depth 6 -Compress))"); continue }
         if ($mine[$at].error -notmatch $case.fail) { $failures.Add("$name failed with another message than /$($case.fail)/: $($mine[$at].error)") }
-        elseif ($case.maxMs -and $mine[$at].ms -gt [int]$case.maxMs) { $failures.Add("$name took $($mine[$at].ms) ms to fail, more than $($case.maxMs)") }
+        elseif ($Parts -ne 'functional' -and $case.maxMs -and $mine[$at].ms -gt [int]$case.maxMs) { $failures.Add("$name took $($mine[$at].ms) ms to fail, more than $($case.maxMs)") }
       } else {
         $bad = @($mine | Where-Object { -not $_.ok })
         if ($bad.Count) { $failures.Add("$name failed: $($bad[0].do): $($bad[0].error)") }

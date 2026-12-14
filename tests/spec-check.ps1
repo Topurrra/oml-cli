@@ -1,5 +1,5 @@
 # oml spec: key lookup, shape check and JSON Schema. None of it needs Service Studio. Throws on the first failure.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -207,13 +207,15 @@ Write-Host 'ok   spec schema: accepts the same good specs and flags the same typ
 
 # 10. speed: the largest recipe checks in under a second, process start included
 $largest = $good | Sort-Object Length -Descending | Select-Object -First 1
-$best = 1e9
-1..5 | ForEach-Object {
-  $t = Measure-Command { & $Oml spec check $largest.FullName | Out-Null }
-  $best = [Math]::Min($best, $t.TotalMilliseconds)
+if ($Parts -ne 'functional') {
+  $best = 1e9
+  1..5 | ForEach-Object {
+    $t = Measure-Command { & $Oml spec check $largest.FullName | Out-Null }
+    $best = [Math]::Min($best, $t.TotalMilliseconds)
+  }
+  if ($best -ge 1000) { Fail "spec check on $($largest.Name) took $([int]$best) ms" }
+  Write-Host "ok   spec check on $($largest.Name) ($($largest.Length) bytes): $([int]$best) ms"
 }
-if ($best -ge 1000) { Fail "spec check on $($largest.Name) took $([int]$best) ms" }
-Write-Host "ok   spec check on $($largest.Name) ($($largest.Length) bytes): $([int]$best) ms"
 # Note keys ("_" or "$" prefix) are allowed by apply, so spec check must allow them too.
 $notes = Join-Path $Tmp 'spec-notes.json'
 '{ "_note": "x", "$schema": "s.json", "entities": [ { "name": "A", "_why": "y", "attributes": [ { "name": "B" } ] } ] }' | Set-Content $notes

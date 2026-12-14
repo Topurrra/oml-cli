@@ -2,7 +2,7 @@
 # and recipe, the benchmark (tests/search-bench.json) meets its thresholds against the baselines, normalization,
 # edge cases, output size, speed, and module search on a fixture module. Throws on the first failure.
 # -RealModule <file.oml>: also run the module benchmark on a copy of a real module (not part of the suite).
-param([string]$Oml, [string]$Tmp, [string]$Module, [string]$RealModule)
+param([string]$Oml, [string]$Tmp, [string]$Module, [string]$RealModule, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 Require-TestFile $Module 'module for search-check'
@@ -253,7 +253,7 @@ if ($tp -lt 6 -or $fp -gt 0.10 * $an.Count) {
 # On a quiet machine the index builds in about 50 ms and a query takes about 1 ms (target: under 200 ms). The limit is
 # 500 ms because the parallel suite loads the machine (161 ms measured there).
 $perQuery = $full[0].ms / $rows.Count
-if ($full[0].build + $perQuery -gt 500) { Fail "index build $($full[0].build) ms + $([math]::Round($perQuery, 1)) ms per query is over 500 ms" }
+if ($Parts -ne 'functional' -and $full[0].build + $perQuery -gt 500) { Fail "index build $($full[0].build) ms + $([math]::Round($perQuery, 1)) ms per query is over 500 ms" }
 Write-Host ("ok   search bench: tune top1 {0:P0}, top3 {1:P0}, MRR {2:N3}; held MRR {3:N3}; blind2 MRR {4:N3}; blind3 MRR {13:N3}; blind4 top1 {14:P0}, top3 {15:P0}, MRR {16:N3}; every exact key first; weak flag on {5}/{6} unanswerable, {7}/{8} answerable; index {9} ms, {10:N1} ms per query in-process" -f `
   $full[0].top1, $full[0].top3, $full[0].mrr, ($full | Where-Object set -eq 'held').mrr, ($full | Where-Object set -eq 'blind2').mrr, $tp, $un.Count, $fp, $an.Count, $full[0].build, $perQuery,
   ($full | Where-Object set -eq 'blind3').top1, ($full | Where-Object set -eq 'blind3').top3, ($full | Where-Object set -eq 'blind3').mrr,
@@ -359,7 +359,7 @@ foreach ($bad in @(@('doc', '--search'), @('doc', '--search', '   '), @('doc', '
 $long = ((1..400) | ForEach-Object { "paging list screen aggregate $_" }) -join ' '
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $o = Search $long
-if ($watch.ElapsedMilliseconds -gt 3000 -or @($o.hits).Count -eq 0) { Fail "very long query: $($watch.ElapsedMilliseconds) ms, $(@($o.hits).Count) hits" }
+if (($Parts -ne 'functional' -and $watch.ElapsedMilliseconds -gt 3000) -or @($o.hits).Count -eq 0) { Fail "very long query: $($watch.ElapsedMilliseconds) ms, $(@($o.hits).Count) hits" }
 $r = Run 'doc', '--search', "caf$([char]0xE9) a$([char]0xE7)$([char]0xE3)o $([char]0x65E5)$([char]0x672C) popup"
 if ($r.Exit -ne 0 -or $r.Text -match '[^\x00-\x7F]' -or $r.Text -notmatch '\\u00E9') { Fail "non-ASCII query: exit $($r.Exit), $($r.Text)" }
 $o = $r.Text | ConvertFrom-Json
@@ -423,10 +423,13 @@ try {
 } finally { Pop-Location }
 
 # 8. end-to-end time of one search (process start included)
-$e2e = foreach ($i in 1..5) { (Measure-Command { & $Oml doc --search 'confirm before delete' | Out-Null }).TotalMilliseconds }
-$e2e = [math]::Round(($e2e | Sort-Object)[2])
-if ($e2e -gt 2000) { Fail "end-to-end doc --search takes $e2e ms" }
-Write-Host "ok   search: spec --search, warn ranking, --in folder, end to end $e2e ms (median of 5)"
+if ($Parts -ne 'functional') {
+  $e2e = foreach ($i in 1..5) { (Measure-Command { & $Oml doc --search 'confirm before delete' | Out-Null }).TotalMilliseconds }
+  $e2e = [math]::Round(($e2e | Sort-Object)[2])
+  if ($e2e -gt 2000) { Fail "end-to-end doc --search takes $e2e ms" }
+  Write-Host "ok   search: end to end $e2e ms (median of 5)"
+}
+Write-Host 'ok   search: spec --search, warn ranking, --in folder'
 
 # 9. module search: a fixture module, in one oml batch with doc and warn steps (they run in the launcher, no model)
 $mod = Join-Path $work 'search.oml'
