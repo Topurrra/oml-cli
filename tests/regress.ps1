@@ -29,7 +29,12 @@
 #   stopped at the end.
 # -Only and -Warm are never the release gate: a run with either (or -Smoke) never writes regress-passed.json. Only the default
 #   run (every unit, all cold) is recorded for release.ps1.
-param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0, [int]$UnitMinutes = 30)
+# -Tier fast  runs the units of $fastUnits (below, a reason each) with their timing assertions off: the run for every change, about
+#   3 minutes. -Tier timing runs only the units that have timing assertions ($timingUnits), one at a time, with those assertions
+#   on and (where the unit allows) the behaviour parts off: run it alone on a quiet machine. -Tier full (the default) is the whole
+#   suite, behaviour and timing, and the only release gate. A unit passes -Parts functional|timing|all to its check script (a
+#   parameter, never an environment variable). fast and timing never write regress-passed.json or regress-times.json.
+param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0, [int]$UnitMinutes = 30, [ValidateSet('full', 'fast', 'timing')][string]$Tier = 'full')
 $ErrorActionPreference = "Stop"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $tests = $PSScriptRoot
@@ -106,6 +111,13 @@ function TreeState { $c = (& git -C $repo rev-parse HEAD 2>$null); $d = @(& git 
 $startState = TreeState
 $fail = 0
 if ($Smoke -and $Only) { throw '-Smoke and -Only cannot be combined: -Only names its own units.' }
+if ($Tier -ne 'full' -and ($Smoke -or $Only)) { throw "-Tier $Tier names its own units: it cannot be combined with -Smoke or -Only." }
+# What a unit's check script is asked to run: functional (no timing assertion), timing (only those) or all (the full suite).
+$parts = switch ($Tier) { 'fast' { 'functional' } 'timing' { 'timing' } default { 'all' } }
+# A run that is not the whole suite is never the release gate and leaves the recorded times alone.
+$partial = [bool]($Smoke -or $Only -or $Warm -or $Tier -ne 'full')
+# Timing assertions need a quiet machine: the timing tier runs one unit at a time unless -Throttle says otherwise.
+if ($Tier -eq 'timing' -and -not $PSBoundParameters.ContainsKey('Throttle')) { $Throttle = 1 }
 
 # --- Setup: the blank modules every unit starts from. ---
 & $oml new (Join-Path $base "r0.oml") --name Reg --kind CrossDevice | Out-Null
@@ -145,7 +157,7 @@ function Check-Case($fixture, $source) {
 
 # --- What runs in each unit's process. ---
 $runner = {
-  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm, $warmRun)
+  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm, $warmRun, $parts)
   $ErrorActionPreference = 'Stop'
   Set-Location (Split-Path $tests -Parent)
   . (Join-Path $tests 'lib.ps1')
@@ -349,7 +361,7 @@ Unit 'turns-check' {
   catch { $global:fail++; Write-Host "FAIL turns checks: $_" }
 }
 Unit 'run-check' {
-  try { & (Join-Path $tests 'run-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'run-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL run checks: $_" }
 }
 Unit 'batch-check' {
@@ -388,7 +400,7 @@ Unit 'crash-check' {
   catch { $global:fail++; Write-Host "FAIL crash checks: $_" }
 }
 Unit 'mcp-check' {
-  try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'mcp-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL mcp checks: $_" }
 }
 # unit-tests: the xUnit project tests/OmlCli.Tests (pure logic; no oml.exe, no Service Studio, no network).
@@ -421,7 +433,7 @@ Unit 'timings-check' {
 }
 # warm-check starts warm workers of this build for its own commands and stops them at the end (the other units run cold).
 Unit 'warm-check' {
-  try { & (Join-Path $tests 'warm-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'warm-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL warm checks: $_" }
 }
 Unit 'encoding-check' {
@@ -453,7 +465,7 @@ Unit 'qa-attach-check' -Group browser {
 }
 # browser-e2e-check: oml browser's role, label, testid, text, frame and shadow locators on pages served from 127.0.0.1 (cases ported from e2e and Playwright).
 Unit 'browser-e2e-check' -Group browser {
-  try { & (Join-Path $tests 'browser-e2e-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'browser-e2e-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL browser e2e checks: $_" }
 }
 # browser-record-check: oml browser record end to end in a window on a desktop of its own: clicks, text and choices in the page and in iframes of every kind become a script that replays.
@@ -532,7 +544,7 @@ Unit 'studio-traps-check' {
 }
 # studio-timeouts-check: per-call waits from Service Studio's Settings.xml (a fake one under a redirected LOCALAPPDATA), the OML_TOOL_* messages, the doctor lines.
 Unit 'studio-timeouts-check' {
-  try { & (Join-Path $tests 'studio-timeouts-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL studio timeouts checks: $_" }
+  try { & (Join-Path $tests 'studio-timeouts-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts } catch { $global:fail++; Write-Host "FAIL studio timeouts checks: $_" }
 }
 Unit 'pull-check' {
   try { & (Join-Path $tests "pull-check.ps1") -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL pull checks: $_" }
@@ -552,7 +564,7 @@ Unit 'multipart-apply-check' {
   catch { $global:fail++; Write-Host "FAIL multipart apply checks: $_" }
 }
 Unit 'spec-check' {
-  try { & (Join-Path $tests 'spec-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'spec-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL spec checks: $_" }
 }
 Unit 'doc-check' {
@@ -560,7 +572,7 @@ Unit 'doc-check' {
   catch { $global:fail++; Write-Host "FAIL doc checks: $_" }
 }
 Unit 'search-check' {
-  try { & (Join-Path $tests 'search-check.ps1') -Oml $oml -Tmp $tmp -Module $reactive }
+  try { & (Join-Path $tests 'search-check.ps1') -Oml $oml -Tmp $tmp -Module $reactive -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL search checks: $_" }
 }
 # The read store: describe and find --text from a module's store equal live reading byte for byte; stale and damaged stores.
@@ -593,7 +605,7 @@ Unit 'prompts-check' {
   catch { $global:fail++; Write-Host "FAIL prompts checks: $_" }
 }
 Unit 'memory-check' {
-  try { & (Join-Path $tests 'memory-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'memory-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL memory checks: $_" }
 }
 Unit 'create-check' {
@@ -658,7 +670,7 @@ Unit 'skills-sync-check' {
   catch { $global:fail++; Write-Host "FAIL skills sync checks: $_" }
 }
 Unit 'doctor-install-check' {
-  try { & (Join-Path $tests 'doctor-install-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'doctor-install-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL doctor --install checks: $_" }
 }
 Unit 'qa-check' {
@@ -684,13 +696,13 @@ Unit 'assets-check' {
   try { & (Join-Path $tests 'assets-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL assets checks: $_" }
 }
 Unit 'image-check' -Group browser {
-  try { & (Join-Path $tests 'image-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL image checks: $_" }
+  try { & (Join-Path $tests 'image-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts } catch { $global:fail++; Write-Host "FAIL image checks: $_" }
 }
 Unit 'architecture-check' {
   try { & (Join-Path $tests 'architecture-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL architecture checks: $_" }
 }
 Unit 'check-check' {
-  try { & (Join-Path $tests 'check-check.ps1') -Oml $oml -Tmp $tmp } catch { $global:fail++; Write-Host "FAIL check checks: $_" }
+  try { & (Join-Path $tests 'check-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts } catch { $global:fail++; Write-Host "FAIL check checks: $_" }
 }
 # check's flat output equals 2.2.2's (tests/check-golden.json) on the fixtures; one oml batch, about 15 s.
 Unit 'check-golden-check' {
@@ -724,7 +736,7 @@ Unit 'test-scaffold-check' {
   catch { $global:fail++; Write-Host "FAIL test bdd: $_" }
 }
 Unit 'architecture-page-check' -Group browser {
-  try { & (Join-Path $tests 'architecture-page-check.ps1') -Oml $oml -Tmp $tmp }
+  try { & (Join-Path $tests 'architecture-page-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL architecture page: $_" }
 }
 Unit 'check-page-check' -Group browser {
@@ -779,7 +791,88 @@ if ($Smoke) {
   if ($missing) { throw "-Smoke units wait for units that are not in the smoke tier: $($missing -join ', ')" }
   Write-Host ("smoke tier: {0} of the units" -f $units.Count)
 }
-# --- -Only: the named units and, transitively, the units their -After lists wait for. ---
+# --- -Tier fast: the units for every change (about 3 minutes on a 32-thread machine, behaviour only, no timing assertion). ---
+# One place, one reason each. Chosen by what a change to src can break first: the apply engine on every fixture, every command's
+# recorded output, the unit tests, the structure and format rules, and the text, spec and config checks that take seconds. Left out:
+# units over about 60 s unloaded (browsers, Service Studio stand-ins, rules-check, memory, store, review, edits-check and the
+# like), which the full run keeps. The list is in dependency order only by -After, which the selection follows.
+$fastUnits = [ordered]@{
+  'unit-tests'            = 'xUnit logic: parsers, validators, config, map queries, migrate decisions'
+  'golden-check'          = 'every command: --help, one argument error and one success path, byte for byte'
+  'structure-check'       = 'project references, namespaces and the Core seam (2 s)'
+  'format-check'          = 'whitespace and style as .editorconfig says'
+  'affected-map-check'    = 'affected-map.json still covers every tracked file and unit'
+  'sql.json'              = 'apply fixture: SQL nodes'
+  'delete.json'           = 'apply fixture: deletions and the public-entity warning'
+  'static.json'           = 'apply fixture: static entities'
+  'logic.json'            = 'apply fixture: flows and expressions'
+  'block.json'            = 'apply fixture: blocks'
+  'service.json'          = 'apply fixture: service actions'
+  'datamodel.json'        = 'apply fixture: the data model'
+  'edits.json'            = 'apply fixture: edit operations on an existing module'
+  'queries.json'          = 'apply fixture: aggregates and queries'
+  'scaffold.json'         = 'apply fixture: scaffolded screens'
+  'rest.json'             = 'apply fixture: REST'
+  'platform.json'         = 'apply fixture: platform elements'
+  'web.json'              = 'apply fixture: Traditional web'
+  'references.json'       = 'apply fixture: references to a producer'
+  'rest-check'            = 'REST consumers and producers from the rest.json output'
+  'openapi-check'         = 'OpenAPI import from the rest.json output'
+  'validate-check'        = 'oml validate on the fixture modules'
+  'spec-check'            = 'spec keys, shape check and schema (no timing)'
+  'config-check'          = 'settings, presets and the config file'
+  'gate-check'            = 'a switch that is off stays off on every route'
+  'create-check'          = 'oml create and its prompts'
+  'doctor-check'          = 'oml doctor'
+  'doctor-install-check'  = 'oml doctor --install shape (no timing)'
+  'api-check'             = 'oml api'
+  'prompt-check'          = 'prompt text rules'
+  'prompts-check'         = 'agent prompts'
+  'speckit-check'         = 'the Spec Kit files'
+  'menu-check'            = 'the menu'
+  'pull-check'            = 'pull'
+  'migrate-check'         = 'Traditional to Reactive decisions'
+  'qa-check'              = 'oml qa'
+  'plugin-check'          = 'the plugin package'
+  'upskill-check'         = 'upskill'
+  'evolve-check'          = 'evolve'
+  'model-coverage-check'  = 'the Model API coverage map'
+  'skills-check'          = 'skill files'
+  'impact-check'          = 'the impact report'
+  'library-check'         = 'the library'
+  'doc-read-check'        = 'documents read through the parser'
+  'agents-check'          = 'agent files'
+  'scenarios-check'       = 'scenarios'
+  'check-golden-check'    = 'oml check output equals 2.2.2 on the fixtures'
+  'hooks-check'           = 'hooks'
+  'aliases-check'         = 'command aliases'
+  'studio-traps-check'    = 'Service Studio trap messages'
+  'studio-verdict-check'  = 'the Studio verdict'
+}
+# -Tier timing: the units whose check script takes -Parts and has timing assertions, with what is timed. Each runs alone.
+$timingUnits = [ordered]@{
+  'run-check'              = 'five processes against one oml batch run; a cached describe is faster'
+  'mcp-check'              = 'five calls through oml mcp are 3 times faster than five processes'
+  'warm-check'             = 'a second warm call is 3 times faster than a cold one'
+  'memory-check'           = 'recall speed at 1k and 10k records (a kept index opens faster than a rebuild)'
+  'search-check'           = 'index build and query time, a 400-word query, end to end doc --search'
+  'spec-check'             = 'oml spec check on the largest recipe under 1 s'
+  'image-check'            = 'a 1024 px trace and a huge ICO claim under 5 s'
+  'doctor-install-check'   = 'oml doctor --install in under 8 s'
+  'check-check'            = 'oml check of one module in under 10 s'
+  'architecture-page-check' = 'a 100 and a 300 module architecture page render in under 10 s'
+  'browser-e2e-check'      = 'cases that must fail within maxMs'
+  'studio-timeouts-check'  = 'a hung Service Studio is waited for read timeout plus 30 s'
+}
+# A unit takes -Parts exactly when it is in $timingUnits: the two must not drift apart.
+$partsUnits = @($units | Where-Object { $_.Body -match '-Parts \$parts' } | ForEach-Object Name)
+$drift = @(@($partsUnits | Where-Object { $_ -notin $timingUnits.Keys }) + @($timingUnits.Keys | Where-Object { $_ -notin $partsUnits }))
+if ($drift) { throw "`$timingUnits and the units that pass -Parts differ: $($drift -join ', ')" }
+foreach ($list in $fastUnits, $timingUnits) {
+  $unknownTier = @($list.Keys | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
+  if ($unknownTier) { throw "A tier names units that do not exist: $($unknownTier -join ', ')" }
+}
+# --- -Only (and the tiers): the named units and, transitively, the units their -After lists wait for. ---
 function Get-Distance([string]$a, [string]$b) {
   $d = New-Object 'int[,]' ($a.Length + 1), ($b.Length + 1)
   for ($i = 0; $i -le $a.Length; $i++) { $d[$i, 0] = $i }; for ($j = 0; $j -le $b.Length; $j++) { $d[0, $j] = $j }
@@ -787,6 +880,7 @@ function Get-Distance([string]$a, [string]$b) {
     $d[$i, $j] = [math]::Min([math]::Min($d[($i - 1), $j] + 1, $d[$i, ($j - 1)] + 1), $d[($i - 1), ($j - 1)] + $(if ($a[$i - 1] -eq $b[$j - 1]) { 0 } else { 1 })) } }
   return $d[$a.Length, $b.Length]
 }
+if ($Tier -eq 'fast') { $Only = @($fastUnits.Keys) } elseif ($Tier -eq 'timing') { $Only = @($timingUnits.Keys) }
 if ($Only) {
   $names = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
   $bad = @($names | Where-Object { $n = $_; -not ($units | Where-Object { $_.Name -eq $n }) })
@@ -800,7 +894,8 @@ if ($Only) {
   $want = [System.Collections.Generic.HashSet[string]]::new([string[]]$names); $queue = [System.Collections.Generic.Queue[string]]::new([string[]]$names)
   while ($queue.Count) { $n = $queue.Dequeue(); foreach ($a in @($units | Where-Object { $_.Name -eq $n } | ForEach-Object { $_.After })) { if ($a -and $want.Add($a)) { $queue.Enqueue($a) } } }
   $units = [System.Collections.Generic.List[object]]@($units | Where-Object { $want.Contains($_.Name) })
-  Write-Host ("only: {0} ({1} units with what they wait for)" -f ($names -join ', '), $units.Count)
+  if ($Tier -eq 'full') { Write-Host ("only: {0} ({1} units with what they wait for)" -f ($names -join ', '), $units.Count) }
+  else { Write-Host ("{0} tier: {1} units (with what they wait for); timing assertions {2}" -f $Tier, $units.Count, $(if ($Tier -eq 'fast') { 'off' } else { 'on, one unit at a time' })) }
 }
 # --- Scheduler. ---
 $done = @{}
@@ -828,7 +923,7 @@ while ($true) {
       (-not $_.Group -or [int]$busy[$_.Group] -lt $groupLimit[$_.Group]) } | Select-Object -First 1
     if (-not $u) { break }
     $u.Started = $true
-    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name), ([bool]$Warm)
+    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name), ([bool]$Warm), $parts
     $running[$u.Job.Id] = $u
   }
   if ($running.Count -eq 0) { break }
@@ -861,15 +956,15 @@ foreach ($u in @($units | Where-Object { -not $_.Started })) {
 }
 # No launch of the run may have reached the machine's own launch record, permit or permit log (a run that launches nothing passes too).
 try { Assert-RealLaunchUnchanged $realLaunchBefore 'the regress run' } catch { $fail++; Write-Host "FAIL launch isolation: $_" }
-if (-not $Smoke -and -not $Only -and -not $Warm -and $fail -eq 0) {
+if (-not $partial -and $fail -eq 0) {
   $endState = TreeState
   $record = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-passed.json'
   if ($startState.Clean -and $endState.Clean -and $startState.Commit -eq $endState.Commit) {
     try { New-Item -ItemType Directory -Force (Split-Path $record) | Out-Null; [ordered]@{ commit = $endState.Commit; at = (Get-Date).ToString('o'); seconds = [int]$watch.Elapsed.TotalSeconds } | ConvertTo-Json | Set-Content $record; Write-Host "full suite passed on $($endState.Commit.Substring(0, 7)): recorded for release.ps1" } catch { }
   } else { Write-Host 'full suite passed, but the tree had uncommitted changes (or the commit changed): not recorded for a release' }
 }
-if (-not $Smoke -and -not $Only -and -not $Warm) {
+if (-not $partial) {
   try { New-Item -ItemType Directory -Force (Split-Path $timesFile) | Out-Null; $t = [ordered]@{}; foreach ($k in $done.Keys) { $t[$k] = [math]::Round($done[$k].Seconds, 1) }; $t | ConvertTo-Json | Set-Content $timesFile } catch { }
 }Flush-Output
-Write-Host ("{0}total {1:N0}s ({2:N1} min), {3} failures" -f $(if ($Smoke) { 'smoke tier: ' } elseif ($Only) { 'only: ' } elseif ($Warm) { 'warm: ' } else { '' }), $watch.Elapsed.TotalSeconds, $watch.Elapsed.TotalMinutes, $fail)
+Write-Host ("{0}total {1:N0}s ({2:N1} min), {3} failures" -f $(if ($Smoke) { 'smoke tier: ' } elseif ($Tier -ne 'full') { "$Tier tier: " } elseif ($Only) { 'only: ' } elseif ($Warm) { 'warm: ' } else { '' }), $watch.Elapsed.TotalSeconds, $watch.Elapsed.TotalMinutes, $fail)
 exit $fail
