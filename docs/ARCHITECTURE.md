@@ -1,167 +1,140 @@
 # Architecture
 
-The code map for a new maintainer: the assemblies, where things live, how a command runs, and how to change it
-safely. Detailed playbooks for adding features, debugging, and fork maintenance are in [docs/tech/README.md](tech/README.md),
-and the release/test mechanics are in [CONTRIBUTING.md](../CONTRIBUTING.md).
+One page for a new maintainer: the assemblies, one line per folder, and the path of one command from `oml.exe` to its
+output. The maintainer docs start at [docs/tech/README.md](tech/README.md).
 
-## Assemblies and load contexts
+## The assemblies
 
-One process, two load contexts. The launcher and everything it loads directly run in the default context;
-Core and Service Studio's own assemblies run in a context of their own (`ServiceStudioContext` in
-`src/Program.cs`), so whatever library versions the installed Service Studio ships are the ones used.
+One process, two load contexts. The launcher and the libraries it uses run in .NET's default load context. Core and
+Service Studio's own assemblies run in a second context, `ServiceStudioContext`
+([src/Program.cs](../src/Program.cs)), so Core sees the library versions that the installed Service Studio ships.
 
 | Assembly | Project | What it is |
 |---|---|---|
-| `oml` (`oml.exe`, `oml.dll`) | `src/OmlCli.csproj` | The launcher: every command that needs no Service Studio, and the way into Core. Targets net10.0, `RollForward Major`, `TieredPGO false` (measured: a short command runs faster without dynamic PGO). |
-| `OmlCli.Shared` | `src/Shared/OmlCli.Shared.csproj` | What the launcher and Core both use: `ICoreEntry`, output (`TerminalOutput`, `JsonOutput`), usage text (`CliUsage`), locations, the usage log, the Studio launch guard and permit. References neither the launcher nor Core, and no Service Studio assembly. One copy per process, resolved from the default context by both sides. |
-| `OmlCli.Core` | `src/Core/OmlCli.Core.csproj` | The model engine: reads and changes modules through Service Studio's typed Model API. Compiled against the installed Studio (`$(SS)`, compile-time only, `Private=false`); at run time every Studio assembly comes from the launcher's load context. |
-| `OmlDoc` | `src/OmlDoc/` | Vendored document-to-Markdown port (`oml doc read`, documents in `oml doc --search --in`). No Service Studio. |
-| `OmlSearch` (+ `.Adapters.OutSystems`) | `src/OmlSearch*/` | Vendored search engine: memory-mapped OML2 segments, Block-Max WAND, hybrid semantic search; the OutSystems domain pack. |
-| `OmlMemory` (+ `.Adapters.OutSystems`) | `src/OmlMemory*/` | Vendored memory engine: WAL store, persistent search index, entity graph, pack. |
-| `OmlCodeMode` | `src/OmlCodeMode/` | Code-mode runtime (policy, approvals, hash-chained execution log, batch fan-out). Vendored from the author's engine (`VENDORED.md` records the origin) and maintained here to the same standard as the rest; `src/CodeHost/` is the glue. |
-| `ServiceStudioBridge` (+ `.Hook`) | `studio/src/` | oml's add-on inside Service Studio. Built with oml, copied to `bin/studio/`, never loaded by oml itself. It references no Service Studio assembly at compile time (everything by name at call time). The hook (`DOTNET_STARTUP_HOOKS`, netstandard2.0) loads it into Service Studio only. |
+| `oml.exe`, `oml.dll` | [src/OmlCli.csproj](../src/OmlCli.csproj) | The launcher. Every command that needs no Service Studio runs here, and it is the way into Core. Targets net10.0 with `RollForward` Major and `TieredPGO` off (the comments in the csproj give the measurements). References no Service Studio type. |
+| `OmlCli.Shared` | [src/Shared/OmlCli.Shared.csproj](../src/Shared/OmlCli.Shared.csproj) | What the launcher and Core both use: `ICoreEntry`, terminal and JSON output, usage text, paths, the usage log, the Studio launch guard and permit, the check catalog. Loaded once, in the default context; Core's context hands out the same copy. References neither the launcher nor Core nor any Service Studio assembly. |
+| `OmlCli.Core` | [src/Core/OmlCli.Core.csproj](../src/Core/OmlCli.Core.csproj) | The model engine: reads and changes modules through Service Studio's typed Model API. Compiled against the installed Service Studio (`$(SS)`, compile time only, `Private=false`). At run time Service Studio's assemblies come from `ServiceStudioContext`. |
+| `OmlDoc` | [src/OmlDoc](../src/OmlDoc) | Vendored: documents to Markdown (`oml doc read`, document search). |
+| `OmlSearch`, `OmlSearch.Adapters.OutSystems` | [src/OmlSearch](../src/OmlSearch), [src/OmlSearch.Adapters.OutSystems](../src/OmlSearch.Adapters.OutSystems) | Vendored search engine and its OutSystems domain pack. |
+| `OmlMemory`, `OmlMemory.Adapters.OutSystems` | [src/OmlMemory](../src/OmlMemory), [src/OmlMemory.Adapters.OutSystems](../src/OmlMemory.Adapters.OutSystems) | Vendored memory engine and its OutSystems adapter. Used by the launcher only. |
+| `OmlCodeMode` | [src/OmlCodeMode](../src/OmlCodeMode) | Vendored C# host of `oml code` (policy, approvals, execution log). Outside the shared build settings and `format-check`; see [fork-and-release.md](tech/fork-and-release.md). Python programs run in the guest under [codemode/](../codemode). |
+| `ServiceStudioBridge`, `ServiceStudioBridge.Hook` | [studio/src](../studio/src), [studio/src/Hook](../studio/src/Hook) | oml's add-on inside Service Studio. The hook (netstandard2.0, named by `DOTNET_STARTUP_HOOKS`) loads the add-on (net10.0) into Service Studio only. The add-on references no Service Studio assembly; it finds everything by name at call time. oml never loads either one. |
 
-The launcher never names a Core type: `Program.EntryOf` reads `[assembly: CoreEntry]` from the loaded
-`OmlCli.Core` and calls everything else through `ICoreEntry` (`src/Shared/ICoreEntry.cs`). Right after the
-load, `Connect(CoreHost)` hands Core the launcher's services: `Gate` (the project's commands.* refusal),
-`Isolate` (the self-test reads no project profile), `LauncherRun` (the `oml batch` steps that live in the
-launcher: spec, doc, memory, map, doc warning), `SelfTestLimitSeconds` and `RefuseLoadsContaining`
-(hidden test options). `tests/structure-check.ps1` enforces the reference rules, the one reflection step,
-and that every file's namespace is its folder.
+The launcher never names a Core type. `Program.EntryOf` reads `[assembly: CoreEntry]` from the loaded `OmlCli.Core`
+and the launcher calls Core only through `ICoreEntry` ([src/Shared/ICoreEntry.cs](../src/Shared/ICoreEntry.cs)). The
+rules are enforced by [tests/structure-check.ps1](../tests/structure-check.ps1). More: [tech/architecture.md](tech/architecture.md).
 
-## Source layout
+Shared build settings are in [Directory.Build.props](../Directory.Build.props) (net10.0, nullable, analyzers at
+`Recommended`, warnings as errors) and [src/Directory.Build.props](../src/Directory.Build.props) (the version, also used
+by `studio/`). The SDK is pinned in [global.json](../global.json).
 
-`src/` root keeps only `Program.cs` (entry, console, load context, the guard) and `GlobalUsings.cs`.
-Each feature folder's namespace is `OmlCli.<Folder>`:
+## Folder map
 
-| Folder | Contents |
+Each folder under `src/` holds one feature, and its namespace is `OmlCli.<Folder>`. Core and Shared nest one level:
+`OmlCli.Core.<Folder>`, `OmlCli.Shared.<Folder>`. `structure-check` enforces this.
+
+There are two exceptions, both on purpose. The files directly in `src/` are in `OmlCli`. And every file in
+`src/Dashboard/` declares `partial class Dashboard` in namespace `OmlCli`, not `OmlCli.Dashboard`: a namespace named
+like a class hides that class from code outside it. Do not "fix" this when reviewing; `tests/structure-check.ps1` has
+the exception built in. The class `Migrate` has the same problem and is handled with an alias
+(`using Migrate = OmlCli.Migrate.Migrate;` in `CommandTable.cs`).
+
+### Launcher (`src/`)
+
+| Folder | What is in it |
 |---|---|
-| `Cli/` | `CommandTable` (one entry per launcher command), `CommandRunner`/`CommandException`, `OptionReader`, `CodeMode`, `CrashGuard`, `Doctor`, `Setup` (Explorer entries), `FontAssets` |
-| `Docs/` | `doc` command, `DocRead`, `DocNotes`, the search corpus (`DocSearch`), `Library` (OutSystems docs), `SearchCache`, `SemanticModel` |
-| `Mcp/` | `oml mcp`: the stdio server and its read/write/gated tools |
-| `Migrate/` | Traditional Web to Reactive: the plan (`Migrate`), the screen translator (`ScreenTranslator`), the UI library map |
-| `Skills/` | Agent files and hooks (`AgentFiles`, `AgentHooks`), company skills and sync, frontend skills |
-| `Specs/` | `spec` command and checker, `SpecDocs`, `RecipesCommand`, `VerifyCatalog` |
-| `Studio/` | The launcher side of `oml studio`: start, pull, refs, watch, permit command, canary (one partial class, `StudioBridge`) |
-| `Afk/`, `Evolve/`, `Upskill/` | The end of a session, `learn`, `upskill` |
-| `CodeHost/` | The C# host over the vendored OmlCodeMode (policy table, query, records) |
-| `Context/` | Computed, remembered facts of one module in a token budget |
-| `Dashboard/` | The local web page: `HttpListener` server, one handler per action; `web/` is plain JavaScript ES modules, embedded at build time |
-| `Map/` | Application map queries and the offline impact report |
-| `Memory/` | The `memory` command over OmlMemory |
-| `Menu/`, `Project/`, `Qa/`, `TestData/`, `Plugin/`, `Warm/` | The menu; project config and create; the browser engine; test data; plugin export; warm workers |
-| `Shared/` | `Terminal/` (output, --select/--out, prompt), `Studio/` (launch guard, permit), `Search/` (read store, domain pack), `Checks/` (the check catalog), and the root helpers both sides use |
-| `Core/` | `Commands/` (`Cli` dispatch and its partials, `CoreEntry`, `SelfTest`, `Warm`, `Timings`), `Models/` (load/borrow, `Reflect`, `Refs`), `Authoring/` (apply, edits), `Specs/` (spec records, scaffolding, export), `Inspection/` (inspect, describe, find, query, map build), `Checks/`, `Reviews/`, `StudioLink/` (Studio's MCP client, guards, predicates), `Visuals/` (image, SVG, flow layout), `Packaging/` (publish, OpenAPI), `Data/` |
+| `src/` (files) | `Program.cs` (entry, console, load context, last guard), `GlobalUsings.cs`. |
+| `Cli/` | `CommandTable` (one entry per launcher command, and the MCP and warm rules), `CommandRunner`, `OptionReader`, `CrashGuard`, `Doctor`, `Setup` (Explorer entries), `CodeMode` (starts `oml code`), `FontAssets`. |
+| `Docs/` | `oml doc`: topics, search, OutSystems docs library, notes folders. |
+| `Mcp/` | `oml mcp`, the stdio server with the tools `read`, `write` and `gated`. |
+| `Migrate/` | `oml migrate`, Traditional Web to Reactive: plan and screen translator. |
+| `Skills/` | Agent files and hooks, company skills and their sync, frontend skills. |
+| `Specs/` | `oml spec` (check, docs), `oml doc recipes`, the verification message catalog. |
+| `Studio/` | The launcher side of `oml studio`: start, pull, references, watch, permit, canary. |
+| `Project/` | Project configuration (`ProjectConfig.*`, the gates), `oml create`, `oml project`. |
+| `Warm/` | Warm worker pool and worker. |
+| `Dashboard/` | `oml dashboard`: `HttpListener` server, one handler per action, and `web/` (plain JavaScript modules, embedded). |
+| `Map/` | `oml map`: queries over the stored application map, the offline impact report. |
+| `Memory/` | `oml memory` over OmlMemory. |
+| `Context/` | `oml context` and the automatic context switches. |
+| `Afk/`, `Evolve/`, `Upskill/` | `oml afk`, `oml learn`, `oml upskill`. |
+| `CodeHost/` | The C# glue over OmlCodeMode: policy table, config translation, query, run records. |
+| `Qa/` | `oml browser`: CDP and UI Automation engines, locators, recorder, screenshots. |
+| `TestData/`, `Plugin/`, `Menu/` | `oml test data`, `oml plugin export`, `oml menu`. |
+| `Data/` | JSON data embedded in the build: `platform-apps.json`, `ui-library-map.json`. |
 
-The vendored folders keep their own namespaces (`VENDORED.md` in each records the upstream commit); all of
-them, `src/OmlCodeMode/` included, are maintained here to the same standard as the rest of the code. Embedded resources keep their logical names
-(`OmlCli.web.*`, `OmlCli.frontend.*`, `OmlCli.spec.md`, `OmlCli.recipes.*`, ...); `src/OmlCli.csproj` lists
-them, and a release zip works from them alone.
+### Shared (`src/Shared/`)
 
-A folder's namespace hides a class of the same name from outside it: the class `Migrate` keeps its name
-behind an alias in `CommandTable.cs`, and the tests that name Core's `Cli` alias it inside their namespace
-(the `Dashboard` folder stays in `OmlCli` for the same reason).
+Root files: `CliUsage.*` (usage text), `JsonOutput`, `Locations` (every state path), `InternalEnv`, `UsageLog`,
+`BestEffort`, `Expressions`, `PlatformApps`, `SpecFiles`, `ScreenshotSize` and others. Sub-folders: `Terminal/`
+(output, `--select`, `--out`, prompts, colors), `Studio/` (launch guard, permit, publish record), `Search/` (read store,
+module search rank, domain pack), `Checks/` (the check catalog and the shape of check output).
 
-## How a command runs
+### Core (`src/Core/`)
 
-`Program.Main`: `CrashGuard.Install` first (an unhandled exception ends the process here, never in
-Studio's crash handler), then `CliUsage.Normalize` (`--html`/`--out` normalization), then
-`--select`/`--out` wrap the run. `Run` takes the long-running routes early (`log`, `hooks`, `menu`,
-`mcp`, `warm serve`), and the usage log wraps the rest. `Dispatch`:
-
-1. Help (`--help` anywhere) prints usage and runs nothing, without Service Studio.
-2. `ProjectConfig.Adjust` applies the profile and the commands.* gate.
-3. `ReadStore.Serve` answers `describe` and `find --text` from a stored read store, no model load.
-4. `WarmPool.Run` sends a model command to a free warm worker when one is free.
-5. `CommandTable.Find` runs a launcher command; anything else goes to `RunCore`, then `LoadCore`, then
-   `ICoreEntry.Run`. In Core, `Cli.Run` asks the gate, then its `Dispatch` dictionary runs the handler
-   (partials in `Commands.Read/Change/Studio/Assets.cs`). Every way into Core (CLI, `oml batch`,
-   `oml mcp`, a warm worker, the dashboard) passes `Cli.Run`, so a turned-off command never runs.
-
-The guard turns an unhandled exception into one JSON error (exit 4, a crash; 2 for a path or argument
-problem and for a system module the model refuses to load). `--debug` prints the stack on stderr.
-
-## MCP and warm workers
-
-`oml mcp` is a JSON-RPC 2.0 server on stdin/stdout with three tools, `read`, `write` and `gated`, each
-taking `{"args": [...]}` (an oml command line). `CommandTable.Mcp` says which tool runs a command;
-`McpTools` adds the per-subcommand rules. Commands run in this process so the model loads once and a
-read-only module stays open between calls (`Model.Borrow`). One command thread owns the process-wide
-state; reads a warm worker can take run in parallel workers, and a write waits for every read before it.
-
-`WarmPool`: a model command goes to a background oml process with Service Studio's model already loaded
-(about 0.1 s instead of 2 to 5 s). A worker runs from a copy of the build (`bin-<key>` in the state
-folder, keyed by oml build + Studio build), so a rebuild never blocks a running worker. Pool:
-`performance.warmWorkers` (default 2), idle stop `performance.warmIdleMinutes` (default 20). Anything
-that goes wrong on the warm path runs the command cold instead; no command takes a worker before the
-build's self-test is recorded.
-
-## Safety gates
-
-- **commands.*** (`ProjectConfig.Gate`, `src/Project/`): a turned-off command is refused on every route.
-  Core receives the gate as `CoreHost.Gate`, then `Cli.Gate`; the dashboard also has its own allow-list.
-- **StudioLaunch** (`src/Shared/Studio/`): rule 1 a person is present (or a permit), rule 2 one launch at
-  a time, rule 3 at most 3 new Service Studio starts in 10 minutes. `StudioPermit` lets a person allow
-  their own agent for up to 24 h on one environment, in their own terminal only; fail closed, every launch
-  logged.
-- **SelfTest** (`src/Core/Commands/SelfTest.cs`): the build's compatibility probe against the installed
-  Studio, recorded per build; `--selftest-limit` bounds it in tests, and a self-test past its limit fails
-  the call, not the server.
-- **apply's production rules** (`skill/rules.md`): never delete or retype an attribute, never make an
-  entity again; deletes of other elements, shorter lengths and data-changing SQL need `--user-approved`;
-  install and publish ask a person. OutSystems' own applications are read-only
-  (`src/Data/platform-apps.json` plus Studio's own predicates).
-
-## Add a command or an MCP tool
-
-A launcher command (no Service Studio):
-
-1. The handler in its feature folder; one entry in `src/Cli/CommandTable.cs` (`Run`, `When`,
-   `NoTimings`, `OwnHelp`, `Hidden`, `Mcp`, `Warm`).
-2. Its usage line in `src/Shared/CliUsage.cs`; `oml commands --check` says when the two disagree.
-3. MCP exposure: the entry's `Mcp` field (`read`, `write`, `gated`, or both) and `McpTools` rules.
-4. `tests/affected-map.json`: a rule for the new files (or extend one). `affected-map-check` fails when a
-   tracked file matches no rule, and a rule that matches nothing is dead.
-5. Goldens: `tests/golden/<command>.json` records --help, one argument error and one success path;
-   `golden-check.ps1 -Update -Only <command>` re-records on purpose (read the diff before committing).
-   The normaliser (`golden-lib.ps1`) masks only what truly varies: paths, versions, times, sizes, GUIDs.
-6. A regress unit for behavior (`tests/<name>-check.ps1`, registered in `regress.ps1`): see CONTRIBUTING.
-
-A Core command: a handler in a `src/Core/Commands/` partial of `Cli` and a `Dispatch` entry; the gate
-applies automatically. Add a self-test step for the installed API behavior it needs, a fixture, and the
-unit. A new spec key also needs its record in `src/Core/Specs/` and its documentation in
-`skill/reference/spec.md` (CONTRIBUTING, "Add a feature").
-
-## Build, test, release
-
-Windows, Service Studio 11 in its standard folder (or `-p:SS=<folder>`), the .NET 10 SDK (`global.json`),
-PowerShell 7. The build is at 0 warnings (`TreatWarningsAsErrors`).
-
-```powershell
-dotnet build src/OmlCli.csproj -c Release
-dotnet build studio/src/ServiceStudioBridge.csproj -c Release
-```
-
-| Check | What it covers |
+| Folder | What is in it |
 |---|---|
-| `dotnet test tests/OmlCli.Tests -c Release` | xUnit v3 unit tests (Microsoft.Testing.Platform). The WithStudio collection skips with a reason when Service Studio is not installed. |
-| `tests/golden-check.ps1` | 354 recorded command outputs, byte-identical after the normaliser. |
-| `studio/tests/smoke.ps1` | The add-on and the hook in a fake host: token, Origin/Host checks, the tool list. |
-| `tests/format-check.ps1` | `dotnet format` whitespace and style find nothing to change (`.editorconfig`). |
-| `tests/structure-check.ps1` | Assembly references, no file in two projects, namespace = folder, a Core command runs through ICoreEntry. |
-| `tests/affected-map-check.ps1` | Every tracked file mapped, every named unit real, no dead rule. |
-| `tests/regress.ps1` | The full suite (about 15–17 minutes). Run it in a clean clone: a project profile above the work folder stops it. A passing default run records the commit `release.ps1` requires. |
+| `Commands/` | `Cli` (the dispatch dictionary), its `Commands.*.cs` partials, `CoreEntry`, `SelfTest`, `Timings`, `Warm`, `CrashTest`. |
+| `Models/` | Loading and borrowing a model, `Reflect`, element paths, history, platform guard, name clashes. |
+| `Authoring/` | `Builder`: one partial class over many files (data, logic, screens, REST, SQL, emails, tests). |
+| `Specs/` | `Apply`, the spec records (`Spec` in `Apply.cs`), export, templates, scaffolding, references, test scaffolds. |
+| `Inspection/` | Read commands: inspect, describe, find, query, the map build, the read store build. |
+| `Checks/` | `oml check` rules, production rules, `oml architecture` (analysis, layout, page, compare) and the page templates. |
+| `Reviews/` | `oml review`: change list, packet, report, template. |
+| `StudioLink/` | Core's side of Service Studio: tabs, push, compare, guards, predicates. |
+| `Visuals/` | Flow layout, image assets, tracing, SVG. |
+| `Packaging/` | Packages, publish order and batch, OpenAPI. |
+| `Data/` | `verify-message-ids.txt`. |
 
-`tests/affected.ps1 -Run` picks the regress units that cover your change from `affected-map.json`.
-`scripts/ci-check.ps1` runs the fast PR checks in order.
+### Outside `src/`
 
-Release: `release.ps1` (clean tree on a branch, the version of `src/Directory.Build.props`, the recorded
-full-suite pass, the real applications of `corpus.txt`, a ReadyToRun win-x64 publish, the zip and its
-SHA-256; `-Publish` asks before it pushes). The details and the manual live checks are in CONTRIBUTING
-and `tests/live-pass.md`.
+| Folder | What is in it |
+|---|---|
+| `studio/` | The add-on and hook ([studio/README.md](../studio/README.md)), and its tests: fake host, layout check, Service Studio check. |
+| `skill/` | The agent skill. Its Markdown is also embedded in `oml.exe` (`oml doc`, `oml spec`); [src/OmlCli.csproj](../src/OmlCli.csproj) lists every embedded file. |
+| `codemode/` | The Python side of `oml code`: the runtime, `engine/` (guest runner), helpers. Shipped as a folder beside `bin/`. |
+| `prompts/`, `speckit/`, `models/` | The three ready prompts, the GitHub Spec Kit extension, the bundled semantic search model. |
+| `tests/` | PowerShell regress units, fixtures, goldens, and the .NET test projects. |
+| `scripts/`, `tools/` | `ci-check.ps1`; the test-package and install scripts. |
+| `docs/` | The website (served by GitHub Pages), user guides (`user/`), maintainer docs (`tech/`). |
 
-## CI
+## The path of one command
 
-There is no hosted workflow: Core compiles against the installed Service Studio assemblies, so a runner
-without Service Studio cannot build. Run `scripts/ci-check.ps1` on a Windows machine or a self-hosted
-Windows runner with Service Studio 11, the .NET 10 SDK and PowerShell 7.
+`oml inspect Orders.oml --own`, from the process start to the output.
+
+1. **`Program.Main`** ([src/Program.cs](../src/Program.cs)). `CrashGuard.Install()` first, so an unhandled exception
+   ends the process here and never in Service Studio's crash handler. Then the console set-up, then
+   `CliUsage.Normalize` (`--html` and `--out` spellings). A `--select` or `--out` on the line collects the output and
+   shapes it (`RunSelected`); otherwise `Run`.
+2. **`Run`** strips the global flags (`--pretty`, `--json`, `--human`, `--debug`, `--ask`, the hidden test options),
+   records the folder oml started in, and copies the project configuration into `InternalEnv`. `hooks`, `menu`, `mcp`
+   and `warm serve` are taken here. Everything else runs inside `UsageLog.Measure` (unless the usage log is off).
+3. **`Dispatch`** wraps the command in `ContextInject.Wrap` and `Guard`. `Guard` turns any exception into one JSON
+   error: exit 2 for a path or argument problem, exit 4 for a crash.
+4. **`DispatchCommand`**:
+   1. `--help` or `-h` anywhere prints usage and runs nothing.
+   2. `ProjectConfig.Adjust` applies the project profile and the `commands.*` gate. A refused command prints its
+      refusal and exits 2.
+   3. `ReadStore.Serve` answers `describe` and `find --text` from a stored read store, with no model load.
+   4. `WarmPool.Run` hands a model command to a warm worker when one is free.
+   5. `RunTail` asks `CommandTable.Find` ([src/Cli/CommandTable.cs](../src/Cli/CommandTable.cs)). A launcher command
+      runs there. Anything else is a Core command: `RunCore`.
+5. **`RunCore`** finds Service Studio (`Locations.ServiceStudio`), stops with exit 2 and a fix if it is missing, and
+   calls `LoadCore` once per process: a `ServiceStudioContext`, `EntryOf`, then `Connect(CoreHost)`.
+6. **`CoreEntry.Run`** ([src/Core/Commands/CoreEntry.cs](../src/Core/Commands/CoreEntry.cs)) calls `Cli.Run`
+   ([src/Core/Commands/Cli.cs](../src/Core/Commands/Cli.cs)): help, then `Cli.Gate` (the `commands.*` refusal),
+   then `SelfTest.EnsurePassed` for `new`, `inspect`, `validate`, `apply`, `tidy` and `install`, then the handler from
+   the `Dispatch` dictionary. `inspect` is `CmdInspect` in `Commands.Read.cs`.
+7. **Output.** Handlers print through `TerminalOutput` and `JsonOutput` (Shared). JSON is the default; `--human` asks
+   for the terminal view. The exit code goes back up the same path: 0 ok, 1 model or validation failure, 2 usage or
+   environment, 4 crash.
+
+Every way into Core passes `Cli.Run`: the CLI, `oml batch`, `oml mcp`, a warm worker and the dashboard. That is why a
+gate set once holds everywhere. Details: [tech/safety-and-gates.md](tech/safety-and-gates.md).
+
+## Where to go next
+
+- What to change, and which tests prove it: [tech/where-to-change.md](tech/where-to-change.md).
+- Step lists for a command, check rule, spec key, dashboard page or MCP tool: [tech/adding-features.md](tech/adding-features.md).
+- Build, test, measure: [CONTRIBUTING.md](../CONTRIBUTING.md) and [tech/testing-and-debugging.md](tech/testing-and-debugging.md).
+- Mistakes that cost a day: [tech/traps.md](tech/traps.md).
