@@ -24,7 +24,9 @@ namespace OmlCli.Warm;
 //   - It stops after performance.warmIdleMinutes without a command (default 20), and on oml warm stop.
 //   - Anything that goes wrong on the warm path runs the command here instead (cold). The one exception: when the
 //     worker dies after the command printed something, the caller reports it as the crash it is.
-// No command takes a worker when the build's self-test is not recorded yet: the self-test then runs cold, as before.
+// A build whose self-test is not recorded yet: the first worker runs it itself while callers run cold (it answers
+// "starting"), records it and then serves; if it fails the worker ends, the failure is remembered (selftest-failed.txt)
+// and no worker starts for that build until a self-test passes.
 internal static class WarmPool
 {
     const int Protocol = 1;
