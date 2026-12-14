@@ -1,4 +1,4 @@
-param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp", [string]$Shots = '')
+param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp", [string]$Shots = '', [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -66,7 +66,8 @@ $syn3 = New-Synthetic 3 'synthetic-300'
 $syntheticHtml = $syn.html; $synthetic = $syn.doc
 if ($synthetic.modules.Count -ne 100) { throw "Synthetic sample must have 100 modules, has $($synthetic.modules.Count)" }
 if ($syn3.doc.modules.Count -lt 250) { throw "Large synthetic sample must have about 300 modules, has $($syn3.doc.modules.Count)" }
-foreach ($x in @($syn, $syn3)) { if ($x.seconds -gt 10) { throw "Rendering $($x.doc.modules.Count) modules took $([math]::Round($x.seconds,1)) s (limit 10 s)" } }
+foreach ($x in @($syn, $syn3)) { if ($Parts -ne 'functional' -and $x.seconds -gt 10) { throw "Rendering $($x.doc.modules.Count) modules took $([math]::Round($x.seconds,1)) s (limit 10 s)" } }
+if ($Parts -eq 'timing') { Write-Host "ok   architecture page: 100 and 300 modules render in $([math]::Round($syn.seconds, 1)) s and $([math]::Round($syn3.seconds, 1)) s (the rest of the check is not a timing part)"; return }
 foreach ($case in @(@('sample', $sampleCrossings, 'tests/architecture-sample.json'), @('synthetic', $synthetic.layout.crossings, 'the 100-module synthetic sample'), @('synthetic300', $syn3.doc.layout.crossings, 'the 300-module synthetic sample'))) {
     $limit = [long]$baseline.($case[0])
     if ($case[1] -gt $limit) { throw "Edge crossings on $($case[2]) went up: $($case[1]) (baseline $limit)" }

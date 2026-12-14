@@ -1,6 +1,6 @@
 # Checks `oml batch <steps.json>`: result shape, same output as separate commands, module cache, refusals,
 # stopping on exit code 2, --continue, stdin input, and the time of 5 separate processes against one run.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -58,19 +58,21 @@ Require ((Same ($r[0].output.entities.name | Sort-Object) ($one.entities.name | 
 Write-Host 'ok   run: step output equals the separate command output'
 
 # Timing: 5 separate processes against one run (each separate process loads Service Studio's model again).
-$staged2 = Join-Path $dir 'Staged2.oml'
-$separate.Restart()
-& $Oml inspect $mod --own --only entities | Out-Null
-& $Oml describe $mod FetchOrder | Out-Null
-& $Oml apply $mod $spec $staged2 --describe Widget | Out-Null
-& $Oml validate $staged2 --warnings | Out-Null
-& $Oml describe $staged2 Widget | Out-Null
-$separateWall = $separate.ElapsedMilliseconds
 # Warm workers (regress -Warm) make separate processes fast and the model already loaded: the timings prove nothing there.
 $warmSetting = (((& $Oml config show) -join "`n" | ConvertFrom-Json).settings | Where-Object { $_.key -eq 'performance.warm' }).value
-$timed = "$warmSetting" -ne 'true'
-Require (-not $timed -or $runWall -lt $separateWall) "run: one run ($runWall ms) was not faster than 5 processes ($separateWall ms)"
-Write-Host "ok   run: 5 steps in one run $runWall ms, as 5 processes $separateWall ms"
+$timed = "$warmSetting" -ne 'true' -and $Parts -ne 'functional'
+if ($timed) {
+  $staged2 = Join-Path $dir 'Staged2.oml'
+  $separate.Restart()
+  & $Oml inspect $mod --own --only entities | Out-Null
+  & $Oml describe $mod FetchOrder | Out-Null
+  & $Oml apply $mod $spec $staged2 --describe Widget | Out-Null
+  & $Oml validate $staged2 --warnings | Out-Null
+  & $Oml describe $staged2 Widget | Out-Null
+  $separateWall = $separate.ElapsedMilliseconds
+  Require ($runWall -lt $separateWall) "run: one run ($runWall ms) was not faster than 5 processes ($separateWall ms)"
+  Write-Host "ok   run: 5 steps in one run $runWall ms, as 5 processes $separateWall ms"
+}
 
 # Cache: the second describe of the same module skips the load. The first step also starts Service Studio's model.
 $cache = Run-Steps @(@('describe', $mod, 'FetchOrder'), @('describe', $mod, 'FetchOrder'), @('describe', $mod, 'FetchOrder'))
@@ -78,6 +80,7 @@ Require ($cache.Code -eq 0 -and (-not $timed -or $cache.Json.results[1].ms -lt $
   "run: cached describe was not faster ($($cache.Json.results.ms -join ', ') ms)"
 Require (Same $cache.Json.results[1].output $cache.Json.results[0].output) 'run: cached describe changed its output'
 Write-Host "ok   run: module cache (step ms $($cache.Json.results.ms -join ', '))"
+if ($Parts -eq 'timing') { return }   # the rest is not a timing part
 
 # A module that a step writes is new to the next step: a missing file fails, then apply makes it, then it loads.
 $later = Join-Path $dir 'Later.oml'

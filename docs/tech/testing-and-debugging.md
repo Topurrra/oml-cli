@@ -49,14 +49,23 @@ Switches:
 
 | Switch | Effect |
 |---|---|
-| (none) | Every unit, all cold. 12 to 17 minutes on a busy developer machine; the last run's times are in `%LOCALAPPDATA%\oml-cli\regress-times.json`, longest units start first. A pass on a clean tree is recorded for `release.ps1`. |
+| (none) | Every unit, all cold. About 24 minutes on a quiet 32-thread machine, 36 on a busy one (the sum of the unit times is 7.8 hours; check-check, paths-check, recipes-check, model-ops-check and reapply-check take 5 to 8 minutes each); the last run's times are in `%LOCALAPPDATA%\oml-cli\regress-times.json`, longest units start first. A pass on a clean tree is recorded for `release.ps1`. |
 | `-Only a,b` | Those units plus the units they wait for (`-After`). An unknown name lists the closest names. |
-| `-Smoke` | The quick tier (`$smokeUnits` in the script), about 2 to 3 minutes, with the real applications of `corpus.txt`. |
+| `-Tier fast` | The units of `$fastUnits` (61 with what they wait for: unit tests, goldens, apply fixtures, structure, format, affected map, and the quick text, spec, config and map checks), timing assertions off. About 2 minutes on a 32-thread machine (100 to 145 s measured). Run it for every change. |
+| `-Tier timing` | Only the units of `$timingUnits`, one at a time, with their timing assertions on. About 8 minutes (browser-e2e-check is 3 of them). Run it alone on a quiet machine; a timing failure under load means nothing until it fails here too. |
+| `-Tier full` | The default: every unit, behaviour and timing. |
+| `-Smoke` | The older quick tier (`$smokeUnits` in the script), with the real applications of `corpus.txt`. |
 | `-Warm` | Units use warm workers (a command takes about 0.1 s instead of 2.4 s) except `$coldUnits` (today: `timings-check`). The fast development run. |
 | `-Throttle N` | Units at once. Default: half the logical processors, 4 to 16. |
 | `-UnitMinutes N` | Time limit per unit (default 30). A unit past it is stopped and fails. |
 
-`-Only`, `-Warm` and `-Smoke` never record a pass for the release. Only a default run does.
+`-Only`, `-Warm`, `-Smoke` and `-Tier fast|timing` never record a pass for the release. Only a default run does.
+
+A timing assertion (a duration, "faster than", a budget in ms) lives in a check script behind its `-Parts` parameter:
+`all` (default, the full run), `functional` (what `-Tier fast` passes: no timing assertion, no timing-only work) or `timing`
+(what `-Tier timing` passes). regress.ps1 hands it to the script as a parameter, never as an environment variable. A unit
+that takes `-Parts` is listed in `$timingUnits` with what it times; the script stops at start-up if the list and the units
+that pass `-Parts` differ. To add a timing assertion, wrap it in `if ($Parts -ne 'functional')`.
 
 Units that share something run at most N at a time (`-Group`): `browser` (3: headless Edge or Chrome and a local port),
 `hkcu` (1: a throwaway registry key), `launch` (1: fake Service Studio processes). The reasons are in the header of

@@ -6,7 +6,7 @@
 # The rest of the suite runs cold (performance.warm false in the run config regress.ps1 writes); this check runs its
 # commands in project folders of its own whose config says performance.warm true or false (the config of the folder oml
 # runs in decides), and stops every worker of this build at the end, so it never leaves a process behind.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced and the script stops after them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'warm'
@@ -107,15 +107,19 @@ try {
   Write-Host "ok   warm: $($cases.Count + 3) commands print the same stdout, stderr and exit code warm and cold ($ran ran in a worker)"
 
   # 3. Timing: a cold call against the second warm call of the same command.
-  $coldMs = (Invoke-Oml @('inspect', $mod, '--own') $cold).Ms
   Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm | Out-Null
-  # The best of three: a load spike that hits one warm call (the caller is a fresh process too) must not decide.
-  $warmMs = (1..3 | ForEach-Object { (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm).Ms } | Measure-Object -Minimum).Minimum
-  $coldDescribe = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $cold).Ms
   $timed = (Invoke-Oml @('inspect', $mod, '--own', '--timings') $warm).Out | ConvertFrom-Json
   Require ($null -ne $timed.timings.startup -and $timed.timings.serviceStudioInit -eq 0) "warm: --timings has no startup or a serviceStudioInit other than 0: $($timed.timings | ConvertTo-Json -Compress)"
-  Require ($warmMs * 3 -lt $coldDescribe) "warm: the second warm describe ($warmMs ms) is not far faster than a cold one ($coldDescribe ms)"
-  Write-Host "ok   warm: cold inspect $coldMs ms, cold describe $coldDescribe ms, second warm describe $warmMs ms; --timings reports serviceStudioInit 0"
+  Write-Host 'ok   warm: --timings reports serviceStudioInit 0'
+  if ($Parts -ne 'functional') {
+    $coldMs = (Invoke-Oml @('inspect', $mod, '--own') $cold).Ms
+    # The best of three: a load spike that hits one warm call (the caller is a fresh process too) must not decide.
+    $warmMs = (1..3 | ForEach-Object { (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $warm).Ms } | Measure-Object -Minimum).Minimum
+    $coldDescribe = (Invoke-Oml @('describe', $logic, 'CreateOrderFor') $cold).Ms
+    Require ($warmMs * 3 -lt $coldDescribe) "warm: the second warm describe ($warmMs ms) is not far faster than a cold one ($coldDescribe ms)"
+    Write-Host "ok   warm: cold inspect $coldMs ms, cold describe $coldDescribe ms, second warm describe $warmMs ms"
+  }
+  if ($Parts -eq 'timing') { return }   # sections 4 to 9 are not timing parts
 
   # 4. A changed module file loads again: the worker keeps WarmApp.oml open from the calls above.
   $changing = Join-Path $Tmp 'Changing.oml'

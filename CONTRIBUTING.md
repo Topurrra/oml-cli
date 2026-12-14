@@ -53,16 +53,18 @@ any folder above the run has `.oml/oml-config.json`, which a worktree below the 
 At the start it empties `tmp/` (a leftover directory junction is removed as a link, not followed) and rebuilds the
 fixture modules in `tmp/base`, so nothing depends on an earlier run.
 
-### Smoke or full
+### Fast, timing or full
 
 ```powershell
-pwsh -NoProfile -File tests/regress.ps1 -Smoke   # quick tier, about 2 to 3 minutes, with the real applications
-pwsh -NoProfile -File tests/regress.ps1          # full suite, 12 to 17 minutes; a pass on a clean tree is recorded for release.ps1
+pwsh -NoProfile -File tests/regress.ps1 -Tier fast     # every change: 61 units, about 2 minutes, no timing assertion
+pwsh -NoProfile -File tests/regress.ps1 -Tier timing   # the timing assertions only, one unit at a time: alone, on a quiet machine
+pwsh -NoProfile -File tests/regress.ps1                # full suite, behaviour and timing; a pass on a clean tree is recorded for release.ps1
 ```
 
-`-Smoke` runs only the units named in `$smokeUnits` in `tests/regress.ps1`. Use it while you work; run the full suite
-before you commit a change to a command's output or an apply fixture. `release.ps1` always needs the full suite.
-`-Throttle N` sets how many units run at once.
+`-Tier fast` runs the units listed in `$fastUnits` in `tests/regress.ps1` (one reason each); run it for every change, and
+the full suite before you commit a change to a command's output or an apply fixture. `release.ps1` always needs the full
+suite. A duration assertion in a check script sits behind its `-Parts` parameter (`functional` skips it, `timing` runs
+it); `$timingUnits` lists those units. `-Smoke` is the older quick tier. `-Throttle N` sets how many units run at once.
 
 ### How the suite runs
 
@@ -117,7 +119,7 @@ suite and is named.
 default pool of 2. `-WarmWorkers N` raises it, but six units that assume no project config above them then fail, so it
 is off by default. Units that test a fresh process stay cold: they are listed in `$coldUnits` (today `timings-check`).
 Add a unit to that list only when it fails warm and passes cold because it checks fresh-process behavior; when only the
-test's own assumption is wrong, fix the test. A run with `-Only`, `-Warm` or `-Smoke` never records a pass for
+test's own assumption is wrong, fix the test. A run with `-Only`, `-Warm`, `-Smoke` or `-Tier fast|timing` never records a pass for
 `release.ps1`.
 
 ## Add a feature

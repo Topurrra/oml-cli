@@ -1,4 +1,4 @@
-param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp")
+param([string]$Oml = "$PSScriptRoot\..\src\bin\Release\net10.0\oml.exe", [string]$Tmp = "$PSScriptRoot\..\tmp", [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 # oml image: ICO write and read, PNG to SVG tracing (quality against the source), embed mode, the SVG optimizer and its
 # pixel gate, batches and refusals. Fixtures are written here; raster inputs are drawn from them by oml itself.
 $ErrorActionPreference = 'Stop'
@@ -88,7 +88,7 @@ $null = Run @('image', $big, '--to', 'png', '--out', (Join-Path $dir 'big.png'),
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $r = Run @('image', (Join-Path $dir 'big.png'), '--to', 'svg', '--out', (Join-Path $dir 'big.trace.svg'), '--force')
 $watch.Stop()
-Require ($watch.Elapsed.TotalSeconds -lt 5 -and (Mismatch (Join-Path $dir 'big.png') (Join-Path $dir 'big.trace.svg')) -le 0.2) "1024 trace took $($watch.Elapsed.TotalSeconds) s"
+Require (($Parts -eq 'functional' -or $watch.Elapsed.TotalSeconds -lt 5) -and (Mismatch (Join-Path $dir 'big.png') (Join-Path $dir 'big.trace.svg')) -le 0.2) "1024 trace took $($watch.Elapsed.TotalSeconds) s"
 # Options: fixed colours, a looser tolerance gives a smaller file, speckles under --min-area go.
 $loose = Run @('image', (Join-Path $dir 'flat.png'), '--to', 'svg', '--tolerance', '1.5', '--out', (Join-Path $dir 'flat.loose.svg'), '--force')
 Require ($loose.outputBytes -lt ($rows | Where-Object fixture -eq 'flat').svg) 'A larger --tolerance must give a smaller SVG'
@@ -213,7 +213,7 @@ foreach ($size in @(@(20000, 100), @(50000, 200))) {
 $null = Harness @('hugeclaim', (Join-Path $dir 'huge-claim.ico'))
 $watch = [Diagnostics.Stopwatch]::StartNew()
 Refuse @('image', (Join-Path $dir 'huge-claim.ico'), '--to', 'png') '60000 x 60000 pixels, over the 100 million pixel decode limit'
-Require ($watch.Elapsed.TotalSeconds -lt 5) "The huge PNG claim took $($watch.Elapsed.TotalSeconds) s to refuse"
+Require ($Parts -eq 'functional' -or $watch.Elapsed.TotalSeconds -lt 5) "The huge PNG claim took $($watch.Elapsed.TotalSeconds) s to refuse"
 Refuse @('image', (Join-Path $dir 'used300.ico'), '--to', 'png') 'claims 300 palette colours'
 Write-Host "ok   image ICO: 7 sizes and favicon from SVG, Windows LoadImage and System.Drawing read them, ICO to PNG/WebP, old mask-only icons, padding, wide images in little memory, huge and broken headers refused, $(@($real).Count) installed icons"
 
@@ -394,9 +394,9 @@ document.body.textContent='RESULT '+out.join(' ')+' END';}catch(e){document.body
     if (-not $browser.WaitForExit(30000)) { $browser.Kill($true); Write-Host 'Browser check skipped: headless Chrome timed out.' }
     else {
         $result = (Get-Content -LiteralPath $browserOut -Raw) -replace '(?s).*RESULT (.*?) END.*', '$1'
-        $parts = $result -split ' '
+        $fields = $result -split ' '
         # Chrome picks the largest ICO frame for <img>; tricky must match exactly, traced shapes like the Skia check.
-        Require ($parts[0] -eq 'ico' -and $parts[1] -eq '256' -and $parts[2] -eq '48' -and [double]$parts[3] -le 0.05 -and [double]$parts[4] -le 0.5 -and [double]$parts[5] -le 0.5) "Chrome: $result"
+        Require ($fields[0] -eq 'ico' -and $fields[1] -eq '256' -and $fields[2] -eq '48' -and [double]$fields[3] -le 0.05 -and [double]$fields[4] -le 0.5 -and [double]$fields[5] -le 0.5) "Chrome: $result"
         Write-Host "ok   image Chrome: ICO frames 256/48, optimized and traced SVGs draw the same ($result)"
     }
 } else { Write-Host 'Chrome check skipped: Chrome is not installed.' }

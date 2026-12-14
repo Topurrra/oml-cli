@@ -5,7 +5,7 @@
 # every case is judged from the report of its own steps. Needs a DevTools browser; the check skips on a machine without one.
 # Also checks that the generated reader is current when Node is installed. (The UI Automation refusal of these forms needs a
 # real window, so it is not run here.)
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced, on the case files that have one
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-e2e'
@@ -84,7 +84,8 @@ try {
   $total = 0; $failures = [System.Collections.Generic.List[string]]::new()
   foreach ($file in $caseFiles) {
     $def = & $fill (Get-Content -LiteralPath $file.FullName -Raw) | ConvertFrom-Json
-    $steps = [System.Collections.Generic.List[object]]::new(); $spans = @()
+    if ($Parts -eq 'timing' -and -not @($def.cases | Where-Object { $_.maxMs }).Count) { continue }   # only the files with a maxMs case are timing parts
+    $steps =[System.Collections.Generic.List[object]]::new(); $spans = @()
     foreach ($case in $def.cases) {
       $first = $steps.Count + 1
       # The page of a case: its own "html" (served as Playwright's setContent), its own "page", or the file's "page".
@@ -113,7 +114,7 @@ try {
         $at = if ($case.failAt) { [int]$case.failAt - 1 } else { $mine.Count - 1 }
         if ($mine.Count -eq 0 -or $mine[$at].ok -or $bad.Count -ne 1) { $failures.Add("$name did not fail at step $($at + 1) alone (it must): $(($mine | ConvertTo-Json -Depth 6 -Compress))"); continue }
         if ($mine[$at].error -notmatch $case.fail) { $failures.Add("$name failed with another message than /$($case.fail)/: $($mine[$at].error)") }
-        elseif ($case.maxMs -and $mine[$at].ms -gt [int]$case.maxMs) { $failures.Add("$name took $($mine[$at].ms) ms to fail, more than $($case.maxMs)") }
+        elseif ($Parts -ne 'functional' -and $case.maxMs -and $mine[$at].ms -gt [int]$case.maxMs) { $failures.Add("$name took $($mine[$at].ms) ms to fail, more than $($case.maxMs)") }
       } else {
         $bad = @($mine | Where-Object { -not $_.ok })
         if ($bad.Count) { $failures.Add("$name failed: $($bad[0].do): $($bad[0].error)") }
@@ -125,7 +126,7 @@ try {
 
   # The run features: soft checks, trace.md, --retries, --junit. Each runs a small script against this server's pages.
   # (OML_E2E_FEATURES=1 runs this part also when OML_E2E_CASES narrows the case files.)
-  if (-not $env:OML_E2E_CASES -or $env:OML_E2E_FEATURES) {
+  if ($Parts -ne 'timing' -and (-not $env:OML_E2E_CASES -or $env:OML_E2E_FEATURES)) {
     $page = { param($html) 'content?html=' + ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$html)).TrimEnd('=').Replace('+', '-').Replace('/', '_')) }
     $run = {
       param($name, $steps, [string[]]$more = @(), [int]$timeout = 1000)

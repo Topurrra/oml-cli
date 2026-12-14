@@ -6,7 +6,7 @@
 # pack and graph, the recall benchmark (tests/memory-bench.json), the speed run at 1k, 10k and 100k records, and a scan for
 # secrets in the test files.
 # Throws on the first failure. -Speed also runs the 100,000-record speed run (about a minute more; regress.ps1 does not).
-param([string]$Oml, [string]$Tmp, [switch]$Speed)
+param([string]$Oml, [string]$Tmp, [switch]$Speed, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing section; timing: only section 16
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -146,6 +146,7 @@ $more = @(
   @('short value', ('Tok' + 'en: abc123def')), @('aws secret key', ('AWS_SECRET_' + 'ACCESS_KEY=wJalrXUtnFEMI/K7MDENG')), @('lower-case aws key', $aws.ToLower()),
   @('64-hex token', "the value $hex"), @('base64 key', "see $b64"), @('account key', ('ACCOUNT_' + 'KEY=abc123xyz')))
 
+if ($Parts -ne 'timing') {   # sections 1 to 15: the behaviour; closed before section 16
 # ---- 1. init, and the wrong-path rule -------------------------------------------------------------------------------
 $empty = Join-Path $work 'empty'; New-Item -ItemType Directory -Force $empty | Out-Null
 foreach ($sub in 'recall x', 'list', 'show 0', 'history 0', 'doctor', 'handoff', 'add fact') {
@@ -1184,8 +1185,11 @@ Set-Content $bad (@{ records = @(@{ kind = 'fact'; text = "the key is $aws" }); 
 $r = & $Oml memory bench --quality $bad 2>&1 | Out-String
 Require ($LASTEXITCODE -eq 2 -and $r -match 'secret' -and $r -notmatch $aws) "a fixture record with a secret is refused without echoing it: $r"
 Write-Host "ok   memory: recall benchmark ($($fx.records.Count) records, $($fx.queries.Count) queries, tune and blind)"
+}
 
-# ---- 16. speed: 1k, 10k and 100k generated records -------------------------------------------------------------------------------------------
+# ---- 16. speed: 1k, 10k and 100k generated records ---------------------------------------------------------------------------------------
+# Every assertion here compares times, so the whole section is a timing part (-Parts functional skips it).
+if ($Parts -ne 'functional') {
 # `oml memory bench` writes a synthetic store into a new folder (one write of every frame, as an import does) and times recall with the engine's search index rebuilt from the file, and with it kept.
 # "all" asks the whole store, "module" one module of 30. The index saves reading, checking and resolving the log; building the search
 # index over the records stays, so the whole-store question gains less than a module question.
@@ -1219,11 +1223,13 @@ Write-Host "     one add on 100k records: $addMs ms"
 $r = Mem 'doctor', '--dir', $bigDir; Require ($r.Exit -eq 0 -and $r.Json.records -eq 100001 -and $r.Json.chain -eq 'ok') "doctor on 100k records: $($r.Text)"
 }
 Write-Host "ok   memory: speed at 1k and 10k records$(if ($Speed) { ', 100k records, add and doctor on a store of 100k' } else { ' (add -Speed for 100k)' }) (numbers above)"
+}
 
 
 # ---- 17. no real secret in the test files --------------------------------------------------------------------------------------------------------
 # The fixtures are made up. This scan fails on anything that has the form of a token, a key or a card number, so a real one pasted
 # into a test file is found. The secrets the tests need are put together at run time (see the top of this script).
+if ($Parts -ne 'timing') {
 $patterns = 'AKIA[0-9A-Z]{16}', 'ASIA[0-9A-Z]{16}', 'eyJ[A-Za-z0-9_-]{8,}\.eyJ', 'gh[opusr]_[A-Za-z0-9]{36}', 'github_pat_[A-Za-z0-9_]{30}', 'xox[abprs]-[A-Za-z0-9-]{10}', '\bsk-[A-Za-z0-9_-]{20}', '-----BEGIN [A-Z ]*PRIVATE KEY',
   '(postgres|mysql|mongodb|redis|amqp)://[^\s:/]+:[^\s@]+@', 'Bearer\s+[A-Za-z0-9._~+/=-]{16}','\b\d{3}-\d{2}-\d{4}\b'
 $files = Get-ChildItem $PSScriptRoot -Filter 'memory-*' -File
@@ -1241,4 +1247,5 @@ foreach ($f in $files) {
   }
 }
 Write-Host "ok   memory: no secret-shaped text in $($files.Count) test files ($($patterns.Count) patterns)"
+}
 } finally { $env:LOCALAPPDATA = $savedLocalApp; Remove-TestWorkFolder $Tmp }

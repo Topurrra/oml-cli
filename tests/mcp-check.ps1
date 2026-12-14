@@ -6,7 +6,7 @@
 # 5 oml.exe runs. Then a server with warm workers (from a copy of oml's files, so its workers are its own): reads run
 # side by side in workers with the cold server's exact text, and a write stays in order with the reads around it.
 # No gated command runs and no server is called.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'mcp'
@@ -261,12 +261,14 @@ $watch.Restart()
 foreach ($i in 1..4) { Call (200 + $i) 'read' @('inspect', 'M.oml', '--own') }
 foreach ($i in 1..4) { $r = Receive; Require ((Body $r).exit -eq 0) 'parallel inspect failed' }
 $parallel = $watch.ElapsedMilliseconds
-$watch.Restart()
-foreach ($i in 1..5) { $text = & $Oml inspect $module --own 2>&1; Require ($LASTEXITCODE -eq 0) "oml inspect failed: exit $LASTEXITCODE, $(($text | Out-String).Trim())" }
-$process = $watch.ElapsedMilliseconds
-Write-Host "     mcp timings: 5 inspect calls through oml mcp $server ms, 4 at once $parallel ms; 5 oml.exe runs $process ms"
-Require ($server * 3 -lt $process) "5 calls through oml mcp ($server ms) are not much faster than 5 oml.exe runs ($process ms)"
-Write-Host 'ok   mcp: one server is at least 3 times faster than one process per call'
+if ($Parts -ne 'functional') {
+  $watch.Restart()
+  foreach ($i in 1..5) { $text = & $Oml inspect $module --own 2>&1; Require ($LASTEXITCODE -eq 0) "oml inspect failed: exit $LASTEXITCODE, $(($text | Out-String).Trim())" }
+  $process = $watch.ElapsedMilliseconds
+  Write-Host "     mcp timings: 5 inspect calls through oml mcp $server ms, 4 at once $parallel ms; 5 oml.exe runs $process ms"
+  Require ($server * 3 -lt $process) "5 calls through oml mcp ($server ms) are not much faster than 5 oml.exe runs ($process ms)"
+  Write-Host 'ok   mcp: one server is at least 3 times faster than one process per call'
+}
 
 # 10. stdin closed: the server ends with exit 0.
 $p.StandardInput.Close()
