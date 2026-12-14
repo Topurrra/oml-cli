@@ -3,9 +3,9 @@ using CoreCli = OmlCli.Core.Commands.Cli;
 
 namespace OmlCli.Tests.Gates;
 
-// What oml mcp's tools and the dashboard may run (src/Cli/CommandTable.cs): McpToolsOfLine over every command, subcommand
-// and option the rules name, the dashboard's rules against Core's own list, and the dashboard's Host, Origin and key
-// checks (src/Dashboard/Dashboard.cs). tests/mcp-check.ps1 and tests/dashboard-check.ps1 run the same through oml.exe.
+// What oml mcp's tools and the dashboard may run (src/Cli/CommandTable.cs): McpToolsOfLine over every command,
+// subcommand and option the rules name, the dashboard's rules against Core's own list, and the dashboard's Host, Origin
+// and key checks (src/Dashboard/Dashboard.cs). tests/mcp-check.ps1 and tests/dashboard-check.ps1 run them through oml.exe.
 public class CommandTableTests
 {
     // McpToolsOfLine before its rules became the McpRules table, kept as the reference the table must agree with.

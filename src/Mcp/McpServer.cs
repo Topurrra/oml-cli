@@ -81,7 +81,7 @@ internal static partial class McpServer
         Active = true;
         TerminalOutput.InRun = true;   // every captured output is machine JSON
         TerminalOutput.ForceJson = true;
-        JsonOutput.Pretty = false;   // what the server writes itself is compact; a call asks for --pretty on its own line
+        JsonOutput.Pretty = false;   // the server's own answers are compact; a call asks for --pretty on its line
         protocol = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))
         {
             AutoFlush = true,

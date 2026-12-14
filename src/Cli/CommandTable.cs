@@ -268,8 +268,8 @@ internal static class CommandTable
         // Saves deletes and data-risk changes: a person says yes.
         new(new("apply", Option: "--user-approved"), ["gated"]),
         new(new("skills", ["add", "remove"]), ["write"]),   // installs or removes a skill
-        // Copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over the
-        // network.
+        // Copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over
+        // the network.
         new(new("skills", ["sync"]), ["gated"]),
         new(new("doc library", ["fetch", "update"]), ["gated"]),
         new(new("doc", ["library"]), ["read"]),
@@ -316,7 +316,8 @@ internal static class CommandTable
         new(new("map", ["build"]), Refusal: "The dashboard builds the map from the Impact page only."),
         new(new("map"), Launcher: true),
         new(new("watch"), Launcher: true),
-        // The memory page lists the store itself (DashboardAgents.cs); only add and retract come here, on a person's edit.
+        // The memory page lists the store itself (DashboardAgents.cs); only add and retract come here, on a person's
+        // edit.
         new(new("memory", ["add", "retract"]), Launcher: true),
         new(
             new("memory"),
@@ -352,7 +353,8 @@ internal static class CommandTable
     internal static string FileOutputs => string.Join(", ", WriteOptions) + ", check --json <file>";
 
     // What writes a file by default (WritesByDefault), as the tool descriptions name it.
-    internal static string DefaultOutputs => string.Join(", ", WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
+    internal static string DefaultOutputs =>
+        string.Join(", ", WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
 
     // One line per tool for oml code's guide when the server cannot be asked (Host.OmlPrompt).
     internal static string McpSummary(string tool) => tool switch

@@ -80,8 +80,8 @@ public static partial class Cli
 
     // From the launcher (CoreHost, through CoreEntry.Connect): the project's commands.* gate (ProjectConfig.Gate), the
     // refusal as JSON or null. Core runs install, publish, references, pull and studio, and every way into Core (the
-    // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here. A Core
-    // that was never connected has no gate and runs nothing (Run): it fails closed.
+    // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here. A
+    // Core that was never connected has no gate and runs nothing (Run): it fails closed.
     internal static Func<string[], string?>? Gate;
 
     internal const string NotConnected =
