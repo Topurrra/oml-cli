@@ -84,7 +84,9 @@ static partial class Migrate
                         ["name"] = "NewKey",
                         ["outputs"] = new JsonArray(new JsonObject { ["name"] = "Key", ["type"] = "Text" }),
                         ["javaScript"] =
-                            "$parameters.Key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);",
+                            // The key is what separates one browser's stored values from another's, so the fallback for a page
+                            // without randomUUID (a plain-HTTP page) still draws from the browser's secure generator.
+                            "$parameters.Key = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Array.from(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');",
                         ["next"] = "Keep"
                     },
                     new JsonObject

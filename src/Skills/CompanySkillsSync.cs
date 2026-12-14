@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -425,35 +424,15 @@ static partial class CompanySkills
     static string? Git(string[] args, out string error)
     {
         error = "";
-        var info = new ProcessStartInfo("git")
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true
-        };
-        info.ArgumentList.Add("-c");
-        info.ArgumentList.Add("protocol.ext.allow=never");
-        foreach (var a in args) info.ArgumentList.Add(a);
-        info.Environment["GIT_TERMINAL_PROMPT"] = "0";
         try
         {
-            using var process = Process.Start(info)!;
-            var stderr = process.StandardError.ReadToEndAsync();
-            process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(GitSeconds * 1000))
-            {
-                try
-                {
-                    process.Kill(true);
-                }
-                catch (InvalidOperationException) { }
-                return "timeout";
-            } // process exited by itself
-            process.WaitForExit();
-            error = stderr.GetAwaiter().GetResult();
-            return process.ExitCode == 0 ? null : "failed";
+            var result = ChildProcess.Run(
+                "git", ["-c", "protocol.ext.allow=never", .. args], null, TimeSpan.FromSeconds(GitSeconds),
+                info => info.Environment["GIT_TERMINAL_PROMPT"] = "0");
+            if (result.TimedOut) return "timeout";
+            error = result.Stderr;
+            return result.ExitCode == 0 ? null : "failed";
         }
-        catch (System.ComponentModel.Win32Exception) { return "missing"; }
+        catch (System.ComponentModel.Win32Exception) { return "missing"; } // git is not on PATH
     }
 }

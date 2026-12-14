@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Core.Inspection;
+using OmlCli.Shared;
 using OutSystems.Model;
 
 namespace OmlCli.Core.Checks;
@@ -134,39 +134,19 @@ static class JavaScriptSyntax
             new JsonArray(
                 snippets.Select(s => (JsonNode)new JsonObject { ["code"] = s.Code, ["body"] = s.Body }).ToArray())
                     .ToJsonString();
-        var info = new ProcessStartInfo(node)
-        {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        info.ArgumentList.Add("-e");
-        info.ArgumentList.Add(Program);
-        // Never pass on switches from the caller's environment that load or run other code (--require, --import).
-        info.Environment.Remove("NODE_OPTIONS");
         string output;
         try
         {
-            using var process = Process.Start(info) ?? throw new InvalidOperationException("no process");
-            var stderr = process.StandardError.ReadToEndAsync();
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            process.StandardInput.Write(input);
-            process.StandardInput.Close();
-            if (!stdout.Wait(TimeSpan.FromSeconds(TimeoutSeconds)))
-            {
-                try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
+            // Never pass on switches from the caller's environment that load or run other code (--require, --import).
+            var result = ChildProcess.Run(node, ["-e", Program], input, TimeSpan.FromSeconds(TimeoutSeconds),
+                info => info.Environment.Remove("NODE_OPTIONS"));
+            if (result.TimedOut)
                 return ([], $"JavaScript syntax was not checked: node.exe did not answer in {TimeoutSeconds} s.");
-            }
-            process.WaitForExit(5000);
-            output = stdout.Result;
-            if (process.ExitCode != 0 || output.Length == 0)
+            output = result.Stdout;
+            if (result.ExitCode != 0 || output.Length == 0)
                 return (
                     [],
-                    $"JavaScript syntax was not checked: node.exe failed (exit {process.ExitCode}): {First(stderr.Wait(2000) ? stderr.Result : "")}");
+                    $"JavaScript syntax was not checked: node.exe failed (exit {result.ExitCode}): {First(result.Stderr)}");
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
         {
