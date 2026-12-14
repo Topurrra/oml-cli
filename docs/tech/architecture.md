@@ -59,6 +59,12 @@ launcher references Core, when Core references the launcher, when Shared referen
 Studio assembly, when a project compiles another project's file, when the launcher names a Core type in a string
 (`GetType("OmlCli....")`), or when a file's namespace is not its folder.
 
+Inside Core, `Authoring`, `Checks` and `Specs` are layers in that order. `Authoring` holds the `Builder`, the spec
+records it builds from and what it needs (production rules, references, field mappings, reuse, `SpecHelp`); `Checks`
+reads the model through it; `Specs` (`Apply`, export, scaffolding) drives both. A lower layer never names a type of a
+higher one: it takes the values it needs as parameters, as `Builder.PlatformData(spec.Roles, spec.SiteProperties)`
+does. `structure-check` fails with `file:line: Layer.Type` on a `using` or qualified name that points up.
+
 ## 3. Projects and what they compile
 
 | Project | Notes |

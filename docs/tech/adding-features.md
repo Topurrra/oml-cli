@@ -46,12 +46,14 @@ Proof: as above, plus `selftest`.
 ## Add a spec key
 
 1. Add the property to its record: root keys in `Spec` ([src/Core/Specs/Apply.cs](../../src/Core/Specs/Apply.cs)),
-   screens in `ScreenSpec` (`src/Core/Authoring/Builder.cs`), or another record in `src/Core/Specs/`.
+   screens in `ScreenSpec` (`src/Core/Authoring/Builder.cs`), or another record in `src/Core/Specs/` or
+   `src/Core/Authoring/`.
 2. Implement the apply logic in `src/Core/Authoring/` (`Builder` is one partial class: add a file, do not split it by
    topic into another class). Create elements and references before binding expressions. Bind arguments by name.
-3. Keep the production rules: [src/Core/Checks/ProductionRules.cs](../../src/Core/Checks/ProductionRules.cs) decides what
-   needs `--user-approved` or is refused.
-4. Make `oml spec check` know it: `src/Specs/SpecCheck*.cs` and `src/Core/Specs/SpecHelp.cs`. If `SpecShapes` names a
+   `Authoring` sits below `Specs`: `Apply` passes a root key's value to the `Builder`, which never names `Spec`.
+3. Keep the production rules: [src/Core/Authoring/ProductionRules.cs](../../src/Core/Authoring/ProductionRules.cs)
+   decides what needs `--user-approved` or is refused.
+4. Make `oml spec check` know it: `src/Specs/SpecCheck*.cs` and `src/Core/Authoring/SpecHelp.cs`. If `SpecShapes` names a
    new record type, add it to `CoreEntry.SpecRecord`.
 5. Document it in [skill/reference/spec.md](../../skill/reference/spec.md) with limits and an example, and in the
    "Spec keys" index of that file. The file is embedded as `OmlCli.spec.md`.

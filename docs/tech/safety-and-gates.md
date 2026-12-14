@@ -63,7 +63,7 @@ assembly can install its own handler. An unhandled exception becomes one JSON li
 ## Production rules in `apply`
 
 [skill/rules.md](../../skill/rules.md) has 11 rules. `oml apply` enforces those marked `(enforced)` in
-[src/Core/Checks/ProductionRules.cs](../../src/Core/Checks/ProductionRules.cs):
+[src/Core/Authoring/ProductionRules.cs](../../src/Core/Authoring/ProductionRules.cs):
 
 - Rule 2: deleting an entity or attribute, retyping or renaming an attribute, or making an entity again is always refused.
 - Rule 3: deleting any other element needs `--user-approved` (`needsApproval` otherwise).
