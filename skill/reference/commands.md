@@ -711,7 +711,7 @@ The CLI saves to bytes, reloads, and compares signatures before writing the outp
 It does not create entity definitions, C# code, projects, or compiled extension binaries. Action `flow` and `locals` are refused.
 The C# implementation belongs in the extension's .NET project.
 
-The `module` spec object runs in the data phase. It supports `description`, `javaScript`, `icon`, `isUserProvider`, `isMultiTenant`, and `defaultTheme`.
+The `module` spec object runs in the data phase. It supports `description`, `javaScript`, `icon`, `isUserProvider`, `userProvider`, `isMultiTenant`, and `defaultTheme`.
 `icon` is a PNG file path, relative to the spec's folder when the file is there, else to the CLI working directory. `defaultTheme` names one existing theme in the module or its references.
 Unknown keys and refused writes become problems and prevent saving. Name, key, and activation code cannot be changed by this object.
 `inspect.module` reports these settings, the module key, DBMS, and icon byte size.

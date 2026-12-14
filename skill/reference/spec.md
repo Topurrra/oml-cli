@@ -88,6 +88,7 @@ It does not rename the module or change its key or activation code.
 ```
 
 `description` and `javaScript` are literal strings. The flags are booleans.
+`userProvider` takes the name of a producer module (`"userProvider": "Users"`) and sets the module's User Provider to it; this clears the `ImplicitSelfUserProvider` warning. The module must already reference that module (a `references` entry in the same spec is applied first); otherwise the spec is refused with that message.
 Other settings: `useCookies`, `usesCache`, `useDefaultThemeExceptionHandler` (booleans); `serverRequestTimeout` (seconds, Reactive); `jQueryVersion`, `defaultTransition`, `webScreenRenderingMode` (a value name; a wrong one lists them); `webServicesNamespace`; the validation messages `mandatoryInput`, `invalidText`, `invalidInteger`, `invalidDecimal`, `invalidCurrency`, `invalidDate`, `invalidTime`, `invalidDateTime`, `invalidEmail`, `invalidPhone`, `invalidNumericPassword`; the mobile upgrade messages `upgradeComplete`, `upgradeFailed`, `upgradeFailedOnDataModel`, `upgradeFailedOnResources`, `upgradeRequired`, `upgradeRequiredWithDataLoss`. Messages are plain text. `inspect.module.settings` reads them back.
 `icon` reads PNG bytes from a file path: relative to the spec's folder when the file is there, else to the CLI working directory.
 `defaultTheme` is the exact name of an existing theme, including themes from module references.
@@ -103,7 +104,7 @@ Any problem prevents saving. `inspect.module` reports the values and icon byte s
 | Record | `name`, `attributes`, `public`, `description` | Name; attribute array; public (new records: model default, private); optional description. |
 | Attribute | `name`, `type`, `length`, `decimals`, `mandatory`, `default`, `description`, `deleteRule`, `label` | Type defaults Text; mandatory defaults false; default is an expression. Delete rule is for reference attributes only: Protect (default), Delete or Ignore. |
 | Structure attribute | `jsonName`, `sendDefault` | `jsonName`: Name in JSON. `sendDefault`: Send Default Value, true or false; it is applied to the copy of the structure in a consumed REST API, and a structure no REST method of the spec uses gets a warning. |
-| Entity | `identifier`, `autoNumber`, `labelAttribute`, `orderByAttribute`, `isActiveAttribute`, `exposeReadOnly`, `updateBehavior`, `multiTenant`, `exposeProcessEvents` | New entities; on an existing entity they must equal its values. Attribute names, booleans, and `changedAttributes` or `allAttributes`. |
+| Entity | `identifier`, `autoNumber`, `labelAttribute`, `orderByAttribute`, `isActiveAttribute`, `exposeReadOnly`, `updateBehavior`, `multiTenant`, `exposeProcessEvents` | New entities; on an existing entity they must equal its values. Attribute names, booleans, and `changedAttributes` or `allAttributes` (`Optimized` and `Full` also work). |
 | Entity | `indexes` | Array of `{ "name", "attributes", "unique" }`. Name defaults to `IX_<A>_<B>`; unique defaults false. |
 | Root | `exceptions` | Array of user exception names. |
 | Variable | `name`, `type`, `mandatory`, `default`, `description` | Shared variable shape. Type defaults Text. An input without `mandatory` is mandatory, as in Service Studio; set `"mandatory": false` for an optional input. Process inputs and extension parameters are optional unless set. Locals ignore `mandatory`. |

@@ -100,6 +100,31 @@ static class ModuleSettings
                     if (hits.Length != 1) throw new ModelError($"Theme '{name}' not found or ambiguous");
                     property.SetValue(m, hits[0]);
                 }
+                else if (p.Name == "userProvider")
+                {
+                    // Not on IESpace: the module class has UserProviderESpaceName and UserProviderESpaceKey, read by
+                    // reflection. The producer must already be a reference (a "references" entry in the same spec
+                    // is applied first).
+                    if (p.Value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(p.Value.GetString()))
+                        throw new ModelError("expected the name of a producer module, such as \"Users\"");
+                    var name = p.Value.GetString()!;
+                    var reference =
+                        m.References.FirstOrDefault(
+                            r => r.Name == name && r.Kind == OutSystems.Model.Enumerations.ReferenceKind.eSpace)
+                        ?? throw new ModelError(
+                            $"module '{Model.NameOf(m)}' has no reference to module '{name}'. Add the reference first (a \"references\" entry that names '{name}'), then set userProvider");
+                    var key = Reflect.Property(m, "UserProviderESpaceKey", true);
+                    var title = Reflect.Property(m, "UserProviderESpaceName", true);
+                    if (key is null || title is null)
+                        throw new ModelError($"this {m.Kind} module has no User Provider setting");
+                    // The reference's key is a Model API IKey; the module stores the framework's ObjectKey.
+                    var objectKey =
+                        m.GetType().Assembly.GetType("ServiceStudio.Model.AbstractObject")
+                            ?.GetMethod("ToObjectKey", [typeof(IKey)])?.Invoke(null, [reference.ModuleKey])
+                        ?? throw new ModelError("this Service Studio build cannot convert the module key");
+                    key.SetValue(m, objectKey);
+                    title.SetValue(m, name);
+                }
                 else if (p.Name == "styleSheet")
                 {
                     // OutSystems 11 has no module style sheet: the theme holds module-wide CSS.
@@ -110,7 +135,7 @@ static class ModuleSettings
                 {
                     if (p.Name is not ("description" or "javaScript") && !Settings.ContainsKey(p.Name))
                         throw new ModelError(
-                            $"unsupported setting '{p.Name}'. Settings: description, javaScript, icon, defaultTheme, {string.Join(", ", Settings.Keys)}");
+                            $"unsupported setting '{p.Name}'. Settings: description, javaScript, icon, defaultTheme, userProvider, {string.Join(", ", Settings.Keys)}");
                     // A Reactive or Mobile module stores this text but never loads it in the app (no window object
                     // appears).
                     if (p.Name == "javaScript" && !WebUi.IsTraditional(m) && m.Kind.ToString() != "Service"
