@@ -1,37 +1,49 @@
-# Offline Search & Document Parser (`oml doc`)
+# Search and document parser
 
-[Back to User Guide](README.md)
+[Back to the guide](README.md)
 
-`oml` includes a fast, offline document parser and hybrid search engine under the `oml doc` command. Nothing is sent to external APIs.
+Read documents as Markdown, and search OutSystems rules, oml's own help, your notes and the OutSystems 11 docs. All of it runs on your PC.
 
-## 1. Parsing Documents (`oml doc read`)
-
-Convert local documents into clean Markdown (or chunked JSON) so humans or AI agents can read them without opening Office/PDF viewers:
+## The common case
 
 ```powershell
-# Read a PDF, Word, Excel, PowerPoint, HTML, RTF, EPUB, or CSV file as Markdown
 oml doc read specs\Requirements.pdf
-oml doc read specs\DataModel.xlsx --human
+oml doc --search "aggregate filter performance"
 ```
 
-Supported formats include PDF, DOCX, DOC, XLSX, XLS, PPTX, PPT, ODT/ODS/ODP, HTML, RTF, EPUB, CSV, and plain text/Markdown.
+- `oml doc read <file>` turns a document into Markdown. It reads Word, Excel, PowerPoint, OpenDocument files, RTF, EPUB, PDF text, HTML, email, CSV and plain text. Add `--out file.md` to save it, `--hidden` to include hidden sheets and slides, `--formulas` to show Excel formulas.
+- `oml doc --search "<words>"` returns the 3 most likely hits: doc sections, spec keys, recipes, warnings or commands, each with the command to open it. It matches words first, and uses a small bundled model only when the words find little (setting `search.semantic`).
 
-## 2. Searching OutSystems Docs (`oml doc --search`)
+## What you see
 
-`oml` ships an offline index of OutSystems 11 documentation (`oml doc --search`) plus a bundled semantic model:
+`read` prints JSON with the file name, the format, the size and the Markdown. Add `--human` to see only the text. `--search` prints a ranked list with a `snippet` and an `open` hint for each hit.
+
+## More
+
+| Need | Command |
+|---|---|
+| List the OutSystems rule topics | `oml doc` |
+| Read one topic | `oml doc oml-data` |
+| Cause and fix of a validation message | `oml doc warning NoErrorHandlingInFlow` |
+| Search a folder of your own documents | `oml doc --search "order status flow" --in specs\` |
+| Search your notes with other docs | `oml config set docs.folders notes` (an Obsidian vault or wiki export), then `oml doc --search`. oml reads them and never writes to them. |
+| Open a note or one section | `oml doc open "[[Note#Heading]]"` |
+
+## The OutSystems 11 documentation, offline
 
 ```powershell
-# Hybrid search (keyword + semantic)
-oml doc --search "aggregate filter performance"
-
-# Search inside local project documents or notes folders
-oml doc --search "order status flow" --in specs\
+oml doc library fetch
+oml doc --search "wake timer" --library
 ```
 
-- **Project Notes (`docs.folders`):** Configure local documentation folders in `oml-config.json` so `oml doc` searches your team's specs and notes alongside OutSystems docs.
-- **Search Cache:** Repeated queries reuse cached segment indexes for sub-second responses.
+`fetch` downloads the OutSystems 11 docs from GitHub, about 15 MB of Markdown. This is the one step that uses the network, and it runs only when you ask. `oml doc library status` shows what you have. `oml doc library update --check` lists changed pages without downloading. The docs belong to OutSystems under their own licence: use them yourself, do not share or change them.
 
-## Next Steps
+`oml create` has a library step too. Pass `--no-library` to skip it, and run `oml doc library fetch` later.
 
-- [Project Memory](memory.md)
-- [Saving Tokens with AI Agents](saving-tokens.md)
+## If it fails
+
+- `unsupported input`: oml cannot read that file type. Convert it, or open it by hand.
+- `--search --library` finds nothing: run `oml doc library fetch` first.
+- More: [Troubleshooting](troubleshooting.md).
+
+Next: [Saving tokens](saving-tokens.md).

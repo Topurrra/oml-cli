@@ -1,44 +1,53 @@
-# Saving Tokens with AI Agents
+# Saving tokens
 
-[Back to User Guide](README.md)
+[Back to the guide](README.md)
 
-AI coding agents spend most of their tokens reading large files and making repeated tool calls. `oml` is built to cut both down dramatically.
+Agents pay for what they read and for each round trip. These habits cut both. A **token** is the unit an AI model is billed in; a few letters make one.
 
-## 1. Read Only What You Need
+## The common case
 
-| Instead of... | Use... | Why it saves tokens |
-|---|---|---|
-| Dumping a whole module | `oml inspect App.oml --own --only entities,actions` | Skips referenced system/vendor elements and unrelated sections. |
-| Reading full details of 50 items | `oml describe App.oml SaveOrder` | Returns a short, focused view of one element. |
-| Returning huge JSON payloads | `--select <fields>` or `--out <file>` | Filters fields at the CLI boundary or writes large output to a file. |
-| Re-reading the same project facts | `oml context` | Builds a compact project summary sized to a token budget. |
+Ask for the smallest answer that does the job:
 
-## 2. Batch Many Calls into One with `oml code`
-
-If an agent needs to check 10 modules or inspect 20 actions, running 20 separate shell/MCP calls wastes 20 turns of prompt context. Instead, use `oml code` to run one small Python script that calls `oml` in parallel and returns only the final summary:
-
-```python
-mods = ["Orders.oml", "Orders_CS.oml", "Customers_CS.oml"]
-found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
-[helpers.oml.out(r)["summary"] for r in found]
+```powershell
+oml inspect modules\Orders.oml --own --only entities,actions
+oml describe modules\Orders.oml SaveOrder
+oml find X modules\Orders.oml --select "matches[*].{name,path}"
 ```
 
-See [Code Mode](code-mode.md) for details.
+| Instead of | Use | Why |
+|---|---|---|
+| Dumping a whole module | `inspect --own --only entities,actions` | Skips other modules' elements and sections you did not ask for. |
+| Reading 50 elements | `describe M.oml <Element>` | One element, a few lines. |
+| A big JSON answer | `--select <fields>` or `--out <file>` | Keeps only the fields you name, or writes the whole answer to a file and prints a summary. |
+| Re-reading project facts | `oml context <Module> --task "<words>" --budget N` | Facts about a module, cut to a token budget. The module must be in the project map. |
+| Searching by reading files | `oml find M.oml --text "<words>"` | Ranks elements instead of loading them. |
 
-## 3. Use Specialist Agents & Minimal Skills
+## Fewer calls
 
-- `oml create` installs the `skill/` folder (~3.3k tokens for the default skill; reference files are loaded only when needed).
-- `oml agents` generates focused specialist agent prompts (`data`, `logic`, `ui`, `review`) so each agent only loads instructions for its task.
+Twenty reads are twenty round trips. Use [code mode](code-mode.md): one Python program, one answer. `oml batch steps.json` also runs several commands in one process.
 
-## 4. Replay Browser Flows Without an AI Model
+## Smaller instructions
 
-When testing your running app with `oml browser run`, `act` steps are recorded once into `.oml/browser-cache/`. Subsequent runs replay those actions deterministically with **zero** LLM calls. Use `oml browser cache` to list or manage recordings.
+- The default skill load is about 3,000 tokens. Longer references load only when an agent asks for them with `oml doc <topic>`.
+- `oml doc --search "<words>"` returns the 3 best sections instead of whole files.
+- The agent that works loads only the OutSystems rules for its task: `oml doc oml-data`, `oml-logic` or `oml-ui`.
 
-## 5. Spot Expensive Prompt Habits
+## Replay browser tests with no model
 
-Run `oml upskill collect` locally to analyze your own agent prompt logs (nothing leaves your PC) and see which repeated instructions or habits are costing the most tokens.
+An `act` step is done by an agent once, then recorded and replayed with no model. See [The running app and tests](running-app-and-tests.md).
 
-## Next Steps
+## See where tokens go
 
-- [When to Use CLI vs. MCP vs. Code Mode](mcp-vs-cli.md)
-- [Code Mode](code-mode.md)
+```powershell
+oml learn usage --hours 12
+oml upskill collect
+```
+
+`learn usage` shows, per command, how often it ran, how often it failed, and its median time. `upskill collect` reads what you typed to your coding agents on this project and counts costly habits. Both run on your PC and only when you ask. The usage log stays local. `oml config set usage.log off` turns it off.
+
+## If it fails
+
+- `--select` returns nothing: the path does not match. Run the command without `--select` first, then pick fields. `oml help --all` shows the syntax.
+- `oml context` says the module is not in the map: build it with `oml map build` (see [Architecture](architecture.md)).
+
+Next: [Code mode](code-mode.md).
