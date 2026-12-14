@@ -29,10 +29,11 @@ public sealed class AuthorTests(StudioFixture studio) : StudioTest(studio)
               "serverActions": [ { "name": "SendInvoice" } ] }
             """);
         var output = Path.Combine(dir, "author.oml");
-        InternalEnv.Set(InternalEnv.Author, Author);
+        var before = ProjectSettings.Current;
+        ProjectSettings.Current = before with { Author = Author };
         (int code, object report) result;
         try { result = Apply.Execute(builtPath, spec, output); }
-        finally { InternalEnv.Set(InternalEnv.Author, null); }
+        finally { ProjectSettings.Current = before; }
         var json = JsonSerializer.SerializeToElement(result.report);
         if (result.code != 0) { failures.Add("author: apply failed: " + json); return; }
         if (!json.TryGetProperty("author", out var named) || named.GetString() != Author) failures.Add("author: the apply report does not name the author: " + json);

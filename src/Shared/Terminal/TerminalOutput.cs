@@ -26,7 +26,7 @@ internal static class TerminalOutput
         if (ForceJson) return false;
         if (InRun) return false;
         if (ForceHuman == true) return true;
-        return InternalEnv.Get(InternalEnv.Output) == "human";   // output.format of the project configuration
+        return ProjectSettings.Current.Output == "human";   // output.format of the project configuration
     }
 
     // The global --human flag: the terminal view for a person. Taken out of the arguments before the command sees them.

@@ -159,8 +159,8 @@ static partial class Apply
         Execute(source, [specPath], output, userApproved ? new ApplyOptions([], false, UserApproved: true) : null);
 
     // In place (no staged path): the project lets install run without asking (autoApprove.install, and install not
-    // turned off). The launcher mirrors this from the project profile on every run (InternalEnv).
-    internal static bool InPlaceAllowed => InternalEnv.Is(InternalEnv.AutoApproveInstall);
+    // turned off). The launcher sets it from the project profile on every run (ProjectSettings).
+    internal static bool InPlaceAllowed => ProjectSettings.Current.AutoApproveInstall;
 
     internal const string InPlaceRefused =
         "Without a staged path, oml apply changes the module itself, and this project installs only after the user's yes (autoApprove.install is off, or install is turned off). Give a new staged path as the last argument: oml apply <module.oml> <spec.json> <staged.oml>.";
@@ -345,9 +345,9 @@ static partial class Apply
     }
 
     // Who said yes: --user-approved for both kinds, or the project's autoApprove.deletes and autoApprove.dataDeletion
-    // (the launcher mirrors these from the project profile on every run). Null: nobody yet.
+    // (the launcher sets these from the project profile on every run). Null: nobody yet.
     static string? ApprovedBy(string kind, bool userApproved) => userApproved ? "--user-approved"
-        : InternalEnv.Is(kind == "delete" ? InternalEnv.AutoApproveDeletes : InternalEnv.AutoApproveData)
+        : (kind == "delete" ? ProjectSettings.Current.AutoApproveDeletes : ProjectSettings.Current.AutoApproveData)
             ? (kind == "delete" ? "autoApprove.deletes" : "autoApprove.dataDeletion") : null;
 
     internal const string ApprovalNext =

@@ -69,7 +69,7 @@ public static partial class Cli
         int? stoppedAfter = null;
         var lost = 0;
         Model.ShareModules = true;
-        if (!InternalEnv.Is(InternalEnv.ChainOff)) foreach (var output in ChainedOutputs(steps))
+        if (!ProjectSettings.Current.ChainOff) foreach (var output in ChainedOutputs(steps))
             Model.DeferOutputs.Add(output);
         try
         {

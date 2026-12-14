@@ -43,11 +43,11 @@ static class Locations
 
     // Service Studio's MCP server (Edit > MCP Server > Start MCP server).
     public static int StudioPort =>
-        int.TryParse(InternalEnv.Get(InternalEnv.StudioPort), CultureInfo.InvariantCulture, out var p) ? p : 41820;
-    // The whole address, when it is not the default one (outsystems.mcpServer of the project configuration, mirrored by
+        ProjectSettings.Current.StudioPort ?? 41820;
+    // The whole address, when it is not the default one (outsystems.mcpServer of the project configuration, set by
     // ApplyEnvironment).
     public static string StudioUrl =>
-        InternalEnv.Get(InternalEnv.StudioUrl) is { Length: > 0 } url ? url : $"http://127.0.0.1:{StudioPort}/mcp";
+        ProjectSettings.Current.StudioUrl is { Length: > 0 } url ? url : $"http://127.0.0.1:{StudioPort}/mcp";
 
     // The two standard per-user folders: the process environment first (Environment.GetFolderPath ignores a variable a
     // test redirected), the Windows known folder second.

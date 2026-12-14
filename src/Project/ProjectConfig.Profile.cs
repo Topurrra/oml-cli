@@ -279,46 +279,48 @@ static partial class ProjectConfig
     // The commands.* switches that Core needs to know about (ApplyEnvironment).
     static readonly string[] EnvironmentGated = ["install", "publish", "references", "studio"];
 
-    // The project configuration as the mirrors Core and OmlCli.Shared read (InternalEnv): the Service Studio MCP
-    // address, the author, the switches, output.format, usage.log and the rest. Every run sets or clears every mirror
-    // from the project's file and nothing else: no environment variable of a person counts. A broken config file
-    // changes no value. The switches (autoApprove.*, commands.*) are decisions, so they come from Concern: every
+    // Every run replaces the settings Core and OmlCli.Shared read (ProjectSettings.Current) with ones built from the
+    // project's file and nothing else: no environment variable of a person counts, and nothing of the last run stays.
+    internal static void ApplyEnvironment(string[]? args = null) =>
+        ProjectSettings.Current = SettingsOf(Load(null), ConcernOf(args ?? []));
+
+    // The Service Studio MCP address, the author, the switches, output.format, usage.log and the rest. A broken config
+    // file changes no value. The switches (autoApprove.*, commands.*) are decisions, so they come from Concern: every
     // project the line (args, command first) could concern, fail closed.
-    internal static void ApplyEnvironment(string[]? args = null)
+    // detect: the author detector (tests hand in their own; null means the Windows user name).
+    internal static ProjectSettings SettingsOf(Values v, Concern c, Func<string?>? detect = null)
     {
-        var v = Load(null);
-        var c = ConcernOf(args ?? []);
-        void Set(string name, string? value) => InternalEnv.Set(name, value);
-        Set(InternalEnv.Author, Author(v) is { Length: > 0 } author ? author : null);
-        // Core reads it in FlowLayout.Apply: it leaves flows that existed before the apply as they are.
-        Set(InternalEnv.FlowLayoutKeep, v.On("apply.autoLayout") ? null : "1");
-        // Core reads them in Apply: deletes of existing elements and data-risk changes save without --user-approved.
-        Set(InternalEnv.AutoApproveDeletes, c.AllOn("autoApprove.deletes") ? "1" : null);
-        Set(InternalEnv.AutoApproveData, c.AllOn("autoApprove.dataDeletion") ? "1" : null);
-        // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as install
-        // does).
-        Set(InternalEnv.AutoApproveInstall, c.AllOn("autoApprove.install") && c.AllOn("commands.install") ? "1" : null);
-        // Core reads them in ProfileSteps: the next step of a command says what this project wants for publish and
-        // references (run without asking, ask, or the user's step when the command is off).
-        Set(InternalEnv.AutoApprovePublish, c.AllOn("autoApprove.publish") && c.AllOn("commands.publish") ? "1" : null);
-        Set(
-            InternalEnv.AutoApproveReferences,
-            c.AllOn("autoApprove.references") && c.AllOn("commands.references") ? "1" : null);
-        // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply), so
-        // the switch reaches it here too.
-        var off = EnvironmentGated.Where(x => !c.AllOn("commands." + x)).ToList();
-        Set(InternalEnv.CommandsOff, off.Count > 0 ? string.Join(",", off) : null);
         var url = v.Get("outsystems.mcpServer");
         var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;
-        Set(InternalEnv.StudioUrl, uri is null ? null : url);
-        // the token file is named after the port
-        Set(InternalEnv.StudioPort, uri?.Port.ToString(CultureInfo.InvariantCulture));
-        Set(InternalEnv.UsageLogOff, v.On("usage.log") && !UsageLog.Suppressed ? null : "1");
-        Set(InternalEnv.Output, v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null);
-        Set(InternalEnv.AllowPublic, v.On("apply.allowPublic") ? "1" : null);
-        Set(InternalEnv.StrictExpressions, v.On("apply.strictExpressions") ? "1" : null);
-        Set(InternalEnv.ChainOff, v.On("batch.chainInMemory") ? null : "1");
-        Set(InternalEnv.StoreMaxKb, v.Get("performance.storeMaxKb"));
-        Set(InternalEnv.OpenWaitSeconds, v.Get("outsystems.openWaitSeconds"));
+        return new ProjectSettings
+        {
+            Author = Author(v, detect) is { Length: > 0 } author ? author : null,
+            // Core reads it in FlowLayout.Apply: it leaves flows that existed before the apply as they are.
+            FlowLayoutKeep = !v.On("apply.autoLayout"),
+            // Core reads them in Apply: deletes of existing elements and data-risk changes save without
+            // --user-approved.
+            AutoApproveDeletes = c.AllOn("autoApprove.deletes"),
+            AutoApproveData = c.AllOn("autoApprove.dataDeletion"),
+            // Core reads it in Apply: with no staged path, oml apply changes the module itself (a backup first, as
+            // install does).
+            AutoApproveInstall = c.AllOn("autoApprove.install") && c.AllOn("commands.install"),
+            // Core reads them in ProfileSteps: the next step of a command says what this project wants for publish and
+            // references (run without asking, ask, or the user's step when the command is off).
+            AutoApprovePublish = c.AllOn("autoApprove.publish") && c.AllOn("commands.publish"),
+            AutoApproveReferences = c.AllOn("autoApprove.references") && c.AllOn("commands.references"),
+            // studio: Core asks oml studio inside Service Studio itself (the JavaScript check of validate and apply),
+            // so the switch reaches it here too.
+            CommandsOff = EnvironmentGated.Where(x => !c.AllOn("commands." + x)).ToArray(),
+            StudioUrl = uri is null ? null : url,
+            // the token file is named after the port
+            StudioPort = uri?.Port,
+            UsageLogOff = !(v.On("usage.log") && !UsageLog.Suppressed),
+            Output = v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null,
+            AllowPublic = v.On("apply.allowPublic"),
+            StrictExpressions = v.On("apply.strictExpressions"),
+            ChainOff = !v.On("batch.chainInMemory"),
+            StoreMaxKb = long.TryParse(v.Get("performance.storeMaxKb"), CultureInfo.InvariantCulture, out var kb) ? kb : null,
+            OpenWaitSeconds = int.TryParse(v.Get("outsystems.openWaitSeconds"), CultureInfo.InvariantCulture, out var wait) ? wait : null,
+        };
     }
 }

@@ -15,7 +15,7 @@ static class Authorship
     // One line, at most 100 characters, no control characters (the launcher refuses the same in `oml config set
     // author`).
     public static string? Name =>
-        InternalEnv.Get(InternalEnv.Author)?.Trim() is { Length: > 0 and <= 100 } name && !name.Any(char.IsControl)
+        ProjectSettings.Current.Author?.Trim() is { Length: > 0 and <= 100 } name && !name.Any(char.IsControl)
         ? name : null;
 
     // The `next` text of a change made without an author.

@@ -93,7 +93,7 @@ public static class Program
         // The project oml was started in is concerned by every decision it takes (ProjectConfig.GateFolders), also when
         // a server is later handed another folder. A warm worker runs each command in its caller's folder instead.
         if (filtered is not ["warm", "serve", ..]) ProjectConfig.StartedIn = Environment.CurrentDirectory;
-        // The project configuration reaches every reader through InternalEnv's mirrors (output.format, usage.log, the
+        // The project configuration reaches every reader through ProjectSettings (output.format, usage.log, the
         // Service Studio address, the gates, ...), set here before anything prints or logs. oml mcp does it again for
         // each call, a warm worker for each command.
         if (filtered is not ["warm", "serve", ..] and not ["mcp", ..]) ProjectConfig.ApplyEnvironment(filtered);

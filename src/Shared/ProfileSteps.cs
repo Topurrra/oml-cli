@@ -5,21 +5,20 @@ namespace OmlCli.Shared;
 // wants, in one sentence with the exact command. A step the profile lets run without asking (autoApprove.*) says to run
 // it and names the setting; a command the profile turns off (commands.*) is the user's step; otherwise the text is what
 // it was before profiles (no change for a project without one).
-// The launcher mirrors the profile into InternalEnv on every run (ProjectConfig.ApplyEnvironment): Core runs in its own
-// load context, so the mirrors are how the profile reaches here. No model types: the launcher compiles this file too.
+// The launcher hands the profile over as ProjectSettings on every run (ProjectConfig.ApplyEnvironment): Core runs in its
+// own load context, so that is how the profile reaches here. No model types: the launcher compiles this file too.
 static class ProfileSteps
 {
     enum Mode { Ask, Now, User }
 
-    // The gated commands the profile turns off (install, publish, references, studio), comma-separated.
-    internal static bool Off(string command) =>
-        (InternalEnv.Get(InternalEnv.CommandsOff) ?? "").Split(',', StringSplitOptions.TrimEntries).Contains(command);
+    // The gated commands the profile turns off (install, publish, references, studio).
+    internal static bool Off(string command) => ProjectSettings.Current.CommandsOff.Contains(command);
 
-    static Mode Of(string command, string mirror) =>
-        Off(command) ? Mode.User : InternalEnv.Is(mirror) ? Mode.Now : Mode.Ask;
+    static Mode Of(string command, bool autoApprove) =>
+        Off(command) ? Mode.User : autoApprove ? Mode.Now : Mode.Ask;
 
     // After a staged apply: the install of `command` (oml install <staged> <target>, or oml install --batch <index>).
-    internal static string Install(string command) => Of("install", InternalEnv.AutoApproveInstall) switch
+    internal static string Install(string command) => Of("install", ProjectSettings.Current.AutoApproveInstall) switch
     {
         Mode.Now => $"then install without asking: {command} (project profile: autoApprove.install).",
         Mode
@@ -30,7 +29,7 @@ static class ProfileSteps
     // After a change that is in the module (install, apply in place, references): its publish. `asked` is the text
     // while the project asks first (null: none).
     internal static string? Publish(string module, string? asked = null) =>
-        Of("publish", InternalEnv.AutoApprovePublish) switch
+        Of("publish", ProjectSettings.Current.AutoApprovePublish) switch
         {
             Mode
                 .Now => $"Publish without asking when the task needs it: oml publish {module} (project profile: autoApprove.publish).",
@@ -40,7 +39,7 @@ static class ProfileSteps
 
     // The reference refresh of `module` (a consumer of a changed public element).
     internal static string? References(string module, string? asked = null) =>
-        Of("references", InternalEnv.AutoApproveReferences) switch
+        Of("references", ProjectSettings.Current.AutoApproveReferences) switch
         {
             Mode
                 .Now => $"Refresh references without asking: oml references {module} (project profile: autoApprove.references).",
@@ -51,7 +50,7 @@ static class ProfileSteps
     // apply with a staged path where the profile lets it change the module itself: the shorter way, for the saved
     // report.
     internal static string? LongWay(string module, string specs) =>
-        InternalEnv.Is(InternalEnv.AutoApproveInstall)
+        ProjectSettings.Current.AutoApproveInstall
             ? $"autoApprove.install is on: next time run oml apply {module} {specs} without a staged path; it backs up, changes and checks the module in one step."
             : null;
 

@@ -95,7 +95,7 @@ public sealed class StudioFixture : IDisposable
 }
 
 // One test of the collection: Start skips it without Service Studio, and gives it its own folder as the working folder, with
-// oml's defaults (no project profile, none of the launcher's mirrors), as the product's self-test ran. Dispose gives all back.
+// oml's defaults (no project profile, none of the launcher's settings), as the product's self-test ran. Dispose gives all back.
 // A test method itself names no Service Studio type (it calls a method that does): the runtime resolves the types a method
 // names when it compiles it, before Start can skip, so without Service Studio such a test would fail instead of skipping.
 public abstract class StudioTest(StudioFixture studio) : IDisposable
@@ -103,7 +103,7 @@ public abstract class StudioTest(StudioFixture studio) : IDisposable
     protected StudioFixture Studio { get; } = studio;
     string? dir;
     string? folder;
-    Dictionary<string, string?>? mirrors;
+    ProjectSettings? saved;
 
     protected (string blank, string dir, List<string> failures) Start()
     {
@@ -140,11 +140,11 @@ public abstract class StudioTest(StudioFixture studio) : IDisposable
     {
         if (on)
         {
-            mirrors ??= SelfTest.IsolatedMirrors.ToDictionary(v => v, InternalEnv.Get);
-            foreach (var v in mirrors.Keys) InternalEnv.Set(v, null);
+            saved ??= ProjectSettings.Current;
+            ProjectSettings.Current = saved.ForSelfTest();
         }
-        else if (mirrors is not null)
-            foreach (var (v, value) in mirrors) InternalEnv.Set(v, value);
+        else if (saved is not null)
+            ProjectSettings.Current = saved;
         Cli.Isolate?.Invoke(on);
     }
 

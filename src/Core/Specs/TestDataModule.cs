@@ -177,7 +177,7 @@ static class TestDataModule
                 2);
         if (Reflect.Get(action, "Public") is not true)
             throw new CliError($"{actionName} is not public, so the test-data module cannot call it. "
-                + (InternalEnv.Is(InternalEnv.AllowPublic)
+                + (ProjectSettings.Current.AllowPublic
                     ? $"apply.allowPublic is on: make it public with oml apply (\"public\": true on {actionName}), then run this command again."
                     : $"Run oml config set apply.allowPublic on, make it public with oml apply (\"public\": true on {actionName}), then run this command again."), 2);
         foreach (var p in (Reflect.Get(action, key) as System.Collections.IEnumerable)?.Cast<object>() ?? [])
