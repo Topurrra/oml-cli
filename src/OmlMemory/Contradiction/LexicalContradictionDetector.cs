@@ -298,8 +298,33 @@ public sealed partial class LexicalContradictionDetector : IContradictionDetecto
             : ContradictionRelation.Neutral;
 
     /// <summary>
+    /// Same result as <see cref="Classify(PreparedText, string[], string)"/> with a caller-owned scratch set
+    /// (Ordinal comparer) instead of a fresh HashSet per pair: the scratch is cleared and refilled with the
+    /// distinct <paramref name="olderTokens"/>, so the older text's token set has identical contents. The caller
+    /// must own the scratch exclusively for the duration of the call and must not use the returned relation's
+    /// inputs afterwards (the PreparedText keeps referencing the scratch).
+    /// </summary>
+    internal static ContradictionRelation Classify(
+        PreparedText newer, string[] olderTokens, string olderText, HashSet<string> scratch)
+    {
+        if (!PassesEarlyExits(newer, olderTokens))
+        {
+            return ContradictionRelation.Neutral;
+        }
+
+        scratch.Clear();
+        foreach (var t in olderTokens)
+        {
+            scratch.Add(t);
+        }
+
+        return Classify(newer, new PreparedText(olderText, scratch));
+    }
+
+    /// <summary>
     /// The two early exits of <see cref="Classify(PreparedText, PreparedText)"/> decided from counts alone (a text
-    /// longer than a claim; nothing in common): false means Classify is Neutral for the pair.
+    /// longer
+    /// than a claim; nothing in common): false means Classify is Neutral for the pair.
     /// </summary>
     internal static bool PassesEarlyExits(PreparedText newer, string[] olderTokens)
     {

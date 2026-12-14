@@ -66,14 +66,33 @@ public sealed partial class OmlMemoryEngine
         return TableScans && seen >= TableAfterScans ? 2 : 1;
     }
 
-    /// <summary>With more candidate records than this the table is not made (about 150 bytes a record).</summary>
-    private const int TableMaxRecords = 20_000;
-
     /// <summary>
-    /// Tables kept at once (one per scope that was scanned, "" being every record); the oldest goes when a new one is
-    /// made.
+    /// Rows kept in all tables together (about 150 bytes a row): twice the live records, at least 64k. Every scope's
+    /// table
+    /// fits, and so does the table of every record, so adds that go round the scopes of a store do not make tables
+    /// again
+    /// (each made again cost about 3 microseconds a record: 20 ms for a scope of 6k, on every switch when there were
+    /// more
+    /// scopes than the four tables kept). When a new table does not fit, the tables used least recently go.
     /// </summary>
-    private const int TableMaxCount = 4;
+    private int TableRowBudget =>
+        (int)Math.Min(int.MaxValue, Math.Max(TableRowFloor, (long)TableRowFactor * _liveBySeq.Count));
+
+    /// <summary>The least row budget (tests lower it, with <see cref="TableRowFactor"/>, to make tables go and come
+    /// back).</summary>
+    internal int TableRowFloor = 65_536;
+
+    /// <summary>Rows kept per live record.</summary>
+    internal int TableRowFactor = 2;
+
+    /// <summary>Tables made so far (tests).</summary>
+    internal int TablesMade;
+
+    /// <summary>Tables kept at once (one per scope that was scanned, "" being every record); the least recently used
+    /// goes first.</summary>
+    private const int TableMaxCount = 64;
+
+    private long _tableUse;
 
     /// <summary>
     /// Records queued for a table that no scan has turned into rows; past this the table is dropped (a scan makes it
@@ -138,7 +157,9 @@ public sealed partial class OmlMemoryEngine
 
     private ScanTable? TableFor(string scope)
     {
-        if (ScanCandidates(scope) > TableMaxRecords)
+        var budget = TableRowBudget;
+        var need = ScanCandidates(scope);
+        if (need > budget)
         {
             EvictTable(scope);
             return null;
@@ -155,13 +176,17 @@ public sealed partial class OmlMemoryEngine
 
         if (t is null)
         {
-            if (_scanTables.Count >= TableMaxCount) EvictTable(_scanTables.Keys.First());
+            MakeRoomForTable(need, budget);
             t = new ScanTable(_claimIds.Generation, _termIds.Generation);
             var records = scope.Length == 0 ? _liveBySeq.Values : EnumerateLiveInScopeAndGlobal(scope);
             foreach (var r in records) AppendRow(t, r);
+            BuildPrefixIndex(t);
+            TablesMade++;
             // A scoped table's rows are the scope's, then the global ones: not the order of the live map.
             t.Unordered = scope.Length > 0;
             _scanTables[scope] = t;
+            _claimIds.KeepHeadroom();
+            _termIds.KeepHeadroom();
         }
         else if (t.Pending.Count > 0)
         {
@@ -174,12 +199,51 @@ public sealed partial class OmlMemoryEngine
             t.Pending.Clear();
         }
 
+        t.LastUse = ++_tableUse;
         return t;
+    }
+
+    /// <summary>Drops tables of an older word numbering, then the least recently used ones, until a table of <paramref
+    /// name="rows"/> rows fits.</summary>
+    private void MakeRoomForTable(int rows, int budget)
+    {
+        List<string>? stale = null;
+        long total = 0;
+        foreach (var (scope, t) in _scanTables)
+        {
+            if (t.ClaimGeneration != _claimIds.Generation || t.TermGeneration != _termIds.Generation) (stale ??= [])
+                .Add(scope);
+            else total += t.Count + t.Pending.Count;
+        }
+
+        if (stale is not null)
+        {
+            foreach (var scope in stale) _scanTables.Remove(scope);
+        }
+
+        while (_scanTables.Count > 0 && (_scanTables.Count >= TableMaxCount || total + rows > budget))
+        {
+            string? oldest = null;
+            ScanTable? oldestTable = null;
+            foreach (var (scope, t) in _scanTables)
+            {
+                if (oldestTable is null || t.LastUse < oldestTable.LastUse)
+                {
+                    oldest = scope;
+                    oldestTable = t;
+                }
+            }
+
+            total -= oldestTable!.Count + oldestTable.Pending.Count;
+            EvictTable(oldest!);
+        }
     }
 
     private void AppendRow(ScanTable t, MemoryRecord r)
     {
-        var an = Analysis(r);
+        // Not kept in the analysis cache: the row holds what the scans need, and a table of a big scope would push out
+        // the analyses that recalls use.
+        var an = AnalysisNoKeep(r);
         var claimTokens = an.ClaimTokens;
         var terms = an.Terms;
         var kind = (byte)(
@@ -206,6 +270,14 @@ public sealed partial class OmlMemoryEngine
         t.SideA[row] = a;
         t.SideB[row] = b;
 
+        var negation = LexicalContradictionDetector.TextHasNegation(r.Text);
+        t.Negation[row] = negation ? (byte)2 : (byte)1;
+        if (negation) t.NegRows.Add(row);
+        for (var bits = a; bits != 0; bits &= bits - 1) t.SideARows[System.Numerics.BitOperations.TrailingZeroCount(
+            bits)].Add(row);
+        for (var bits = b; bits != 0; bits &= bits - 1) t.SideBRows[System.Numerics.BitOperations.TrailingZeroCount(
+            bits)].Add(row);
+
         var tpool = t.TermPoolFor(terms.Length);
         var toff = t.TermPoolLen;
         foreach (var term in terms)
@@ -215,179 +287,126 @@ public sealed partial class OmlMemoryEngine
 
         t.TermOff[row] = toff;
         t.TermLen[row] = terms.Length;
+        if (t.PostReady) IndexPrefix(t, row);
+    }
+
+    /// <summary>The share the similar test asks for, as a fraction: share >= 3/5 exactly when 5 * shared >= 3 * union
+    /// (see SimilarFromTable).</summary>
+    private const int ShareNum = 3, ShareDen = 5;
+
+    /// <summary>How many of a set's <paramref name="n"/> terms, first in the prefix order, must hold a common term with
+    /// any set it is similar to.</summary>
+    internal static int SimilarPrefix(int n) => n - (ShareNum * n + ShareDen - 1) / ShareDen + 1;
+
+    /// <summary>Ranks the terms by how many rows hold them now (fixed from here on) and lists every row under its
+    /// prefix.</summary>
+    private void BuildPrefixIndex(ScanTable t)
+    {
+        var rank = new int[_termIds.Count];
+        for (var k = 0; k < t.TermPoolLen; k++) rank[t.TermPool[k]]++;
+        t.TermRank = rank;
+        t.PostReady = true;
+        for (var row = 0; row < t.Count; row++)
+        {
+            if ((t.Flags[row] & ScanTable.Live) != 0) IndexPrefix(t, row);
+        }
+    }
+
+    private static void IndexPrefix(ScanTable t, int row)
+    {
+        var len = t.TermLen[row];
+        if (len < 3) return; // never similar
+        Span<long> keys = len <= 256 ? stackalloc long[len] : new long[len];
+        PrefixKeys(t, t.TermPool.AsSpan(t.TermOff[row], len), keys);
+        var p = SimilarPrefix(len);
+        for (var k = 0; k < p; k++)
+        {
+            ref var list = ref System.Runtime.InteropServices.CollectionsMarshal.GetValueRefOrAddDefault(
+                t.Post, (int)keys[k], out _);
+            list.Add(row);
+        }
+    }
+
+    /// <summary>The ids as sort keys in the prefix order (rank, then id), sorted.</summary>
+    private static void PrefixKeys(ScanTable t, ReadOnlySpan<int> ids, Span<long> keys)
+    {
+        for (var k = 0; k < ids.Length; k++) keys[k] = ((long)t.Rank(ids[k]) << 32) | (uint)ids[k];
+        keys.Sort();
+    }
+
+    // Reused candidate buffer (the scans run under the write lock only).
+    private int[] _rowBuffer = new int[256];
+
+    /// <summary>The rows with a negation or with an antonym side opposite to one of the new text's, ascending, each
+    /// once.</summary>
+    private int[] ClashCandidates(ScanTable t, ulong mineA, ulong mineB, out int n)
+    {
+        var seen = t.NextSeenStamp();
+        var count = 0;
+        Gather(t, ref t.NegRows, seen, ref count);
+        for (var bits = mineA; bits != 0; bits &= bits - 1) Gather(
+            t, ref t.SideBRows[System.Numerics.BitOperations.TrailingZeroCount(bits)], seen, ref count);
+        for (var bits = mineB; bits != 0; bits &= bits - 1) Gather(
+            t, ref t.SideARows[System.Numerics.BitOperations.TrailingZeroCount(bits)], seen, ref count);
+        Array.Sort(_rowBuffer, 0, count);
+        n = count;
+        return _rowBuffer;
+    }
+
+    /// <summary>Appends the rows of <paramref name="list"/> not yet seen in this scan to the row buffer.</summary>
+    private void Gather(ScanTable t, ref ScanTable.RowList list, int seen, ref int count)
+    {
+        var items = list.Items;
+        var buf = _rowBuffer;
+        for (var k = 0; k < list.Count; k++)
+        {
+            var row = items![k];
+            if (t.Seen[row] == seen) continue;
+            t.Seen[row] = seen;
+            if (count == buf.Length)
+            {
+                Array.Resize(ref buf, buf.Length * 2);
+                _rowBuffer = buf;
+            }
+
+            buf[count++] = row;
+        }
     }
 
     /// <summary>
-    /// The clashes among the table's records, or null if the table is not used here or more than one record clashes
-    /// (the order of the first three is the enumeration order, which the table does not have: the ordered scan
-    /// answers).
-    /// The same rule as <see cref="ScanClashesById"/>.
+    /// The live records whose numbers are in <paramref name="seqs"/>, in the order EnumerateLiveInScopeAndGlobal(scope)
+    /// (or the live map, for "") gives them, at most <paramref name="max"/>.
     /// </summary>
-    private List<MemoryRecord>? ClashesFromTable(
-        string scope,
-        LexicalContradictionDetector.PreparedText mine,
-        int supersedes,
-        DateTime? validFrom,
-        DateTime? validUntil,
-        DateTime now)
+    private List<MemoryRecord> FirstInEnumerationOrder(string scope, List<int> seqs, int max)
     {
-        var t = TableFor(scope);
-        if (t is null) return null;
-
-        var claim = _claimIds;
-        var stamp = claim.NextStamp();
-        var mineCount = mine.TokenSet.Count;
-        ulong mineA = 0, mineB = 0;
-        var mineCore = 0;
-        foreach (var tok in mine.TokenSet)
+        var want = new HashSet<int>(seqs);
+        var result = new List<MemoryRecord>(Math.Min(max, want.Count));
+        if (scope.Length == 0)
         {
-            var id = claim.Intern(tok);
-            claim.Marks[id] = stamp;
-            mineA |= claim.SideA[id];
-            mineB |= claim.SideB[id];
-            if ((claim.Flags[id] & LexicalContradictionDetector.TokenPolarity) == 0) mineCore++;
+            foreach (var r in _liveBySeq.Values)
+            {
+                if (!want.Contains(r.Seq)) continue;
+                result.Add(r);
+                if (result.Count == max || result.Count == want.Count) break;
+            }
+
+            return result;
         }
 
-        var mineNegation = mine.Negation;
-        var marks = claim.Marks;
-        var flags = claim.Flags;
-        var pool = t.ClaimPool;
-        var nowTicks = now.Ticks;
-        var vf = validFrom is { } f ? f.Ticks : long.MinValue;
-        var vu = validUntil is { } u ? u.Ticks : long.MaxValue;
-        const double subjectOverlap = LexicalContradictionDetector.SubjectOverlap;
-        var rowFlags = t.Flags;
-        var rowSeq = t.Seq;
-        var rowFrom = t.From;
-        var rowUntil = t.Until;
-        var claimLen = t.ClaimLen;
-        var claimOff = t.ClaimOff;
-        var rowSideA = t.SideA;
-        var rowSideB = t.SideB;
-        var rowCore = t.Core;
-        var count = t.Count;
-        var found = -1;
-        // The rows of a scan of every record are in the engine's enumeration order (the live map's order is the order
-        // its records were added as long as none was ever removed from it), so the first three clashes are the answer.
-        // Any other scan hands over to the ordered scan when a second record clashes.
-        var inOrder = !_liveRemoved && !t.Unordered;
-        List<MemoryRecord>? clashes = null;
-        for (var i = 0; i < count; i++)
+        if (_liveByScope.TryGetValue(scope, out var sSet) && Pick(sSet)) return result;
+        if (_liveByScope.TryGetValue("", out var gSet)) Pick(gSet);
+        return result;
+
+        bool Pick(HashSet<int> set)
         {
-            if ((rowFlags[i] & (ScanTable.Live | ScanTable.ClashKind)) !=
-                (ScanTable.Live | ScanTable.ClashKind)) continue;
-            if (rowSeq[i] == supersedes) continue;
-            var from = rowFrom[i];
-            var until = rowUntil[i];
-            if (from > nowTicks || nowTicks >= until) continue;
-            // WindowsOverlap: neither window ends before the other starts (an open end is a limit no date reaches).
-            if (vu <= from || until <= vf) continue;
-
-            var len = claimLen[i];
-            if (len > LexicalContradictionDetector.MaxClaimTokens) continue;
-            var off = claimOff[i];
-            var end = off + len;
-            int inter = 0, shared = 0, coreShared = 0;
-            for (var k = off; k < end; k++)
+            foreach (var seq in set)
             {
-                var id = pool[k];
-                if (marks[id] != stamp) continue;
-                inter++;
-                var fl = flags[id];
-                if ((fl & LexicalContradictionDetector.TokenFunction) == 0) shared++;
-                if ((fl & LexicalContradictionDetector.TokenPolarity) == 0) coreShared++;
+                if (!want.Contains(seq) || !_liveBySeq.TryGetValue(seq, out var r)) continue;
+                result.Add(r);
+                if (result.Count == max || result.Count == want.Count) return true;
             }
 
-            var overlap = mineCount == 0 || len == 0 ? 0 : inter / (double)(mineCount + len - inter);
-            if (overlap < subjectOverlap && inter < 2) continue;
-
-            var sameSubject = overlap >= subjectOverlap && shared >= 1;
-            if (!sameSubject && shared < 2) continue;
-
-            var crossed = ((mineA & rowSideB[i]) | (mineB & rowSideA[i])) != 0;
-            if (!crossed)
-            {
-                if (!sameSubject) continue;
-                var neg = t.Negation[i];
-                if (neg == 0)
-                {
-                    neg = LexicalContradictionDetector.TextHasNegation(t.Rec[i].Text) ? (byte)2 : (byte)1;
-                    t.Negation[i] = neg;
-                }
-
-                if (mineNegation == (neg == 2)) continue;
-            }
-
-            if (!LexicalContradictionDetector.SameClaimCoreCounts(
-                    mineCount, len, mineCore, rowCore[i], coreShared)) continue;
-
-            if (!inOrder)
-            {
-                if (found >= 0) return null;
-                found = i;
-                continue;
-            }
-
-            clashes ??= new List<MemoryRecord>(3);
-            clashes.Add(t.Rec[i]);
-            if (clashes.Count == 3) break;
+            return false;
         }
-
-        if (inOrder) return clashes ?? [];
-        return found < 0 ? [] : [t.Rec[found]];
-    }
-
-    /// <summary>The similar loop of <c>FindSimilar</c> over the table; null if the table is not used here.</summary>
-    private List<(MemoryRecord Record, double Share)>? SimilarFromTable(
-        string scope,
-        HashSet<string> mine,
-        int supersedes,
-        HashSet<int>? clashSeqs,
-        DateTime now)
-    {
-        var t = TableFor(scope);
-        if (t is null) return null;
-
-        var terms = _termIds;
-        var stamp = terms.NextStamp();
-        foreach (var tok in mine)
-        {
-            var id = terms.Intern(tok);
-            terms.Marks[id] = stamp;
-        }
-
-        var marks = terms.Marks;
-        var pool = t.TermPool;
-        var nowTicks = now.Ticks;
-        var mineCount = mine.Count;
-        var similar = new List<(MemoryRecord Record, double Share)>();
-        for (var i = 0; i < t.Count; i++)
-        {
-            if ((t.Flags[i] & (ScanTable.Live | ScanTable.SimilarKind)) !=
-                (ScanTable.Live | ScanTable.SimilarKind)) continue;
-            var seq = t.Seq[i];
-            if (seq == supersedes) continue;
-            if (clashSeqs is not null && clashSeqs.Contains(seq)) continue;
-            if (t.From[i] > nowTicks || nowTicks >= t.Until[i]) continue;
-
-            var len = t.TermLen[i];
-            if (len < 3) continue;
-            var (lo, hi) = len < mineCount ? (len, mineCount) : (mineCount, len);
-            if (lo / (double)hi < SimilarShare) continue;
-            var inter = 0;
-            var end = t.TermOff[i] + len;
-            for (var k = t.TermOff[i]; k < end; k++)
-            {
-                if (marks[pool[k]] == stamp) inter++;
-            }
-
-            var share = inter / (double)(len + mineCount - inter);
-            if (share >= SimilarShare)
-            {
-                similar.Add((t.Rec[i], share));
-            }
-        }
-
-        return similar;
     }
 }

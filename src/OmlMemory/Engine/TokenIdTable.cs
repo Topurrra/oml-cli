@@ -50,6 +50,7 @@ internal sealed class TokenIdTable(bool claimTokens)
     {
         if (_ids.Count < ResetAt) return;
         Resets++;
+        _fresh = true;
         _ids.Clear();
         Generation++;
         Marks = new int[256];
@@ -61,6 +62,21 @@ internal sealed class TokenIdTable(bool claimTokens)
         }
 
         _stamp = 0;
+    }
+
+    private bool _fresh;
+
+    /// <summary>
+    /// Called after a scan. After the first scan of a new start (which numbered again the records it needed, so the
+    /// table holds words that are in use), if those fill more than half of the limit, the limit grows to twice their
+    /// number. A store whose live records hold more distinct words than the limit (50k notes with numbers in them)
+    /// otherwise started over on every scan, and every scan numbered all its records again.
+    /// </summary>
+    public void KeepHeadroom()
+    {
+        if (!_fresh) return;
+        _fresh = false;
+        if (_ids.Count > ResetAt / 2) ResetAt = _ids.Count * 2;
     }
 
     /// <summary>A new scan number: the ids marked from now on are the new text's.</summary>

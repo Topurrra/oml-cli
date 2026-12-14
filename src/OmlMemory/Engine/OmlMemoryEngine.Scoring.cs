@@ -1,5 +1,8 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
@@ -12,7 +15,6 @@ using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
@@ -344,9 +346,57 @@ public sealed partial class OmlMemoryEngine
                 exactBonus, distinctHit));
         }
 
+        return FinishScopedScores(matched, candidates.Count, df, sumLen0, sumLen1, sumLen2, m, candidateTop, opts);
+    }
+
+    /// <summary>One candidate's BM25F score (the one formula both scoped scorers use).</summary>
+    private static double ScopedScore(
+        double exactBonus,
+        ReadOnlySpan<int> tf0,
+        ReadOnlySpan<int> tf1,
+        ReadOnlySpan<int> tf2,
+        int len0,
+        int len1,
+        int len2,
+        double avg0,
+        double avg1,
+        double avg2,
+        double[] idf,
+        SearchOptions opts)
+    {
+        var k1 = opts.K1;
+        var score = exactBonus;
+        for (var qi = 0; qi < idf.Length; qi++)
+        {
+            double normTf = 0;
+            if (tf0[qi] > 0) normTf += opts.TitleWeight * tf0[qi] / (1.0 - opts.TitleB + opts.TitleB * (len0 / avg0));
+            if (tf1[qi] > 0) normTf += opts.KeysWeight * tf1[qi] / (1.0 - opts.KeysB + opts.KeysB * (len1 / avg1));
+            if (tf2[qi] > 0) normTf += opts.BodyWeight * tf2[qi] / (1.0 - opts.BodyB + opts.BodyB * (len2 / avg2));
+            if (normTf > 0)
+            {
+                score += idf[qi] * ((normTf * (k1 + 1.0)) / (normTf + k1));
+            }
+        }
+
+        return score;
+    }
+
+    /// <summary>The BM25F scores of the matched candidates and the top of them (shared by both scoped
+    /// scorers).</summary>
+    private static (List<ScopedMatch> Hits, bool Weak) FinishScopedScores(
+        List<ScopedMatch> matched,
+        int candidateCount,
+        int[] df,
+        long sumLen0,
+        long sumLen1,
+        long sumLen2,
+        int m,
+        int candidateTop,
+        SearchOptions opts)
+    {
         if (matched.Count == 0) return ([], true);
 
-        double n = candidates.Count;
+        double n = candidateCount;
         var avg0 = Math.Max(1.0, sumLen0 / n);
         var avg1 = Math.Max(1.0, sumLen1 / n);
         var avg2 = Math.Max(1.0, sumLen2 / n);
@@ -356,26 +406,10 @@ public sealed partial class OmlMemoryEngine
             idf[qi] = Math.Log(1.0 + (n - df[qi] + 0.5) / (df[qi] + 0.5));
         }
 
-        var k1 = opts.K1;
         foreach (var c in matched)
         {
-            var score = c.ExactBonus;
-            for (var qi = 0; qi < m; qi++)
-            {
-                double normTf = 0;
-                if (c.Tf0[qi] > 0)
-                    normTf += opts.TitleWeight * c.Tf0[qi] / (1.0 - opts.TitleB + opts.TitleB * (c.Len0 / avg0));
-                if (c.Tf1[qi] > 0)
-                    normTf += opts.KeysWeight * c.Tf1[qi] / (1.0 - opts.KeysB + opts.KeysB * (c.Len1 / avg1));
-                if (c.Tf2[qi] > 0)
-                    normTf += opts.BodyWeight * c.Tf2[qi] / (1.0 - opts.BodyB + opts.BodyB * (c.Len2 / avg2));
-                if (normTf > 0)
-                {
-                    score += idf[qi] * ((normTf * (k1 + 1.0)) / (normTf + k1));
-                }
-            }
-
-            c.Score = score;
+            c.Score = ScopedScore(
+                c.ExactBonus, c.Tf0, c.Tf1, c.Tf2, c.Len0, c.Len1, c.Len2, avg0, avg1, avg2, idf, opts);
         }
 
         // Same items and order as OrderByDescending(Score).ThenBy(Seq).Take(candidateTop).
@@ -395,16 +429,24 @@ public sealed partial class OmlMemoryEngine
 
     private static double ComputeLexicalCoverage(string query, MemoryRecord rec, AnalyzerMode mode)
     {
-        var qTerms = TextAnalyzer.Terms(query, true, mode).ToArray();
-        if (qTerms.Length == 0)
+        // Recall-path only (ComputeWeakFromLexicalFlag), never nested inside the add-time scans, so the shared
+        // per-thread term scratch is free here; same terms, same set contents, same coverage ratio as before.
+        IReadOnlyList<string> qTerms = TextAnalyzer.Terms(query, true, mode);
+        if (qTerms.Count == 0)
         {
-            qTerms = TextAnalyzer.Words(query, mode).Select(w => TextAnalyzer.Norm(w, mode))
-                .Where(static w => w.Length > 0).ToArray();
+            var fb = new List<string>();
+            foreach (var w in TextAnalyzer.Words(query, mode))
+            {
+                var nw = TextAnalyzer.Norm(w, mode);
+                if (nw.Length > 0) fb.Add(nw);
+            }
+
+            qTerms = fb;
         }
 
-        if (qTerms.Length == 0) return 0.0;
+        if (qTerms.Count == 0) return 0.0;
 
-        var docTerms = new HashSet<string>(StringComparer.Ordinal);
+        var docTerms = ClearedTermScratch();
         foreach (var t in TextAnalyzer.Terms(rec.Text, true, mode)) docTerms.Add(t);
         foreach (var t in TextAnalyzer.Terms(rec.Why, true, mode)) docTerms.Add(t);
         foreach (var t in TextAnalyzer.Terms(rec.Scope, true, mode)) docTerms.Add(t);
@@ -413,8 +455,13 @@ public sealed partial class OmlMemoryEngine
             foreach (var t in TextAnalyzer.Terms(e, true, mode)) docTerms.Add(t);
         }
 
-        var matched = qTerms.Count(docTerms.Contains);
-        return matched / (double)qTerms.Length;
+        var matched = 0;
+        for (var i = 0; i < qTerms.Count; i++)
+        {
+            if (docTerms.Contains(qTerms[i])) matched++;
+        }
+
+        return matched / (double)qTerms.Count;
     }
 
     private static string BuildEmbeddableText(MemoryRecord r)

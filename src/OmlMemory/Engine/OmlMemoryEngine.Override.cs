@@ -1,5 +1,9 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -11,12 +15,13 @@ using OmlMemory.Models;
 using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
 {
+
     // Apply contradiction override deduplication & knowledge-update slot resolution (newer wins same-entity slot
     // updates).
     private List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)> ResolveOverrides(
@@ -29,6 +34,8 @@ public sealed partial class OmlMemoryEngine
         }
 
         ApplyTimeIntent(candidates, query, at);
+        ApplyPreferenceIntent(candidates, query);
+        ApplyEvidenceBoost(candidates);
         var kept = ResolveOverrideCandidates(candidates);
         var result = new List<(MemoryRecord Record, double Score, string Snippet, List<int> Overrides)>(kept.Count);
         foreach (var k in kept)
@@ -44,9 +51,46 @@ public sealed partial class OmlMemoryEngine
     private readonly System.Collections.Concurrent.ConcurrentDictionary<int, DateSpan[]> _mentionCache = new();
 
     /// <summary>
+    /// Preference-aware recall (Phase 4): soft multipliers on a preference-shaped question only (see
+    /// <see cref="PreferenceIntent"/>), so statements that merely contain "like" never trigger and a query with no
+    /// preference shape leaves the scores untouched.
+    /// </summary>
+    private void ApplyPreferenceIntent(List<OverrideCandidate> candidates, string query)
+    {
+        if (!_options.PreferenceAware || candidates.Count == 0) return;
+        if (!PreferenceIntent.Detect(query)) return;
+
+        foreach (var c in candidates)
+        {
+            var factor = 1.0;
+            if (c.Record.Kind == MemoryKinds.Preference) factor *= _options.PrefKindBoost;
+            if (PreferenceIntent.TextStatesPreference(c.Record.Text)) factor *= _options.PrefTextBoost;
+            c.Score *= factor;
+        }
+    }
+
+    /// <summary>
+    /// Evidence boost (Phase 6): a consolidated record backed by many sources scores slightly higher than a
+    /// comparable single record (Hindsight boosts observations by proof count). Off (0) by default; capped so it
+    /// stays a tie-breaker between comparable matches, never a way past a clearly stronger one.
+    /// </summary>
+    private void ApplyEvidenceBoost(List<OverrideCandidate> candidates)
+    {
+        if (_options.EvidenceBoost <= 0 || candidates.Count == 0) return;
+        foreach (var c in candidates)
+        {
+            var ev = c.Record.Evidence.Length;
+            if (ev == 0) continue;
+            c.Score *= 1.0 + Math.Min(_options.EvidenceBoostCap, _options.EvidenceBoost * Math.Log2(1 + ev));
+        }
+    }
+
+    /// <summary>
     /// Time-aware recall: a query that names a time window ("in March", "last week", "before 2021-06-01") or prefers
-    /// the newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a
-    /// strong match outside the window can still win; no time words in the query leaves the scores untouched.
+    /// the
+    /// newest or oldest record ("latest", "first time") reorders its candidates. Soft multipliers only, so a strong
+    /// match
+    /// outside the window can still win; no time words in the query leaves the scores untouched.
     /// </summary>
     private void ApplyTimeIntent(List<OverrideCandidate> candidates, string query, DateTime at)
     {
@@ -162,7 +206,7 @@ public sealed partial class OmlMemoryEngine
         {
             hits.Add(new MemoryHit(
                 MaskRecord(k.Record, _options.Redactor), k.Score, k.Overrides.ToArray(),
-                _options.Redactor.Mask(k.Snippet)));
+                _options.Redactor.Mask(k.Snippet), IsStaleConsolidated(k.Record)));
         }
 
         return hits;
@@ -176,10 +220,15 @@ public sealed partial class OmlMemoryEngine
         InsertionSort(bySeqDesc, static (a, b) => b.Record.Seq.CompareTo(a.Record.Seq));
         var kept = new List<OverrideCandidate>(bySeqDesc.Length);
 
-        // A long list (a reranking pool) is compared by token ids: the two early exits of Classify (a text longer
-        // than a claim; nothing in common), which almost every pair takes, are decided from array reads, and only a
-        // pair that passes them goes to Classify. Same pairs, same answers.
-        var marks = lexical && bySeqDesc.Length > IdPrefilterMin ? AssignClaimIds(bySeqDesc) : null;
+        // A list of more than two is compared by token ids: the two early exits of Classify (a text longer than a
+        // claim;
+        // nothing in common), which almost every pair takes, are decided from array reads, and only a pair that passes
+        // them goes to Classify. Same pairs, same answers.
+        byte[]? idFlags = null;
+        var marks = lexical && bySeqDesc.Length > IdPrefilterMin ? AssignClaimIds(bySeqDesc, out idFlags) : null;
+        // With the antonym masks, the whole of Classify is decided from the ids (the add-time scans' rule, see
+        // ScanClashesById): no token sets are built and Classify is not called. Otherwise the ids only prefilter.
+        var byIds = marks is not null && ClassifyByIds && LexicalContradictionDetector.MasksAvailable;
         var stamp = 0;
         foreach (var item in bySeqDesc)
         {
@@ -195,12 +244,14 @@ public sealed partial class OmlMemoryEngine
                 if (SameScope(k.Record, item.Record) &&
                     detector.WindowsOverlap(
                         k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
-                    (marks is not null && !MayClassify(k, item, marks, stamp)
-                        ? ContradictionRelation.Neutral
-                        : lexical
-                            ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
-                            : detector.Classify(k.Record.Text, item.Record.Text)) ==
-                    ContradictionRelation.Contradiction)
+                    (byIds
+                        ? ContradictsByIds(k, item, marks!, stamp, idFlags!)
+                        : (marks is not null && !MayClassify(k, item, marks, stamp)
+                            ? ContradictionRelation.Neutral
+                            : lexical
+                                ? LexicalContradictionDetector.Classify(k.Prepared, item.Prepared)
+                                : detector.Classify(k.Record.Text,
+                                    item.Record.Text)) == ContradictionRelation.Contradiction))
                 {
                     newer = k;
                     break;
@@ -214,8 +265,10 @@ public sealed partial class OmlMemoryEngine
             }
 
             var itemScore = item.Score;
-            foreach (var k in kept)
+            // IsSameSlotUpdate needs entities on both records: an item without any skips the loop (same result).
+            for (var ki = item.Record.Entities.Length == 0 ? kept.Count : 0; ki < kept.Count; ki++)
             {
+                var k = kept[ki];
                 if (SameScope(k.Record, item.Record) &&
                     detector.WindowsOverlap(
                         k.Record.ValidFrom, k.Record.ValidUntil, item.Record.ValidFrom, item.Record.ValidUntil) &&
@@ -242,20 +295,29 @@ public sealed partial class OmlMemoryEngine
     /// </summary>
     private static readonly string LazySnippet = new("\u0001lazy snippet".AsSpan());
 
-    /// <summary>Lists longer than this compare claim tokens by id before calling Classify.</summary>
-    internal static int IdPrefilterMin = 40;
+    /// <summary>
+    /// Lists longer than this compare claim tokens by id before calling Classify. Was 40 (rerank pools only); the
+    /// default
+    /// 30-candidate list pays off too: 435 pairs, nearly all decided from arrays (scoped recall at 50k notes 1.47 ->
+    /// 1.08 ms,
+    /// chat 1.50 -> 1.19 ms median). Tests set it high to compare with the plain pairwise path.
+    /// </summary>
+    internal static int IdPrefilterMin = 2;
 
     /// <summary>
     /// Gives each distinct claim token of the candidates an id (local to this call) and sets
     /// <see cref="OverrideCandidate.ClaimIds"/>; returns the mark array (one slot per id) or null when a candidate has
     /// no analysis.
     /// </summary>
-    private static int[]? AssignClaimIds(OverrideCandidate[] candidates)
+    private static int[]? AssignClaimIds(OverrideCandidate[] candidates, out byte[] flags)
     {
         var vocab = new Dictionary<string, int>(StringComparer.Ordinal);
+        var flagList = new List<byte>(256);
+        flags = [];
         foreach (var c in candidates)
         {
-            if (c.ClaimTokens is not { } tokens || c.Polarity is null) return null;
+            if (c.ClaimTokens is not { } tokens || c.Polarity is null
+                || c.ClaimTokenFlags is not { } tokenFlags) return null;
             var ids = new int[tokens.Length];
             for (var i = 0; i < ids.Length; i++)
             {
@@ -263,6 +325,7 @@ public sealed partial class OmlMemoryEngine
                 {
                     id = vocab.Count;
                     vocab[tokens[i]] = id;
+                    flagList.Add(tokenFlags[i]);
                 }
 
                 ids[i] = id;
@@ -271,15 +334,58 @@ public sealed partial class OmlMemoryEngine
             c.ClaimIds = ids;
         }
 
+        flags = [.. flagList];
         return new int[vocab.Count];
     }
 
+    /// <summary>Test switch: false keeps the id prefilter but calls Classify for the pairs that pass it (the
+    /// reference).</summary>
+    internal static bool ClassifyByIds = true;
+
     /// <summary>
-    /// False when Classify is not Contradiction for the pair (its early exits, or no polarity to clash);
-    /// <paramref name="marks"/> holds <paramref name="stamp"/> at the ids of <paramref name="item"/>.
+    /// <c>Classify(k.Prepared, item.Prepared) == Contradiction</c> from the call-local claim ids (<paramref
+    /// name="marks"/>
+    /// holds <paramref name="stamp"/> at the ids of <paramref name="item"/>; <paramref name="flags"/> are the ids'
+    /// <see cref="LexicalContradictionDetector.TokenInfo"/> flags) and the two records' polarity signatures: Classify's
+    /// steps in order, each from counts, as the add-time scans decide it.
     /// </summary>
+    private static bool ContradictsByIds(
+        OverrideCandidate k, OverrideCandidate item, int[] marks, int stamp, byte[] flags)
+    {
+        var kp = k.Polarity!;
+        var ip = item.Polarity!;
+        if (!LexicalContradictionDetector.PolaritySignature.MayContradict(ip, kp)) return false;
+        var a = k.ClaimIds!;
+        var bCount = item.ClaimIds!.Length;
+        if (a.Length > LexicalContradictionDetector.MaxClaimTokens
+            || bCount > LexicalContradictionDetector.MaxClaimTokens) return false;
+        int inter = 0, shared = 0, coreShared = 0;
+        foreach (var id in a)
+        {
+            if (marks[id] != stamp) continue;
+            inter++;
+            var f = flags[id];
+            if ((f & LexicalContradictionDetector.TokenFunction) == 0) shared++;
+            if ((f & LexicalContradictionDetector.TokenPolarity) == 0) coreShared++;
+        }
+
+        var overlap = a.Length == 0 || bCount == 0 ? 0 : inter / (double)(a.Length + bCount - inter);
+        if (overlap < LexicalContradictionDetector.SubjectOverlap && inter < 2) return false;
+        var sameSubject = overlap >= LexicalContradictionDetector.SubjectOverlap && shared >= 1;
+        if (!sameSubject && shared < 2) return false;
+        var crossed = ((kp.A & ip.B) | (kp.B & ip.A)) != 0;
+        if (!crossed && (!sameSubject || kp.Negation == ip.Negation)) return false;
+        return LexicalContradictionDetector.SameClaimCoreCounts(
+            a.Length, bCount, k.ClaimCore, item.ClaimCore, coreShared);
+    }
+
+    /// <summary>False when Classify is not Contradiction for the pair (its early exits, or no polarity to clash);
+    /// <paramref name="marks"/> holds <paramref name="stamp"/> at the ids of <paramref name="item"/>.</summary>
     private static bool MayClassify(OverrideCandidate k, OverrideCandidate item, int[] marks, int stamp)
     {
+        // The polarity test first: two ANDs, and false for most pairs (both conditions are needed, so the order is
+        // free).
+        if (!LexicalContradictionDetector.PolaritySignature.MayContradict(item.Polarity!, k.Polarity!)) return false;
         var other = k.ClaimIds!;
         var inter = 0;
         foreach (var id in other)
@@ -287,10 +393,9 @@ public sealed partial class OmlMemoryEngine
             if (marks[id] == stamp) inter++;
         }
 
-        // The second necessary condition for a Contradiction (an antonym pair across the two texts, or one negated):
-        // the add path tests it the same way.
-        return LexicalContradictionDetector.PassesEarlyExits(item.ClaimIds!.Length, other.Length, inter) &&
-               LexicalContradictionDetector.PolaritySignature.MayContradict(item.Polarity!, k.Polarity!);
+        // The other necessary condition (the polarity one above: an antonym pair across the two texts, or one negated;
+        // the add path tests it the same way).
+        return LexicalContradictionDetector.PassesEarlyExits(item.ClaimIds!.Length, other.Length, inter);
     }
 
     private static bool IsSameSlotUpdate(OverrideCandidate newerCand, OverrideCandidate olderCand)

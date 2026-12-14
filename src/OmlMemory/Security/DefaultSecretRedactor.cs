@@ -42,7 +42,8 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
     private static partial Regex PasswordPhraseRx();
     [GeneratedRegex(@"(?<![A-Za-z0-9])(?:secret|token|api[_-]?key|account[_-]?key|access[_-]?key|client[_-]?secret|connection[_ -]?string|aws_secret_access_key)[""']?\s*[:=]\s*[""']?[^\s""';]{6,}", Ci, TimeoutMs)]
     private static partial Regex SecretValueRx();
-    [GeneratedRegex(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant, TimeoutMs)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9+/=_])[A-Za-z0-9+/=_]{32,}(?![A-Za-z0-9+/=_])", RegexOptions.CultureInvariant,
+        TimeoutMs)]
     private static partial Regex LongTokenRx();
     [GeneratedRegex(@"\b(?:\d[ -]?){11,18}\d\b", RegexOptions.CultureInvariant, TimeoutMs)]
     private static partial Regex CardRx();
@@ -85,40 +86,63 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
 
         try
         {
+            // EnumerateMatches: the struct enumerator reports the same matches in the same order as Matches without
+            // a Match/MatchCollection object per pattern; matched text is materialised only where a check needs it.
+            // The runner deadline behind the pattern timeouts applies to the enumeration alike (verified against a
+            // catastrophic pattern: both throw RegexMatchTimeoutException), so a timeout still fails closed.
             var found = new List<RedactionFinding>();
             foreach (var (kind, rx) in Compiled)
             {
-                foreach (Match m in rx.Matches(text))
+                foreach (var m in rx.EnumerateMatches(text))
                 {
-                    if (ValueLooksSecret(kind, m.Value))
+                    if (ValueLooksSecret(kind, text.AsSpan(m.Index, m.Length)))
                     {
                         found.Add(new RedactionFinding(kind, m.Index, m.Index + m.Length));
                     }
                 }
             }
 
-            foreach (Match m in LongToken.Matches(text))
+            foreach (var m in LongToken.EnumerateMatches(text))
             {
-                var digits = m.Value.Count(char.IsAsciiDigit);
-                if (digits > 0 && m.Value.Any(char.IsAsciiLetter) && digits * 10 >= m.Value.Length
-                    && !LooksLikeFilePath(text, m) && !LooksLikeLabelledHash(text, m))
+                var span = text.AsSpan(m.Index, m.Length);
+                var digits = 0;
+                var letters = 0;
+                foreach (var c in span)
+                {
+                    if (char.IsAsciiDigit(c)) digits++;
+                    else if (char.IsAsciiLetter(c)) letters++;
+                }
+
+                if (digits > 0 && letters > 0 && digits * 10 >= span.Length
+                    && !LooksLikeFilePath(text, m.Index, m.Length) && !LooksLikeLabelledHash(text, m.Index, m.Length))
                 {
                     found.Add(new RedactionFinding("long token", m.Index, m.Index + m.Length));
                 }
             }
 
-            foreach (Match m in Card.Matches(text))
+            // The card pattern matches at most 18 digits with single separators (37 chars), so one stack buffer
+            // outside the loop covers every match.
+            Span<char> cardDigits = stackalloc char[40];
+            foreach (var m in Card.EnumerateMatches(text))
             {
-                var digits = new string(m.Value.Where(char.IsAsciiDigit).ToArray());
-                if (Luhn(digits))
+                var dn = 0;
+                foreach (var c in text.AsSpan(m.Index, m.Length))
+                {
+                    if (char.IsAsciiDigit(c)) cardDigits[dn++] = c;
+                }
+
+                if (Luhn(cardDigits[..dn]))
                 {
                     found.Add(new RedactionFinding("card number", m.Index, m.Index + m.Length));
                 }
             }
 
-            foreach (Match m in Ssn.Matches(text))
+            foreach (var m in Ssn.EnumerateMatches(text))
             {
-                if (ValidSsn(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value))
+                // The pattern (\d{3})-(\d{2})-(\d{4}) matches exactly 11 characters, so the three groups are
+                // fixed slices of the match (what m.Groups[1..3] named before).
+                var span = text.AsSpan(m.Index, m.Length);
+                if (span.Length == 11 && ValidSsn(span[..3], span.Slice(4, 2), span.Slice(7, 4)))
                 {
                     found.Add(new RedactionFinding("social security number", m.Index, m.Index + m.Length));
                 }
@@ -181,17 +205,17 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
     /// '_' in short segments and is followed by a dot and a short alphabetic extension. Random secrets have no such
     /// shape.
     /// </summary>
-    private static bool LooksLikeFilePath(string text, Match m)
+    private static bool LooksLikeFilePath(string text, int index, int length)
     {
-        var end = m.Index + m.Length;
+        var end = index + length;
         if (end + 2 >= text.Length || text[end] != '.') return false;
 
         var ext = 0;
         while (end + 1 + ext < text.Length && char.IsAsciiLetterOrDigit(text[end + 1 + ext])) ext++;
         if (ext is < 1 or > 8 || !char.IsAsciiLetter(text[end + 1])) return false;
 
-        var v = m.Value;
-        if (v.IndexOfAny(['/', '_']) < 0) return false;
+        var v = text.AsSpan(index, length);
+        if (v.IndexOfAny('/', '_') < 0) return false;
         var segLen = 0;
         foreach (var c in v)
         {
@@ -212,17 +236,17 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
     /// A lowercase hex digest (git commit, SHA, MD5) that the surrounding words label as one. A bare hex string with no
     /// such label stays refused, because it looks exactly like a hex API key.
     /// </summary>
-    private static bool LooksLikeLabelledHash(string text, Match m)
+    private static bool LooksLikeLabelledHash(string text, int index, int length)
     {
-        var v = m.Value;
+        var v = text.AsSpan(index, length);
         if (v.Length > 64) return false;
         foreach (var c in v)
         {
             if (!(char.IsAsciiDigit(c) || (c >= 'a' && c <= 'f'))) return false;
         }
 
-        var from = Math.Max(0, m.Index - 32);
-        var before = text.AsSpan(from, m.Index - from);
+        var from = Math.Max(0, index - 32);
+        var before = text.AsSpan(from, index - from);
         foreach (var label in (ReadOnlySpan<string>)["commit", "sha", "hash", "revision", "checksum", "digest"])
         {
             if (before.IndexOf(label, StringComparison.OrdinalIgnoreCase) >= 0) return true;
@@ -231,7 +255,7 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
         return false;
     }
 
-    private static bool ValueLooksSecret(string kind, string match)
+    private static bool ValueLooksSecret(string kind, ReadOnlySpan<char> match)
     {
         if (kind is not ("secret value" or "password phrase"))
         {
@@ -239,12 +263,25 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
         }
 
         var value = kind == "secret value"
-            ? match[(match.IndexOfAny([':', '=']) + 1)..]
+            ? match[(match.IndexOfAny(':', '=') + 1)..]
             : match[(match.LastIndexOf(' ') + 1)..];
 
-        return kind == "secret value"
-            ? value.Any(char.IsAsciiDigit)
-            : value.Any(static c => !char.IsAsciiLetter(c) && c is not ('"' or '\''));
+        if (kind == "secret value")
+        {
+            foreach (var c in value)
+            {
+                if (char.IsAsciiDigit(c)) return true;
+            }
+
+            return false;
+        }
+
+        foreach (var c in value)
+        {
+            if (!char.IsAsciiLetter(c) && c is not ('"' or '\'')) return true;
+        }
+
+        return false;
     }
 
     private static string MaskOf(string kind, string raw)
@@ -261,7 +298,7 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
         return raw[..4] + "***" + raw[^4..];
     }
 
-    private static bool Luhn(string digits)
+    private static bool Luhn(ReadOnlySpan<char> digits)
     {
         if (digits.Length is < 12 or > 19) return false;
         var sum = 0;
@@ -282,6 +319,7 @@ public sealed partial class DefaultSecretRedactor : IRedactionProvider
         return sum % 10 == 0;
     }
 
-    private static bool ValidSsn(string area, string group, string serial) =>
-        !(area == "000" || area == "666" || area.StartsWith('9') || group == "00" || serial == "0000");
+    private static bool ValidSsn(ReadOnlySpan<char> area, ReadOnlySpan<char> group, ReadOnlySpan<char> serial) =>
+        !(area.SequenceEqual("000") || area.SequenceEqual("666") || area.StartsWith('9') ||
+          group.SequenceEqual("00") || serial.SequenceEqual("0000"));
 }

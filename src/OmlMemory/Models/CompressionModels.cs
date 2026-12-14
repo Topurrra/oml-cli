@@ -30,7 +30,11 @@ public sealed record ConsolidationOptions(
     double SimilarityThreshold = 0.78,
     int MinClusterSize = 2,
     bool IncludeLogs = true,
-    bool DryRun = false);
+    bool DryRun = false,
+    bool ScopeSummaries = false,
+    int SummaryMinRecords = 3,
+    int SummaryMaxLines = 24,
+    int SummaryMaxChars = 1400);
 
 public sealed record ConsolidationCluster(
     int CanonicalSeq,
@@ -43,7 +47,8 @@ public sealed record ConsolidationResult(
     int ClustersMerged,
     int RecordsSuperseded,
     int EstimatedTokensSaved,
-    IReadOnlyList<ConsolidationCluster> Clusters);
+    IReadOnlyList<ConsolidationCluster> Clusters,
+    int SummariesWritten = 0);
 
 /// <summary>
 /// Optional hook allowing callers to plug an external LLM or domain summarizer

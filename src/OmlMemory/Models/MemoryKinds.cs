@@ -18,6 +18,10 @@ public static class MemoryKinds
     public const string Episode = "episode";
     public const string Core = "core";
 
+    /// <summary>Internal-only: the canonical per-scope summary written by <c>Consolidate(ScopeSummaries: true)</c>
+    /// (Phase 5, pages-lite). Not a valid user add kind; superseded by the next summary of its scope.</summary>
+    public const string Summary = "summary";
+
     public const string Retract = "retract";
 
     public static readonly string[] LegacyKinds =

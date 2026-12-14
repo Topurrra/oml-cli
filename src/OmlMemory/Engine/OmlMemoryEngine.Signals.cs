@@ -65,8 +65,11 @@ public sealed partial class OmlMemoryEngine
         }
 
         var gap = hits.Count > 1 && top.Score > 0 ? Math.Clamp((top.Score - hits[1].Score) / top.Score, 0, 1) : 1.0;
+        var records = hits.Select(static h => h.Record).ToList();
+        var subject = MatchSubject(query ?? "", records, records, mode);
         return new MemoryRecallSignals(
-            qTerms.Length, topCov, anyCov, missIdf, cos, gap, AnswerChance(topCov, anyCov, missIdf, cos, gap));
+            qTerms.Length, topCov, anyCov, missIdf, cos, gap, AnswerChance(topCov, anyCov, missIdf, cos, gap, subject),
+            subject.Mismatch);
     }
 
     /// <summary>Hits whose terms count for <see cref="MemoryRecallSignals.AnyCoverage"/>.</summary>
@@ -87,15 +90,29 @@ public sealed partial class OmlMemoryEngine
 
     /// <summary>
     /// Logistic model over the margin features, fitted (class-balanced, L2) on the LongMemEval-S dev split (even
-    /// question ids, 13 abstention of 252 questions, blink and potion turn records) and checked on the odd ids
-    /// (RESULTS.md, M9). Of the five features only the missing-term rarity and the cosine carried weight that held
-    /// up: the coverages and the gap added nothing on held-out. Balanced classes: 0.5 means even odds, not the base
-    /// rate of unanswerable questions. Without an embedder the cosine is 0 and the chance is lower than with one.
+    /// question
+    /// ids, 13 abstention of 252 questions, blink and potion turn records) and checked on the odd ids (RESULTS.md, M9).
+    /// Of the five features only the missing-term rarity and the cosine carried weight that held up: the coverages and
+    /// the
+    /// gap added nothing on held-out. Balanced classes: 0.5 means even odds, not the base rate of unanswerable
+    /// questions.
+    /// Without an embedder the cosine is 0 and the chance is lower than with one.
+    /// <para>Subject terms (M19): when the hits are chat turns of two or more speakers and the question names exactly
+    /// one of
+    /// them, the gap between that speaker's best content coverage and the other speakers' best, and whether the top hit
+    /// is another speaker's, move the chance. Fitted on top of the terms above (kept as they were) on LoCoMo dev
+    /// (conversations 0-4; adversarial questions and other conversations' questions as the unanswerable class).</para>
     /// </summary>
-    internal static double AnswerChance(double topCov, double anyCov, double missIdf, double cos, double gap)
+    internal static double AnswerChance(
+        double topCov, double anyCov, double missIdf, double cos, double gap, SubjectMatch subject = default)
     {
         _ = (topCov, anyCov, gap);
         var z = 0.504 - 2.405 * missIdf + 1.852 * cos;
+        if (subject.OneNamed)
+        {
+            z += 1.045 + 3.217 * (subject.CovSame - subject.CovOther) - 0.755 * (subject.TopIsOther ? 1 : 0);
+        }
+
         return 1.0 / (1.0 + Math.Exp(-z));
     }
 }

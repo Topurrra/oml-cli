@@ -1,9 +1,7 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using OmlMemory.Models;
-
 namespace OmlMemory.Storage;
 
 public sealed partial class MemoryWalStore
@@ -48,25 +46,11 @@ public sealed partial class MemoryWalStore
         var pos = HeaderBytes;
         var expectedSeq = 0;
 
-        while (pos + 4 <= buf.Length)
+        while (NextFrame(buf, ref pos, ref expectedSeq, 0, problems, out var payloadLen, out var resynced))
         {
-            var payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos, 4));
             var frameLenLong = 4L + payloadLen + HashBytes + 4L;
-            if (payloadLen == 0 || payloadLen > 16 * 1024 * 1024 || pos + frameLenLong > buf.Length)
-            {
-                // Incomplete / torn frame at tail
-                break;
-            }
-
             var payloadSpan = buf.AsSpan(pos + 4, (int)payloadLen);
             var storedHash = buf.AsSpan(pos + 4 + (int)payloadLen, HashBytes);
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
-                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
-
-            if (trailerLen != payloadLen)
-            {
-                break;
-            }
 
             lastFrameOffset = pos;
             prevOfLastHash = (byte[])prevHash.Clone();
@@ -94,7 +78,7 @@ public sealed partial class MemoryWalStore
                     expectedSeq,
                     $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
             }
-            else if (!computedHash.AsSpan().SequenceEqual(storedHash))
+            else if (!resynced && !computedHash.AsSpan().SequenceEqual(storedHash))
             {
                 problems.Add((expectedSeq, "the WAL hash does not match (tampered or corrupted externally)"));
             }
@@ -164,23 +148,11 @@ public sealed partial class MemoryWalStore
 
         var pos = 0;
         var expectedSeq = startSeq;
-        while (pos + 4 <= buf.Length)
+        while (NextFrame(buf, ref pos, ref expectedSeq, startOffset, problems, out var payloadLen, out var resynced))
         {
-            var payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos, 4));
             var frameLenLong = 4L + payloadLen + HashBytes + 4L;
-            if (payloadLen == 0 || payloadLen > 16 * 1024 * 1024 || pos + frameLenLong > buf.Length)
-            {
-                break;
-            }
-
             var payloadSpan = buf.AsSpan(pos + 4, (int)payloadLen);
             var storedHash = buf.AsSpan(pos + 4 + (int)payloadLen, HashBytes);
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
-                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
-            if (trailerLen != payloadLen)
-            {
-                break;
-            }
 
             lastFrameOffset = startOffset + pos;
             prevOfLastHash = (byte[])prevHash.Clone();
@@ -208,7 +180,7 @@ public sealed partial class MemoryWalStore
                     expectedSeq,
                     $"the record number is {record.Seq}, but this is place {expectedSeq} (reordered or removed)"));
             }
-            else if (!computedHash.AsSpan().SequenceEqual(storedHash))
+            else if (!resynced && !computedHash.AsSpan().SequenceEqual(storedHash))
             {
                 problems.Add((expectedSeq, "the WAL hash does not match (tampered or corrupted externally)"));
             }
@@ -239,5 +211,67 @@ public sealed partial class MemoryWalStore
                 full.Records, full.Problems, full.Total, full.TailBytes, full.LastHash, totalLen - full.TailBytes,
                 full.LastFrameOffset, full.PrevOfLastHash, full.FramesRead);
         }
+    }
+
+    private const uint MaxPayloadBytes = 16 * 1024 * 1024;
+
+    // Smallest frame that can hold a record: length, the 4-byte record number, hash, trailer.
+    private const int MinFrameBytes = 4 + 4 + HashBytes + 4;
+
+    /// <summary>True when a whole frame (length in range, inside the buffer, trailer equal to the length) starts at
+    /// <paramref name="pos"/>.</summary>
+    private static bool FrameFits(ReadOnlySpan<byte> buf, int pos, out uint payloadLen)
+    {
+        payloadLen = 0;
+        if (pos + 4 > buf.Length) return false;
+        payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.Slice(pos, 4));
+        if (payloadLen == 0 || payloadLen > MaxPayloadBytes
+            || pos + 4L + payloadLen + HashBytes + 4L > buf.Length) return false;
+        return BinaryPrimitives.ReadUInt32LittleEndian(
+            buf.Slice(pos + 4 + (int)payloadLen + HashBytes, 4)) == payloadLen;
+    }
+
+    /// <summary>
+    /// Moves to the next frame. Past a damaged length it searches forward for the next frame whose record decodes and
+    /// whose number is plausible, and reports the skipped records, so one bad length no longer hides the rest of the
+    /// log.
+    /// </summary>
+    private static bool NextFrame(ReadOnlySpan<byte> buf, ref int pos, ref int expectedSeq, long baseOffset,
+        List<(int Seq, string Reason)>? problems, out uint payloadLen, out bool resynced)
+    {
+        resynced = false;
+        if (FrameFits(buf, pos, out payloadLen)) return true;
+
+        for (var p = pos + 1; p + MinFrameBytes <= buf.Length; p++)
+        {
+            if (!FrameFits(buf, p, out payloadLen)) continue;
+            int seq;
+            try
+            {
+                seq = DecodePayload(buf.Slice(p + 4, (int)payloadLen)).Seq;
+            }
+            catch (Exception ex) when (
+                ex is EndOfStreamException or InvalidDataException or FormatException or OverflowException)
+            {
+                continue;
+            }
+
+            if (seq < expectedSeq || seq - expectedSeq > (p - pos) / MinFrameBytes + 1) continue;
+
+            if (problems is not null)
+            {
+                var where = $"a damaged WAL frame at byte {baseOffset + pos} ({p - pos} bytes skipped)";
+                if (seq == expectedSeq) problems.Add((seq, where + " comes before it"));
+                for (var lost = expectedSeq; lost < seq; lost++) problems.Add((lost, "lost in " + where));
+            }
+
+            expectedSeq = seq;
+            pos = p;
+            resynced = true;
+            return true;
+        }
+
+        payloadLen = 0;
+        return false;
     }
 }

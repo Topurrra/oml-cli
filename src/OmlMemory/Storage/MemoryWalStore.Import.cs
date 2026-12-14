@@ -1,9 +1,7 @@
 using System.Buffers.Binary;
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using OmlMemory.Models;
-
 namespace OmlMemory.Storage;
 
 public sealed partial class MemoryWalStore
@@ -33,7 +31,8 @@ public sealed partial class MemoryWalStore
                 throw new MemoryException(
                     $"WAL store already exists at '{store.WalPath}'.",
                     1,
-                    "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+                    "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to " +
+                        "replace it.");
             }
 
             var temp = store.WalPath + ".import-" + Guid.NewGuid().ToString("N")[..12] + ".tmp";
@@ -51,13 +50,20 @@ public sealed partial class MemoryWalStore
                     BinaryPrimitives.WriteUInt32LittleEndian(hdr.AsSpan(8), FormatVersion);
                     fs.Write(hdr);
                     var prev = new byte[HashBytes];
+                    Span<byte> chain16 = stackalloc byte[HashBytes];
                     foreach (var r in records)
                     {
-                        var payload = EncodePayload(r);
-                        var chainHash = ComputeChainHash(prev, payload);
-                        r.Hash = ToHex(chainHash);
-                        fs.Write(BuildFrame(payload, chainHash));
-                        prev = chainHash;
+                        var rented = BuildFramePooled(r, prev, out var frameLen, chain16);
+                        try
+                        {
+                            fs.Write(rented.AsSpan(0, frameLen));
+                        }
+                        finally
+                        {
+                            ReturnFrame(rented, frameLen);
+                        }
+
+                        prev = chain16.ToArray();
                     }
 
                     fs.Flush(true);
@@ -83,7 +89,8 @@ public sealed partial class MemoryWalStore
                     throw new MemoryException(
                         $"WAL store already exists at '{store.WalPath}'.",
                         1,
-                        "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true to replace it.");
+                        "Another import may have just finished. Open it as it is, or pass overwriteExistingWal: true " +
+                            "to replace it.");
                 }
             }
             finally

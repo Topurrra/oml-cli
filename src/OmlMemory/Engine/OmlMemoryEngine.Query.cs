@@ -1,5 +1,9 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -11,8 +15,8 @@ using OmlMemory.Models;
 using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
@@ -268,7 +272,9 @@ public sealed partial class OmlMemoryEngine
         try
         {
             EnsureGraphBuilt();
-            return _graph.GetNeighbors(entity, seq => GetLiveRecord(seq) is { } rec && IsLiveAt(rec, at), maxDepth);
+            return _graph.GetNeighbors(
+                entity, seq => GetLiveRecord(seq) is { } rec && IsLiveAt(rec, at), maxDepth,
+                aliases: _options.EntityAliases);
         }
         finally
         {

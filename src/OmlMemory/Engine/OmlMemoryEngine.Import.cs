@@ -1,7 +1,10 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using Microsoft.Win32.SafeHandles;
 using OmlMemory.Compression;
 using OmlMemory.Contradiction;
 using OmlMemory.Extraction;
@@ -9,12 +12,13 @@ using OmlMemory.Graph;
 using OmlMemory.Models;
 using OmlMemory.Storage;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
 {
+
     /// <summary>
     /// Publicly imports records from a legacy fixed-width <c>memory.log</c> into <c>memory.wal</c>,
     /// preserving original record numbers and reporting any legacy records that failed integrity checks.
@@ -34,7 +38,7 @@ public sealed partial class OmlMemoryEngine
                 "Pass overwriteExistingWal: true to replace it.");
         }
 
-        var (records, rawProblems, total, tailBytes) = legacy.Scan();
+        var (records, rawProblems, total, tailBytes, skippedBytes) = legacy.Scan();
         var probs = rawProblems.Select(static p => new LegacyImportProblem(p.Id, p.What)).ToList();
 
         // Every place 0..total-1 gets a frame (unreadable ones become tombstones that carry the reason),
@@ -44,7 +48,7 @@ public sealed partial class OmlMemoryEngine
         // Temp file + fsync + atomic move under the WAL lock: no memory.wal, or a complete one.
         MemoryWalStore.InstallAtomically(full, toWrite, overwriteExistingWal);
 
-        return new LegacyImportResult(records.Count, total, probs, tailBytes);
+        return new LegacyImportResult(records.Count, total, probs, tailBytes, skippedBytes);
     }
 
     /// <summary>
@@ -122,6 +126,19 @@ public sealed partial class OmlMemoryEngine
                                 vu.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
                         w.WriteString("text", r.Text);
                         w.WriteString("why", r.Why);
+                        // Consolidation evidence travels as stable ids; the as-of seq is store-local and is
+                        // rebuilt on import (see ImportJsonlCore).
+                        if (r.Evidence.Length > 0)
+                        {
+                            w.WriteStartArray("evidenceIds");
+                            foreach (var ev in r.Evidence)
+                            {
+                                if (idBySeq.TryGetValue(ev, out var evId)) w.WriteStringValue(evId);
+                            }
+
+                            w.WriteEndArray();
+                        }
+
                         w.WriteEndObject();
                     }
 
@@ -171,6 +188,7 @@ public sealed partial class OmlMemoryEngine
         public required MemoryRecord Record { get; init; }
         public required string Id { get; init; }
         public string? SupersedesId { get; init; }
+        public string[] EvidenceIds { get; init; } = [];
         public int File { get; init; }
         public int Position { get; init; }
         public int NewSeq { get; set; } = -1;
@@ -264,8 +282,22 @@ public sealed partial class OmlMemoryEngine
             var r = l.Record;
             r.Seq = l.NewSeq;
             // an unresolved reference, a self reference or a cycle is dropped instead of pointing at a wrong record
-            r.Supersedes = l.SupersedesId is { } sid && byId.TryGetValue(sid, out var t) &&
-                t.NewSeq >= 0 && t.NewSeq < l.NewSeq ? t.NewSeq : -1;
+            r.Supersedes = l.SupersedesId is { } sid && byId.TryGetValue(sid, out var t) && t.NewSeq >= 0
+                && t.NewSeq < l.NewSeq ? t.NewSeq : -1;
+            // Evidence ids remap like supersedes; the store-local as-of seq restarts at the record's own new number,
+            // so staleness is measured against what the imported store writes from now on.
+            if (l.EvidenceIds.Length > 0)
+            {
+                var ev = new List<int>(l.EvidenceIds.Length);
+                foreach (var eid in l.EvidenceIds)
+                {
+                    if (byId.TryGetValue(eid, out var et) && et.NewSeq >= 0 && et.NewSeq < l.NewSeq) ev.Add(et.NewSeq);
+                }
+
+                r.Evidence = ev.ToArray();
+                r.AsOfSeq = r.Evidence.Length > 0 ? l.NewSeq : -1;
+            }
+
             // keep the id in the WAL only when it differs from the content-derived one
             r.StableId = string.Equals(l.Id, StableRecordIds.Derive(r), StringComparison.Ordinal) ? "" : l.Id;
             records.Add(r);
@@ -280,6 +312,7 @@ public sealed partial class OmlMemoryEngine
         var parsed = new List<MemoryRecord>();
         var explicitIds = new List<string?>();
         var supIds = new List<string?>();
+        var evidenceIds = new List<string[]>();
         var oldSeqs = new List<int>();
         var oldSupersedes = new List<int>();
         foreach (var rawLine in File.ReadLines(fullJsonl, new UTF8Encoding(false)))
@@ -307,6 +340,11 @@ public sealed partial class OmlMemoryEngine
                     .Where(static s => s.Length > 0)
                     .ToArray()
                 : [];
+            evidenceIds.Add(root.TryGetProperty("evidenceIds", out var evIdsEl)
+                && evIdsEl.ValueKind == JsonValueKind.Array
+                ? evIdsEl.EnumerateArray().Select(static x => x.GetString() ?? "").Where(static s => s.Length > 0)
+                    .ToArray()
+                : []);
 
             DateTime? vf = root.TryGetProperty("validFrom", out var vfEl) && vfEl.ValueKind == JsonValueKind.String
                 ? DateTime.Parse(vfEl.GetString()!, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal)
@@ -368,16 +406,10 @@ public sealed partial class OmlMemoryEngine
         for (var i = 0; i < parsed.Count; i++)
         {
             var supId = supIds[i];
-            if (supId is null && oldSupersedes[i] >= 0 && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq))
-                supId = viaSeq;
-            result.Add(new JsonlLine
-            {
-                Record = parsed[i],
-                Id = ids[i],
-                SupersedesId = supId,
-                File = fileIndex,
-                Position = i
-            });
+            if (supId is null && oldSupersedes[i] >= 0
+                && idByOldSeq.TryGetValue(oldSupersedes[i], out var viaSeq)) supId = viaSeq;
+            result.Add(new JsonlLine { Record = parsed[i], Id = ids[i], SupersedesId = supId,
+                EvidenceIds = evidenceIds[i], File = fileIndex, Position = i });
         }
 
         return result;

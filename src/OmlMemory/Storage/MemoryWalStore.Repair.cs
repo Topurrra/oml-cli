@@ -1,17 +1,14 @@
 using System.Buffers.Binary;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text;
 using OmlMemory.Models;
-
 namespace OmlMemory.Storage;
 
 public sealed partial class MemoryWalStore
 {
+
     private static void ReadAtExactly(
-        Microsoft.Win32.SafeHandles.SafeFileHandle handle,
-        Span<byte> destination,
-        long offset)
+        Microsoft.Win32.SafeHandles.SafeFileHandle handle, Span<byte> destination, long offset)
     {
         while (!destination.IsEmpty)
         {
@@ -88,11 +85,8 @@ public sealed partial class MemoryWalStore
             }
 
             // SHA256(prevHash || payload)[..16], the same chain hash as ComputeChainHash, in one one-shot call.
-            var chained = new byte[HashBytes + payloadSpan.Length];
-            expectedPrevHash.CopyTo(chained);
-            payloadSpan.CopyTo(chained.AsSpan(HashBytes));
             Span<byte> full = stackalloc byte[32];
-            SHA256.HashData(chained, full);
+            ChainHashInto(expectedPrevHash, payloadSpan, full);
             if (!full[..HashBytes].SequenceEqual(storedHash))
             {
                 return false;
@@ -128,23 +122,11 @@ public sealed partial class MemoryWalStore
         }
 
         var pos = HeaderBytes;
-        while (pos + 4 <= buf.Length)
+        var expectedSeq = 0;
+        while (NextFrame(buf, ref pos, ref expectedSeq, 0, null, out var payloadLen, out _))
         {
-            var payloadLen = BinaryPrimitives.ReadUInt32LittleEndian(buf.AsSpan(pos, 4));
-            var frameLenLong = 4L + payloadLen + HashBytes + 4L;
-            if (payloadLen == 0 || payloadLen > 16 * 1024 * 1024 || pos + frameLenLong > buf.Length)
-            {
-                break;
-            }
-
-            var trailerLen = BinaryPrimitives.ReadUInt32LittleEndian(
-                buf.AsSpan(pos + 4 + (int)payloadLen + HashBytes, 4));
-            if (trailerLen != payloadLen)
-            {
-                break;
-            }
-
-            pos += (int)frameLenLong;
+            expectedSeq = BinaryPrimitives.ReadInt32LittleEndian(buf.AsSpan(pos + 4, 4)) + 1;
+            pos += (int)(4L + payloadLen + HashBytes + 4L);
         }
 
         var extra = buf.Length - pos;

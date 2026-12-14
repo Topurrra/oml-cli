@@ -59,6 +59,30 @@ public static class LegacyLogFormat
     public static string Sanitize(string text)
     {
         if (string.IsNullOrEmpty(text)) return "";
+
+        // Fast path: when no character needs replacing and the spacing is already canonical (no leading, trailing
+        // or double spaces), the rebuild below returns an equal string, so the input can be returned as is: one
+        // scan, zero allocations, on the overwhelmingly common clean text.
+        var canonical = true;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsSurrogate(c) || c is >= '\ufdd0' and <= '\ufdef' || c is '\ufffe' or '\uffff' ||
+                char.IsControl(c) || c is '\u2028' or '\u2029')
+            {
+                canonical = false;
+                break;
+            }
+
+            if (c == ' ' && (i == 0 || i == text.Length - 1 || text[i - 1] == ' '))
+            {
+                canonical = false;
+                break;
+            }
+        }
+
+        if (canonical) return text;
+
         var sb = new StringBuilder(text.Length);
         for (var i = 0; i < text.Length; i++)
         {

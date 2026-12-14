@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using OmlMemory.Models;
 
@@ -26,6 +27,14 @@ public sealed partial class MemoryGraphIndex
     private readonly Dictionary<int, string[]> _recordToEntities = [];
     private readonly Dictionary<string, Dictionary<string, HashSet<int>>> _entityEdges =
         new(StringComparer.OrdinalIgnoreCase);
+
+    // Phase 3 (opt-in, MemoryOptions.EntityAliases): deterministic alias resolution by case/separator folding —
+    // "order_submitter", "order-submitter" and "OrderSubmitter" name the same node. The index is derived, rebuilt
+    // lazily whenever the canonical-name set changes, and never persisted.
+    private readonly object _aliasLock = new();
+    private Dictionary<string, string>? _aliasIndex;
+    private int _aliasIndexVersion = -1;
+    private int _canonicalVersion;
 
     [GeneratedRegex(@"\b(?:[A-Z][a-z0-9]+(?:[A-Z0-9][a-zA-Z0-9]*)+|[a-z]+(?:[A-Z][a-zA-Z0-9]+)+|[A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+|[a-zA-Z]+(?:-[a-zA-Z0-9]+)*-\d+[a-zA-Z0-9-]*)\b")]
     private static partial Regex EntityIdentifierRegex();
@@ -117,7 +126,7 @@ public sealed partial class MemoryGraphIndex
             _recordToEntities[seq] = entities;
             foreach (var e in entities)
             {
-                _canonicalNames.TryAdd(e, e);
+                if (_canonicalNames.TryAdd(e, e)) _canonicalVersion++;
                 if (!_entityToRecords.TryGetValue(e, out var set))
                 {
                     _entityToRecords[e] = set = [];
@@ -143,6 +152,8 @@ public sealed partial class MemoryGraphIndex
         _canonicalNames.Clear();
         _recordToEntities.Clear();
         _entityEdges.Clear();
+        _aliasIndex = null;
+        _canonicalVersion++;
     }
 
     public static string[] ExtractEntities(MemoryRecord r)
@@ -215,7 +226,7 @@ public sealed partial class MemoryGraphIndex
         _recordToEntities[seq] = entities;
         foreach (var e in entities)
         {
-            _canonicalNames.TryAdd(e, e);
+            if (_canonicalNames.TryAdd(e, e)) _canonicalVersion++;
             if (!_entityToRecords.TryGetValue(e, out var set))
             {
                 _entityToRecords[e] = set = [];
@@ -249,7 +260,7 @@ public sealed partial class MemoryGraphIndex
                 if (set.Count == 0)
                 {
                     _entityToRecords.Remove(e);
-                    _canonicalNames.Remove(e);
+                    if (_canonicalNames.Remove(e)) _canonicalVersion++;
                 }
             }
         }
@@ -264,7 +275,57 @@ public sealed partial class MemoryGraphIndex
         }
     }
 
-    public IReadOnlyList<string> ExtractQueryEntities(string query)
+    /// <summary>Case/separator-folded form of an entity name: "OrderSubmitter", "order_submitter" and
+    /// "order-submitter" all fold to "ordersubmitter".</summary>
+    internal static string FoldEntityName(string name)
+    {
+        var sb = new StringBuilder(name.Length);
+        foreach (var c in name)
+        {
+            if (c is '_' or '-' or '.' or ' ') continue;
+            sb.Append(char.ToLowerInvariant(c));
+        }
+
+        return sb.ToString();
+    }
+
+    private void EnsureAliasIndex()
+    {
+        if (_aliasIndex is not null && _aliasIndexVersion == _canonicalVersion) return;
+        lock (_aliasLock)
+        {
+            if (_aliasIndex is not null && _aliasIndexVersion == _canonicalVersion) return;
+            var index = new Dictionary<string, string>(_canonicalNames.Count, StringComparer.Ordinal);
+            // Sorted so a fold shared by several spellings deterministically picks the same canonical name.
+            foreach (var name in _canonicalNames.Keys.OrderBy(static n => n, StringComparer.OrdinalIgnoreCase))
+            {
+                var folded = FoldEntityName(name);
+                if (folded.Length < 4 || string.Equals(folded, name, StringComparison.Ordinal)) continue;
+                index.TryAdd(folded, name);
+            }
+
+            _aliasIndex = index;
+            _aliasIndexVersion = _canonicalVersion;
+        }
+    }
+
+    private bool TryResolveAlias(string token, out string canonical)
+    {
+        canonical = "";
+        var folded = FoldEntityName(token);
+        if (folded.Length < 4) return false;
+        EnsureAliasIndex();
+        return _aliasIndex!.TryGetValue(folded, out canonical!);
+    }
+
+    /// <summary>The canonical entity name <paramref name="name"/> points at under the deterministic alias rules
+    /// (case/separator folding); null when it names no known entity.</summary>
+    public string? ResolveAlias(string name) =>
+        !string.IsNullOrWhiteSpace(name) && TryResolveAlias(name.Trim(), out var canon) ? canon : null;
+
+    /// <summary>The known entities <paramref name="query"/> names. With <paramref name="aliases"/>, tokens that are
+    /// not a known spelling also match under case/separator folding (see <see cref="FoldEntityName"/>).</summary>
+    public IReadOnlyList<string> ExtractQueryEntities(string query, bool aliases = false)
     {
         if (string.IsNullOrWhiteSpace(query) || _entityToRecords.Count == 0)
         {
@@ -286,6 +347,12 @@ public sealed partial class MemoryGraphIndex
                 return;
             }
 
+            if (aliases && TryResolveAlias(clean, out var aliasCanon) && seen.Add(aliasCanon))
+            {
+                found.Add(aliasCanon);
+                return;
+            }
+
             var sep = clean.LastIndexOfAny(['/', '.']);
             if (sep >= 0 && sep + 1 < clean.Length)
             {
@@ -293,6 +360,10 @@ public sealed partial class MemoryGraphIndex
                 if (_canonicalNames.TryGetValue(suffix, out var canonSuffix) && seen.Add(canonSuffix))
                 {
                     found.Add(canonSuffix);
+                }
+                else if (aliases && TryResolveAlias(suffix, out var aliasSuffix) && seen.Add(aliasSuffix))
+                {
+                    found.Add(aliasSuffix);
                 }
             }
         }
@@ -314,11 +385,22 @@ public sealed partial class MemoryGraphIndex
         string entity,
         Func<int, bool> isLivePredicate,
         int maxDepth = 2,
-        int top = 20)
+        int top = 20,
+        bool aliases = false)
     {
-        if (string.IsNullOrWhiteSpace(entity) || !_canonicalNames.TryGetValue(entity.Trim(), out var rootCanon))
+        if (string.IsNullOrWhiteSpace(entity))
         {
             return [];
+        }
+
+        if (!_canonicalNames.TryGetValue(entity.Trim(), out var rootCanon))
+        {
+            if (!aliases || ResolveAlias(entity) is not { } aliased)
+            {
+                return [];
+            }
+
+            rootCanon = aliased;
         }
 
         maxDepth = Math.Clamp(maxDepth, 1, 3);

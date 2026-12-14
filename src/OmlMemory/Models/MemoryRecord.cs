@@ -43,5 +43,18 @@ public sealed class MemoryRecord
     /// </summary>
     public string StableId { get; set; } = "";
 
+    /// <summary>
+    /// Seqs of the source records a consolidated (merge) record was built from — its evidence. Empty for ordinary
+    /// records. Stored in the WAL's optional trailer; frames without it are byte-identical to the old format.
+    /// </summary>
+    public int[] Evidence { get; set; } = [];
+
+    /// <summary>
+    /// Highest seq written by the consolidation transaction that created this record ("current as of here"); -1 for
+    /// ordinary records. A recall flags the record stale when its scope+kind group received any later record, i.e.
+    /// the merge no longer covers everything the store knows (Hindsight-style freshness, computed in O(1)).
+    /// </summary>
+    public int AsOfSeq { get; set; } = -1;
+
     public string Id => Seq.ToString(CultureInfo.InvariantCulture);
 }

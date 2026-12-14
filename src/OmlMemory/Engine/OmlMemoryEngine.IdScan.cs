@@ -111,6 +111,11 @@ public sealed partial class OmlMemoryEngine
             var ids = rec.Claim;
             if (ids.Length > LexicalContradictionDetector.MaxClaimTokens) continue;
 
+            // Without crossed antonym words only a negation on exactly one side can make a clash: tested before the
+            // count (the same decisions, see ClashesFromTable).
+            var crossed = ((mineA & rec.SideB) | (mineB & rec.SideA)) != 0;
+            if (!crossed && mineNegation == NegationOf(rec, r.Text)) continue;
+
             // Read after the record's ids were made: making them can grow (replace) the arrays.
             var marks = table.Marks;
             var flags = table.Flags;
@@ -138,12 +143,7 @@ public sealed partial class OmlMemoryEngine
             var sameSubject = overlap >= LexicalContradictionDetector.SubjectOverlap && shared >= 1;
             if (!sameSubject && shared < 2) continue;
 
-            var crossed = ((mineA & rec.SideB) | (mineB & rec.SideA)) != 0;
-            if (!crossed)
-            {
-                if (!sameSubject) continue;
-                if (mineNegation == NegationOf(rec, r.Text)) continue;
-            }
+            if (!crossed && !sameSubject) continue;
 
             if (!LexicalContradictionDetector.SameClaimCoreCounts(
                     mineCount, ids.Length, mineCore, core, coreShared)) continue;
@@ -152,6 +152,7 @@ public sealed partial class OmlMemoryEngine
             if (clashes.Count == 3) break;
         }
 
+        table.KeepHeadroom();
         return clashes;
     }
 
@@ -203,6 +204,7 @@ public sealed partial class OmlMemoryEngine
             }
         }
 
+        table.KeepHeadroom();
         return similar;
     }
 }
