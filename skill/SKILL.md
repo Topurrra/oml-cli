@@ -31,6 +31,7 @@ Also:
 - For `install`, `publish`, `references` and each `needsApproval` item, restate the exact command or item and wait for a yes. A step the profile approves (rule 10): run it and report the command and result.
 - Another module's element: `oml find <Name> <module.oml> --in <producer folder|file.oml>`. One match: use it and report it. Several: pick by the brief and say which. Use its `Module.Name`.
 - Publish and reference refresh use Service Studio's Beta MCP tools: tell the user before the first use (an `oml-cli` approval dialog shows). Do not repeat a blocked publish.
+- Service Studio's own MCP tools (`getReferrers`, `getObjectByCompoundKey`, `getDataExposure`, `convertToReactive`, ...) are not wrapped by oml: `oml doc commands#service-studios-own-mcp-tools-beside-oml-which-one-to-call` says which to call. For uses of an entity or attribute inside a module, call `getReferrers`: `oml map uses` does not track them.
 - Bring a running Service Studio forward with `oml studio focus`, not `open_application` (it opens a second, empty window).
 - Stop if the automatic self-test fails. Never bypass IPP, licence or load refusals.
 - No credentials in commands, files, logs or messages. Never claim a command ran or passed unless you saw its output.
