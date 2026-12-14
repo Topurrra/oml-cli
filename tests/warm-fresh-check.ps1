@@ -90,7 +90,7 @@ try {
   $laB = Join-Path $Tmp 'la-fresh'; New-Item -ItemType Directory -Force $laB | Out-Null
   $stateFolders += $laB; $stoppers += , @($Oml, @('warm', 'stop', '--all'), $project, $laB)
   $steps = Join-Path $Tmp 'steps.json'
-  [IO.File]::WriteAllText($steps, '{ "steps": [ ["config", "show"], ["version"] ] }', (New-Object Text.UTF8Encoding $false))
+  [IO.File]::WriteAllText($steps, '{ "steps": [ ["doc"], ["doc", "commands"] ] }', (New-Object Text.UTF8Encoding $false))
   $batch = Invoke-Proc $Oml @('batch', $steps) $project $laB
   Require ($batch.Code -eq 0) "warm-fresh: the batch of launcher-only steps failed: $($batch.Out) $($batch.Err)"
   $early = Invoke-Proc $Oml @('warm', 'status') $project $laB
@@ -110,7 +110,8 @@ try {
   Require ($missing.why -match 'Service Studio 11 is not found' -and $missing.fix -match 'Install Service Studio') "warm-fresh: no reason for a missing Service Studio: $($missing | ConvertTo-Json -Compress)"
   $off = (Invoke-Proc $Oml @('warm', 'status') $coldProject $laC).Out | ConvertFrom-Json
   Require ($off.why -match 'performance\.warm' -and $off.fix -match 'oml config set performance\.warm true') "warm-fresh: no reason for warm off: $($off | ConvertTo-Json -Compress)"
-  Require ($early.Out -match 'self-test') "warm-fresh: a fresh state folder's status did not mention the self-test: $($early.Out)"
+  # Right after the batch the worker is starting (the self-test runs first) or already ready; never silent.
+  Require ($early.Out -match 'self-test|"ready":true') "warm-fresh: a fresh state folder's status says nothing: $($early.Out)"
   Write-Host 'ok   warm-fresh: oml warm says why no worker runs, and the one thing to do'
 }
 finally {

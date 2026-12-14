@@ -509,9 +509,10 @@ internal static class WarmPool
                     };
                 }).ToArray();
                 // Why nothing can run, and the one thing to do, when no worker of this build runs and none can start.
-                var why = workers.Any(w => w.thisBuild) ? null : WhyNot(settings, out _);
-                var pendingNote = workers.Any(w => w.thisBuild) || why is not null || !settings.On
-                    ? null : PendingNote();
+                var mine = workers.Where(w => w.thisBuild).ToArray();
+                var why = mine.Length > 0 ? null : WhyNot(settings, out _);
+                var pendingNote = why is not null || !settings.On || mine.Any(w => w.ready == true)
+                    ? null : PendingNote(mine.Length > 0);
                 TerminalOutput.PrintObject(new
                 {
                     warm = settings.On,
@@ -561,7 +562,9 @@ internal static class WarmPool
     }
 
     // No worker runs yet and none is blocked: the first model command starts one.
-    static string? PendingNote() => "No worker runs yet: the first model command (inspect, batch, ...) starts one."
+    static string PendingNote(bool starting) =>
+        (starting ? "A worker is starting."
+            : "No worker runs yet: the first model command (inspect, batch, ...) starts one.")
         + (Probe(out _) is { } build && !SelfTestRecorded(build.ServiceStudioBuild)
             ? " It runs the self-test on this Service Studio build first, and serves from then on." : "");
 
