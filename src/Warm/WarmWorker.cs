@@ -64,7 +64,17 @@ internal static class WarmWorker
             }.Start();
             if (Program.CoreProblem(ss) is not null) return 2;
             var core = Program.LoadCore(ss);
+            // WarmUp's own first model commands run the self-test when this build is not recorded (callers are
+            // told "starting" until then, so they run cold). A build that did not pass serves nothing: the worker
+            // records the failure and ends, and the next cold command reports it.
             core.WarmUp(ss);
+            if (!WarmPool.SelfTestRecorded(build))
+            {
+                if (stopping) return 0;   // told to stop in the middle of it: no verdict
+                WarmPool.RecordSelfTestFailed(build);
+                return 2;
+            }
+            WarmPool.ClearSelfTestFailed();
             if (stopping) return 0;
             new Thread(() => Work(core, ss, home), 16 * 1024 * 1024) { IsBackground = true, Name = "oml warm" }.Start();
             Interlocked.Exchange(ref lastUsed, Environment.TickCount64);
