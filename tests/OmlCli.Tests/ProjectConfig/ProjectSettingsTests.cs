@@ -15,7 +15,13 @@ public sealed class ProjectSettingsTests : IDisposable
     {
         using var project = new ScratchProject(json);
         using var _ = new StateScope();
-        return ProjectConfig.SettingsOf(ProjectConfig.Load(project.Root), ProjectConfig.ConcernOf([], project.Root), () => null);
+        var before = Environment.CurrentDirectory;   // the current folder always counts as a concerned project
+        try
+        {
+            Environment.CurrentDirectory = project.Root;
+            return ProjectConfig.SettingsOf(ProjectConfig.Load(project.Root), ProjectConfig.ConcernOf([], project.Root), () => null);
+        }
+        finally { Environment.CurrentDirectory = before; }
     }
 
     [Fact]
