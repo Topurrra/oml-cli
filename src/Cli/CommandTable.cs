@@ -87,8 +87,9 @@ internal static class CommandTable
         new("skills", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
-        new("architecture", null, Mcp: "read", Warm: true), new("check", null, Mcp: "read", Warm: true), new(
-            "review", null, Mcp: "read", Warm: true),
+        new("architecture", null, Mcp: "read", Warm: true),
+        new("check", null, Mcp: "read", Warm: true),
+        new("review", null, Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part
         // inside Service Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio
         // reports it and Service Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close)
@@ -120,16 +121,26 @@ internal static class CommandTable
         new("plugin", (_, f) => PluginCommand.Run(Rest(f)), NoTimings: true),   // plugin export: writes files; no oml mcp tool runs it
         // Commands Core runs, listed here only for the tool of `oml mcp` that runs them.
         // Warm: the command may run in a warm worker (WarmPool); Warms has the exceptions per subcommand and option.
-        new("version", null, Mcp: "read"), new("inspect", null, Mcp: "read", Warm: true), new(
-            "describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
-        new("tree", null, Mcp: "read", Warm: true), new("flow", null, Mcp: "read", Warm: true),
-        new("openapi", null, Mcp: "read", Warm: true), new("export", null, Mcp: "read", Warm: true),
-        new("app", null, Mcp: "read"), new("extension", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new(
-            "validate", null, Mcp: "read", Warm: true), new("batch", null, Mcp: "read write", Warm: true),
-        new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new(
-            "new", null, Mcp: "write", Warm: true),
-        new("install", null, Mcp: "gated"), new("publish", null, Mcp: "gated"), new(
-            "references", null, Mcp: "gated"), new("pull", null, Mcp: "gated"),
+        new("version", null, Mcp: "read"),
+        new("inspect", null, Mcp: "read", Warm: true),
+        new("describe", null, Mcp: "read", Warm: true),
+        new("find", null, Mcp: "read", Warm: true),
+        new("tree", null, Mcp: "read", Warm: true),
+        new("flow", null, Mcp: "read", Warm: true),
+        new("openapi", null, Mcp: "read", Warm: true),
+        new("export", null, Mcp: "read", Warm: true),
+        new("app", null, Mcp: "read"),
+        new("extension", null, Mcp: "read"),
+        new("query", null, Mcp: "read", Warm: true),
+        new("validate", null, Mcp: "read", Warm: true),
+        new("batch", null, Mcp: "read write", Warm: true),
+        new("apply", null, Mcp: "write", Warm: true),
+        new("tidy", null, Mcp: "write", Warm: true),
+        new("new", null, Mcp: "write", Warm: true),
+        new("install", null, Mcp: "gated"),
+        new("publish", null, Mcp: "gated"),
+        new("references", null, Mcp: "gated"),
+        new("pull", null, Mcp: "gated"),
         // Hidden maintainer commands: not in the usage text, not in help.
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
         // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 4
