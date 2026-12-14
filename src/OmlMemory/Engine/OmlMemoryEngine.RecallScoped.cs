@@ -76,9 +76,7 @@ public sealed partial class OmlMemoryEngine
         bool lexicalWeak;
         if (searchOpts.Embedder is null && searchOpts.DomainPack.Concepts.Count == 0)
         {
-            var (rawScored, rawWeak) = ScopedProfiles && searchOpts.Normalize
-                ? ScoreScopedProfiled(query, scopedKindFiltered, candidateTop, searchOpts)
-                : ScoreScopedDirect(query, scopedKindFiltered, candidateTop, searchOpts);
+            var (rawScored, rawWeak) = ScoreScopedDirect(query, scopedKindFiltered, candidateTop, searchOpts);
             lexicalWeak = rawWeak;
             scored = new List<OverrideCandidate>(rawScored.Count);
             foreach (var match in rawScored)
