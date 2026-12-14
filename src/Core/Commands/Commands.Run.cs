@@ -330,9 +330,11 @@ public static partial class Cli
 
     // `oml dashboard`: one read command with its own output, called from the launcher's single command thread.
     // Modules it only reads stay open for the next call, as in a run. Not logged: these are a person's clicks, not
-    // agent turns. The launcher allows only read commands; this refusal is the second lock on the same door.
-    static readonly string[] DashboardAllowed =
-        ["describe",
+    // agent turns. The launcher allows only these (CommandTable.DashboardRules, which the unit tests hold equal to this
+    // list); this refusal is the second lock on the same door.
+    internal static readonly string[] DashboardAllowed =
+    [
+        "describe",
         "find",
         "flow",
         "image",
@@ -344,14 +346,15 @@ public static partial class Cli
         "pull",
         "version",
         "review",
-            "tree",
-            "validate",
-            "test bdd",
-            "app list",
-            "app extract",
-            "extension inspect",
-            "templates",
-            "translations export"];
+        "tree",
+        "validate",
+        "test bdd",
+        "app list",
+        "app extract",
+        "extension inspect",
+        "templates",
+        "translations export",
+    ];
     // A command with subcommands is allowed per subcommand: `app list` yes, `app pack` no; `test bdd` only.
     static bool DashboardAllows(string[] s) => s[0] is "app" or "extension" or "translations" or "test"
         ? s.Length > 1 && DashboardAllowed.Contains(s[0] + " " + s[1])

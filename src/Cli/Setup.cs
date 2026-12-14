@@ -14,8 +14,8 @@ namespace OmlCli.Cli;
 // and marks every key it creates with the OmlSetup value: --remove deletes only marked keys, and an unmarked key with
 // oml's verb name is never changed.
 //
-// `oml menu explorer run <action> <path>` is what the entries call. It runs the normal oml command in this process (the
-// same runner as the dashboard), then shows the result in Explorer. Failures go to setup.log and to a message box.
+// `oml menu explorer run <action> <path>` is what the entries call. It runs the normal oml command in this process
+// (InProcessCommand, as the dashboard does), then shows the result in Explorer. Failures go to setup.log and to a message box.
 [SupportedOSPlatform("windows")]
 static class Setup
 {
@@ -308,26 +308,26 @@ static class Setup
             {
                 NeedFile(input, Fonts);
                 var output = Free(Path.Combine(folder, name + ".woff2"));
-                return Done(Dashboard.Execute(["font", "woff2", input, output]), output, "select");
+                return Done(InProcessCommand.Execute(["font", "woff2", input, output]), output, "select");
             }
             case "image":
             {
                 NeedFile(input, Images);
                 var to = ImageFormat(input);
                 var output = Free(Path.Combine(folder, $"{name}.optimized.{to}"));
-                return Done(Dashboard.Execute(["image", input, "--to", to, "--out", output]), output, "select");
+                return Done(InProcessCommand.Execute(["image", input, "--to", to, "--out", output]), output, "select");
             }
             case "ico":
             {
                 NeedFile(input, Images);
                 var output = Free(Path.Combine(folder, name + ".ico"));
-                return Done(Dashboard.Execute(["image", input, "--to", "ico", "--out", output]), output, "select");
+                return Done(InProcessCommand.Execute(["image", input, "--to", "ico", "--out", output]), output, "select");
             }
             case "trace":
             {
                 NeedFile(input, Rasters);
                 var output = Free(Path.Combine(folder, name + ".svg"));
-                var r = Dashboard.Execute(["image", input, "--to", "svg", "--out", output]);
+                var r = InProcessCommand.Execute(["image", input, "--to", "svg", "--out", output]);
                 // A photo still gets its SVG, with the advice to keep it as a raster image.
                 var note = ((r.Output as JsonObject)?["details"] as JsonObject)?["note"]?.GetValue<string>();
                 var done = Done(r, output, "select");
@@ -336,7 +336,7 @@ static class Setup
             case "openapi":
             {
                 NeedFile(input, [".oml"]);
-                var r = Dashboard.Execute(["openapi", input, "--out", folder]);
+                var r = InProcessCommand.Execute(["openapi", input, "--out", folder]);
                 var first =
                     ((r.Output as JsonObject)?["files"] as JsonArray)?.OfType<JsonObject>()
                         .Select(f => f["file"]?.GetValue<string>()).FirstOrDefault(f => f is not null);
@@ -376,7 +376,7 @@ static class Setup
                         $"{input} is a whole drive. Right-click the folder that holds your .oap or .oml files instead.");
                 if (ScanProblem(input) is { } problem) return problem;
                 var output = Free(Path.Combine(input, "architecture.html"));
-                return Done(Dashboard.Execute(["architecture", "--in", input, "--out", output]), output, "file");
+                return Done(InProcessCommand.Execute(["architecture", "--in", input, "--out", output]), output, "file");
             }
             default:
                 return new(false, null, null, null, $"Unknown action '{action}'. Usage: {Usage}");
@@ -432,11 +432,11 @@ static class Setup
         if (!Directory.Exists(input)) throw new DirectoryNotFoundException($"Folder not found: {input}");
     }
 
-    static string? Error(Dashboard.Result r) =>
+    static string? Error(InProcessCommand.Result r) =>
         r.Code == 0 ? null : (r.Output as JsonObject)?["error"]?.ToString()
             ?? (r.Stderr.Length > 0 ? r.Stderr : $"{r.Cli} ended with exit code {r.Code}.");
 
-    static Outcome Done(Dashboard.Result r, string? output, string openKind) =>
+    static Outcome Done(InProcessCommand.Result r, string? output, string openKind) =>
         Error(r) is { } error ? new(false, null, null, null, error)
         : output is null || !File.Exists(output) ? new(false, null, null, null, $"{r.Cli} made no file.")
         : new(true, output, openKind, output, null);
@@ -461,7 +461,7 @@ static class Setup
         foreach (var input in inputs)
         {
             var output = Free(Path.Combine(target, outputName(input))); // a.png and a.jpg both become a.webp: the second gets "a (2).webp"
-            if (Error(Dashboard.Execute(command(input, output))) is { } error)
+            if (Error(InProcessCommand.Execute(command(input, output))) is { } error)
                 errors.Add($"{Path.GetFileName(input)}: {error}");
         }
         var made = Directory.Exists(target);
