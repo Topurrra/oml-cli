@@ -9,6 +9,7 @@ using OmlCli.Core.Inspection;
 using OmlCli.Core.Packaging;
 using OmlCli.Core.Specs;
 using OmlCli.Shared;
+using OmlCli.Shared.Checks;
 using OmlCli.Shared.Terminal;
 using OutSystems.Model;
 using OutSystems.Model.Applications;
@@ -23,7 +24,7 @@ static partial class Architecture
     internal sealed record Element(string kind, string name);
     internal sealed record Edge(string from, string to, bool strong, Element[] elements);
     internal sealed record Finding(
-        string id, string severity, string title, string[] modules, string detail, string fix);
+        string id, Severity severity, string title, string[] modules, string detail, string fix);
     internal sealed record Snapshot(JsonObject data, Element[] exports, int missingDescriptions);
     // skipped: inputs that could not be read, with the reason (also listed in warnings).
     internal sealed record Result(
@@ -112,9 +113,9 @@ static partial class Architecture
                 edges = result.document["edges"]!.AsArray().Count,
                 findings = new
                 {
-                    high = findings.Count(f => f!["severity"]!.GetValue<string>() == "high"),
-                    medium = findings.Count(f => f!["severity"]!.GetValue<string>() == "medium"),
-                    low = findings.Count(f => f!["severity"]!.GetValue<string>() == "low")
+                    high = findings.Count(f => Text(f!.AsObject(), "severity") == Severity.High.Text),
+                    medium = findings.Count(f => Text(f!.AsObject(), "severity") == Severity.Medium.Text),
+                    low = findings.Count(f => Text(f!.AsObject(), "severity") == Severity.Low.Text)
                 },
                 compare = compare is null ? null : new
                 {

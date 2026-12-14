@@ -12,8 +12,6 @@ namespace OmlCli.Core.Checks;
 // It only reads: inputs are never changed, and outputs are new files.
 static class Check
 {
-    static int Rank(string severity) => System.Array.IndexOf(CheckInput.Severities, severity);
-
     public static int Run(List<string> args)
     {
         var watch = Stopwatch.StartNew();
@@ -36,7 +34,7 @@ static class Check
             }
 
         var summary = new JsonObject { ["findings"] = findings.Count };
-        foreach (var s in CheckInput.Severities) summary[s] = findings.Count(f => Text(f, "severity") == s);
+        foreach (var s in Severity.All) summary[s.Text] = findings.Count(f => Text(f, "severity") == s.Text);
         summary["byCategory"] = new JsonObject(CheckCatalog.All.Select(x => x.Category).Distinct()
             .Select(c => KeyValuePair.Create(c, (JsonNode?)findings.Count(f => Text(f, "category") == c))));
         if (baseline is not null)
@@ -92,7 +90,7 @@ static class Check
         if (skipped.Count > 0) return 2;
         // With a baseline, only new findings fail the run: teams can adopt the check without fixing old debt first.
         return findings.Any(
-            f => Rank(Text(f, "severity")) <= Rank(failOn) && (baseline is null || Text(f, "status") == "new")) ? 1 : 0;
+            f => Severity.RankOf(Text(f, "severity")) <= failOn.Rank && (baseline is null || Text(f, "status") == "new")) ? 1 : 0;
     }
 
     sealed record Scanned(
@@ -283,7 +281,7 @@ static class Check
             findings.Add(new JsonObject
             {
                 ["rule"] = rule.Id,
-                ["severity"] = settings.Rules[rule.Id].Severity,
+                ["severity"] = settings.Rules[rule.Id].Severity.Text,
                 ["category"] = rule.Category,
                 ["title"] = rule.Title,
                 ["module"] = hit.Module,
@@ -294,7 +292,7 @@ static class Check
                 ["aiMentorName"] = hit.AiMentorName ?? rule.AiMentorName,
             });
         }
-        return findings.OrderBy(f => Rank(Text(f, "severity"))).ThenBy(f => Text(f, "rule"), StringComparer.Ordinal)
+        return findings.OrderBy(f => Severity.RankOf(Text(f, "severity"))).ThenBy(f => Text(f, "rule"), StringComparer.Ordinal)
             .ThenBy(f => Text(f, "module"), StringComparer.OrdinalIgnoreCase)
                 .ThenBy(f => Text(f, "module"), StringComparer.Ordinal)
             .ThenBy(f => Text(f, "element"), StringComparer.Ordinal)
@@ -325,7 +323,7 @@ static class Check
             ["category"] = x.Category,
             ["aiMentorName"] = x.AiMentorName,
             ["enabled"] = x.Default,
-            ["severity"] = x.Severity,
+            ["severity"] = x.Severity.Text,
             ["options"] =
                 new JsonObject((x.Options ?? new()).Select(o => KeyValuePair.Create(o.Key, (JsonNode?)o.Value))),
         });

@@ -58,7 +58,8 @@ static partial class AfkEvidence
             var findings = CheckShape.Findings(cj);
             foreach (var f in findings)
             {
-                var severity = S(f["severity"]).ToLowerInvariant();
+                // A level oml check does not write is weighed as low, as before.
+                var severity = Severity.TryParse(S(f["severity"]).ToLowerInvariant(), out var level) ? level : Severity.Low;
                 var kind = KindOfCheck(f);
                 var weight = SeverityWeight(severity) + (kind == "perf" ? 6 : kind == "fix" ? 4 : 0);
                 if (kind == "polish") weight *= 0.4;   // maintainability: the person who uses the app does not feel it
@@ -78,14 +79,14 @@ static partial class AfkEvidence
         var validate = Oml(root, "validate", file, "--warnings");
         if (validate.Json is JsonObject vj && (vj["errors"] is not null || vj["summary"] is not null))
         {
-            foreach (var (list, severity) in new[] { ("errors", "high"), ("warnings", "low") })
+            foreach (var (list, severity) in new[] { ("errors", Severity.High), ("warnings", Severity.Low) })
                 foreach (var g in (vj[list] as JsonArray ?? []).OfType<JsonObject>())
                 {
                     var count = g["count"]?.GetValue<int>() ?? 1;
                     var id = S(g["id"]);
                     items.Add(new Item("validate", name, id, id, "fix", severity, id + (count > 1 ? $" ({count})" : ""),
                         S(g["samples"]), S(g["hint"]) is { Length: > 0 } hint ? hint : null,
-                        severity == "high" ? 28 : 6 + Math.Min(count, 10) * 0.5,
+                        severity == Severity.High ? 28 : 6 + Math.Min(count, 10) * 0.5,
                         $"oml validate {AfkCommand.Rel(root, file)} --warnings", null));
                 }
             AddSource(sources, "validate", "ok", name);

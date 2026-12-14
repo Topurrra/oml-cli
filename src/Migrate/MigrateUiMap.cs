@@ -8,13 +8,20 @@ namespace OmlCli.Migrate;
 // into ui-libraries.md of the plan folder.
 static class UiLibraryMap
 {
+    // How far a row can be trusted: high (both signatures checked), medium (OutSystems docs), low (inferred).
+    internal enum Confidence { High, Medium, Low }
+
+    // The map's own words; a value that is none of them is read as the least trusted.
+    static Confidence ParseConfidence(string text) =>
+        Enum.TryParse<Confidence>(text, ignoreCase: true, out var confidence) ? confidence : Confidence.Low;
+
     internal sealed record Row(
         string Traditional,
         string ElementKind,
         string? Reactive,
         string ReactiveKind,
         JsonObject Inputs,
-        JsonObject Placeholders, string Rules, string Notes, string Confidence, JsonObject? Values =
+        JsonObject Placeholders, string Rules, string Notes, Confidence Confidence, JsonObject? Values =
             null, JsonObject? Defaults = null, string? Replace = null)
     {
         // Replace: what a call of this server action with one argument becomes in a client expression, {0} being the
@@ -24,7 +31,7 @@ static class UiLibraryMap
         // Reactive block that was checked against its signature or documented.
         public bool ByCode =>
             ElementKind == "block" && ReactiveKind == "block" && Reactive is { Length: > 0 }
-            && Confidence is "high" or "medium";
+            && Confidence is Confidence.High or Confidence.Medium;
         // A block that Reactive does not need at all (a loader, a wait box, the message area).
         public bool Dropped => ElementKind == "block" && Reactive is null && ReactiveKind == "none";
     }
@@ -49,7 +56,7 @@ static class UiLibraryMap
                     S("reactiveKind"),
                 r["inputs"] as JsonObject ?? [], r["placeholders"] as JsonObject
                     ?? [], S("inputValueRules"), S("notes") is { Length: > 0 } n ? n
-                    : S("logicRewrite"), S("confidence"),
+                    : S("logicRewrite"), ParseConfidence(S("confidence")),
                 r["values"] as JsonObject, r["defaults"] as JsonObject, S("replace") is { Length: > 0 } rp ? rp : null);
             rows.TryAdd(row.ElementKind + ":" + row.Traditional, row);
         }
@@ -99,7 +106,7 @@ static class UiLibraryMap
                         row.Notes
                     }.Where(x => x.Length > 0));
             lines.Add(
-                $"| {module}.{name} ({kind}) | {row.Reactive ?? "nothing"} | {how} | {Cell(note)} | {row.Confidence} |");
+                $"| {module}.{name} ({kind}) | {row.Reactive ?? "nothing"} | {how} | {Cell(note)} | {row.Confidence.ToString().ToLowerInvariant()} |");
             count++;
         }
         return count == 0 ? "" : string.Join("\n", lines) + "\n";

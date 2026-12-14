@@ -234,7 +234,6 @@ static class ReviewPacket
     }
 
     static string Squash(string text) => Regex.Replace(text, @"\s+", " ").Trim();
-    static string Cut(string text) => text; // whole: the reviewer judges logic it can read
 
     internal static int Prepare(string beforePath, string afterPath, string folder)
     {
@@ -339,7 +338,7 @@ static class ReviewPacket
             {
                 md.Append("\nSteps:\n");
                 foreach (var (path, what) in f.Steps) md.Append(
-                    CultureInfo.InvariantCulture, $"- `{path}`: {Cut(what)}\n");
+                    CultureInfo.InvariantCulture, $"- `{path}`: {what}\n");
             }
             if (f.Diff.Count > 0)
             {
@@ -367,7 +366,7 @@ static class ReviewPacket
                 CultureInfo.InvariantCulture, $"- `{e.Path}`: {e.Property}: {Code(e.Before)} -> {Code(e.After)}\n");
     }
 
-    static string Code(string value) => value.Length == 0 ? "(none)" : "`" + Cut(Squash(value)).Replace("`", "'") + "`";
+    static string Code(string value) => value.Length == 0 ? "(none)" : "`" + Squash(value).Replace("`", "'") + "`";
     static string Count(int n, string word) => $"{n} {word}{(n == 1 ? "" : "s")}";
 
     // The reviewer's answer: a JSON array of findings, or an object with a "findings" array.
@@ -432,7 +431,7 @@ static class ReviewPacket
                 && !(Expressions.Canonical(quote) is { } canonical
                 && text.Contains(Squash(canonical), StringComparison.Ordinal)))
             { Reject($"the evidence is not in {path}: copy it exactly from that element in {ChangesFile}"); continue; }
-            if (severity is not ("high" or "medium" or "low"))
+            if (!Severity.TryParse(severity, out var level))
             {
                 Reject("severity must be high, medium or low");
                 continue;
@@ -441,7 +440,7 @@ static class ReviewPacket
             var finding = new JsonObject
             {
                 ["rule"] = Rule,
-                ["severity"] = severity,
+                ["severity"] = level.Text,
                 ["category"] = "logic",
                 ["title"] = title,
                 ["element"] = path,
@@ -500,7 +499,7 @@ static class ReviewPacket
     {
         var own = review["newFindings"]!.AsArray().Select(n => n!.DeepClone().AsObject()).ToList();
         foreach (var f in own) f["source"] = "oml";
-        static int Rank(JsonObject f) => Array.IndexOf(CheckInput.Severities, f["severity"]?.GetValue<string>() ?? "");
+        static int Rank(JsonObject f) => Severity.RankOf(f["severity"]?.GetValue<string>());
         var all =
             imported.Accepted.Concat(own).OrderBy(Rank)
                 .ThenBy(f => f["source"]!.GetValue<string>() == "reviewer" ? 0 : 1)

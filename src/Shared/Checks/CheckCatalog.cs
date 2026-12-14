@@ -10,7 +10,7 @@ namespace OmlCli.Shared.Checks;
 // guess.
 static class CheckCatalog
 {
-    internal sealed record Rule(string Id, string Category, string Severity, string Title, string Detail, string Fix,
+    internal sealed record Rule(string Id, string Category, Severity Severity, string Title, string Detail, string Fix,
         string AiMentorName, bool Enabled = true, Dictionary<string, int>? Options = null, bool SeveralModules = false)
     {
         // Enabled is the rule's own choice (false: noisy by design). A rule outside Classic is off by default
@@ -439,9 +439,7 @@ sealed class CheckInputError(string message) : Exception(message);
 
 static class CheckInput
 {
-    internal static readonly string[] Severities = ["high", "medium", "low"];
-
-    internal sealed record RuleSetting(bool Enabled, string Severity, Dictionary<string, int> Options);
+    internal sealed record RuleSetting(bool Enabled, Severity Severity, Dictionary<string, int> Options);
     internal sealed record Ignore(string Rule, string Pattern, Regex Match, string Reason);
     internal sealed record Settings(Dictionary<string, RuleSetting> Rules, List<Ignore> Ignores);
     internal sealed record Request(
@@ -453,7 +451,7 @@ static class CheckInput
         string? Json,
         string? RulesPath,
             string? BaselinePath,
-            string? FailOn,
+            Severity? FailOn,
             string? InitRules,
             Settings Settings,
             Dictionary<string, int>? Baseline,
@@ -506,9 +504,11 @@ static class CheckInput
         }
         if (sources.Count == 0)
             throw new CheckInputError("check requires a module .oml or --in <folder|file.oml|file.oap>.");
-        var failOn = singles.GetValueOrDefault("--fail-on");
-        if (failOn is not null && !Severities.Contains(failOn))
-            throw new CheckInputError("--fail-on must be high, medium or low.");
+        Severity? failOn = null;
+        if (singles.GetValueOrDefault("--fail-on") is { } failOnText)
+            failOn = Severity.TryParse(failOnText, out var parsed)
+                ? parsed
+                : throw new CheckInputError("--fail-on must be high, medium or low.");
         var html = Full("--out");
         var json = Full("--json");
         if (html is not null && string.Equals(html, json, StringComparison.OrdinalIgnoreCase))
@@ -610,9 +610,10 @@ static class CheckInput
                                 throw Bad($"rule \"{id}\": enabled must be true or false.");
                             enabled = p.Value.GetBoolean(); break;
                         case "severity":
-                            if (p.Value.ValueKind != JsonValueKind.String || !Severities.Contains(p.Value.GetString()))
+                            if (p.Value.ValueKind != JsonValueKind.String
+                                || !Severity.TryParse(p.Value.GetString(), out severity))
                                 throw Bad($"rule \"{id}\": severity must be high, medium or low.");
-                            severity = p.Value.GetString()!; break;
+                            break;
                         case "options":
                             if (p.Value.ValueKind != JsonValueKind.Object)
                                 throw Bad($"rule \"{id}\": options must be an object.");

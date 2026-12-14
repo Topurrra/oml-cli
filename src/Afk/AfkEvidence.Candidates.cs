@@ -51,7 +51,7 @@ static partial class AfkEvidence
                 ["evidence"] = new JsonArray(list.Select(i => (JsonNode?)new JsonObject
                 {
                     ["source"] = i.Source,
-                    ["severity"] = i.Severity,
+                    ["severity"] = i.Severity.Text,
                     ["where"] = i.Where,
                     ["detail"] = i.Detail,
                     ["fix"] = i.Fix,

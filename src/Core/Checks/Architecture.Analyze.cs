@@ -53,7 +53,7 @@ static partial class Architecture
         AnalyzeEdges(modules, edges, result);
         AnalyzeSnapshots(snapshots, edges, result);
         AnalyzeCycles(modules, edges, result);
-        return result.OrderBy(f => f.severity == "high" ? 0 : f.severity == "medium" ? 1 : 2)
+        return result.OrderBy(f => f.severity.Rank)
             .ThenBy(f => f.id, StringComparer.Ordinal)
             .ThenBy(f => f.modules[0], StringComparer.OrdinalIgnoreCase)
             .ThenBy(f => string.Join("\n", f.modules), StringComparer.Ordinal)
