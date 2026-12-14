@@ -212,6 +212,16 @@ internal static partial class Studio
             ?? throw new BridgeException("McpServerHost.app is missing");
         var state = Reflect.FindType("ServiceStudio.Mcp.Oml.IOmlSessionState", "ServiceStudio.Mcp");
         _ = state.GetMethod("GetOrCreate") ?? throw new BridgeException("IOmlSessionState.GetOrCreate is missing");
+        _ = host.GetProperty("Current", BindingFlags.Public | BindingFlags.Static)
+            ?? throw new BridgeException("McpServerHost.Current is missing");
+        var entry = Reflect.FindType("ServiceStudio.Mcp.Oml.OmlSessionEntry", "ServiceStudio.Mcp");
+        foreach (var member in new[] { "IsOpen", "HasUnmergedChanges" })
+        {
+            _ = (entry.GetProperty(member, BindingFlags.Public | BindingFlags.Instance) as MemberInfo
+                    ?? entry.GetField(member, BindingFlags.Public | BindingFlags.Instance))
+                ?? throw new BridgeException($"OmlSessionEntry.{member} is missing");
+        }
+
         return (host, app, state);
     }
 
