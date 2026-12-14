@@ -52,10 +52,11 @@ static partial class Architecture
             var option = args[i];
             if (option == "--force") { force = true; continue; }
             if (option == "--publish-order") { publishOrder = true; continue; }
-            if (option is not ("--in" or "--app" or "--layers" or "--out" or "--json" or "--team-label" or "--changed")
+            if (option is not ("--in" or "--app" or "--layers" or "--out" or "--json" or "--team-label" or "--changed"
+                    or "--compare")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CliError(
-                    "architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.",
+                    "architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --compare <earlier.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.",
                     2);
             var value = args[++i];
             if (option == "--in") sources.Add(value);
@@ -63,8 +64,13 @@ static partial class Architecture
             else if (!singles.TryAdd(option, value)) throw new CliError($"Duplicate option {option}.", 2);
         }
         if (sources.Count == 0) throw new CliError("architecture requires --in <folder|file.oml|file.oap>.", 2);
+        if (publishOrder && singles.ContainsKey("--compare"))
+            throw new CliError(
+                "--compare does not work with --publish-order: it compares the page and --json file, and --publish-order writes neither. Drop one of them.",
+                2);
         if (publishOrder) return PublishOrderRun(sources, apps, singles, force);
         if (singles.ContainsKey("--changed")) throw new CliError("--changed works only with --publish-order.", 2);
+        var earlier = singles.TryGetValue("--compare", out var comparePath) ? ReadEarlier(comparePath) : null;
         var html = Path.GetFullPath(singles.GetValueOrDefault("--out", "architecture.html"));
         var jsonPath = singles.TryGetValue("--json", out var jp) ? Path.GetFullPath(jp) : null;
         if (string.Equals(html, jsonPath, StringComparison.OrdinalIgnoreCase))
@@ -82,6 +88,12 @@ static partial class Architecture
         {
             var overrides = ReadOverrides(singles.GetValueOrDefault("--layers"));
             var result = Read(sources, apps, singles.GetValueOrDefault("--team-label"), overrides);
+            JsonObject? compare = null;
+            if (earlier is not null)
+            {
+                compare = CompareNode(earlier, comparePath!, result.document);
+                result.document["compare"] = compare;
+            }
             var json = result.document.ToJsonString(JsonOutput.EscapedIndented);
             var page = ArchitecturePage.Render(json);
             using (var stream = new FileStream(html, force ? FileMode.Create : FileMode.CreateNew))
@@ -103,6 +115,14 @@ static partial class Architecture
                     high = findings.Count(f => f!["severity"]!.GetValue<string>() == "high"),
                     medium = findings.Count(f => f!["severity"]!.GetValue<string>() == "medium"),
                     low = findings.Count(f => f!["severity"]!.GetValue<string>() == "low")
+                },
+                compare = compare is null ? null : new
+                {
+                    since = compare["since"]?.GetValue<string>(),
+                    addedModules = compare["addedModules"]!.AsArray().Count,
+                    removedModules = compare["removedModules"]!.AsArray().Count,
+                    addedEdges = compare["addedEdges"]!.AsArray().Count,
+                    removedEdges = compare["removedEdges"]!.AsArray().Count
                 },
                 warnings = result.warnings,
                 html,

@@ -154,6 +154,39 @@ $extensionJson = Join-Path $dir 'native.json'
 Run-ArchitectureCommand @('architecture','--in',$extensionPackage,'--in',$extensionPackage,'--app','Native','--app','Shop','--out',(Join-Path $dir 'native.html'),'--json',$extensionJson) | Out-Null
 $extensionData = Get-Content $extensionJson -Raw | ConvertFrom-Json
 Check-Architecture ($extensionData.modules.Count -eq 1 -and $extensionData.modules[0].kind -eq 'Extension' -and $extensionData.modules[0].layer -eq 'Foundation' -and $extensionData.modules[0].application -eq 'Native') 'Packaged extension, repeated inputs or repeated app filters'
+# --compare: an earlier --json of the same inputs without Large_CS; this run adds that module and its one edge.
+$oldIn = Join-Path $dir 'compare-old'; New-Item -ItemType Directory $oldIn | Out-Null
+Get-ChildItem $inputs -File | Where-Object Name -ne 'Large_CS.oml' | Copy-Item -Destination $oldIn
+$oldJson = Join-Path $dir 'compare-old.json'
+Run-ArchitectureCommand @('architecture','--in',$oldIn,'--out',(Join-Path $dir 'compare-old.html'),'--json',$oldJson) | Out-Null
+$oldData = Get-Content $oldJson -Raw | ConvertFrom-Json
+Check-Architecture (-not ($oldData.PSObject.Properties.Name -contains 'compare')) 'Without --compare the document has no compare object'
+$newHtml2 = Join-Path $dir 'compare-new.html'; $newJson2 = Join-Path $dir 'compare-new.json'
+$cmp = Run-ArchitectureCommand @('architecture','--in',$inputs,'--compare',$oldJson,'--out',$newHtml2,'--json',$newJson2)
+Check-Architecture ($cmp.compare.since -eq $oldData.generatedAt -and $cmp.compare.addedModules -eq 1 -and $cmp.compare.addedEdges -eq 1 -and -not ($cmp.compare.PSObject.Properties.Name -contains 'removedModules' -and $cmp.compare.removedModules -ne 0) ) "Compare summary: $($cmp | ConvertTo-Json -Depth 6 -Compress)"
+$cmpData = Get-Content $newJson2 -Raw | ConvertFrom-Json
+$c = $cmpData.compare
+Check-Architecture ($c.since -eq $oldData.generatedAt -and $c.file -eq $oldJson -and (@($c.addedModules) -join ',') -eq 'Large_CS' -and @($c.removedModules).Count -eq 0 -and @($c.addedEdges).Count -eq 1 -and $c.addedEdges[0].from -eq 'Large_CS' -and $c.addedEdges[0].to -eq 'Shop_CS' -and @($c.removedEdges).Count -eq 0) "Compare object: $($c | ConvertTo-Json -Depth 6 -Compress)"
+$cmpPage = Get-Content $newHtml2 -Raw
+Check-Architecture ($cmpPage -match '<script type="application/json" id="oml-architecture">([\s\S]*?)</script>') 'Compare page: embedded JSON script'
+Check-Architecture (($Matches[1] | ConvertFrom-Json | ConvertTo-Json -Depth 80 -Compress) -eq ($cmpData | ConvertTo-Json -Depth 80 -Compress)) 'Compare page embeds the same document as --json'
+# The other way round, the module is removed.
+$back = Run-ArchitectureCommand @('architecture','--in',$oldIn,'--compare',$newJson2,'--out',(Join-Path $dir 'compare-back.html'))
+Check-Architecture ($back.compare.removedModules -eq 1 -and $back.compare.removedEdges -eq 1 -and $back.compare.addedModules -eq 0 -and $back.compare.addedEdges -eq 0) "Compare removal: $($back | ConvertTo-Json -Depth 6 -Compress)"
+$badFile = Join-Path $dir 'bad.json'
+$badCases = @(
+    @{ name = 'missing'; text = $null; file = (Join-Path $dir 'no-such.json') },
+    @{ name = 'not JSON'; text = '{'; file = $badFile },
+    @{ name = 'not an object'; text = '[1]'; file = $badFile },
+    @{ name = 'schema 2'; text = '{"schema":2}'; file = $badFile })
+foreach ($case in $badCases) {
+    if ($null -ne $case.text) { [IO.File]::WriteAllText($badFile, $case.text) }
+    $badOut = Join-Path $dir 'compare-bad.html'
+    $refused = & $Oml architecture --in $inputs --compare $case.file --out $badOut | ConvertFrom-Json
+    Check-Architecture ($LASTEXITCODE -eq 2 -and $refused.error -and -not (Test-Path $badOut)) "--compare $($case.name) is refused with exit 2 and writes nothing"
+}
+$refused = & $Oml architecture --in $inputs --publish-order --compare $oldJson | ConvertFrom-Json
+Check-Architecture ($LASTEXITCODE -eq 2 -and $refused.error -like '--compare*--publish-order*') '--compare with --publish-order is refused'
 # Publish order: producers first. Admin_UI uses Shop_UI, which uses Shop_Th; Shop_CS and Shop_Lib use each other.
 $chainIn = Join-Path $dir 'chain'; New-Item -ItemType Directory $chainIn | Out-Null
 foreach ($f in @($th, $cw, $admin)) { Copy-Item $f $chainIn }
