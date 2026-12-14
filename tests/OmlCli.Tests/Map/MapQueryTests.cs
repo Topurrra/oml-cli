@@ -284,6 +284,23 @@ public class MapQueryTests
     }
 
     [Fact]
+    public void Uses_of_an_entity_or_an_attribute_says_the_map_does_not_track_uses_inside_flows_and_an_action_does_not()
+    {
+        using var map = new MapFixture();
+        foreach (var element in new[] { "Customer", "Customer.Name" })
+        {
+            var json = map.Run("uses", element).Json!;
+            Assert.False((bool)json["tracked"]!);
+            Assert.Contains("getReferrers", json["note"]!.ToString());
+            Assert.NotNull(json["calledBy"]);
+            Assert.Null(json["hint"]);
+        }
+        var action = map.Run("uses", "Crm.GetCustomer").Json!;
+        Assert.Null(action["tracked"]);
+        Assert.Null(action["note"]);
+    }
+
+    [Fact]
     public void Uses_of_a_timer_or_a_rest_method_is_defined_where_the_model_has_it()
     {
         using var map = new MapFixture();
