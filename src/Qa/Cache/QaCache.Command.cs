@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Cli;
 using OmlCli.Project;
 using OmlCli.Qa.Engines;
 using OmlCli.Shared.Terminal;
@@ -13,7 +14,8 @@ static partial class QaCache
     public static int Command(string[] args)
     {
         if (args.Length == 0) throw new QaUsage(Usage);
-        var (positional, options) = Split(args[1..], ["--dir", "--script", "--step"], ["--all"]);
+        var options = ReadOptions(args[1..], ["--dir", "--script", "--step"], ["--all"]);
+        var positional = options.Words;
         switch (args[0])
         {
             case "list": TerminalOutput.PrintNode(List(options)); return 0;
@@ -29,22 +31,25 @@ static partial class QaCache
     const string Usage =
         "oml browser cache list [--dir <project> | --script <file>] | show <id> | clear <id>... | clear --script <file> | clear --all | save --script <file> --step <n> <recording.json>";
 
-    static (List<string>, Dictionary<string, string?>) Split(string[] args, string[] valued, string[] flags)
+    // The reader's refusals become the usage error `oml browser` has always printed for a bad option, including a valued
+    // option left without its value.
+    static ParsedOptions ReadOptions(string[] args, string[] valued, string[] flags)
     {
-        var positional = new List<string>();
-        var options = new Dictionary<string, string?>();
-        for (var i = 0; i < args.Length; i++)
-            if (valued.Contains(args[i]) && i + 1 < args.Length) options[args[i]] = args[++i];
-            else if (flags.Contains(args[i])) options[args[i]] = null;
-            else if (args[i].StartsWith("--", StringComparison.Ordinal))
-                throw new QaUsage($"Unknown or incomplete option {args[i]}. {Usage}");
-            else positional.Add(args[i]);
-        return (positional, options);
+        const string needsValue = " needs a value.";
+        try
+        {
+            return OptionReader.Read(args, valued, flags, Usage, a => $"Unknown or incomplete option {a}. {Usage}");
+        }
+        catch (CommandException e)
+        {
+            throw new QaUsage(e.Message.EndsWith(needsValue, StringComparison.Ordinal)
+                ? $"Unknown or incomplete option {e.Message[..^needsValue.Length]}. {Usage}" : e.Message);
+        }
     }
 
-    static string FolderFor(Dictionary<string, string?> o) => FolderOf(
-        o.GetValueOrDefault("--dir") is { } dir ? Path.GetFullPath(dir)
-        : o.GetValueOrDefault("--script") is { } script ? RootFor(script)
+    static string FolderFor(ParsedOptions o) => FolderOf(
+        o.Get("--dir") is { } dir ? Path.GetFullPath(dir)
+        : o.Get("--script") is { } script ? RootFor(script)
         : ProjectConfig.RootOf(Environment.CurrentDirectory) ?? Environment.CurrentDirectory);
 
     static IEnumerable<(string File, string State)> Files(string folder)
@@ -58,10 +63,10 @@ static partial class QaCache
                 yield return (f, "pending");
     }
 
-    static JsonObject List(Dictionary<string, string?> o)
+    static JsonObject List(ParsedOptions o)
     {
         var folder = FolderFor(o);
-        var only = o.GetValueOrDefault("--script") is { } s ? new Context(s, null, false).Rel : null;
+        var only = o.Get("--script") is { } s ? new Context(s, null, false).Rel : null;
         var list = new JsonArray();
         foreach (var (file, state) in Files(folder))
         {
@@ -86,7 +91,7 @@ static partial class QaCache
         return QaCommand.Prune(new JsonObject { ["folder"] = folder, ["recordings"] = list, ["count"] = list.Count });
     }
 
-    static (string File, JsonObject Recording) Find(Dictionary<string, string?> o, string id)
+    static (string File, JsonObject Recording) Find(ParsedOptions o, string id)
     {
         var folder = FolderFor(o);
         foreach (var (file, _) in Files(folder))
@@ -96,11 +101,11 @@ static partial class QaCache
     }
 
     // Deletes recordings, only files inside the cache folder.
-    static JsonObject Clear(Dictionary<string, string?> o, List<string> ids)
+    static JsonObject Clear(ParsedOptions o, List<string> ids)
     {
         var folder = Path.GetFullPath(FolderFor(o));
-        var only = o.GetValueOrDefault("--script") is { } s ? new Context(s, null, false).Rel : null;
-        if (ids.Count == 0 && only is null && !o.ContainsKey("--all"))
+        var only = o.Get("--script") is { } s ? new Context(s, null, false).Rel : null;
+        if (ids.Count == 0 && only is null && !o.Has("--all"))
             throw new QaUsage(
                 "browser cache clear: name what to clear: one or more ids (oml browser cache list), --script <file>, or --all.");
         var removed = new JsonArray();
@@ -109,7 +114,7 @@ static partial class QaCache
             var full = Path.GetFullPath(file);
             if (!full.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
             var name = Path.GetFileName(full);
-            var pick = o.ContainsKey("--all")
+            var pick = o.Has("--all")
                 || ids.Any(i => i.Length >= 6 && name.StartsWith(i, StringComparison.OrdinalIgnoreCase))
                 || only is not null && Read(full)?["script"]?.GetValue<string>() == only;
             if (!pick) continue;
@@ -122,11 +127,11 @@ static partial class QaCache
     // browser cache save --script <file> --step <n> <recording.json>: the recorder snippet's recording (from the
     // agent's own browser) becomes the pending recording of that agent step; the next run replays it and keeps it when
     // the next check passes.
-    static JsonObject Save(Dictionary<string, string?> o, string recordingFile)
+    static JsonObject Save(ParsedOptions o, string recordingFile)
     {
-        var script = o.GetValueOrDefault("--script")
+        var script = o.Get("--script")
             ?? throw new QaUsage("browser cache save: give --script <file> and --step <n>.");
-        if (!int.TryParse(o.GetValueOrDefault("--step"), System.Globalization.CultureInfo.InvariantCulture, out var n)
+        if (!int.TryParse(o.Get("--step"), System.Globalization.CultureInfo.InvariantCulture, out var n)
             || n < 1) throw new QaUsage("browser cache save: --step is the agent step's number (1 is the first step).");
         var root = QaCommand.ReadQaFile(script);
         if (!root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array
@@ -243,22 +248,22 @@ static partial class QaCache
 
     public static int Recorder(string[] args)
     {
-        var (positional, o) = Split(args, ["--out", "--testid-attr"], ["--full"]);
-        if (positional.Count > 0)
+        var o = ReadOptions(args, ["--out", "--testid-attr"], ["--full"]);
+        if (o.Words.Count > 0)
             throw new QaUsage("oml browser recorder [--full] [--testid-attr <attribute>] [--out <file.js>]");
         var snippet = QaE2e.Resource("recorder.js")
-            .Replace("__TESTID__", JsonSerializer.Serialize(o.GetValueOrDefault("--testid-attr") ?? "data-testid"));
-        if (o.ContainsKey("--full"))
+            .Replace("__TESTID__", JsonSerializer.Serialize(o.Get("--testid-attr") ?? "data-testid"));
+        if (o.Has("--full"))
             snippet = snippet.Replace("/*READER*/null", "(" + QaE2e.Resource("read-semantics.js").Trim().TrimEnd(';')
                 + ")");
-        if (o.GetValueOrDefault("--out") is { } outFile)
+        if (o.Get("--out") is { } outFile)
         {
             File.WriteAllText(outFile, snippet);
             TerminalOutput.PrintObject(new
             {
                 written = Path.GetFullPath(outFile),
                 chars = snippet.Length,
-                full = o.ContainsKey("--full"),
+                full = o.Has("--full"),
                 next =
                     "Run the file's text with your browser's JavaScript tool in the app's page, again after every page load; do the step; then evaluate JSON.stringify(window.__omlRecording.take()), write it to a file, and run oml browser cache save --script <script> --step <n> <file>."
             });
