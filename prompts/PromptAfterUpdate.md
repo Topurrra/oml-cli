@@ -24,6 +24,15 @@ oml was updated. Do not change any module in this session.
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
 
+## 2.9.0
+
+- Note: oml 2.9.0: warm workers now run on the dotnet tool install and on a fresh install too (model commands take
+  about 0.1 s after the first one or two); when commands stay slow, `oml warm` says why no worker runs and what to do.
+- Note: oml 2.9.0: `oml doc read` refuses an almost empty sheet whose range is over 250,000 cells (it would print as a
+  huge empty table); the error says how to shrink the range in Excel.
+- Note: oml 2.9.0: `oml architecture --compare <earlier.json>` shows the modules and dependencies added and removed
+  since an earlier `oml architecture --json`.
+
 ## 2.8.0
 
 - Note: oml 2.8.0: `oml studio pull --app` and `--all` now pull extensions as `<App>/<Extension>.xif` from the application

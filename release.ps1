@@ -5,6 +5,8 @@ param(
     [switch]$Publish,
     [switch]$NoCorpus,
     [switch]$FullSuite,
+    # The owner's explicit choice to release without a full-suite record on this commit (the smoke tier still runs).
+    [switch]$SkipFullSuite,
     [string]$OutDir = 'dist'
 )
 
@@ -82,13 +84,15 @@ try {
     # The full suite (about 12 minutes) runs after each commit, not here: a release needs its pass recorded for this exact
     # commit (tests/regress.ps1 writes the record only for a clean tree). -FullSuite runs it here instead.
     $head = (& git rev-parse HEAD)
+    if ($FullSuite -and $SkipFullSuite) { throw '-FullSuite and -SkipFullSuite cannot be combined.' }
     if ($FullSuite) { Invoke-Checked pwsh @('-NoProfile', '-File', 'tests/regress.ps1') }
     $record = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'oml-cli\regress-passed.json'
     $passed = if (Test-Path -LiteralPath $record) { (Get-Content -Raw $record | ConvertFrom-Json).commit } else { $null }
-    if ($passed -ne $head) {
-        throw "The full suite has not passed on this commit ($($head.Substring(0, 7))). Run: pwsh -NoProfile -File tests/regress.ps1 (about 12 minutes), or release.ps1 -FullSuite."
-    }
-    Write-Host "Full suite passed on $($head.Substring(0, 7)) ($record)."
+    if ($SkipFullSuite) {
+        Write-Warning "Releasing without a full-suite pass on $($head.Substring(0, 7)) (-SkipFullSuite); only the smoke tier runs."
+    } elseif ($passed -ne $head) {
+        throw "The full suite has not passed on this commit ($($head.Substring(0, 7))). Run: pwsh -NoProfile -File tests/regress.ps1 (about 12 minutes), or release.ps1 -FullSuite, or release.ps1 -SkipFullSuite to release without it."
+    } else { Write-Host "Full suite passed on $($head.Substring(0, 7)) ($record)." }
     # The skill ships in the zip: scan it offline with SkillSpector. Skips with a message when it is not installed.
     Invoke-Checked pwsh @('-NoProfile', '-File', 'tests/skill-scan.ps1')
     Invoke-Checked dotnet (@('clean', 'src') + $buildArgs)

@@ -59,7 +59,8 @@ Build releases locally on Windows with PowerShell 7, Service Studio 11 and the .
      locally and on `origin`, `CHANGELOG.md` has the section;
    - Service Studio 11 is installed in its standard folder;
    - real applications are listed in an ignored `corpus.txt` or `OML_CORPUS` (`-NoCorpus` to release without);
-   - the recorded full-suite pass is for `HEAD` (`-FullSuite` runs the suite here instead);
+   - the recorded full-suite pass is for `HEAD` (`-FullSuite` runs the suite here instead; `-SkipFullSuite` is the
+     owner's explicit choice to release without it, with a warning, and the smoke tier still runs);
    - `tests/skill-scan.ps1` on `skill/` (SkillSpector, offline; skipped with a message when `OML_SKILLSPECTOR` is
      not set; fails above a score of 20 after the reviewed findings in `tests/skill-scan-baseline.yaml`);
    - clean, then `tests/regress.ps1 -Smoke` on a fresh build;

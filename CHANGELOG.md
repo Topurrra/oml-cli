@@ -2,6 +2,29 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.9.0
+
+Faster on every install, smaller, and cleaner inside: warm workers on the dotnet tool, leaner built-in engines, a new
+architecture page, and rewritten user and maintainer docs.
+
+- **Warm workers on every install:** the dotnet tool install now starts warm workers (as `dotnet oml.dll`; a model
+  command takes about 0.07 s instead of 2 s), and a fresh install no longer waits for a cold command first: the worker
+  runs the Service Studio self-test itself and serves only once it passes. `oml warm` says why no worker runs and the
+  one thing to do; `oml doctor --selftest` clears a failed self-test.
+- **Architecture page:** layers as columns, applications as lanes, right-angle links with counts, a fixed view that
+  fits at start; `oml architecture --compare <earlier.json>` shows the modules and dependencies added and removed.
+- **Document reading:** a newer parser with the same output on every file oml reads; an almost empty sheet over
+  250,000 cells is refused with how to fix it in Excel.
+- **Built-in engines (parser, search, memory, code mode):** newer versions with only what oml uses. The install is
+  about 1.2 MB smaller; search results, memory answers and speed are unchanged; existing indexes and memory stores open
+  as they are.
+- **Secret masking:** placeholder values such as `test`, `none`, `local`, `changeme` or `ollama` are no longer masked
+  as secrets; a real secret is still masked.
+- **Fixes:** `oml code` no longer hangs when its pump ends; the Core gate fails closed when Service Studio is not
+  connected; one rule table decides what `oml mcp`, prompts and the dashboard may run.
+- **Docs:** `docs/user` (how to use oml, in task order) and `docs/tech` (how oml is built and where to change what),
+  every command and claim checked against the code.
+
 ## 2.8.0
 
 Extensions pulled alongside modules, one canonical CLI command per job, GitHub Spec Kit (SDD) integration, security and code-quality hardening, and plain-English user and maintainer documentation.
