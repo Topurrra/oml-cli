@@ -22,7 +22,7 @@ there keys on `Converter.ParserVersion` and the OmlDoc build, so a new parser ve
 Options oml sets on purpose, so its output stays what it was:
 
 - `Charts = false` (the parser's default is on: chart tables are printed).
-- `SignedLines` is left off (a PDF edge block that says what it is, such as a DOI or copyright line, stays).
+- PDF edge lines that say what they are (a DOI, a copyright line) stay in the output.
 - A plain ZIP archive and a pptx without slides are refused as before; the parser has no ZIP reader here.
 
 ## Tests

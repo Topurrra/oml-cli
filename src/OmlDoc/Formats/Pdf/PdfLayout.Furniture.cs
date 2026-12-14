@@ -8,8 +8,6 @@ namespace OmlDoc.Formats.Pdf;
 /// - Repetition: a line at body size or smaller in the top or bottom 15% of the page whose text (digits masked)
 ///   recurs at about the same height on at least 40% of the pages (and at least two).
 /// - Page numbers: a short line in the top or bottom 9% that reads as a page number ("12", "Page 3 of 9", "- iv -").
-/// - Signed lines: a block set apart at the page edge whose text says what it is (a cite-this notice, a copyright
-///   line, a DOI, a journal citation). Off in the compatibility preset.
 /// A header on a single page with no such text cannot be told from content by position alone, so it is kept.
 internal static partial class PdfLayout
 {
@@ -29,9 +27,6 @@ internal static partial class PdfLayout
     /// A one-inch margin on a letter page is 9.1% of its height, so page numbers set on the margin line were just
     /// outside the 9% band. The wider band applies to page numbers only and is off in the compatibility preset.
     private static double PageNumberBand => TableAnalysis ? 0.125 : FurnitureBand;
-
-    /// A signed block has at most this many rows; a deeper block at the edge is body text or footnotes.
-    private const int SignedRows = 3;
 
     private static void MarkPageFurniture(List<VisualLine>[] pageLines, PdfPageExtract[] pages, double bodySize,
         bool stripSinglePageHeaders)
@@ -65,11 +60,6 @@ internal static partial class PdfLayout
             {
                 MarkPageNumber(sorted, top, h, bodySize, fromTop: true);
                 MarkPageNumber(sorted, bottom, h, bodySize, fromTop: false);
-                if (SignedLines)
-                {
-                    MarkSignedBlock(sorted, top, h, bodySize, fromTop: true);
-                    MarkSignedBlock(sorted, bottom, h, bodySize, fromTop: false);
-                }
             }
             if (stripSinglePageHeaders)
             {
@@ -134,160 +124,6 @@ internal static partial class PdfLayout
         // Gap from the block's innermost row to the first line of the body.
         if (Math.Abs(lastY - next.BaseY) <= EdgeGapPitches * 1.2 * bodySize) return;
         foreach (var l in block) l.Furniture = true;
-    }
-
-    /// Marks the block of up to 3 rows at the top or bottom edge when it is set apart from the body like an edge block
-    /// and its text says it is a running line. A row with a notice ("Please cite this article", "Downloaded from") or a
-    /// copyright line takes the whole block with it; a row with only a DOI, ISSN, ISBN, arXiv id or journal citation
-    /// is dropped on its own, and only as the outermost row. A block with a footnote marker is kept.
-    private static void MarkSignedBlock(List<VisualLine> sorted, double edge, double h, double bodySize, bool fromTop)
-    {
-        int n = sorted.Count;
-        int step = fromTop ? 1 : -1;
-        double apartGap = EdgeGapPitches * 1.2 * bodySize;
-        var rows = new List<List<VisualLine>>(SignedRows);
-        double lastY = double.NaN;
-        bool apart = false;
-        for (int k = fromTop ? 0 : n - 1; k >= 0 && k < n; k += step)
-        {
-            var l = sorted[k];
-            if (l.Furniture) continue;
-            bool newRow = double.IsNaN(lastY) || Math.Abs(lastY - l.BaseY) > l.BaseFontSize * 0.5;
-            if (newRow && rows.Count > 0 && Math.Abs(lastY - l.BaseY) > apartGap)
-            {
-                apart = true;
-                break;
-            }
-            if (newRow && rows.Count == SignedRows) return;
-            if ((fromTop ? edge - l.BaseY : l.BaseY - edge) > EdgeBand * h || l.BaseFontSize > bodySize * EdgeFont)
-                return;
-            if (newRow)
-            {
-                rows.Add([]);
-                lastY = l.BaseY;
-            }
-            rows[^1].Add(l);
-        }
-        if (!apart || rows.Count == 0) return;
-
-        var kinds = new Signature[rows.Count];
-        bool notice = false;
-        for (int r = 0; r < rows.Count; r++)
-        {
-            foreach (var l in rows[r])
-            {
-                if (StartsWithNoteMarker(l)) return;
-                var kind = SignatureOf(l.PlainText);
-                if (kind > kinds[r]) kinds[r] = kind;
-            }
-            notice |= kinds[r] == Signature.Notice;
-        }
-        for (int r = 0; r < rows.Count; r++)
-        {
-            if (!notice && (kinds[r] == Signature.None || r > 0)) continue;
-            foreach (var l in rows[r]) l.Furniture = true;
-        }
-    }
-
-    private enum Signature { None, Reference, Notice }
-
-    /// Reference: a DOI, ISSN, ISBN or arXiv id, or a journal citation (a year with a volume and page range, or
-    /// with "vol.", "no." or "pp."), unless it reads as an entry of a reference list ("[7] ...", or a sentence
-    /// that ends with a full stop). Notice: a cite-this or download notice, or a copyright line.
-    private static Signature SignatureOf(string text)
-    {
-        if (text.Length < 4 || text.Length > 400) return Signature.None;
-        string t = text.ToLowerInvariant();
-        ReadOnlySpan<string> notices =
-        [
-            "please cite this article", "cite this article as", "downloaded from", "accepted manuscript",
-            "author manuscript", "article in press", "all rights reserved",
-            "contents lists available at", "journal homepage", "for personal use only", "copyright", "published by",
-        ];
-        foreach (var w in notices)
-        {
-            if (t.Contains(w, StringComparison.Ordinal)) return Signature.Notice;
-        }
-        if (t.Contains('©') || t.Contains("(c) 19", StringComparison.Ordinal)
-            || t.Contains("(c) 20", StringComparison.Ordinal))
-            return Signature.Notice;
-
-        var trimmed = t.AsSpan().Trim();
-        if (trimmed.EndsWith(".") || trimmed.StartsWith("[")) return Signature.None;
-        if (t.Contains("doi.org/10.", StringComparison.Ordinal) || IdAfter(t, "doi", "10.") || IdAfter(t, "arxiv", "") ||
-            IdAfter(t, "issn", "") || IdAfter(t, "isbn", ""))
-            return Signature.Reference;
-        if (HasYear(t) && (HasPageRange(t) || IdAfter(t, "vol.", "") || IdAfter(t, "volume", "") ||
-            IdAfter(t, "no.", "") || IdAfter(t, "pp.", "")))
-            return Signature.Reference;
-        return Signature.None;
-    }
-
-    /// The word `word` (not inside a longer word), then spaces, ':' or '.', then `prefix` and a digit.
-    private static bool IdAfter(string t, string word, string prefix)
-    {
-        for (int i = t.IndexOf(word, StringComparison.Ordinal); i >= 0;
-             i = t.IndexOf(word, i + 1, StringComparison.Ordinal))
-        {
-            if (i > 0 && char.IsLetter(t[i - 1])) continue;
-            int j = i + word.Length;
-            while (j < t.Length && t[j] is ' ' or ':' or '.') j++;
-            if (!t.AsSpan(j).StartsWith(prefix, StringComparison.Ordinal)) continue;
-            j += prefix.Length;
-            if (j < t.Length && char.IsAsciiDigit(t[j])) return true;
-        }
-        return false;
-    }
-
-    /// A four-digit year from 1900 to 2099 standing alone.
-    private static bool HasYear(string t)
-    {
-        for (int i = 0; i + 4 <= t.Length; i++)
-        {
-            if (i > 0 && char.IsAsciiDigit(t[i - 1])) continue;
-            if (i + 4 < t.Length && char.IsAsciiDigit(t[i + 4])) continue;
-            if (!(t[i] == '1' && t[i + 1] == '9' || t[i] == '2' && t[i + 1] == '0')) continue;
-            if (char.IsAsciiDigit(t[i + 2]) && char.IsAsciiDigit(t[i + 3])) return true;
-        }
-        return false;
-    }
-
-    /// A page range after a comma or colon: "24, 1-9", "12:345–367". A date ("2023-02-17") or a time ("2019 - 00:12")
-    /// is not one.
-    private static bool HasPageRange(string t)
-    {
-        for (int i = 0; i < t.Length; i++)
-        {
-            if (t[i] is not (',' or ':')) continue;
-            int j = i + 1;
-            while (j < t.Length && t[j] == ' ') j++;
-            int a = j;
-            while (j < t.Length && char.IsAsciiDigit(t[j])) j++;
-            if (j == a || j - a > 5) continue;
-            while (j < t.Length && t[j] == ' ') j++;
-            if (j >= t.Length || t[j] is not ('-' or '–')) continue;
-            j++;
-            while (j < t.Length && t[j] == ' ') j++;
-            int b = j;
-            while (j < t.Length && char.IsAsciiDigit(t[j])) j++;
-            if (j == b || j < t.Length && t[j] is '-' or '–' or ':' or '/') continue;
-            return true;
-        }
-        return false;
-    }
-
-    /// A footnote starts with a raised small number or a note symbol; footnotes are content.
-    private static bool StartsWithNoteMarker(VisualLine l)
-    {
-        var t = l.PlainText.AsSpan().TrimStart();
-        if (t.Length > 0 && t[0] is '*' or '†' or '‡' or '§' or '¶') return true;
-        if (l.Runs.Count == 0) return false;
-        var first = l.Runs[0];
-        foreach (var r in l.Runs)
-        {
-            if (r.X < first.X) first = r;
-        }
-        return IsSuperscriptNoteCandidate(first, l.BaseY, l.BaseFontSize, out _);
     }
 
     /// Drops a page number at either end of a masked line, so "# journal of x" (even pages) and "journal of x #"
