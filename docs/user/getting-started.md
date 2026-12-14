@@ -56,7 +56,7 @@ Ready-made prompts are in the `prompts` folder of the oml install, and on the da
 
 - `prompts/FirstPrompt.md` for the first session.
 - `prompts/ContinuePrompt.md` for every later session.
-- `PromptAfterUpdate.md` after you upgrade oml.
+- `prompts/PromptAfterUpdate.md` after you upgrade oml.
 
 Give a task with four parts: the module file, what to build or change, which existing elements to reuse (`Module.Element`), and what not to touch. More in [INSTRUCTION.md](../INSTRUCTION.md).
 
