@@ -119,7 +119,8 @@ internal static partial class PptxParser
             Relationships.RelTargetBytes(Pkg, Rels, BasePart, relId);
     }
 
-    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
+    public static Document Parse(
+        byte[] bytes, Package? existingZip = null, ConvertOptions? options = null, BlockSink? sink = null)
     {
         var opts = options ?? ConvertOptions.Default;
         var pkg = existingZip ?? Package.OpenDocument(bytes);
@@ -171,6 +172,8 @@ internal static partial class PptxParser
 
             bool checkHidden = opts.IncludeHidden || opts.EmitHiddenNotice;
             var hiddenShapes = new int[1];
+            sink?.Begin(meta);
+            int released = 0; // blocks the sink has written for good, dropped from the list
             for (int slideIndex = 0; slideIndex < slidePaths.Count; slideIndex++)
             {
                 string slidePath = slidePaths[slideIndex];
@@ -239,6 +242,12 @@ internal static partial class PptxParser
                 {
                     for (int b = slideFirst; b < blocks.Count; b++)
                         blocks[b].Source ??= new Provenance { Part = slidePath, Page = slideIndex + 1 };
+                }
+                // Blocks are only appended and the slide's are all in place: they will not change again.
+                if (sink is not null)
+                {
+                    sink.Commit(blocks, blocks.Count);
+                    released = sink.Release(blocks, released);
                 }
             }
             if (failed == slidePaths.Count)

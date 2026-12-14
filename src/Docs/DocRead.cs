@@ -7,7 +7,7 @@ using OmlDoc;
 namespace OmlCli.Docs;
 
 // `oml doc read <file>`: a document (Word, Excel, PowerPoint, OpenDocument, RTF, EPUB, PDF, HTML, email, CSV, text) as
-// GitHub-Flavored Markdown, through the vendored omldoc (src/OmlDoc, never edited). Runs in the launcher: no Service
+// GitHub-Flavored Markdown, through OmlDoc (src/OmlDoc). Runs in the launcher: no Service
 // Studio. Also the converter of `oml doc --search --in`, which keeps each converted file in a cache named by the hash
 // of its bytes (Cached).
 static class DocRead
@@ -80,6 +80,7 @@ static class DocRead
                 IncludeHidden = hidden || (!compat && ConvertOptions.Default.IncludeHidden),
                 IncludeFormulas = formulas,
                 IncludeFrontMatter = !noFront && !compat,
+                Charts = false,
             };
             var formatName = resolved.ToString().ToLowerInvariant();
 
@@ -208,7 +209,7 @@ static class DocRead
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // an unreadable cache entry is converted again
         var format = FormatInfo.FromBytes(bytes) ?? FormatInfo.FromPath(file)
             ?? throw ConvertException.Unsupported($"unrecognized file content and extension: {file}");
-        var markdown = Converter.ToMarkdownBytes(bytes, format);
+        var markdown = Converter.ToMarkdownBytes(bytes, format, ConvertOptions.Default with { Charts = false });
         var temp = cache + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {

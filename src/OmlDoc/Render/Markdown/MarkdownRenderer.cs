@@ -10,12 +10,18 @@ internal sealed class Ctx
     public Dictionary<string, int> Nums { get; }
     public AnchorMap Anchors { get; }
     public ConvertOptions Options { get; }
+    public IReadOnlyList<Asset> Assets { get; }
 
-    public Ctx(Dictionary<string, int> nums, AnchorMap anchors, ConvertOptions? options = null)
+    private static readonly Asset[] NoAssets = [];
+
+    public Ctx(
+        Dictionary<string, int> nums, AnchorMap anchors, ConvertOptions? options = null,
+        IReadOnlyList<Asset>? assets = null)
     {
         Nums = nums;
         Anchors = anchors;
         Options = options ?? ConvertOptions.Default;
+        Assets = assets ?? NoAssets;
     }
 }
 
@@ -55,7 +61,7 @@ public static class MarkdownRenderer
     private static string RenderCore(Document doc, ConvertOptions? options, List<RenderPiece>? pieces)
     {
         var opts = options ?? ConvertOptions.Default;
-        var rc = new Ctx(NumberNotes(doc, opts), Anchors.ResolveAnchors(doc), opts);
+        var rc = DocumentCtx(doc, opts);
         var outSb = new StringBuilder(EstimateCapacity(doc));
         bool any = false;
 
@@ -82,17 +88,29 @@ public static class MarkdownRenderer
             }
         }
 
+        foreach (var (kind, text) in TailPieces(doc, rc))
+        {
+            if (any) outSb.Append("\n\n");
+            any = true;
+            int start = outSb.Length;
+            outSb.Append(text);
+            pieces?.Add(new RenderPiece(kind, null, start, outSb.Length));
+        }
+
+        if (outSb.Length == 0) return "";
+        outSb.Append('\n');
+        return outSb.ToString();
+    }
+
+    /// The pieces after the body: the headers and footers section, notes, then notices.
+    internal static IEnumerable<(string Kind, string Text)> TailPieces(Document doc, Ctx rc)
+    {
+        var opts = rc.Options;
         if (opts.IncludeHeadersAndFooters && doc.HeadersAndFooters.Count > 0)
         {
             var hfSb = new StringBuilder();
             if (AppendBlocks(doc.HeadersAndFooters, rc, hfSb) && hfSb.Length > 0)
-            {
-                if (any) outSb.Append("\n\n");
-                int hfStart = outSb.Length;
-                outSb.Append("## Headers and footers\n\n").Append(hfSb);
-                any = true;
-                pieces?.Add(new RenderPiece("headersFooters", null, hfStart, outSb.Length));
-            }
+                yield return ("headersFooters", "## Headers and footers\n\n" + hfSb);
         }
 
         if (doc.Notes.Count > 0)
@@ -115,18 +133,16 @@ public static class MarkdownRenderer
                     Log.Debug($"duplicate note id \"{note.Id}\" dropped from output");
                     continue;
                 }
-                if (any) outSb.Append("\n\n");
-                any = true;
-                int noteStart = outSb.Length;
+                var sb = new StringBuilder();
                 var lines = Str.Lines(body).ToList();
                 string first = lines.Count > 0 ? lines[0] : "";
-                outSb.Append("[^").Append(num).Append("]: ").Append(first);
+                sb.Append("[^").Append(num).Append("]: ").Append(first);
                 for (int i = 1; i < lines.Count; i++)
                 {
-                    outSb.Append('\n');
-                    if (lines[i].Length != 0) outSb.Append("    ").Append(lines[i]);
+                    sb.Append('\n');
+                    if (lines[i].Length != 0) sb.Append("    ").Append(lines[i]);
                 }
-                pieces?.Add(new RenderPiece("note", null, noteStart, outSb.Length));
+                yield return ("note", sb.ToString());
             }
         }
 
@@ -135,17 +151,23 @@ public static class MarkdownRenderer
             foreach (var notice in doc.Notices)
             {
                 if (string.IsNullOrWhiteSpace(notice)) continue;
-                if (any) outSb.Append("\n\n");
-                any = true;
-                int noticeStart = outSb.Length;
-                outSb.Append('*').Append(notice.Trim()).Append('*');
-                pieces?.Add(new RenderPiece("notice", null, noticeStart, outSb.Length));
+                yield return ("notice", "*" + notice.Trim() + "*");
             }
         }
+    }
 
-        if (outSb.Length == 0) return "";
-        outSb.Append('\n');
-        return outSb.ToString();
+    /// Context for the whole document: note numbers and link anchors resolved over all of it.
+    internal static Ctx DocumentCtx(Document doc, ConvertOptions opts) =>
+        new(NumberNotes(doc, opts), Anchors.ResolveAnchors(doc), opts, doc.Assets);
+
+    /// Context for a block that renders alone (see Anchors.RendersAlone), before the rest is known.
+    internal static Ctx StandaloneCtx(ConvertOptions opts) => new(EmptyNotes, AnchorMap.Empty, opts);
+
+    /// One top-level block's Markdown piece, or null when it renders to nothing.
+    internal static string? RenderBlock(Block block, Ctx rc)
+    {
+        var sb = new StringBuilder();
+        return AppendBlock(block, rc, sb) && sb.Length > 0 ? sb.ToString() : null;
     }
 
     internal static void AppendFrontMatter(StringBuilder sb, DocumentMetadata meta)

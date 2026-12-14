@@ -247,11 +247,11 @@ internal sealed partial class PdfContentInterpreter
                 return;
             }
             double[]? charXs = null;
-            if (charEndsEm is { Length: > 0 } && charEndsEm.Length == text.Length)
+            if (charEndsEm is { Count: > 0 } && charEndsEm.Count == text.Length)
             {
                 charXs = new double[text.Length + 1];
                 charXs[0] = x0;
-                for (int ci = 0; ci < charEndsEm.Length; ci++)
+                for (int ci = 0; ci < charEndsEm.Count; ci++)
                 {
                     var (cx, _) = combined.Transform(charEndsEm[ci] * dxScale, _gs.Rise);
                     charXs[ci + 1] = cx;
@@ -281,8 +281,12 @@ internal sealed partial class PdfContentInterpreter
         double effFontSize = Math.Abs(_gs.FontSize) * Math.Sqrt(combined.A * combined.A + combined.B * combined.B);
         if (effFontSize <= 0.1) effFontSize = Math.Abs(_gs.FontSize);
 
-        var runSb = new StringBuilder();
-        var charBoundaries = new List<double>();
+        // Instance fields (the interpreter is per-page, pages extract in parallel): reused across TJ
+        // operators instead of a fresh StringBuilder + List per operator.
+        var runSb = _runSb;
+        var charBoundaries = _charBounds;
+        runSb.Clear();
+        charBoundaries.Clear();
         double? runX0 = null;
         double runY0 = 0;
         double runLastX = 0;
@@ -333,9 +337,9 @@ internal sealed partial class PdfContentInterpreter
                         // Small kerning gap belongs before first glyph of next chunk
                     }
 
-                    if (charEndsEm is { Length: > 0 } && charEndsEm.Length == text.Length)
+                    if (charEndsEm is { Count: > 0 } && charEndsEm.Count == text.Length)
                     {
-                        for (int ci = 0; ci < charEndsEm.Length; ci++)
+                        for (int ci = 0; ci < charEndsEm.Count; ci++)
                         {
                             var (cx, _) = c.Transform(charEndsEm[ci] * dxScale, _gs.Rise);
                             charBoundaries.Add(cx);

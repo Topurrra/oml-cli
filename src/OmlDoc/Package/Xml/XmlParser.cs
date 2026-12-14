@@ -38,7 +38,12 @@ public static partial class XmlParser
 
     private readonly record struct RawAttrSpan(int NameStart, int NameLen, int ValStart, int ValLen, bool HasVal);
 
-    public static XmlElement ParseXml(byte[] bytes)
+    public static XmlElement ParseXml(byte[] bytes) => ParseXml(bytes, null);
+
+    /// Parse with a sink that takes chosen subtrees out of the tree as they close, so a part
+    /// made mostly of them (spreadsheet rows) keeps one in memory at a time. Nodes of a
+    /// handed-off subtree count against Limits.MaxStreamNodes instead of MaxXmlNodes.
+    public static XmlElement ParseXml(byte[] bytes, XmlSubtreeSink? sink)
     {
         string text = Transcode(bytes);
         ReadOnlySpan<char> span = text.AsSpan();
@@ -79,6 +84,19 @@ public static partial class XmlParser
         }
 
         int nodes = 0;
+        long streamedNodes = 0;
+        // Stack index of the open handed-off element, -1 when none, and the node count before it.
+        int detachDepth = -1;
+        int detachNodes = 0;
+        void HandOff(XmlElement elem)
+        {
+            sink!.Closed(stack, elem);
+            streamedNodes += nodes - detachNodes;
+            nodes = detachNodes;
+            detachDepth = -1;
+            if (streamedNodes > Limits.MaxStreamNodes)
+                throw ConvertException.ResourceLimit("max_xml_nodes", $"part exceeds {Limits.MaxStreamNodes} xml nodes");
+        }
         bool recovered = false;
         int i = 0;
         int n = text.Length;
@@ -144,6 +162,11 @@ public static partial class XmlParser
                     stack.RemoveAt(stack.Count - 1);
                     scopes.RemoveAt(scopes.Count - 1);
                     if (!localSpan.Equals(closed.Local.AsSpan(), StringComparison.Ordinal)) recovered = true;
+                    if (stack.Count == detachDepth)
+                    {
+                        HandOff(closed);
+                        continue;
+                    }
                     var parent = stack.Count > 0 ? stack[^1] : root;
                     parent.Children.Add(closed);
                 }
@@ -327,9 +350,20 @@ public static partial class XmlParser
                 }
             }
 
+            bool detach = sink is not null && detachDepth < 0 && sink.Detach(stack, elem);
+            if (detach)
+            {
+                detachDepth = stack.Count;
+                detachNodes = nodes - 1;
+            }
             if (selfClosing)
             {
                 scopes.RemoveAt(scopes.Count - 1);
+                if (detach)
+                {
+                    HandOff(elem);
+                    continue;
+                }
                 var parent = stack.Count > 0 ? stack[^1] : root;
                 parent.Children.Add(elem);
             }
@@ -347,6 +381,11 @@ public static partial class XmlParser
                 var elem = stack[^1];
                 stack.RemoveAt(stack.Count - 1);
                 scopes.RemoveAt(scopes.Count - 1);
+                if (stack.Count == detachDepth)
+                {
+                    HandOff(elem);
+                    continue;
+                }
                 var parent = stack.Count > 0 ? stack[^1] : root;
                 parent.Children.Add(elem);
             }

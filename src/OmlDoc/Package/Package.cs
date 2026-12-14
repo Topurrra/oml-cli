@@ -113,6 +113,9 @@ public sealed class Package : IDisposable
 
     internal void ReleasePart(string name) => _cache.Remove(name.TrimStart('/'));
 
+    /// Every entry name present in the archive (deduplicated, archive order; callers sort).
+    public IReadOnlyCollection<string> EntryNames => _entries.Keys;
+
     private static (byte[] Bytes, ulong Read) ReadCapped(Stream stream, ulong capPlusOne, ulong declared)
     {
         int initCap = (int)Math.Min(declared, Math.Min(capPlusOne, 16UL * 1024 * 1024));

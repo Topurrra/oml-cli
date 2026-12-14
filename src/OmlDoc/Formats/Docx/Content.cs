@@ -97,24 +97,28 @@ internal static class Content
     internal static readonly string[] SupportedNs =
         [Ns.W, Ns.A, Ns.Pic, Ns.Wp, Ns.Mc, Ns.Chart, Ns.Dgm, Ns.Vml, Ns.OVml, Ns.Wps, Ns.Wpg];
 
-    public static List<Block> ParseBlocks(XmlElement parent, Ctx ctx)
+    /// `progress` is called with the blocks so far between top-level elements; blocks are only ever
+    /// appended, so those in the list at that point are final.
+    public static List<Block> ParseBlocks(XmlElement parent, Ctx ctx, Action<List<Block>>? progress = null)
     {
         var blocks = new List<Block>();
         var runs = new Runs();
-        CollectBlocks(parent, ctx, blocks, runs);
+        CollectBlocks(parent, ctx, blocks, runs, progress);
         runs.Flush(blocks);
         return blocks;
     }
 
-    private static void CollectBlocks(XmlElement parent, Ctx ctx, List<Block> blocks, Runs runs)
+    private static void CollectBlocks(
+        XmlElement parent, Ctx ctx, List<Block> blocks, Runs runs, Action<List<Block>>? progress = null)
     {
         var children = parent.Children;
         for (int i = 0; i < children.Count; i++)
         {
             if (children[i] is not XmlElement child) continue;
+            progress?.Invoke(blocks);
             if (child.Is(Ns.Mc, "AlternateContent"))
             {
-                if (Ctx.AlternateBranch(child) is { } branch) CollectBlocks(branch, ctx, blocks, runs);
+                if (Ctx.AlternateBranch(child) is { } branch) CollectBlocks(branch, ctx, blocks, runs, progress);
                 continue;
             }
             if (child.Is(Ns.M, "oMathPara") || child.Is(Ns.M, "oMath"))
@@ -137,10 +141,11 @@ internal static class Content
                     blocks.AddRange(ParseTable(child, ctx));
                     break;
                 case "sdt":
-                    if (child.Find(Ns.W, "sdtContent") is { } content) CollectBlocks(content, ctx, blocks, runs);
+                    if (child.Find(Ns.W, "sdtContent") is { } content)
+                        CollectBlocks(content, ctx, blocks, runs, progress);
                     break;
                 case "customXml":
-                    CollectBlocks(child, ctx, blocks, runs);
+                    CollectBlocks(child, ctx, blocks, runs, progress);
                     break;
                 case "del":
                     if (ctx.Options.EmitDeletedChangeNotice && HasNonEmptyDelText(child))

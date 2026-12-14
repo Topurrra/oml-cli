@@ -75,14 +75,14 @@ internal ref struct PdfLexer
         }
 
         // Number (with possible indirect reference `N G R`) or keyword (`true`/`false`/`null`/op).
-        if (TryReadNumberToken(out var numObj, out bool isInt, out long intVal))
+        if (TryReadNumberToken(out var numObj, out bool isInt, out long intVal, out _))
         {
             if (isInt && intVal >= 0 && intVal <= int.MaxValue)
             {
                 int saved = Pos;
                 SkipWsAndComments();
                 if (Pos < _data.Length && _data[Pos] >= (byte)'0' && _data[Pos] <= (byte)'9' &&
-                    TryReadNumberToken(out _, out bool genIsInt, out long genVal) &&
+                    TryReadNumberToken(out _, out bool genIsInt, out long genVal, out _) &&
                     genIsInt && genVal is >= 0 and <= 65535)
                 {
                     SkipWsAndComments();
@@ -99,6 +99,13 @@ internal ref struct PdfLexer
         }
 
         string kw = ReadBareKeyword();
+        if (kw.Length == 0)
+        {
+            // '{' or '}' (the only delimiters no branch above takes): step over it. Without this the lexer does not
+            // move, and a caller that loops on ReadObject (the ToUnicode CMap sections) spins forever.
+            Pos++;
+            return PdfObj.FromName(kw);
+        }
         return kw switch
         {
             "true" => PdfObj.True,
@@ -162,9 +169,9 @@ internal ref struct PdfLexer
                 return true;
         }
 
-        if (TryReadNumberToken(out var nObj, out _, out _))
+        if (TryReadNumberToken(out _, out _, out _, out double numVal, materialize: false))
         {
-            tok = ContentTok.ForNumber(nObj.RealVal);
+            tok = ContentTok.ForNumber(numVal);
             return true;
         }
 
@@ -176,7 +183,10 @@ internal ref struct PdfLexer
             tok = ContentTok.ForOp("");
             return true;
         }
-        string op = Encoding.ASCII.GetString(_data[kStart..Pos]);
+        // Operator keywords come from a small fixed set: serve them from the intern table instead of
+        // allocating a byte[] slice + a fresh string per token; unknown tokens fall back (same value).
+        string op = TryInternOp(_data.Slice(kStart, Pos - kStart))
+            ?? Encoding.ASCII.GetString(_data.Slice(kStart, Pos - kStart));
         tok = op switch
         {
             "true" => ContentTok.ForBool(true),
@@ -195,6 +205,53 @@ internal ref struct PdfLexer
         return Encoding.ASCII.GetString(_data[start..Pos]);
     }
 
+    /// Interned content-stream operator strings, keyed by packed ASCII bytes (length <= 7). Removes one
+    /// string plus one byte[] slice allocation per operator token; the pack is injective over byte values,
+    /// so a token containing a non-ASCII byte can never collide with an ASCII cache entry.
+    private static readonly Dictionary<ulong, string> OpCache = BuildOpCache();
+
+    private static Dictionary<ulong, string> BuildOpCache()
+    {
+        string[] ops =
+        [
+            "q", "Q", "cm", "BT", "ET", "Tc", "Tw", "Tz", "TL", "Tf", "Ts", "Td", "TD", "Tm", "T*", "Tj", "TJ", "'",
+            "\"", "SC", "sc", "SCN", "scn", "G", "g", "RG", "rg", "K", "k", "CS", "cs", "i", "gs", "sh", "Do", "BI",
+            "ID", "EI",
+            "BMC", "BDC", "EMC", "MP", "DP", "BX", "EX", "f", "F", "f*", "B", "B*", "b", "b*", "S", "s", "W", "W*", "n",
+            "re", "l", "m", "c", "v", "y", "h", "j", "J", "M", "w", "ri", "d0", "d1", "ps",
+            "true", "false", "null",
+        ];
+        var d = new Dictionary<ulong, string>(ops.Length * 2);
+        foreach (var op in ops) d[PackOpKey(op)] = op;
+        return d;
+    }
+
+    private static ulong PackOpKey(string s)
+    {
+        ulong k = ((ulong)s.Length) << 56;
+        for (int i = 0; i < s.Length; i++) k |= ((ulong)(byte)s[i]) << (8 * i);
+        return k;
+    }
+
+    private static string? TryInternOp(ReadOnlySpan<byte> t)
+    {
+        if (t.Length is 0 or > 7) return null;
+        ulong k = ((ulong)t.Length) << 56;
+        for (int i = 0; i < t.Length; i++) k |= ((ulong)t[i]) << (8 * i);
+        return OpCache.TryGetValue(k, out var s) ? s : null;
+    }
+
+    // Per-thread scratch for string-token decoding: pages extract in parallel and each thread reuses one
+    // growable buffer instead of a fresh List<byte> per literal/hex string. Never returned to a pool; one
+    // per thread, grown as needed.
+    [ThreadStatic] private static byte[]? t_scratch;
+
+    private static void AddScratch(ref byte[] buf, ref int n, byte v)
+    {
+        if (n == buf.Length) Array.Resize(ref buf, buf.Length * 2);
+        buf[n++] = v;
+    }
+
     private string ReadName()
     {
         Pos++;
@@ -205,8 +262,8 @@ internal ref struct PdfLexer
             if (_data[Pos] == (byte)'#') hasHash = true;
             Pos++;
         }
+        if (!hasHash) return Encoding.UTF8.GetString(_data.Slice(start, Pos - start));
         var raw = _data[start..Pos];
-        if (!hasHash) return Encoding.UTF8.GetString(raw);
 
         var buf = new List<byte>(raw.Length);
         for (int i = 0; i < raw.Length; i++)
@@ -228,7 +285,8 @@ internal ref struct PdfLexer
     private byte[] ReadLiteralString()
     {
         Pos++;
-        var output = new List<byte>(32);
+        var output = t_scratch ?? new byte[256];
+        int n = 0;
         int parenDepth = 1;
 
         while (Pos < _data.Length)
@@ -237,19 +295,19 @@ internal ref struct PdfLexer
             if (b == (byte)'(')
             {
                 parenDepth++;
-                output.Add(b);
+                AddScratch(ref output, ref n, b);
             }
             else if (b == (byte)')')
             {
                 parenDepth--;
                 if (parenDepth == 0) break;
-                output.Add(b);
+                AddScratch(ref output, ref n, b);
             }
             else if (b == (byte)'\r')
             {
                 // Spec 7.3.4.2: literal CR / CRLF -> LF
                 if (Pos < _data.Length && _data[Pos] == (byte)'\n') Pos++;
-                output.Add((byte)'\n');
+                AddScratch(ref output, ref n, (byte)'\n');
             }
             else if (b == (byte)'\\')
             {
@@ -257,14 +315,14 @@ internal ref struct PdfLexer
                 byte esc = _data[Pos++];
                 switch (esc)
                 {
-                    case (byte)'n': output.Add((byte)'\n'); break;
-                    case (byte)'r': output.Add((byte)'\r'); break;
-                    case (byte)'t': output.Add((byte)'\t'); break;
-                    case (byte)'b': output.Add((byte)'\b'); break;
-                    case (byte)'f': output.Add((byte)'\f'); break;
-                    case (byte)'(': output.Add((byte)'('); break;
-                    case (byte)')': output.Add((byte)')'); break;
-                    case (byte)'\\': output.Add((byte)'\\'); break;
+                    case (byte)'n': AddScratch(ref output, ref n, (byte)'\n'); break;
+                    case (byte)'r': AddScratch(ref output, ref n, (byte)'\r'); break;
+                    case (byte)'t': AddScratch(ref output, ref n, (byte)'\t'); break;
+                    case (byte)'b': AddScratch(ref output, ref n, (byte)'\b'); break;
+                    case (byte)'f': AddScratch(ref output, ref n, (byte)'\f'); break;
+                    case (byte)'(': AddScratch(ref output, ref n, (byte)'('); break;
+                    case (byte)')': AddScratch(ref output, ref n, (byte)')'); break;
+                    case (byte)'\\': AddScratch(ref output, ref n, (byte)'\\'); break;
                     case (byte)'\r':
                         if (Pos < _data.Length && _data[Pos] == (byte)'\n') Pos++;
                         break;
@@ -283,27 +341,29 @@ internal ref struct PdfLexer
                             }
                             else break;
                         }
-                        output.Add((byte)(oct & 0xFF));
+                        AddScratch(ref output, ref n, (byte)(oct & 0xFF));
                         break;
                     }
                     default:
-                        output.Add(esc);
+                        AddScratch(ref output, ref n, esc);
                         break;
                 }
             }
             else
             {
-                output.Add(b);
+                AddScratch(ref output, ref n, b);
             }
-            if (output.Count > 16 * 1024 * 1024) break;
+            if (n > 16 * 1024 * 1024) break;
         }
-        return output.ToArray();
+        t_scratch = output;
+        return output.AsSpan(0, n).ToArray();
     }
 
     private byte[] ReadHexString()
     {
         Pos++;
-        var output = new List<byte>(16);
+        var output = t_scratch ?? new byte[256];
+        int n = 0;
         int high = -1;
         while (Pos < _data.Length)
         {
@@ -314,13 +374,14 @@ internal ref struct PdfLexer
                 if (high < 0) high = digit;
                 else
                 {
-                    output.Add((byte)((high << 4) | digit));
+                    AddScratch(ref output, ref n, (byte)((high << 4) | digit));
                     high = -1;
                 }
             }
         }
-        if (high >= 0) output.Add((byte)(high << 4));
-        return output.ToArray();
+        if (high >= 0) AddScratch(ref output, ref n, (byte)(high << 4));
+        t_scratch = output;
+        return output.AsSpan(0, n).ToArray();
     }
 
     private PdfObj ReadArray(int depth)
@@ -421,11 +482,13 @@ internal ref struct PdfLexer
         return PdfObj.FromDict(dict);
     }
 
-    private bool TryReadNumberToken(out PdfObj obj, out bool isInt, out long intVal)
+    private bool TryReadNumberToken(
+        out PdfObj obj, out bool isInt, out long intVal, out double realVal, bool materialize = true)
     {
         obj = PdfObj.Null;
         isInt = false;
         intVal = 0;
+        realVal = 0;
         if (Pos >= _data.Length) return false;
 
         int start = Pos;
@@ -459,22 +522,21 @@ internal ref struct PdfLexer
         if (p < _data.Length && !IsWs(_data[p]) && !IsDelimiter(_data[p]))
             return false;
 
-        var slice = _data[start..p];
         Pos = p;
-        if (!seenDot)
+        // One string for both parses, and no byte[] slice copy: number tokens are the most common token
+        // in content streams (every operator operand), so this path counted millions of small allocations.
+        string s = Encoding.ASCII.GetString(_data.Slice(start, p - start));
+        if (!seenDot && long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out intVal))
         {
-            string s = Encoding.ASCII.GetString(slice);
-            if (long.TryParse(s, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out intVal))
-            {
-                isInt = true;
-                obj = PdfObj.FromInt(intVal);
-                return true;
-            }
+            isInt = true;
+            realVal = intVal;
+            if (materialize) obj = PdfObj.FromInt(intVal);
+            return true;
         }
-        string rs = Encoding.ASCII.GetString(slice);
-        if (double.TryParse(rs, NumberStyles.Float, CultureInfo.InvariantCulture, out double rv))
+        if (double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out double rv))
         {
-            obj = PdfObj.FromReal(rv);
+            realVal = rv;
+            if (materialize) obj = PdfObj.FromReal(rv);
             return true;
         }
         Pos = start;
@@ -489,94 +551,4 @@ internal ref struct PdfLexer
         val = 0;
         return false;
     }
-}
-
-internal enum ContentTokKind : byte
-{
-    Null = 0,
-    Bool,
-    Number,
-    Name,
-    Bytes,
-    Array,
-    Dict,
-    Op,
-}
-
-internal readonly struct ContentTok
-{
-    public ContentTokKind Kind { get; init; }
-    public bool BoolVal { get; init; }
-    public double NumVal { get; init; }
-    public string StrVal { get; init; }
-    public byte[] BytesVal { get; init; }
-    public List<ContentTok> ArrayVal { get; init; }
-    public Dictionary<string, PdfObj> DictVal { get; init; }
-
-    public static readonly ContentTok Null = new()
-    {
-        Kind = ContentTokKind.Null,
-        StrVal = "",
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForBool(bool v) => new()
-    {
-        Kind = ContentTokKind.Bool,
-        BoolVal = v,
-        StrVal = "",
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForNumber(double v) => new()
-    {
-        Kind = ContentTokKind.Number,
-        NumVal = v,
-        StrVal = "",
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForName(string s) => new()
-    {
-        Kind = ContentTokKind.Name,
-        StrVal = s,
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForOp(string op) => new()
-    {
-        Kind = ContentTokKind.Op,
-        StrVal = op,
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForBytes(byte[] b) => new()
-    {
-        Kind = ContentTokKind.Bytes,
-        StrVal = "",
-        BytesVal = b,
-        ArrayVal = [],
-        DictVal = []
-    };
-    public static ContentTok ForArray(List<ContentTok> a) => new()
-    {
-        Kind = ContentTokKind.Array,
-        StrVal = "",
-        BytesVal = [],
-        ArrayVal = a,
-        DictVal = []
-    };
-    public static ContentTok ForDict(Dictionary<string, PdfObj> d) => new()
-    {
-        Kind = ContentTokKind.Dict,
-        StrVal = "",
-        BytesVal = [],
-        ArrayVal = [],
-        DictVal = d
-    };
 }

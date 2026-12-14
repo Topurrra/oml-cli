@@ -17,7 +17,10 @@ internal static partial class DocxFast
     private static readonly SearchValues<byte> TextSpecialBytes =
         SearchValues.Create((byte)'&', (byte)'\r', (byte)'\n');
 
-    public static List<Block> ParseDocumentBody(byte[] mainBytes, string mainPart, Ctx ctx)
+    /// With a committer, the blocks are handed over as the body is read (see BodyCommitter): chunk by
+    /// chunk on the direct path, and as each chunk's items are read on the DOM path. The blocks that
+    /// come back are the same as without one.
+    public static List<Block> ParseDocumentBody(byte[] mainBytes, string mainPart, Ctx ctx, BodyCommitter? commit = null)
     {
         if (mainBytes.Length >= MinChunkedBytes &&
             ParallelContext.Depth == 0 &&
@@ -33,10 +36,18 @@ internal static partial class DocxFast
                 mainBytes.AsSpan().IndexOf("object"u8) < 0 &&
                 mainBytes.AsSpan().IndexOf("imagedata"u8) < 0)
             {
-                var fastItems = TryParseChunksParallelDirect(mainBytes, prefix, suffix, slices, ctx);
-                if (fastItems is not null)
+                if (commit is not null)
                 {
-                    return MergeRawItems(fastItems);
+                    var streamed = TryStreamChunksDirect(mainBytes, prefix, suffix, slices, ctx, commit);
+                    if (streamed is not null) return streamed;
+                }
+                else
+                {
+                    var fastItems = TryParseChunksParallelDirect(mainBytes, prefix, suffix, slices, ctx);
+                    if (fastItems is not null)
+                    {
+                        return MergeRawItems(fastItems);
+                    }
                 }
             }
 
@@ -50,7 +61,35 @@ internal static partial class DocxFast
                     mainBytes.AsSpan().IndexOf("object"u8) < 0 &&
                     mainBytes.AsSpan().IndexOf("imagedata"u8) < 0;
 
-                if (canParallelBlocks)
+                if (canParallelBlocks && commit is not null)
+                {
+                    var blocks = new List<Block>();
+                    var runs = new Runs();
+                    OrderedParallel.Run(bodies.Length,
+                        i =>
+                        {
+                            ParallelContext.Depth++;
+                            try
+                            {
+                                var items = new List<RawBodyItem>(64);
+                                CollectRawItems(bodies[i], ctx, items);
+                                return items;
+                            }
+                            finally
+                            {
+                                ParallelContext.Depth--;
+                            }
+                        },
+                        (_, items) =>
+                        {
+                            MergeItemsInto(items, blocks, runs);
+                            commit.Commit(blocks);
+                            return true;
+                        });
+                    runs.Flush(blocks);
+                    return blocks;
+                }
+                else if (canParallelBlocks)
                 {
                     var chunkItems = new List<RawBodyItem>[bodies.Length];
                     Parallel.For(0, bodies.Length, i =>
@@ -74,7 +113,10 @@ internal static partial class DocxFast
                     var blocks = new List<Block>();
                     var runs = new Runs();
                     for (int i = 0; i < bodies.Length; i++)
+                    {
                         CollectBodyBlocksSequential(bodies[i], ctx, blocks, runs);
+                        commit?.Commit(blocks);
+                    }
                     runs.Flush(blocks);
                     return blocks;
                 }
@@ -84,7 +126,7 @@ internal static partial class DocxFast
         var docTree = XmlParser.ParseXml(mainBytes);
         var body = docTree.Find(Ns.W, "document")?.Find(Ns.W, "body")
             ?? throw ConvertException.MalformedPart(mainPart, "no document body");
-        return Content.ParseBlocks(body, ctx);
+        return Content.ParseBlocks(body, ctx, commit is null ? null : commit.Commit);
     }
 
     private static List<Block> MergeRawItems(List<RawBodyItem>[] chunkItems)
@@ -124,53 +166,20 @@ internal static partial class DocxFast
 
         Parallel.For(0, slices.Count, i =>
         {
-            ParallelContext.Depth++;
             try
             {
-                var (start, end) = slices[i];
-                var chunkSpan = mainBytes.AsSpan(start, end - start);
-                var items = new List<RawBodyItem>(64);
-                int nodes = 0;
-
-                if (chunkSpan.IndexOf("xmlns"u8) < 0 &&
-                    new Utf8ChunkReader(chunkSpan, ctx).TryReadBodyItems(items, ref nodes))
-                {
-                    chunkItems[i] = items;
-                    nodeCounts[i] = nodes;
-                    return;
-                }
-
-                // Per-chunk fallback to XmlParser + CollectRawItems
-                int sliceLen = end - start;
-                var buf = new byte[prefix.Length + sliceLen + suffix.Length];
-                Buffer.BlockCopy(prefix, 0, buf, 0, prefix.Length);
-                Buffer.BlockCopy(mainBytes, start, buf, prefix.Length, sliceLen);
-                Buffer.BlockCopy(suffix, 0, buf, prefix.Length + sliceLen, suffix.Length);
-
-                var tree = XmlParser.ParseXml(buf);
-                var body = tree.Find(Ns.W, "document")?.Find(Ns.W, "body");
-                if (body is null)
+                var read = ReadDirectChunk(mainBytes, prefix, suffix, slices[i], ctx);
+                if (read is null)
                 {
                     failed = true;
                     return;
                 }
-                nodeCounts[i] = CountElements(body) - 1;
-                items.Clear();
-                CollectRawItems(body, ctx, items);
-                chunkItems[i] = items;
+                chunkItems[i] = read.Items;
+                nodeCounts[i] = read.Nodes;
             }
-            catch (ConvertException e) when (e.IsFatal)
+            catch (ConvertException e)
             {
                 Interlocked.CompareExchange(ref fatalLimit, e, null);
-            }
-            catch (Exception)
-            {
-                // Any failure in a worker sends the whole part to the DOM parser, which reports it properly.
-                failed = true;
-            }
-            finally
-            {
-                ParallelContext.Depth--;
             }
         });
 
@@ -184,6 +193,104 @@ internal static partial class DocxFast
                 "max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
 
         return chunkItems;
+    }
+
+    private sealed record DirectChunk(List<RawBodyItem> Items, int Nodes);
+
+    /// The same blocks as TryParseChunksParallelDirect, handed to the committer chunk by chunk, in
+    /// order, while the later chunks are still being read. Null when a chunk cannot be read, like
+    /// there. A chunk's items reach the blocks list only through the same merge, so the blocks that
+    /// come back are the same.
+    private static List<Block>? TryStreamChunksDirect(
+        byte[] mainBytes, byte[] prefix, byte[] suffix, List<(int Start, int End)> slices, Ctx ctx, BodyCommitter commit)
+    {
+        var blocks = new List<Block>();
+        var runs = new Runs();
+        long totalNodes = 2;
+        bool failed = false;
+        ConvertException? fatalLimit = null;
+
+        OrderedParallel.Run(slices.Count,
+            i =>
+            {
+                try
+                {
+                    return ReadDirectChunk(mainBytes, prefix, suffix, slices[i], ctx);
+                }
+                catch (ConvertException e)
+                {
+                    Interlocked.CompareExchange(ref fatalLimit, e, null);
+                    return null;
+                }
+            },
+            (_, read) =>
+            {
+                if (read is null)
+                {
+                    failed = true;
+                    return false;
+                }
+                totalNodes += read.Nodes;
+                if (totalNodes > Package.Limits.MaxXmlNodes)
+                    throw ConvertException.ResourceLimit(
+                        "max_xml_nodes", $"XML element count exceeds {Package.Limits.MaxXmlNodes}");
+                MergeItemsInto(read.Items, blocks, runs);
+                commit.Commit(blocks);
+                return true;
+            });
+
+        if (fatalLimit is not null) throw fatalLimit;
+        if (failed) return null;
+        runs.Flush(blocks);
+        return blocks;
+    }
+
+    /// One slice of the body as raw items (null when it cannot be read); throws only a fatal limit.
+    private static DirectChunk? ReadDirectChunk(
+        byte[] mainBytes, byte[] prefix, byte[] suffix, (int Start, int End) slice, Ctx ctx)
+    {
+        ParallelContext.Depth++;
+        try
+        {
+            var (start, end) = slice;
+            var chunkSpan = mainBytes.AsSpan(start, end - start);
+            var items = new List<RawBodyItem>(64);
+            int nodes = 0;
+
+            if (chunkSpan.IndexOf("xmlns"u8) < 0 &&
+                new Utf8ChunkReader(chunkSpan, ctx).TryReadBodyItems(items, ref nodes))
+            {
+                return new DirectChunk(items, nodes);
+            }
+
+            // Per-chunk fallback to XmlParser + CollectRawItems
+            int sliceLen = end - start;
+            var buf = new byte[prefix.Length + sliceLen + suffix.Length];
+            Buffer.BlockCopy(prefix, 0, buf, 0, prefix.Length);
+            Buffer.BlockCopy(mainBytes, start, buf, prefix.Length, sliceLen);
+            Buffer.BlockCopy(suffix, 0, buf, prefix.Length + sliceLen, suffix.Length);
+
+            var tree = XmlParser.ParseXml(buf);
+            var body = tree.Find(Ns.W, "document")?.Find(Ns.W, "body");
+            if (body is null) return null;
+            nodes = CountElements(body) - 1;
+            items.Clear();
+            CollectRawItems(body, ctx, items);
+            return new DirectChunk(items, nodes);
+        }
+        catch (ConvertException e) when (e.IsFatal)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            // Any failure in a worker sends the whole part to the DOM parser, which reports it properly.
+            return null;
+        }
+        finally
+        {
+            ParallelContext.Depth--;
+        }
     }
 
     private sealed class DirectTcInfo

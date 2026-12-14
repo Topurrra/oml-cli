@@ -69,6 +69,60 @@ internal static class Anchors
         return new AnchorMap(resolved);
     }
 
+    /// True when the block's Markdown cannot depend on any other block or note: it holds no
+    /// internal link, anchor, note reference or embedded asset. A heading's own anchor id is only
+    /// the name links use to find it: the heading renders the same with or without a link to it.
+    internal static bool RendersAlone(Block block)
+    {
+        // The common leaf blocks, without the walk below (which allocates a stack and a closure).
+        switch (block)
+        {
+            case Block.Paragraph p: return InlinesAlone(p.Inlines);
+            case Block.Heading h: return InlinesAlone(h.Content);
+            case Block.CodeBlock or Block.Rule or Block.Math: return true;
+        }
+        bool alone = true;
+        WalkBlocks([block], b =>
+        {
+            if (!alone) return;
+            switch (b)
+            {
+                case Block.Heading h: alone = InlinesAlone(h.Content); break;
+                case Block.Paragraph p: alone = InlinesAlone(p.Inlines); break;
+            }
+        }, skipPlainTables: true);
+        return alone;
+    }
+
+    /// True when the block is, or holds somewhere inside it, a heading (headings claim the fragments
+    /// links resolve to, so a document keeps them until it is rendered).
+    internal static bool HoldsHeading(Block block)
+    {
+        if (block is Block.Paragraph or Block.CodeBlock or Block.Rule or Block.Math) return false;
+        if (block is Block.Heading) return true;
+        if (block is Block.TableBlock { Table.IsPlainTextOnly: true }) return false;
+        bool found = false;
+        WalkBlocks([block], b => found |= b is Block.Heading);
+        return found;
+    }
+
+    private static bool InlinesAlone(IReadOnlyList<Inline> inlines)
+    {
+        foreach (var inline in inlines)
+        {
+            switch (inline)
+            {
+                case Inline.Anchor or Inline.NoteRef:
+                case Inline.Image { Source: ImageSource.Asset }:
+                case Inline.Link { Target: LinkTarget.Anchor }:
+                    return false;
+                case Inline.Link l when !InlinesAlone(l.Content):
+                    return false;
+            }
+        }
+        return true;
+    }
+
     private static void CollectLinkTargets(Block block, HashSet<string> output)
     {
         switch (block)
