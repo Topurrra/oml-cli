@@ -111,7 +111,9 @@ Never compare against a number from another day or another load. Run both builds
 - `--debug` prints the full stack and failure details on stderr. Without it a crash is one JSON line and exit 4.
 - `oml doctor` checks the setup. `oml doctor --selftest --show` prints the self-test report.
 - A Debug build serves the dashboard's `web/` files from the folder; edit and reload.
-- `OML_KEEP_TEST_TMP=1` keeps a check's work folder (screenshots, reports) for a look.
+- `regress.ps1 -KeepTmp` keeps each check's work folder (screenshots, reports) for a look.
+- A killed `regress.ps1` leaves its job hosts and their `oml.exe` children running. Each run records its job hosts (pid and start
+  time) in `.regress-jobs.json` at the repository root; the next run stops those that still run, with their child trees, and says so.
 - `oml warm status` and `oml warm stop` show and stop warm workers. Stop them after you rebuild.
 - `oml commands` prints the command table as JSON, `oml commands --check` validates it.
 
