@@ -79,3 +79,8 @@
 30. **The docs are tested too.** `doc-check` budgets the skill files and the usage text in tokens, and `prompts-check`
     checks that relative links in several files resolve and that a prompt file is never named without its
     `prompts/` folder (`prompts/FirstPrompt.md`). A broken link in these docs is yours to fix.
+31. **`oml model-coverage` is keyed by source file name** (`FileKeys` in `src/Core/Inspection/ModelCoverage.cs`).
+    Moving a method into a new file silently changes its output unless the new file gets a row. Diff
+    `oml model-coverage --out` before and after any move.
+32. **Core's layers run one way: Authoring, then Checks, then Specs.** A lower folder never names a type of a higher
+    one; `structure-check` rule 8 fails with the file and the type. Move a shared type down, never a call up.
