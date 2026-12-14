@@ -57,7 +57,17 @@ foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELE
 for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
   foreach ($profile in '.oml\oml-config.json', '.oml\config.json') {
     $file = Join-Path $up.FullName $profile
-    if (Test-Path -LiteralPath $file) { throw "A project profile applies to every unit: $file. Move it away for the run (or run from a clone without it); the units must see the defaults." }
+    if (Test-Path -LiteralPath $file) {
+      # The run config that Write-RunConfig (below) writes, left behind by a killed run: recognised by its exact content, removed.
+      if ((Get-Content -LiteralPath $file -Raw) -match '^\s*\{ "performance\.warm": (true|false), "usage\.log": false(, "performance\.warmWorkers": \d+)? \}\s*$') {
+        Remove-Item -LiteralPath $file -Force
+        $dirLeft = Split-Path $file -Parent
+        if (-not (Get-ChildItem -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue }
+        Write-Host "note removed $file: the run config of an interrupted earlier run"
+        continue
+      }
+      throw "A project profile applies to every unit: $file. It is not the run config of an earlier run, so it is yours. Move it away for the run: Remove-Item -LiteralPath '$file' (or run from a clone without it); the units must see the defaults."
+    }
   }
 }
 # oml keeps all its state and caches in %LOCALAPPDATA%\oml-cli (maps, the read store, staged records, search and doc caches, the
@@ -961,6 +971,14 @@ while ($true) {
 } finally { Remove-RunConfig }
 # No warm worker of this build may outlive the suite (warm-check stops its own; this covers an interrupted unit).
 & $oml warm stop | Out-Null
+# Safety net: no oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
+# stopped and fails the run, naming the unit folder, so a new leak cannot hide.
+$tmpPrefix = $tmp.TrimEnd([char]92) + [char]92
+foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmpPrefix, [StringComparison]::OrdinalIgnoreCase) })) {
+  $leakUnit = $leak.Path.Substring($tmpPrefix.Length).Split([char]92)[0]
+  Stop-Process -Id $leak.Id -Force -ErrorAction SilentlyContinue
+  $fail++; Write-Host "FAIL ${leakUnit}: left an oml.exe running after the unit ended (pid $($leak.Id), $($leak.Path)); the unit must stop its warm workers in a finally (oml warm stop)"
+}
 foreach ($u in @($units | Where-Object { -not $_.Started })) {
   $fail++
   $done[$u.Name] = [pscustomobject]@{ Name = $u.Name; Fail = 1; Text = "FAIL $($u.Name): never started, waiting for $($u.After -join ', ')"; Seconds = 0 }
