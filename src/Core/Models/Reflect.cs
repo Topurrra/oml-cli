@@ -121,7 +121,7 @@ static class Reflect
     }
 
     // apply.strictExpressions: parse expression strings before writing them to IExpression properties (see Plan).
-    internal static bool StrictExpressions => InternalEnv.Is(InternalEnv.StrictExpressions);
+    internal static bool StrictExpressions => ProjectSettings.Current.StrictExpressions;
 
     public enum Stage { Reference, Expression }
 

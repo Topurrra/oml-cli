@@ -6,10 +6,7 @@ static partial class StudioLaunch
 {
     // How long to wait for Service Studio to open a module.
     public static int OpenWaitSeconds =>
-        int.TryParse(
-            InternalEnv.Get(InternalEnv.OpenWaitSeconds),
-            System.Globalization.CultureInfo.InvariantCulture,
-            out var s) && s > 0 ? s : 180;
+        ProjectSettings.Current.OpenWaitSeconds is > 0 and var s ? s : 180;
 
     sealed class Held(Mutex mutex) : IDisposable
     {

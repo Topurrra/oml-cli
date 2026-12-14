@@ -78,17 +78,6 @@ static class SelfTest
     // no profile, so the commands.* gate and every setting read are the defaults; false gives it back.
     public static Action<bool>? Isolate => Cli.Isolate;
 
-    // What carries a setting or changes what a command decides or writes: the mirrors of approvals, switches, flow
-    // layout, expression strictness and the author (the launcher sets them from the project's profile on every run,
-    // ProjectConfig.ApplyEnvironment).
-    internal static readonly string[] IsolatedMirrors =
-    [
-        InternalEnv.Author, InternalEnv.AutoApproveInstall, InternalEnv.AutoApproveDeletes, InternalEnv
-            .AutoApproveData, InternalEnv.AutoApprovePublish,
-        InternalEnv.AutoApproveReferences, InternalEnv.CommandsOff, InternalEnv.FlowLayoutKeep, InternalEnv
-            .StrictExpressions,
-    ];
-
     public static bool Passed(string build) =>
         File.Exists(Store) && File.ReadAllLines(Store).Contains(build);
 
@@ -166,9 +155,9 @@ static class SelfTest
         // variables that carry a setting (below), and a working folder that is empty. Restored in the finally. A build
         // is recorded as checked whichever project ran the test, because no project's settings take part in it.
         var store = Store;
-        var savedMirrors = IsolatedMirrors.ToDictionary(v => v, InternalEnv.Get);
+        var savedSettings = ProjectSettings.Current;
         var folder = Environment.CurrentDirectory;
-        foreach (var v in savedMirrors.Keys) InternalEnv.Set(v, null);   // also the author: the module is built without one
+        ProjectSettings.Current = savedSettings.ForSelfTest();
         Isolate?.Invoke(true);
         Directory.SetCurrentDirectory(dir);
         running = true;
@@ -203,7 +192,7 @@ static class SelfTest
                 Directory.SetCurrentDirectory(Path.GetTempPath());
             }
             Isolate?.Invoke(false);
-            foreach (var (v, value) in savedMirrors) InternalEnv.Set(v, value);
+            ProjectSettings.Current = savedSettings;
             BestEffort.DeleteFolder(dir);
         }
 

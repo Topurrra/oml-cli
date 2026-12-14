@@ -139,10 +139,7 @@ static class ReadStore
     // cap.
     internal const int Keep = 512;
     internal static long MaxBytes =>
-        (long.TryParse(
-            InternalEnv.Get(InternalEnv.StoreMaxKb),
-            System.Globalization.CultureInfo.InvariantCulture,
-            out var kb) && kb > 0 ? kb : 256 * 1024) * 1024;
+        (ProjectSettings.Current.StoreMaxKb is > 0 and var kb ? kb : 256 * 1024) * 1024;
     static void Trim(string folder, string written)
     {
         try

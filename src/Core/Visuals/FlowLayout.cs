@@ -109,7 +109,7 @@ static partial class FlowLayout
         }
         // apply.autoLayout off in the project configuration: flows that existed before this apply are
         // never laid out as a whole; their new nodes are still placed at the change.
-        var keep = InternalEnv.Is(InternalEnv.FlowLayoutKeep);
+        var keep = ProjectSettings.Current.FlowLayoutKeep;
         foreach (var flow in flows)
         {
             if (selected.Contains(flow)) { endsAdded += Layout(flow); continue; }

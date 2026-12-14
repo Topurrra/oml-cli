@@ -60,8 +60,8 @@ static class UsageLog
         return args.Where(a => a != SuppressOption).ToArray();
     }
 
-    // The log file, or null when usage.log is off (mirrored by ProjectConfig.ApplyEnvironment).
-    public static string? FilePath => InternalEnv.Is(InternalEnv.UsageLogOff) ? null : DefaultPath;
+    // The log file, or null when usage.log is off (set by ProjectConfig.ApplyEnvironment).
+    public static string? FilePath => ProjectSettings.Current.UsageLogOff ? null : DefaultPath;
 
     // Set by the launcher's last guard when a command crashed with an exception it turned into a JSON error; only the
     // type name is logged.
