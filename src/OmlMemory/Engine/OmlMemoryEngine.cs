@@ -99,34 +99,6 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     // Records in _liveBySeq with a validity window (ValidFrom or ValidUntil): while there are none, every live record
     // is live at any time, which lets a global recall skip the per-document live filter (see CanSkipLiveFilter).
     private int _boundedLiveCount;
-    // Live records of kind "episode" (kept with CountBounded): more than half of the live records makes the store
-    // chat-shaped (MemoryOptions.Rerank auto).
-    private int _episodeLiveCount;
-
-    /// <summary>
-    /// True when more than half of the live records are of kind "episode" (a chat import); read after the records are
-    /// loaded (a global recall loads them).
-    /// </summary>
-    public bool IsChatShaped
-    {
-        get
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            _rwLock.EnterReadLock();
-            try
-            {
-                EnsureAllRecordsLoaded();
-                return _liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count;
-            }
-            finally
-            {
-                _rwLock.ExitReadLock();
-            }
-        }
-    }
-
-    private bool RerankActive =>
-        _options.Rerank ?? (_liveBySeq.Count > 0 && (long)_episodeLiveCount * 2 > _liveBySeq.Count);
     private int _unflushedTailCount;
 
     private byte[] _lastHash = new byte[16];

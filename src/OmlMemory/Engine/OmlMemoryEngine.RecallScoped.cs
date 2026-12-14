@@ -229,21 +229,12 @@ public sealed partial class OmlMemoryEngine
             }
         }
 
-        ApplyTimeIntent(scored, query, at);
-        ApplyPreferenceIntent(scored, query);
         ApplyEvidenceBoost(scored);
         var kept = ResolveOverrideCandidates(scored);
 
         var finalHits = BuildFinalHits(kept, top);
 
         var weak = !graphActivated && ComputeWeakFromLexicalFlag(query, finalHits, lexicalWeak);
-        if (!weak && SubjectCheckActive)
-        {
-            var best = kept.OrderByDescending(static k => k.Score).ThenByDescending(static k => k.Record.Seq)
-                .Take(SubjectCheckHits).Select(static k => k.Record).ToList();
-            weak = SubjectMismatch(query, best, scored.Select(static c => c.Record));
-        }
-
         var traps = new List<MemoryRecord>();
         if (kind is null or MemoryKinds.Trap)
         {
