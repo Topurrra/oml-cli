@@ -77,8 +77,7 @@ public static partial class ParallelSegmentBuilder
         int count,
         SearchOptions options,
         AnalyzerMode mode,
-        bool hasLex,
-        bool compressBody)
+        bool hasLex)
     {
         var blobs = new byte[count][];
         var lenTitle = new int[count];
@@ -99,7 +98,7 @@ public static partial class ParallelSegmentBuilder
             var doc = docs[docId];
 
             blobWriter.Clear();
-            EncodeDocBlob(blobWriter, doc, hasLex, compressBody);
+            EncodeDocBlob(blobWriter, doc, hasLex);
             blobs[i] = blobWriter.WrittenSpan.ToArray();
 
             string f0 = options.Fields ? doc.Title : doc.Title + "\n" + doc.IndexedKeys + "\n" + doc.Body;
@@ -283,10 +282,4 @@ public static partial class ParallelSegmentBuilder
 
         return tokenCount;
     }
-
-    /// <summary>Stored bodies shorter than this are kept raw: a compressed frame would not pay for its tag.</summary>
-    private const int MinCompressedBodyBytes = 64;
-
-    private const byte BodyRaw = 0;
-    private const byte BodyCompressedTag = 1;
 }
