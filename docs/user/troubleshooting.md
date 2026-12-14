@@ -24,7 +24,7 @@ Most errors carry a `next` or `hint` field with the fix.
 | `oml` is not recognized | Put oml's `bin` folder on PATH and open a new window. `oml doctor` prints the line for this session. |
 | Another oml runs than you expect | `where.exe oml`. The first path wins. Remove old copies from PATH. |
 | Service Studio is missing, or the model API does not load | `oml doctor` shows the path it looked at. Service Studio 11 must be installed on this PC. |
-| A model command takes 2 to 5 seconds every time | It starts Service Studio's model each time. Warm workers (about 0.1 s) work with the zip install only, not yet with the dotnet tool. Check `oml config show` for `performance.warm`. |
+| A model command takes 2 to 5 seconds every time | It starts Service Studio's model each time. Warm workers (about 0.1 s after the first one or two) should take over with either install. Run `oml warm`: it says why no worker runs and the one thing to do. |
 | `oml studio does not answer` | Close Service Studio, run `oml studio start` (or the "Service Studio (oml)" shortcut), sign in, then run `oml studio`. |
 | `publish`, `references` or `pull` cannot connect | In Service Studio: Edit, then MCP Server, then Start MCP server. |
 | `oml code` fails | `oml code doctor` checks Python, the config, the sandbox and the oml connector. Install Python 3.9 or newer if it is missing. |

@@ -6,8 +6,8 @@ repository root. Run checks in a clone outside the repository ([testing-and-debu
 ## Add a launcher command (no Service Studio)
 
 1. Write the handler in `src/<Feature>/`, namespace `OmlCli.<Feature>`. Take `string[]`, return the exit code. Throw
-   `CommandException` ([src/Cli/CommandRunner.cs](../../src/Cli/CommandRunner.cs)) for a usage or path problem; read
-   options with `OptionReader` ([src/Cli/OptionReader.cs](../../src/Cli/OptionReader.cs)).
+   `CommandException` for a usage or path problem; read options with `OptionReader` (both in
+   [src/Shared/OptionReader.cs](../../src/Shared/OptionReader.cs)).
 2. Add one `new Cmd(...)` entry to `CommandTable.All` in [src/Cli/CommandTable.cs](../../src/Cli/CommandTable.cs). Fields:
    `NoTimings`, `OwnHelp`, `Hidden`, `Mcp`, `Warm` ([architecture.md](architecture.md#5-how-a-command-is-classified)). If
    your folder is named like your class, alias the class at the top of that file (as `Migrate` is).

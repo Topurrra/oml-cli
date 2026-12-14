@@ -44,7 +44,7 @@ the exception built in. The class `Migrate` has the same problem and is handled 
 | Folder | What is in it |
 |---|---|
 | `src/` (files) | `Program.cs` (entry, console, load context, last guard), `GlobalUsings.cs`. |
-| `Cli/` | `CommandTable` (one entry per launcher command, and the MCP and warm rules), `CommandRunner`, `OptionReader`, `CrashGuard`, `Doctor`, `Setup` (Explorer entries), `CodeMode` (starts `oml code`), `FontAssets`. |
+| `Cli/` | `CommandTable` (one entry per launcher command, and the MCP and warm rules), `CommandRunner`, `CrashGuard`, `Doctor`, `Setup` (Explorer entries), `CodeMode` (starts `oml code`), `FontAssets`. |
 | `Docs/` | `oml doc`: topics, search, OutSystems docs library, notes folders. |
 | `Mcp/` | `oml mcp`, the stdio server with the tools `read`, `write` and `gated`. |
 | `Migrate/` | `oml migrate`, Traditional Web to Reactive: plan and screen translator. |
@@ -65,7 +65,7 @@ the exception built in. The class `Migrate` has the same problem and is handled 
 
 ### Shared (`src/Shared/`)
 
-Root files: `CliUsage.*` (usage text), `JsonOutput`, `Locations` (every state path), `InternalEnv` (process environment names), `ProjectSettings` (the typed project configuration every reader uses), `UsageLog`,
+Root files: `CliUsage.*` (usage text), `JsonOutput`, `Locations` (every state path), `InternalEnv` (process environment names), `ProjectSettings` (the typed project configuration every reader uses), `OptionReader` and `CommandException` (option parsing), `UsageLog`,
 `BestEffort`, `Expressions`, `PlatformApps`, `SpecFiles`, `ScreenshotSize` and others. Sub-folders: `Terminal/`
 (output, `--select`, `--out`, prompts, colors), `Studio/` (launch guard, permit, publish record), `Search/` (read store,
 module search rank, domain pack), `Checks/` (the check catalog and the shape of check output).
