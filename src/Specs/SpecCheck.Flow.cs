@@ -79,12 +79,15 @@ sealed partial class SpecChecker
                     if (a.Value.ValueKind == JsonValueKind.String) Expression(Key(Key(at, "args"), a.Name), a.Value);
 
             // A node's name defaults to its kind; an execute node's to the called action.
-            var name = nm.ValueKind == JsonValueKind.String ? nm.GetString()!
+            var hasName = nm.ValueKind == JsonValueKind.String;
+            var name = hasName ? nm.GetString()!
                 : kind is null ? "" : kind.Equals("execute", StringComparison.OrdinalIgnoreCase)
                     && n.TryGetProperty("action", out var act) && act.ValueKind == JsonValueKind.String
                     ? act.GetString()![(act.GetString()!.LastIndexOf('.') + 1)..] : kind;
             var isEnd = kind?.Equals("end", StringComparison.OrdinalIgnoreCase) == true && name == "End";
-            if (name.Length > 0 && !isEnd && !seen.Add(name))
+            // Only a node the spec names must be unique; an unnamed one gets a label (an Assign "Set Total"), which is
+            // not a name, so several may share it.
+            if (hasName && name.Length > 0 && !isEnd && !seen.Add(name))
                 Add(Key(at, "name"), $"duplicate node name '{name}'; give each node in a flow a unique name");
             nodes.Add((n, at, name));
         }

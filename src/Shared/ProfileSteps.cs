@@ -23,7 +23,7 @@ static class ProfileSteps
         Mode.Now => $"then install without asking: {command} (project profile: autoApprove.install).",
         Mode
             .User => $"the user installs (project profile: commands.install is off): tell them the command, {command}, for after they turn it on (only the user does: oml config set commands.install on).",
-        _ => "ask before " + (command.Contains("--batch") ? "oml install --batch." : "oml install."),
+        _ => "ask before " + (command.Contains("--batch") ? "oml install --batch." : "running: " + command + "."),
     };
 
     // After a change that is in the module (install, apply in place, references): its publish. `asked` is the text

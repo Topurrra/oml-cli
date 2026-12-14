@@ -627,6 +627,6 @@ static partial class Apply
                 ? " Tell the user each breaking change: the modules that use these public elements must refresh references and fix their callers."
                                       + (ProfileSteps.References("<consumer module>") is { } refresh ? " " + refresh
                                           : "") : "")
-            + (author is null && created.Count + changed.Count > 0 ? " " + Authorship.Ask : "");
+            + (author is null && created.Count + changed.Count > 0 && Authorship.AskForHuman is { } ask ? " " + ask : "");
     }
 }
