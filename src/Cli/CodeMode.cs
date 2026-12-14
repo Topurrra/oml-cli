@@ -233,11 +233,8 @@ internal static class CodeMode
         if (found is null) return null;
         try
         {
-            Directory.CreateDirectory(home);
-            var temp = file + "." + Environment.ProcessId + ".tmp";
-            File.WriteAllText(
-                temp, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.WriteText(
+                file, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the cache is optional: the next run finds Python again
         return found;
