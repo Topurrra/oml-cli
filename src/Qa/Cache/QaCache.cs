@@ -168,7 +168,7 @@ static partial class QaCache
             ["actions"] = new JsonArray(),
         };
 
-    static readonly string[] Kinds = ["click", "fill", "select", "check", "uncheck", "press"];
+    public static readonly string[] Kinds = ["click", "fill", "select", "check", "uncheck", "press"];
 
     // The action to store from what was done, or a usage error. A secret never stays: a reference stays a reference, a
     // password field typed by hand becomes PasswordPlaceholder (with a note), a text over MaxTyped is dropped and truncates
@@ -377,107 +377,6 @@ static partial class QaCache
         return o;
     }
 
-    // `oml browser do` in a session
-
-    static readonly string[] DoKinds = ["click", "fill", "select", "check", "uncheck", "press"];
-
-    // browser do <click|check|uncheck> <target> | <fill|select> <target> <text> | press <key> [<target>]: one action in
-    // the session's browser, as a script step runs it. When the last run stopped at an agent step, the action is added
-    // to its recording, its target described by e2e's reader.
-    public static async Task<(int, JsonObject)> Do(string[] args, (IQaEngine Engine, string? Note)? shared)
-    {
-        if (shared is not { } session)
-            throw new QaUsage(
-                "browser do acts in a browser session: run oml browser start, then oml browser run <script> (it stops at the agent step), then oml browser do.");
-        if (args.Length < 3 || !DoKinds.Contains(args[1]))
-            throw new QaUsage(
-                "browser do <click|check|uncheck> <target> | <fill|select> <target> <text> | press <key> [<target>]. A target is a locator such as role:button[name=\"Save\"], label:Email or testid:save.");
-        var kind = args[1];
-        var positional = kind is "fill" or "select" ? 2 : kind == "press" && args.Length > 3
-            && !args[3].StartsWith("--", StringComparison.Ordinal) ? 2 : 1;
-        if (args.Length < 2 + positional)
-            throw new QaUsage(
-                $"browser do {kind}: give the target and the text, such as oml browser do {kind} label:Name \"Ana\".");
-        var o = QaCommand.Options(args[(2 + positional)..]);
-        var browser = session.Engine;
-        var timeout = o.Int("--timeout", 15_000);
-        string? target = kind == "press" ? (positional == 2 ? args[3] : null) : args[2];
-        var value = kind is "fill" or "select" ? args[3] : null;
-        var key = kind == "press" ? args[2] : null;
-        JsonNode TargetNode(string t) => t.TrimStart().StartsWith('{') ? JsonNode.Parse(t)! : JsonValue.Create(t);
-        var step = kind switch
-        {
-            "fill" or "select" => new JsonObject { [kind] = new JsonObject { [target!] = value } },
-            "press" => new JsonObject
-            {
-                ["press"] = target is null ? JsonValue.Create(key)
-                : new JsonObject { ["key"] = key, ["target"] = TargetNode(target) }
-            },
-            _ => new JsonObject { [kind] = TargetNode(target!) },
-        };
-        if (kind == "click") step["allowDestructive"] = true; // the agent chose this click; the script's own clicks
-        // keep the guard
-        using var doc = JsonDocument.Parse(step.ToJsonString());
-        var runner =
-            new QaRunner(browser, null, timeout, Path.Combine(Path.GetTempPath(), "oml-browser", "do"),
-                person: null)
-            { DescribeNext = target is not null && browser is CdpEngine };
-        var result = await runner.Step(1, doc.RootElement);
-        result.Remove("n");
-        var described = runner.Described;
-        var password = described?["secret"]?.GetValue<bool>() == true
-            || described?["type"]?.GetValue<string>() == "password";
-        if (password && value is not null && !value.StartsWith("$env:", StringComparison.Ordinal)
-            && !value.StartsWith("$account:", StringComparison.Ordinal))
-            result["do"] = $"{kind} {target}=<secret>";
-        var ok = result["ok"]?.GetValue<bool>() == true;
-        if (ok && Awaiting is { } file && Read(file) is { } pending)
-        {
-            var notes = new List<string>();
-            var truncated = Truncated(pending);
-            var actions = Actions(pending);
-            if (actions.Count >= MaxActions)
-            {
-                truncated = true;
-                notes.Add(
-                    $"over {MaxActions} actions: the recording is truncated and never replays. Split the step into smaller agent steps.");
-            }
-            else if (target is not null && described is null)
-                notes.Add(
-                    "the target was not described (it left the page before oml read it); this action is not recorded. Do the step again from its start.");
-            else
-            {
-                var uniques = pending["uniques"] as JsonObject;
-                try
-                {
-                    actions.Add(
-                        Stored(kind, QaUnique.Map(described, s => QaUnique.Template(s, uniques)) as JsonObject,
-                            value is null ? null : QaUnique.Template(value, uniques), key, password, notes,
-                            ref truncated));
-                }
-                catch (QaUsage e) { notes.Add(e.Message + " This action is not recorded."); }
-            }
-            pending["truncated"] = truncated;
-            pending["source"] = "do";
-            pending["recorded"] = DateTime.Now.ToString("s", System.Globalization.CultureInfo.InvariantCulture);
-            Write(file, pending);
-            result["recorded"] = new JsonObject
-            {
-                ["step"] = pending["step"]?.DeepClone(),
-                ["actions"] = actions.Count,
-                ["file"] = file,
-                ["truncated"] = truncated ? true : null,
-                ["target"] = described?.DeepClone(),
-                ["notes"] = notes.Count > 0 ? new JsonArray([.. notes.Select(x => (JsonNode)x)]) : null,
-                ["next"] =
-                    $"when the step is done, run the script again: oml browser run {pending["script"]}. oml replays these actions and saves them when the next check passes.",
-            };
-        }
-        else if (ok && Awaiting is null)
-            result["recorded"] =
-            "no: no run is waiting at an agent step in this session (oml browser run <script> stops at one).";
-        return (ok ? 0 : 1, QaCommand.Prune(result));
-    }
 }
 
 // browser run stopped at an agent step: Payload is what the agent reads (or, under --strict-cache, why the run failed).

@@ -15,7 +15,7 @@ sealed partial class QaRunner
 {
     // A pending recording replayed by this run: RunFile saves it when the next exact check passes.
     public Candidate? Pending { get; set; }
-    // `browser do`: describe the next target found for an action (QaCache.Do reads Described).
+    // `browser do`: describe the next target found for an action (BrowserDo reads Described).
     public bool DescribeNext { get; set; }
     public JsonObject? Described { get; private set; }
 

@@ -217,7 +217,7 @@ sealed partial class QaRunner(IQaEngine browser, Uri? baseUrl, int timeoutMs, st
             var (again, problem) = await Resolve(target, nth, field, actionable, enabled);
             if (problem is null)
             {
-                // `browser do`: what the target is, read before the input changes or removes it (QaCache.Do).
+                // `browser do`: what the target is, read before the input changes or removes it (BrowserDo).
                 if (DescribeNext && browser is CdpEngine cdp)
                 {
                     DescribeNext = false;
