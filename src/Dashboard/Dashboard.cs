@@ -321,7 +321,7 @@ static partial class Dashboard
     static readonly string? WebFolder = Directory.Exists(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Dashboard", "web")))
         ? Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Dashboard", "web")) : null;
 
-    static Stream? DiskAsset(string name)
+    static FileStream? DiskAsset(string name)
     {
         if (WebFolder is null) return null;
         var parts = name.Split('.');
