@@ -1,4 +1,4 @@
-using OmlCli.Core.StudioLink;
+using StudioClient = OmlCli.Core.StudioLink.Studio;
 using OmlCli.Shared;
 
 namespace OmlCli.Tests.Core;
@@ -13,29 +13,29 @@ public class StudioEndpointTests
     {
         var oldUrl = InternalEnv.Get(InternalEnv.StudioUrl);
         var oldPort = InternalEnv.Get(InternalEnv.StudioPort);
-        var oldToken = Studio.token;
+        var oldToken = StudioClient.token;
         try
         {
             InternalEnv.Set(InternalEnv.StudioUrl, null);
             InternalEnv.Set(InternalEnv.StudioPort, "41001");
-            Studio.ForgetOtherServer();
-            Studio.token = "first";
-            Assert.Equal("http://127.0.0.1:41001/mcp", Studio.Url);
-            Assert.EndsWith("studio-token-41001", Studio.TokenFile);
-            Studio.ForgetOtherServer();
-            Assert.Equal("first", Studio.token);
+            StudioClient.ForgetOtherServer();
+            StudioClient.token = "first";
+            Assert.Equal("http://127.0.0.1:41001/mcp", StudioClient.Url);
+            Assert.EndsWith("studio-token-41001", StudioClient.TokenFile);
+            StudioClient.ForgetOtherServer();
+            Assert.Equal("first", StudioClient.token);
 
             InternalEnv.Set(InternalEnv.StudioPort, "41002");
-            Assert.Equal("http://127.0.0.1:41002/mcp", Studio.Url);
-            Assert.EndsWith("studio-token-41002", Studio.TokenFile);
-            Studio.ForgetOtherServer();
-            Assert.Null(Studio.token);
+            Assert.Equal("http://127.0.0.1:41002/mcp", StudioClient.Url);
+            Assert.EndsWith("studio-token-41002", StudioClient.TokenFile);
+            StudioClient.ForgetOtherServer();
+            Assert.Null(StudioClient.token);
         }
         finally
         {
             InternalEnv.Set(InternalEnv.StudioUrl, oldUrl);
             InternalEnv.Set(InternalEnv.StudioPort, oldPort);
-            Studio.token = oldToken;
+            StudioClient.token = oldToken;
         }
     }
 }
