@@ -202,11 +202,9 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Lists longer than this compare claim tokens by id before calling Classify. Was 40 (rerank pools only); the
-    /// default
-    /// 30-candidate list pays off too: 435 pairs, nearly all decided from arrays (scoped recall at 50k notes 1.47 ->
-    /// 1.08 ms,
-    /// chat 1.50 -> 1.19 ms median). Tests set it high to compare with the plain pairwise path.
+    /// Lists longer than this compare claim tokens by id before calling Classify. The default 30-candidate list pays
+    /// off: 435 pairs, nearly all decided from arrays (scoped recall at 50k notes 1.47 -> 1.08 ms median). Tests set
+    /// it high to compare with the plain pairwise path.
     /// </summary>
     internal static int IdPrefilterMin = 2;
 
