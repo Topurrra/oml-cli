@@ -25,7 +25,7 @@
       "args": ["tidy", "{a}", "{out}/tidy.oml"],
       "exit": 0,
       "stdout": [
-        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy.oml --md <new .md> and show it; ask before oml install.\",\"tidied\":5,\"baselineErrors\":0}\r\n"
+        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy.oml --md <new .md> and show it; ask before running: oml install <JOB>\\\\out\\\\tidy.oml <JOB>\\\\mods\\\\a.oml.\",\"tidied\":5,\"baselineErrors\":0}\r\n"
       ],
       "stderr": []
     },
@@ -34,7 +34,7 @@
       "args": ["tidy", "{a}", "{out}/tidy2.oml", "--flows", "SumCustomerOrders"],
       "exit": 0,
       "stdout": [
-        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy2.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy2.oml --md <new .md> and show it; ask before oml install.\",\"tidied\":1,\"baselineErrors\":0}\r\n"
+        "{\"summary\":{\"saved\":true,\"newErrors\":0,\"reopenNewErrors\":0,\"newWarnings\":0,\"problems\":0},\"saved\":true,\"staged\":\"<JOB>\\\\out\\\\tidy2.oml\",\"next\":\"Run oml review <JOB>\\\\mods\\\\a.oml <JOB>\\\\out\\\\tidy2.oml --md <new .md> and show it; ask before running: oml install <JOB>\\\\out\\\\tidy2.oml <JOB>\\\\mods\\\\a.oml.\",\"tidied\":1,\"baselineErrors\":0}\r\n"
       ],
       "stderr": []
     }

@@ -22,6 +22,10 @@ static class Authorship
     public static string Ask =>
         "No author name could be found (oml tries the author setting, then the Windows user name unless it is user, admin or administrator), so Service Studio will show Unknown for what this change created. Ask once which name to use, then run: oml config set author \"<name>\". With no answer, go on and do not ask again. The next apply writes it; this change is saved and needs no second apply.";
 
+    // The question is for a person: in JSON output (what agents and programs read) it is noise, so only the terminal
+    // view (--human) carries it.
+    public static string? AskForHuman => Shared.Terminal.TerminalOutput.HumanMode() ? Ask : null;
+
     // The report line when no element took the name.
     public const string NotWritable =
         "The author could not be written on this Service Studio build (its history fields are read-only), so Service Studio shows Unknown for what this change created.";

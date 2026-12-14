@@ -159,7 +159,7 @@ public static partial class Cli
                                + (plan.Any(p => p.staged is null)
                                    ? (plan.Any(p => p.staged is not null) ? " " : "")
                                    + "Items without staged were changed in place: oml review <backup> <source> shows each change." : "")
-                               + (Authorship.Name is null && created + changed > 0 ? " " + Authorship.Ask : "") : null,
+                               + (Authorship.Name is null && created + changed > 0 && Authorship.AskForHuman is { } ask ? " " + ask : "") : null,
         });
         return failed > 0 ? 1 : 0;
     }

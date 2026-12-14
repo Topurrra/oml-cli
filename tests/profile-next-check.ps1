@@ -30,7 +30,7 @@ try {
 
   # 1. autoApprove.install off (default): a staged apply asks before install, and its report has no profile key.
   $r = Oml-Json @('apply', $m, 'a.json', (Join-Path $Tmp 's1.oml'))
-  Require ($r.Code -eq 0 -and $r.Json.next -match 'ask before oml install\.' -and $null -eq $r.Json.profile) "install off: $($r.Text)"
+  Require ($r.Code -eq 0 -and $r.Json.next -match 'ask before running: oml install ' -and $null -eq $r.Json.profile) "install off: $($r.Text)"
   Write-Host 'ok   staged apply, autoApprove.install off: next asks before install'
 
   # 2. autoApprove.install on: next says to install now with the exact command; the saved report has "profile" before next.

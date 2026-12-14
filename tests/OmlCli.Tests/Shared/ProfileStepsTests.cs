@@ -24,7 +24,7 @@ public sealed class ProfileStepsTests : IDisposable
     {
         var f = new Failures();
         Set();
-        Expect(f, "install default", ProfileSteps.Install("oml install S.oml M.oml"), "ask before oml install.");
+        Expect(f, "install default", ProfileSteps.Install("oml install S.oml M.oml"), "ask before running: oml install S.oml M.oml.");
         Expect(f, "install batch default", ProfileSteps.Install("oml install --batch i.json"), "ask before oml install --batch.");
         Expect(f, "publish default", ProfileSteps.Publish("M"), null);
         Expect(f, "publish default asked", ProfileSteps.Publish("M", "Ask first."), "Ask first.");
