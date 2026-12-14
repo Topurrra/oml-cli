@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Shared;
 using OmlCli.Core.Commands;
 using OmlCli.Core.StudioLink;
 using OmlCli.Shared.Terminal;
@@ -122,44 +122,31 @@ static class ModelQuery
             ["method"] = "runQuery",
             ["params"] = new JsonObject { ["omlPath"] = module, ["query"] = query },
         }.ToJsonString();
-        var info = new ProcessStartInfo(tool)
+        ChildResult result;
+        try
         {
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardInputEncoding = new UTF8Encoding(false),
-            StandardOutputEncoding = Encoding.UTF8,
-        };
-        info.ArgumentList.Add("--stdio");
-        // Never pass on a code-execution switch the caller's environment may hold.
-        info.Environment.Remove("OMLTOOL_ENABLE_CODE_EXEC");
-        info.Environment.Remove("OMLTOOL_RESTRICTED_CODE_EXEC");
-        using var process = Process.Start(info) ?? throw new CliError($"Could not start {tool}.", 2);
-        var stderr = process.StandardError.ReadToEndAsync(); // its debug log; read so it cannot fill the pipe
-        var stdout = process.StandardOutput.ReadLineAsync();
-        process.StandardInput.WriteLine(request);
-        process.StandardInput.Close();
-        if (!stdout.Wait(TimeSpan.FromSeconds(TimeoutSeconds)))
-        {
-            try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
+            result = ChildProcess.Run(tool, ["--stdio"], request + Environment.NewLine, TimeSpan.FromSeconds(TimeoutSeconds),
+                info =>
+                {
+                    // Never pass on a code-execution switch the caller's environment may hold.
+                    info.Environment.Remove("OMLTOOL_ENABLE_CODE_EXEC");
+                    info.Environment.Remove("OMLTOOL_RESTRICTED_CODE_EXEC");
+                });
+        }
+        catch (InvalidOperationException) { throw new CliError($"Could not start {tool}.", 2); }
+        if (result.TimedOut)
             throw new CliError(
                 $"oml-tool did not answer in {TimeoutSeconds} s. Try a smaller query, or check that {module} opens in Service Studio.",
                 2);
-        }
-        if (!process.WaitForExit(10000)) try { process.Kill(true); } catch (InvalidOperationException) { } // exited in the meantime
-        var line = stdout.Result;
+        var line = result.Stdout.Split('\n')[0].TrimEnd('\r');
         if (string.IsNullOrWhiteSpace(line))
-            throw new CliError(
-                $"oml-tool gave no answer (exit {(process.HasExited ? process.ExitCode : -1)}): {LastLine(stderr)}", 2);
+            throw new CliError($"oml-tool gave no answer (exit {result.ExitCode}): {LastLine(result.Stderr)}", 2);
         try { return JsonNode.Parse(line) ?? new JsonObject(); }
         catch (JsonException) { throw new CliError($"oml-tool answered text instead of JSON: {Short(line)}", 2); }
     }
 
-    static string LastLine(Task<string> stderr)
+    static string LastLine(string text)
     {
-        var text = stderr.Wait(2000) ? stderr.Result : "";
         return Short(text.Split('\n').Select(l => l.Trim()).LastOrDefault(l => l.Length > 0) ?? "no message");
     }
 
