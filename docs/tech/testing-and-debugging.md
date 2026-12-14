@@ -1,56 +1,125 @@
-# Testing & Debugging Runbook
+# Testing, measuring and debugging
 
-[Back to Tech Docs](README.md)
+[Back to the map](README.md). Test names are regress units unless marked otherwise. Build first:
+`dotnet build src/OmlCli.csproj -c Release`.
 
-## 1. Fast PR Checks (`scripts/ci-check.ps1`)
+## The test layers
 
-Run before every commit or PR (takes ~30–40 seconds):
+| Layer | Where | What it covers | Run |
+|---|---|---|---|
+| Unit tests | [tests/OmlCli.Tests](../../tests/OmlCli.Tests) | Pure logic: parsers, config, map queries, migrate decisions, shared helpers. xUnit v3 on Microsoft.Testing.Platform (set in [global.json](../../global.json); no VSTest packages). The `WithStudio` tests run the engine on the installed Service Studio's model and skip with a reason when it is missing. | `dotnet test tests/OmlCli.Tests -c Release` |
+| Goldens | [tests/golden/](../../tests/golden) | stdout, stderr and exit code of every command's `--help`, one argument error and one success path, byte for byte. About 340 cases in 56 files at the time of writing; the run prints the exact count. | `pwsh -NoProfile -File tests/golden-check.ps1` |
+| Culture | [tests/culture-check.ps1](../../tests/culture-check.ps1) | The same commands under the invariant culture, tr-TR, de-DE and ar-SA. The culture is set by a startup hook built from `tests/golden/culture-hook`, in the child process only. | unit `culture-check` |
+| Regress units | `tests/*-check.ps1`, `tests/*.json` fixtures | Behavior of commands on real modules, the dashboard, MCP, warm workers, the studio mocks, the pages in a headless browser. About 140 units. | `tests/regress.ps1` |
+| Studio add-on | [studio/tests/](../../studio/tests) | The hook and add-on in a fake `ServiceStudio` process (`smoke.ps1`), the flow layout against `positions.txt`, the installed Service Studio's assemblies (`servicestudio-check.ps1`). | `pwsh -NoProfile -File studio/tests/smoke.ps1` |
+| Structure | [tests/structure-check.ps1](../../tests/structure-check.ps1) | Assembly references, no file compiled twice, namespace = folder, a Core command runs through `ICoreEntry`. | unit `structure-check` |
+| Format | [tests/format-check.ps1](../../tests/format-check.ps1) | `dotnet format whitespace` and `style` on `oml-cli.slnx`, without `src/OmlCodeMode/`. | unit `format-check` |
+| Map | [tests/affected-map-check.ps1](../../tests/affected-map-check.ps1) | Every tracked file has a rule, every unit named exists, no dead rule. | unit `affected-map-check` |
+
+## Fast checks before a commit
 
 ```powershell
 pwsh -NoProfile -File scripts/ci-check.ps1
 ```
 
-This runs in order:
-1. `dotnet build src/OmlCli.csproj -c Release` (0 warnings, 0 errors)
-2. `dotnet build studio/src/ServiceStudioBridge.csproj -c Release` (0 warnings, 0 errors)
-3. `dotnet test tests/OmlCli.Tests -c Release` (xUnit v3; `WithStudio` tests skip if Studio isn't installed)
-4. `pwsh -NoProfile -File studio/tests/smoke.ps1` (fake host + `layout-check` on 736 flows)
-5. `pwsh -NoProfile -File tests/format-check.ps1` (`.editorconfig` whitespace & style)
-6. `pwsh -NoProfile -File tests/structure-check.ps1` (assemblies, namespaces, `ICoreEntry`)
-7. `pwsh -NoProfile -File tests/affected-map-check.ps1` (every tracked file mapped, no dead rules)
+[scripts/ci-check.ps1](../../scripts/ci-check.ps1) runs, in order: build the launcher, build the studio bridge,
+`dotnet test tests/OmlCli.Tests`, `studio/tests/smoke.ps1`, `format-check`, `structure-check`, `affected-map-check`. It
+does not run `golden-check`: run that yourself when output could change.
 
-## 2. Golden Output Check (`tests/golden-check.ps1`)
+## Run the regress suite
 
-Verifies 354 recorded CLI outputs (stdout, stderr, exit codes) byte-for-byte after normalizing paths, timestamps, versions, and GUIDs:
+`tests/regress.ps1` builds `src/` first, then runs units in parallel. Each unit runs in its own `pwsh` job with its own
+folder `tmp/<unit>` and its own `TEMP`, `APPDATA` and `LOCALAPPDATA`. It clears the `OML_*` variables that carry a
+setting. It writes a run config (`.oml/oml-config.json` with warm workers off and the usage log off) at the repository
+root and removes it at the end.
+
+**Run it in a clone outside the repository.** It stops if any folder above the run has `.oml/oml-config.json`, because
+that profile would apply to every unit. A git worktree below the repository sees the repository's `.oml/`, so it stops
+there too.
 
 ```powershell
-pwsh -NoProfile -File tests/golden-check.ps1
+git clone C:\path\to\oml-cli C:\Temp\oml-clone
+cd C:\Temp\oml-clone
+git checkout <your commit>
+Remove-Item -Recurse -Force .oml -ErrorAction SilentlyContinue
+pwsh -NoProfile -File tests/regress.ps1 -Only doc-check
 ```
 
-Only update goldens intentionally (`-Update -Only <command>`), and always inspect the git diff.
+Switches:
 
-## 3. Targeted & Full Regression (`tests/regress.ps1`)
+| Switch | Effect |
+|---|---|
+| (none) | Every unit, all cold. 12 to 17 minutes on a busy developer machine; the last run's times are in `%LOCALAPPDATA%\oml-cli\regress-times.json`, longest units start first. A pass on a clean tree is recorded for `release.ps1`. |
+| `-Only a,b` | Those units plus the units they wait for (`-After`). An unknown name lists the closest names. |
+| `-Smoke` | The quick tier (`$smokeUnits` in the script), about 2 to 3 minutes, with the real applications of `corpus.txt`. |
+| `-Warm` | Units use warm workers (a command takes about 0.1 s instead of 2.4 s) except `$coldUnits` (today: `timings-check`). The fast development run. |
+| `-Throttle N` | Units at once. Default: half the logical processors, 4 to 16. |
+| `-UnitMinutes N` | Time limit per unit (default 30). A unit past it is stopped and fails. |
 
-- **Run only units affected by your branch:**
-  ```powershell
-  pwsh -NoProfile -File tests/affected.ps1 -Run
-  ```
-- **Run full regression (~15–17 minutes):**
-  `tests/regress.ps1` **refuses to run inside a worktree or under a directory containing `.oml/oml-config.json`**. Always clone to a fresh directory outside the repo:
-  ```powershell
-  git clone C:\path\to\oml-cli C:\Temp\oml-regress
-  cd C:\Temp\oml-regress
-  pwsh -NoProfile -File tests/regress.ps1
-  ```
-  You can run individual units with `-Only <unit1>,<unit2>`.
+`-Only`, `-Warm` and `-Smoke` never record a pass for the release. Only a default run does.
 
-## 4. Troubleshooting Common Issues
+Units that share something run at most N at a time (`-Group`): `browser` (3: headless Edge or Chrome and a local port),
+`hkcu` (1: a throwaway registry key), `launch` (1: fake Service Studio processes). The reasons are in the header of
+`regress.ps1`.
+
+### Pick the units for a change
+
+```powershell
+pwsh -NoProfile -File tests/affected.ps1            # the plan for your branch against the merge-base
+pwsh -NoProfile -File tests/affected.ps1 -Run       # run it (regress.ps1 -Only <units>)
+pwsh -NoProfile -File tests/affected.ps1 -Json      # the plan with the rule behind each unit
+```
+
+It reads [tests/affected-map.json](../../tests/affected-map.json). The first rule that matches a changed file wins. A
+file that no rule covers selects the full suite and the output names the file. A changed block in `regress.ps1` selects
+that unit; a change outside the blocks selects everything. Before a release run the full suite anyway.
+
+## Add a unit
+
+See [CONTRIBUTING.md](../../CONTRIBUTING.md#adding-a-regression-check). Short form: `tests/<name>-check.ps1`, a `Unit`
+block in `regress.ps1`, a unit name in the map if the map does not reach it, work only inside `$Tmp`.
+
+## Measure
+
+Rule for the project: every claim about speed, size or memory comes with a number from before and after, from the same
+machine and a release build, as medians of several runs.
+
+- **Startup and size:** [tests/golden/measure-baseline.ps1](../../tests/golden/measure-baseline.ps1) compares builds. It
+  runs `oml version`, `oml doc --search aggregate` and `oml inspect <fixture> --own`, one fresh process per run, the builds
+  and commands interleaved, one untimed round first, warm pool off, own state folders. It prints sizes of every shipped
+  DLL and medians and minimums in ms. Build the ReadyToRun version as `release.ps1` does (`dotnet publish ... -r win-x64
+  --self-contained false -p:PublishReadyToRun=true`); a JIT build is slower and not what users get. The last
+  baseline is [tests/golden/baseline-2026-12-10.md](../../tests/golden/baseline-2026-12-10.md).
+- **Memory engine:** `oml memory bench <new folder> --records 100000`; `memory-check` runs it at 1k, 10k and 100k.
+- **Architecture page:** `architecture-page-check` times rendering of 100 and 300 modules (limit 10 s) and stores crossings.
+- **Agent benchmarks:** [tests/bench/](../../tests/bench) uses real API usage and is not part of the suite.
+- **Self-time of a command:** `--timings` adds milliseconds per phase to the output of commands that load a module.
+
+Never compare against a number from another day or another load. Run both builds in one script, interleaved.
+
+## Debug
+
+- `--debug` prints the full stack and failure details on stderr. Without it a crash is one JSON line and exit 4.
+- `oml doctor` checks the setup. `oml doctor --selftest --show` prints the self-test report.
+- A Debug build serves the dashboard's `web/` files from the folder; edit and reload.
+- `OML_KEEP_TEST_TMP=1` keeps a check's work folder (screenshots, reports) for a look.
+- `oml warm status` and `oml warm stop` show and stop warm workers. Stop them after you rebuild.
+- `oml commands` prints the command table as JSON, `oml commands --check` validates it.
+
+## Failing checks: cause and fix
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `golden-check` fails on `query/*` with `exit -2147450720` in a deep worktree | `oml-tool.exe` temp extraction path exceeds Windows `MAX_PATH`. | Run `golden-check.ps1` from a shorter path (e.g., `C:\src\oml-cli`). |
-| `gate-check` fails naming a moved file | `tests/gate-check.ps1` allowlists `ProjectConfig.Load/Values` callers by relative path under `src/`. | Update `$holders` or `$readers` in `tests/gate-check.ps1`. |
-| `crash-check` fails on `CrashGuard` subscriber name | `CrashGuard` namespace changed. | Update `OmlCli.Cli.CrashGuard::*` in `tests/crash-check.ps1`. |
-| `timings-check` fails to find `Before(...)` body | Multi-line wrapped signature not matched. | Keep regexes in `tests/timings-check.ps1` tolerant of `\s*` inside signatures. |
-| `WarmPool` runs stale code after local edit | A warm worker is still alive from an earlier build, or self-test cache is stale. | Run `oml warm stop` and rebuild `Release`. |
-| `dotnet format whitespace src/OmlCli.csproj` misses `Core`/`Shared` files | `OmlCli.csproj` references `Core` and `Shared` rather than compiling them directly. | Run `dotnet format whitespace oml-cli.slnx --include <relative-paths>`. |
+| `regress.ps1`: "A project profile applies to every unit: ..." | A `.oml/oml-config.json` in the repository or a folder above it (a worktree below the repository counts) | Run from a clone outside the repository and delete the clone's `.oml/` |
+| `golden-check` shows a diff | The output changed | [Change output safely](adding-features.md#change-output-safely). Do not re-record to hide it |
+| `golden-check` differs on `query` or `review` ordering | A module made by `oml new` has a random key; goldens use the committed fixtures | Use `tests/golden/fixtures`; do not rebuild them without re-recording everything |
+| `culture-check` fails | A culture-dependent call reached the output | Use ordinal or invariant comparison and formatting; the analyzers at CA1304, CA1305, CA1310 and CA1862 are warnings in `src/` |
+| `gate-check` names a file | A file reads a profile switch itself, or an allowed file moved | Route the read through `ProjectConfig.Concern`, or update `$holders` or `$readers` in the script with a reason |
+| `crash-check`: "CrashGuard is not the first UnhandledException subscriber" | The class was renamed or moved, or something subscribes earlier | Keep `CrashGuard.Install()` first in `Main`; update the name in `tests/crash-check.ps1` |
+| `timings-check` cannot find a `Before(...)` body | A wrapped signature the script's regex does not match | Keep the regexes tolerant of whitespace inside signatures |
+| `structure-check` fails on a namespace | A file's namespace is not its folder | Fix the file; `src/` root files and `src/Dashboard/` are the only exceptions |
+| `affected-map-check`: a file matches no rule | New file or folder | Add a rule to the map |
+| `format-check` fails | Whitespace or style | `dotnet format whitespace oml-cli.slnx --exclude src/OmlCodeMode/`, then `style`. Run it on the solution: `src/OmlCli.csproj` does not compile `Core` or `Shared` |
+| A change does not show in a command | A warm worker from the old build is still running | `oml warm stop`, rebuild in Release |
+| `doc-check` fails on a size | A skill file or the usage text grew past its token budget | Shorten it; budgets are at the top of `tests/doc-check.ps1` |
+| A dashboard check cannot find Edge or Chrome | No browser | The screenshot part is skipped with a message; the rest runs |

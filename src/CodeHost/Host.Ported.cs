@@ -4,12 +4,21 @@ using System.Text.Json.Nodes;
 namespace OmlCli.CodeHost;
 
 // The subcommands that are not run/get/approve/...: search, describe, prompt, instructions, config, doctor, init,
-// prune, snippet, agent, demo, bench. Each lives in its own file (Host.Query.cs, Host.Project.cs, Host.Misc.cs) as an
-// `int? CmdX(List<string> rest)` that returns null for anything it does not take (an option or a config it does not
-// know), and the Python host then answers (argparse says what is wrong). serve and daemon stay on the Python host.
-// Command words are routed here only unless --host python was given (CodeMode.Run does not call TryRun then).
+// prune, snippet. Each lives in its own file (Host.Query.cs, Host.Project.cs) as an `int? CmdX(List<string> rest)`
+// that returns NotHandled for anything it does not take (an option or a config it does not know), and the Python host
+// then answers (argparse says what is wrong). Command words are routed here only unless --host python was given
+// (CodeMode.Run does not call TryRun then).
+//
+// Still on the Python host, because they have no C# version: serve, daemon, demo, bench and agent. They are not in
+// Ported, so TryRun answers NotHandled for them. PythonLocator and the Python-host path in CodeMode go when this list
+// is empty.
 internal sealed partial class Host
 {
+    // The one answer for "this host does not take it: the Python host runs it". TryRun and RunPorted return it, and
+    // a Cmd* method that does not take its arguments returns it too. CodeMode.Run reads it as "go on to the Python
+    // host".
+    internal static int? NotHandled => null;
+
     static readonly string[] Ported =
         [
             "search",
@@ -20,10 +29,7 @@ internal sealed partial class Host
             "doctor",
             "init",
             "prune",
-            "snippet",
-            "agent",
-            "demo",
-            "bench"];
+            "snippet"];
 
     // The command word of the arguments (after --json/--config/--home/--agent and their values), when this host has it.
     // The interpreter lookup oml gave TryRun (remembered between commands); null result: no Python 3.9+.
@@ -68,17 +74,16 @@ internal sealed partial class Host
         string word, string[] args, string home, string configPath, string codemode, Func<string?> python)
     {
         var rest = After(args, out var json, out var agent);
-        // No config, no Host: these two run before any config is loaded (cmd_init, run_demo).
+        // No config, no Host: init runs before any config is loaded (cmd_init).
         if (word == "init") return CmdInit(rest, json, home, codemode, configPath);
-        if (word == "demo") return CmdDemo(rest, json, python);
         JsonObject config;
         try { config = PyJson.Parse(File.ReadAllText(configPath)) as JsonObject ?? new JsonObject(); }
-        catch (Exception e) when (e is IOException or JsonException) { return null; }
+        catch (Exception e) when (e is IOException or JsonException) { return NotHandled; }
         Host host;
-        PythonLookup = python; // doctor, bench and agent may need the interpreter; the others never probe for it
+        PythonLookup = python; // doctor and config may need the interpreter; the others never probe for it
         try { host = new Host(home, codemode, "", config); }
-        catch (UnsupportedConfig) { return null; }
-        catch (HostError) { return null; }
+        catch (UnsupportedConfig) { return NotHandled; }
+        catch (HostError) { return NotHandled; }
         using (host)
         {
             host.Agent = agent ?? Environment.GetEnvironmentVariable("CODEMODE_AGENT") ?? host.Agent;
@@ -94,8 +99,7 @@ internal sealed partial class Host
                     "doctor" => host.CmdDoctor(rest, json),
                     "prune" => host.CmdPrune(rest, json),
                     "snippet" => host.CmdSnippet(rest, json),
-                    "agent" => CmdAgent(rest, json),
-                    _ => CmdBench(rest, json),
+                    _ => throw new InvalidOperationException($"'{word}' is in Ported but has no handler"),
                 };
             }
             catch (HostError e) { return Error(e, json); }

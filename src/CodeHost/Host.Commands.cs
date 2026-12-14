@@ -115,7 +115,7 @@ internal sealed partial class Host
         if (record.Status == "paused")
         {
             RefuseOldSandbox(record, how == "cancel" ? "cancelled" : "rejected");
-            var runtime = Runtime(new Gateway(this, null!));
+            var runtime = Runtime(new Gateway(this));
             try { runtime.Reject(id, how == "cancel" ? "cancelled" : o.Reason ?? "", o.By ?? "human"); }
             catch (CodemodeException e) { throw new HostError(e.Type, e.Message, e.Hint, e.ExitCode); }
         }

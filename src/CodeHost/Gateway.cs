@@ -35,8 +35,8 @@ internal sealed partial class Gateway : ISandboxExecutor
     // what the engine's runner runs: oml's helper runs the real program
     const string EngineProgram = "helpers._oml.main()";
 
-    readonly Host _host;
-    readonly ISandboxExecutor _executor;
+    readonly Host host;
+    readonly ISandboxExecutor executor;
     public Record? Record { get; private set; }
     public JsonObject? StartEntry { get; init; }    // the first pass writes it once the runtime named the execution
     public bool Verify { get; init; }               // `oml code verify`: every request must be in the record
@@ -50,16 +50,29 @@ internal sealed partial class Gateway : ISandboxExecutor
     public string Logs { get; private set; } = "";
     public long LogsDropped { get; private set; }
     public JsonObject Stats { get; } = new();
-    readonly Stopwatch _watch = new();
+    readonly Stopwatch watch = new();
 
-    int _seq, _toolCalls, _replayed;
-    long _resultBytes;
-    readonly Dictionary<int, (string Name, string Fp)> _openSteps = [];
-    JsonObject _stateIn = new();
-    DateTime _deadline;
-    readonly StringBuilder _logs = new();
+    int seqNo, toolCalls, replayed;
+    long resultBytes;
+    readonly Dictionary<int, (string Name, string Fp)> openSteps = [];
+    JsonObject stateIn = new();
+    DateTime deadline;
+    readonly StringBuilder logs = new();
 
-    public Gateway(Host host, ISandboxExecutor executor) { _host = host; _executor = executor; }
+    public Gateway(Host host, ISandboxExecutor executor)
+    {
+        this.host = host;
+        this.executor = executor;
+    }
+
+    // For a runtime that only settles a record (reject, cancel) and never executes a program.
+    public Gateway(Host host) : this(host, new NoExecutor()) { }
+
+    sealed class NoExecutor : ISandboxExecutor
+    {
+        public Task<SandboxRunResult> ExecuteAsync(string code, IHostGateway gateway, CancellationToken ct = default) =>
+            throw new InvalidOperationException("this gateway has no sandbox: it only settles a record");
+    }
 
     sealed class AbortPass(string type, string message, string? hint = null) : Exception(message)
     {
@@ -73,11 +86,11 @@ internal sealed partial class Gateway : ISandboxExecutor
 
     public async Task<SandboxRunResult> ExecuteAsync(string code, IHostGateway gateway, CancellationToken ct = default)
     {
-        _watch.Start();
+        watch.Start();
         // The runtime names the execution (IHostGateway.ExecutionId). Its PassNumber is not used: it counts one pass
         // per approved call, not per approval, so the pass number comes from oml's own record.
         ExecutionId = gateway.ExecutionId;
-        Record = Record.Open(_host.Home, ExecutionId);
+        Record = Record.Open(host.Home, ExecutionId);
         if (StartEntry is not null && Record.Entries.Count == 0)
         {
             StartEntry["id"] = ExecutionId;
@@ -88,12 +101,12 @@ internal sealed partial class Gateway : ISandboxExecutor
             Record.Append(
                 new JsonObject { ["type"] = "pass_start", ["pass"] = PassNo, ["pid"] = Environment.ProcessId });
         var start = Record.Start;
-        _stateIn = start["state_in"] as JsonObject ?? new JsonObject();
-        _deadline = DateTime.UtcNow.AddSeconds(_host.Limit("timeout_s"));
+        stateIn = start["state_in"] as JsonObject ?? new JsonObject();
+        deadline = DateTime.UtcNow.AddSeconds(host.Limit("timeout_s"));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.1, _host.Limit("timeout_s"))));
+        limit.CancelAfter(TimeSpan.FromSeconds(Math.Max(0.1, host.Limit("timeout_s"))));
         // `oml code cancel` from another process asks with a file (records.py request_cancel); every pass watches it.
-        var cancelFile = Path.Combine(Record.Folder(_host.Home), ExecutionId + ".cancel");
+        var cancelFile = Path.Combine(Record.Folder(host.Home), ExecutionId + ".cancel");
         BestEffort.DeleteFile(cancelFile);
         var cancelled = false;
         using var watching = new CancellationTokenSource();
@@ -108,14 +121,14 @@ internal sealed partial class Gateway : ISandboxExecutor
         try
         {
             var bridge = new Bridge(this, gateway, Job(code), start);
-            var running = _executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
+            var running = executor.ExecuteAsync(EngineProgram, bridge, limit.Token);
             SandboxRunResult? run = null;
             // The outcome is complete when the guest has handed it over ($oml.out; printed output was flushed before
             // it). What the executor does after that (the guest's own exit and the wait for it, now short in the
             // engine) does not hold up the answer: waiting for it anyway measured 2-3 ms slower a run (medians of 11,
             // engine f52b9a1). The guest is in the executor's kill-on-close job, so no process outlives the run either
             // way. Only a run whose report is wanted (typed --arg notes) waits for the guest's done frame.
-            if (bridge.RunContextJson is null && await Task.WhenAny(running, _outcome.Task) != running)
+            if (bridge.RunContextJson is null && await Task.WhenAny(running, outcomeReady.Task) != running)
                 _ =
                     running.ContinueWith(
                         t => t.Exception,
@@ -134,7 +147,7 @@ internal sealed partial class Gateway : ISandboxExecutor
             Abort = cancelled ? new AbortPass("Cancelled", "the execution was cancelled").Error()
                 : new AbortPass(
                     "Timeout",
-                    $"the program ran longer than {_host.Limit("timeout_s"):0.###}s (limits.timeout_s)",
+                    $"the program ran longer than {host.Limit("timeout_s"):0.###}s (limits.timeout_s)",
                     "Do less in one program, or raise limits.timeout_s.").Error();
         }
         finally
@@ -175,7 +188,7 @@ internal sealed partial class Gateway : ISandboxExecutor
     {
         var inline = new JsonObject();
         var lazy = new List<string>();
-        foreach (var (k, v) in _stateIn)
+        foreach (var (k, v) in stateIn)
             if (PyJson.Canonical(v).Length > LazyStateThreshold) lazy.Add(k); else inline[k] = v?.DeepClone();
         lazy.Sort(StringComparer.Ordinal);
         return new JsonObject
@@ -184,7 +197,7 @@ internal sealed partial class Gateway : ISandboxExecutor
             ["state"] = inline,
             ["state_lazy"] = new JsonArray(lazy.Select(k => (JsonNode?)k).ToArray()),
             ["project_root"] = PyJson.Str(Record!.Start["project_root"]) ?? "",
-            ["vars_budget"] = (long)_host.Limit("max_value_bytes"),
+            ["vars_budget"] = (long)host.Limit("max_value_bytes"),
         };
     }
 
@@ -216,7 +229,7 @@ internal sealed partial class Gateway : ISandboxExecutor
                 var message = error.Message;
                 var code = System.Text.RegularExpressions.Regex.Match(message, @" Guest exit code (-?\d+)");
                 var stderr = message.IndexOf(" Guest stderr: ", StringComparison.Ordinal);
-                if (stderr >= 0) _logs.Append("\n[sandbox stderr]\n" + message[(stderr + 15)..].Trim() + "\n");
+                if (stderr >= 0) logs.Append("\n[sandbox stderr]\n" + message[(stderr + 15)..].Trim() + "\n");
                 return new AbortPass(
                     "SandboxCrashed",
                     $"the sandbox process exited{(code.Success ? $" (code {code.Groups[1].Value})" : "")} before it finished",
@@ -245,17 +258,17 @@ internal sealed partial class Gateway : ISandboxExecutor
                 PyJson.Str(frame["namespace"]) is { } ns ? new JsonObject
                 {
                     ["namespace"] = ns
-                } : null, () => _host.Catalog.List(PyJson.Str(frame["namespace"]))),
+                } : null, () => host.Catalog.List(PyJson.Str(frame["namespace"]))),
             "snippet" => Simple("snippet", PyJson.Str(frame["name"]) ?? "", null,
                 () => new JsonObject
                 {
-                    ["code"] = Stores.GetSnippet(_host.Home, PyJson.Str(frame["name"]) ?? "")["code"]?.DeepClone()
+                    ["code"] = Stores.GetSnippet(host.Home, PyJson.Str(frame["name"]) ?? "")["code"]?.DeepClone()
                 }),
             "state_get" => Simple(
                 "state_get",
                 PyJson.Str(frame["key"]) ?? "",
                 null,
-                () => _stateIn[PyJson.Str(frame["key"]) ?? ""]?.DeepClone()),
+                () => stateIn[PyJson.Str(frame["key"]) ?? ""]?.DeepClone()),
             "step" => OnStep(frame),
             "step_set" => OnStepSet(frame),
             _ => throw new AbortPass("ProtocolError", $"the sandbox sent an unknown request '{op}'"),
@@ -267,13 +280,13 @@ internal sealed partial class Gateway : ISandboxExecutor
         DoneFrame = frame;
         var recorded = Record!.Calls.Count == 0 ? 0 : Record.Calls.Keys.Max();
         if (Verify && frame["ok"] is JsonValue okFrame && okFrame.TryGetValue<bool>(out var completed) && completed
-            && _seq != recorded)
+            && seqNo != recorded)
             throw new AbortPass(
-                "VerifyMismatch", $"the log has {recorded} steps but the replay made {_seq}", DivergenceHint);
-        _outcome.TrySetResult();
+                "VerifyMismatch", $"the log has {recorded} steps but the replay made {seqNo}", DivergenceHint);
+        outcomeReady.TrySetResult();
     }
 
-    readonly TaskCompletionSource _outcome = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource outcomeReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     // What the engine's executor sees as the host. Tool calls come as the engine's call (oml's call) or call_batch
     // (oml's parallel) and get one outcome per call; oml's own requests come as reserved calls. The engine runner's own
@@ -285,7 +298,7 @@ internal sealed partial class Gateway : ISandboxExecutor
         public AbortPass? Failure { get; private set; }
         public string ExecutionId => runtime.ExecutionId;
         public int PassNumber => runtime.PassNumber;
-        public IReadOnlyList<GuestHelper> Helpers => owner._host.GuestHelpers(start);
+        public IReadOnlyList<GuestHelper> Helpers => owner.host.GuestHelpers(start);
         public string ArgsJson => start["args"] is JsonObject args ? PyJson.Dumps(args, compact: true) : "{}";
 
         // Numbers typed with --arg keep their text (the engine's ArgInt/ArgFloat), and the notes about them come back
@@ -316,7 +329,7 @@ internal sealed partial class Gateway : ISandboxExecutor
                                     "ProtocolError", "the sandbox sent an outcome that is not an object"));
                         return "null";
                     case "$oml.sources":
-                        return PyJson.Dumps(owner._host.HelpersOf(start), compact: true);
+                        return PyJson.Dumps(owner.host.HelpersOf(start), compact: true);
                     default:
                         if (toolPath.StartsWith('$'))
                             throw new ToolFailureException(
@@ -366,13 +379,13 @@ internal sealed partial class Gateway : ISandboxExecutor
 
         public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
         public ToolDescriptor? DescribeTool(string target) => null;
-        public void Log(string message) => owner._logs.Append(message);
+        public void Log(string message) => owner.logs.Append(message);
     }
 
     void Finish()
     {
-        var text = _logs.ToString();
-        var budget = (long)_host.Limit("max_log_chars");
+        var text = logs.ToString();
+        var budget = (long)host.Limit("max_log_chars");
         // BoundedLog: a quarter from the start, the rest from the end, with a count of what fell out between.
         if (text.Length > budget)
         {
@@ -382,32 +395,32 @@ internal sealed partial class Gateway : ISandboxExecutor
             Logs = text[..head] + $"\n[... {LogsDropped} chars dropped ...]\n" + (tail > 0 ? text[^tail..] : "");
         }
         else Logs = text;
-        Stats["toolCalls"] = _toolCalls;
-        Stats["replayed"] = _replayed;
-        Stats["toolResultBytes"] = _resultBytes;
-        Stats["durationMs"] = (long)_watch.Elapsed.TotalMilliseconds;
+        Stats["toolCalls"] = toolCalls;
+        Stats["replayed"] = replayed;
+        Stats["toolResultBytes"] = resultBytes;
+        Stats["durationMs"] = (long)watch.Elapsed.TotalMilliseconds;
     }
 
     // Replay and recording, as engine.py: every request gets the next sequence number.
     (int Seq, string Fp, JsonObject? Rec) Next(string kind, string name, JsonNode? args)
     {
-        _seq++;
+        seqNo++;
         var fp = PyJson.Fingerprint(kind, name, args);
-        Record!.Calls.TryGetValue(_seq, out var rec);
+        Record!.Calls.TryGetValue(seqNo, out var rec);
         if (rec is not null && PyJson.Str(rec["fp"]) != fp)
         {
             var same = PyJson.Str(rec["kind"]) == kind && PyJson.Str(rec["name"]) == name;
             throw new AbortPass(
                 "ReplayDivergence",
-                $"at step {_seq} the log has {PyJson.Str(rec["kind"])} '{PyJson.Str(rec["name"])}' but the program now asks for {kind} '{name}'{(same ? " with different arguments" : "")}",
+                $"at step {seqNo} the log has {PyJson.Str(rec["kind"])} '{PyJson.Str(rec["name"])}' but the program now asks for {kind} '{name}'{(same ? " with different arguments" : "")}",
                 DivergenceHint);
         }
         if (rec is null && Verify)
             throw new AbortPass(
                 "VerifyMismatch",
-                $"the program asked for {kind} '{name}' at step {_seq}, which is not in the log",
+                $"the program asked for {kind} '{name}' at step {seqNo}, which is not in the log",
                 DivergenceHint);
-        return (_seq, fp, rec);
+        return (seqNo, fp, rec);
     }
 
     JsonObject Append(int seq, string kind, string name, JsonNode? args, string fp, JsonObject extra)
@@ -437,7 +450,7 @@ internal sealed partial class Gateway : ISandboxExecutor
     long Size(JsonNode? value, string what)
     {
         var size = PyJson.Canonical(value).Length;
-        var limit = (long)_host.Limit("max_value_bytes");
+        var limit = (long)host.Limit("max_value_bytes");
         if (size > limit)
             throw new ToolFail(
                 "ValueTooLarge",
@@ -459,7 +472,7 @@ internal sealed partial class Gateway : ISandboxExecutor
     JsonObject Simple(string kind, string name, JsonNode? args, Func<JsonNode?> compute)
     {
         var (seq, fp, rec) = Next(kind, name, args);
-        if (rec is not null) { _replayed++; return Reply(rec); }
+        if (rec is not null) { replayed++; return Reply(rec); }
         try
         {
             var value = compute();
@@ -490,7 +503,7 @@ internal sealed partial class Gateway : ISandboxExecutor
         if (describe) args["describe"] = true;
         return Simple("search", query, args, () =>
         {
-            var (hits, total) = _host.Catalog.Search(query, limit, ns, describe);
+            var (hits, total) = host.Catalog.Search(query, limit, ns, describe);
             return new JsonObject { ["hits"] = hits, ["total"] = total };
         });
     }
@@ -508,14 +521,14 @@ internal sealed partial class Gateway : ISandboxExecutor
                     ["targets"] = new JsonArray(clean.Select(t => (JsonNode?)t).ToArray()),
                     ["compact"] = compact
                 },
-                () => _host.Catalog.DescribeMany(clean, compact));
+                () => host.Catalog.DescribeMany(clean, compact));
         }
         var target = PyJson.Str(frame["target"]) ?? "";
         return Simple(
             "describe",
             target,
             compact ? new JsonObject { ["compact"] = true } : null,
-            () => _host.Catalog.Describe(target, compact));
+            () => host.Catalog.Describe(target, compact));
     }
 
     JsonObject OnStep(JsonObject frame)
@@ -524,7 +537,7 @@ internal sealed partial class Gateway : ISandboxExecutor
         var (seq, fp, rec) = Next("step", name, null);
         if (rec is not null)
         {
-            _replayed++;
+            replayed++;
             return PyJson.Str(rec["state"]) == "applied" ? new JsonObject
             {
                 ["ok"] = true,
@@ -532,13 +545,13 @@ internal sealed partial class Gateway : ISandboxExecutor
                 ["value"] = rec["result"]?.DeepClone()
             } : Reply(rec);
         }
-        _openSteps[seq] = (name, fp);
+        openSteps[seq] = (name, fp);
         return new JsonObject { ["ok"] = true, ["hit"] = false, ["seq"] = seq };
     }
 
     JsonObject OnStepSet(JsonObject frame)
     {
-        if (!PyJson.IsInteger(frame["seq"], out var s) || !_openSteps.Remove((int)s, out var open))
+        if (!PyJson.IsInteger(frame["seq"], out var s) || !openSteps.Remove((int)s, out var open))
             throw new AbortPass("ProtocolError", "the sandbox closed a step that is not open");
         var seq = (int)s;
         if (frame.ContainsKey("error"))

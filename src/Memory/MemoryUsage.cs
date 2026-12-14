@@ -176,7 +176,6 @@ static class MemoryUsage
     // skipped.
     static void SaveCache(string log, Cache cache)
     {
-        var temp = CachePath(log) + "." + Environment.ProcessId + ".tmp";
         try
         {
             var use = new JsonObject();
@@ -195,12 +194,8 @@ static class MemoryUsage
                 ["start"] = cache.LogStart?.ToString("o", CultureInfo.InvariantCulture),
                 ["use"] = use,
             };
-            File.WriteAllText(temp, root.ToJsonString());
-            File.Move(temp, CachePath(log), overwrite: true);
+            AtomicFile.WriteText(CachePath(log), root.ToJsonString());
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            BestEffort.DeleteFile(temp);
-        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a cache: rebuilt from the log
     }
 }

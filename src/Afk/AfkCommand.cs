@@ -113,12 +113,7 @@ static class AfkCommand
 
     internal static void Save(string path, JsonNode node)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        // Written beside the file and moved into place, so a reader never sees half a file.
-        var temp = path + "." + Environment.ProcessId + ".tmp";
-        File.WriteAllText(temp, node.ToJsonString(JsonOutput.RelaxedIndented) + "\n",
-            new System.Text.UTF8Encoding(false));
-        File.Move(temp, path, overwrite: true);
+        AtomicFile.WriteText(path, node.ToJsonString(JsonOutput.RelaxedIndented) + "\n");
     }
 
     // Held while ideas.json is read, changed and saved, so two oml afk commands (an agent and its subagents) do not
@@ -126,22 +121,14 @@ static class AfkCommand
     internal static FileStream LockIdeas(string folder)
     {
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, ".ideas.lock");
-        var until = DateTime.UtcNow.AddSeconds(30);
-        while (true)
-        {
-            try
-            {
-                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1,
-                    FileOptions.DeleteOnClose);
-            }
-            catch (IOException) when (DateTime.UtcNow < until) { Thread.Sleep(50); }
-            catch (IOException e)
-            {
-                throw new CommandException("Another oml afk command holds ideas.json for more than 30 seconds: "
-                    + e.Message, 1);
-            }
-        }
+        return FileLock.Acquire(
+            Path.Combine(folder, ".ideas.lock"), TimeSpan.FromSeconds(30),
+            e => new CommandException(
+                FileLock.IsContention(e)
+                    ? "Another oml afk command holds ideas.json for more than 30 seconds: " + e.Message
+                    : "oml afk cannot lock ideas.json: " + e.Message,
+                1),
+            deleteOnClose: true, pollMs: 50);
     }
 
     internal static JsonObject? Load(string path)

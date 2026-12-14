@@ -138,27 +138,22 @@ sealed class MemStore : IDisposable
     FileStream? engineLock;
     string EngineLockPath => LockPath;
 
-    static FileStream TakeLock(string path)
+    static readonly TimeSpan LockWait = TimeSpan.FromSeconds(30);
+
+    // The writers' lock, waited for 30 seconds. A lock that stays held (by another oml command, or by Windows still
+    // closing the file) is said so; any other failure says what it was.
+    static FileStream TakeLock(string path) => FileLock.Acquire(path, LockWait, LockFailure(path), pollMs: 10);
+
+    static Func<Exception, Exception> LockFailure(string path) => e => e switch
     {
-        var until = DateTime.UtcNow.AddSeconds(30);
-        while (true)
-        {
-            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException e) when (e is not DirectoryNotFoundException && DateTime.UtcNow < until)
-            {
-                Thread.Sleep(10);
-            } // held by another process
-            catch (UnauthorizedAccessException) when (DateTime.UtcNow < until) { Thread.Sleep(10); }
-            // Windows: a lock file being closed
-            catch (Exception e)
-                when ((e is IOException or UnauthorizedAccessException) && e is not DirectoryNotFoundException)
-            {
-                throw new CommandException(
-                    "Another oml memory command holds the lock and did not finish in 30 seconds.", 1,
-                    "Run the command again.");
-            }
-        }
-    }
+        DirectoryNotFoundException => new CommandException(
+            $"The memory folder {Path.GetDirectoryName(path)} does not exist.", 1,
+            "Run 'oml memory init' in the project first."),
+        _ when FileLock.IsContention(e) => new CommandException(
+            "Another oml memory command holds the lock and did not finish in 30 seconds.", 1, "Run the command again."),
+        _ => new CommandException($"oml memory cannot open its lock file {path}: {e.Message}", 1,
+            "Check that the user can create files in that folder."),
+    };
 
     // The engine's options: oml's secret rules (the engine's own contradiction detector), the OutSystems domain pack
     // for ranking (the same synonyms and concept links as `oml doc --search`). No embedder: no model, no network.
@@ -223,23 +218,8 @@ sealed class MemStore : IDisposable
     // dies).
     T HoldLock<T>(Func<T> body)
     {
-        var until = DateTime.UtcNow.AddSeconds(30);
-        FileStream? held = null;
-        while (held is null)
-        {
-            try { held = new FileStream(LockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
-            catch (IOException e) when (e is not DirectoryNotFoundException && DateTime.UtcNow < until)
-            {
-                Thread.Sleep(15);
-            } // a lock held by another process
-            catch (IOException e) when (e is not DirectoryNotFoundException)
-            {
-                throw new CommandException(
-                    "Another oml memory command holds the lock and did not finish in 30 seconds.", 1,
-                    "Run the command again.");
-            }
-        }
-        using (held) return body();
+        using var held = FileLock.Acquire(LockPath, LockWait, LockFailure(LockPath), pollMs: 15);
+        return body();
     }
 
     public sealed record Problem(int Id, string What);

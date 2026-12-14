@@ -55,7 +55,7 @@ All reads return compact JSON, sized for agents.
 | `find` | Which module owns an element (own, referenced, producer). `--text "<words>"` ranks a module's elements by name, description and contents. |
 | `query` | Read-only ModelQL questions, such as `"Root { Entities { Name } }"`. `--live` asks the module open in Service Studio. |
 | `flow`, `tree`, `export` | One action as a graph, the object tree of one element, an element as JSON for tools. |
-| `stats`, `header`, `expression` | Counts, the module header without loading the model, parse an expression. |
+| `inspect --stats`, `inspect --header`, `spec expr` | Counts of each element kind, the module header without loading the model, parse an expression. |
 | `openapi` | Exposed REST APIs as OpenAPI 3.0.3, with placeholders to fill in. |
 
 ## Change a module
@@ -91,7 +91,7 @@ More:
 
 | Command | What it does |
 |---|---|
-| `check` | 36 Code Quality-like rules on by default, 54 more you can turn on (`--all-rules`), in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
+| `check` | 90 Code Quality-like rules, some off by default (`--all-rules` turns them on), in seconds: queries in loops, screen queries without a row limit, server calls from client loops, inline SQL fed by input, `GetUserId()` from the client, secret-looking site properties, long or duplicated flows and more. On a module, a folder, an `.oap` or an application. HTML and JSON reports. |
 | `check --init-rules` | A team rules file (`"allRules": true` keeps the optional rules on): turn rules on or off, set severities to match your AI Mentor, list ignored elements with a reason. |
 | `check --baseline` | Marks findings `new` or `existing`; with `--fail-on`, only new findings fail CI. |
 | `check --by-rule` | The findings grouped by rule: `rules[f.rule]` holds the title, the fix and the detail once, so a long report costs fewer tokens. Also on `check --diff`. |
@@ -184,7 +184,7 @@ The default load (`SKILL.md` and `rules.md`) is about 3k tokens. Per area, load 
 | Command | What it does |
 |---|---|
 | `code` | Code mode: one Python program runs many oml calls in parallel and returns only the answer. Reads and staged writes run at once; install, publish, references and pull calls pause until a person runs `oml code approve <id>`. Needs Python 3.9+. `.oml/codemode.json` adds other MCP servers, such as a task board. |
-| `mcp` | An MCP server on stdio with three tools: `read`, `write` and `gated`. Service Studio's model loads once: 5 inspects take 13 ms instead of 9.4 s. |
+| `mcp` | An MCP server on stdio with three tools: `read`, `write` and `gated`. Service Studio's model loads once for all calls. |
 | `batch` | Several commands in one process. |
 | `--timings` | Milliseconds per phase on any command that loads a module. |
 
@@ -231,14 +231,14 @@ One task per message works best. Split big features: data model, then logic, the
 
 ### Skill checks
 
-Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector) (static rules, offline). `tests/skill-evals/` holds trigger and task evals; Claude Haiku 5.5 picked the skill in 14 and 15 of 15 trigger cases in the last two runs.
+Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpector](https://github.com/NVIDIA/skillspector) (static rules, offline). `tests/skill-evals/` holds trigger and task evals.
 
 ## For people
 
 | Command | What it does |
 |---|---|
-| `menu` | Type `oml` in a terminal: everyday tasks in groups, each showing the command it runs, so you learn as you go. Agents never see it. |
-| `dashboard` | A local web page with the same tools: today at a glance (setup, commands run, programs waiting for approval), module explorer, check and review reports, code-mode programs, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes or approves. |
+| `menu` | Run `oml menu`: everyday tasks in groups, each showing the command it runs, so you learn as you go. Agents never see it. |
+| `dashboard` | A local web page with the same tools: today at a glance (setup, commands run, programs waiting for approval), module explorer, check and review reports, code-mode programs, what agents ran and learned, developer tools. Listens on 127.0.0.1 with a random key; it never installs, publishes or approves; its Settings page saves project settings. |
 | `dashboard --change` | An agent's change walkthrough on the dashboard: call stacks, flows, element links, the review, and comments to send back. Idea from [diffmap](https://github.com/tanishqkancharla/diffmap) (MIT). |
 | `menu explorer` | Right-click entries in Windows Explorer: fonts to WOFF2, optimize images, convert to ICO, trace to SVG, OpenAPI and dashboard for `.oml` files, architecture report for folders. No admin rights. |
 
@@ -257,7 +257,7 @@ Before each release, `tests/skill-scan.ps1` scans `skill/` with [NVIDIA SkillSpe
 
 | Command | What it does |
 |---|---|
-| `agents` | `agents status`, `install`, `remove`: the specialist agents (oml-data, oml-logic, oml-ui, oml-review) as files for each harness (`--agent claude\|copilot\|codex\|gemini\|qwen\|cursor\|all`). Files you edited stay. `--model cheap=<id>` sets the model of a tier. Off with `commands.agents`. |
+| `agents` | `agents status`, `install`, `remove`: the review agent (`oml-review`) as a file for each harness; the agent that works loads the skills `oml-data`, `oml-logic` and `oml-ui` with `oml doc` (`--agent claude\|copilot\|codex\|gemini\|qwen\|cursor\|all`). Files you edited stay. `--model cheap=<id>` sets the model of a tier. Off with `commands.agents`. |
 | `upskill collect` | What you typed to your coding agents on this project (every harness on this machine) and oml's usage log: counts per costly pattern and redacted examples. `--write` saves the redacted prompts to `.upskill/`. Local, only when asked; off with `commands.upskill`. |
 | `afk` | The end of a session. `afk plan` lists what it touched and what the project says, ranked, into `.afk/<date>/`; `afk idea` keeps one idea; `afk verify` runs review, `check --diff` and test scenarios for each built idea; `afk report` writes one HTML file. It changes no module and runs no install command. |
 

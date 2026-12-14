@@ -30,7 +30,7 @@ internal sealed partial class Gateway
     {
         if (frame["calls"] is not JsonArray calls || calls.Count == 0)
             throw new AbortPass("ProtocolError", "the sandbox sent a call request with no calls");
-        var maxCalls = (long)_host.Limit("max_calls");
+        var maxCalls = (long)host.Limit("max_calls");
         if (calls.Count > maxCalls)
             return Simple(
                 "batch",
@@ -63,12 +63,12 @@ internal sealed partial class Gateway
                 Args = o["args"] as JsonObject is { } a ? (JsonObject)a.DeepClone() : new JsonObject()
             };
             (item.Seq, item.Fp, var rec) = Next("tool", item.Path, item.Args);
-            _toolCalls++;
+            toolCalls++;
             var state = rec is null ? null : PyJson.Str(rec["state"]);
             if (state is "applied" or "error" or "denied")
             {
                 item.Rec = rec;
-                _replayed++;
+                replayed++;
                 // Sent to the runtime again only if it went there the first time: its log replays it at the same
                 // number.
                 if (PyJson.Str(rec!["runtime"]) is { } recorded) item.RuntimePath = recorded;
@@ -195,7 +195,7 @@ internal sealed partial class Gateway
             }
             var reply = Reply(i.Final ?? i.Rec!);
             if (reply["ok"]!.GetValue<bool>())
-                _resultBytes += PyJson.IsInteger((i.Final ?? i.Rec!)["result_bytes"], out var b) ? b : 0;
+                resultBytes += PyJson.IsInteger((i.Final ?? i.Rec!)["result_bytes"], out var b) ? b : 0;
             output.Add(reply);
         }
         return output;
@@ -212,7 +212,7 @@ internal sealed partial class Gateway
             // The runtime's per-call limit (Host.RunOptions) in the Python host's words (engine.py _timeout_error).
             var path = runtimePath.Split('!')[0];
             var ns = path[..Math.Max(0, path.IndexOf('.'))];
-            var timeout = _host.CallTimeout(ns, path);
+            var timeout = host.CallTimeout(ns, path);
             return new JsonObject
             {
                 ["type"] = type,
@@ -248,30 +248,30 @@ internal sealed partial class Gateway
     {
         if (PyJson.Str(error["type"]) is "ToolError" or "BadArguments"
             && string.IsNullOrEmpty(PyJson.Str(error["hint"])))
-            error["hint"] = $"Call it as: {_host.Catalog.Signature(path)}. describe('{path}') shows the schema.";
+            error["hint"] = $"Call it as: {host.Catalog.Signature(path)}. describe('{path}') shows the schema.";
         return error;
     }
 
     // engine.py _classify: what happens to a call that has no recorded outcome.
     void Classify(Item item, bool approved)
     {
-        if (DateTime.UtcNow > _deadline)
+        if (DateTime.UtcNow > deadline)
         {
             item.Fail =
                 Failed(
                     "error",
                     "ToolTimeout",
-                    $"{item.Path} was not started: the program has reached its time limit (limits.timeout_s = {_host.Limit("timeout_s"):0.###})",
+                    $"{item.Path} was not started: the program has reached its time limit (limits.timeout_s = {host.Limit("timeout_s"):0.###})",
                     "End the program now and return what it has.");
             return;
         }
-        if (_toolCalls > (long)_host.Limit("max_calls"))
+        if (toolCalls > (long)host.Limit("max_calls"))
         {
             item.Fail =
                 Failed(
                     "error",
                     "CallLimitExceeded",
-                    $"this execution made more than {(long)_host.Limit("max_calls")} tool calls (limits.max_calls)",
+                    $"this execution made more than {(long)host.Limit("max_calls")} tool calls (limits.max_calls)",
                     "Split the work over several programs, or raise limits.max_calls.");
             return;
         }
@@ -279,10 +279,10 @@ internal sealed partial class Gateway
         try
         {
             Size(item.Args, $"the arguments of {item.Path}");
-            entry = _host.Catalog.Resolve(item.Path);
+            entry = host.Catalog.Resolve(item.Path);
         }
         catch (ToolFail f) { item.Fail = new JsonObject { ["state"] = "error", ["error"] = f.Error() }; return; }
-        var decision = _host.Policy.Decide(entry.Path, item.Args, entry.OriginalPath);
+        var decision = host.Policy.Decide(entry.Path, item.Args, entry.OriginalPath);
         item.Info = new JsonObject
         {
             ["decision"] = decision.Action,
@@ -303,7 +303,7 @@ internal sealed partial class Gateway
         if (decision.Effective == "ask")
         {
             item.RuntimePath = entry.Path + "!ask";
-            var grant = Record!.StandingFor(entry.Path, _host.ApprovalTtl);
+            var grant = Record!.StandingFor(entry.Path, host.ApprovalTtl);
             if (grant is not null)
             {
                 item.Grant = grant;

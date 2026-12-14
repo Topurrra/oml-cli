@@ -2,6 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Qa.Cache;
+using OmlCli.Qa.Engines;
+using OmlCli.Qa.Runner;
+using OmlCli.Qa.Session;
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Qa;
@@ -96,7 +100,7 @@ static partial class QaCommand
         (IQaEngine Engine, string? Note)? shared, QaHandoff? person = null)
     {
         if (args[0] == "raw") return await Raw(args, shared);
-        if (args[0] == "do") return await QaCache.Do(args, shared);
+        if (args[0] == "do") return await BrowserDo.Run(args, shared);
         var options = Options(args[0] is "look" or "diff" ? args[3..] : args[2..]);
         return args[0] switch
         {
