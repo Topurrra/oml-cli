@@ -27,7 +27,11 @@ static class ProjectCommand
     public static int Skill(string[] args)
     {
         TerminalOutput.PrintObject(
-            new { error = "oml skill refresh was replaced by: oml project refresh [--dir <project>] [--dry-run]" });
+            new
+            {
+                error = "oml skill is the old name of oml project refresh [--dir <project>] [--dry-run].",
+                hint = "To read oml's own agent skill, open skill/SKILL.md in a project made by oml create (oml project refresh brings it up to date).",
+            });
         return 2;
     }
 

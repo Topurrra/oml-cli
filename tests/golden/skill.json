@@ -7,7 +7,7 @@
       "args": ["skill"],
       "exit": 2,
       "stdout": [
-        "{\"error\":\"oml skill refresh was replaced by: oml project refresh [--dir <project>] [--dry-run]\"}\r\n"
+        "{\"error\":\"oml skill is the old name of oml project refresh [--dir <project>] [--dry-run].\",\"hint\":\"To read oml's own agent skill, open skill/SKILL.md in a project made by oml create (oml project refresh brings it up to date).\"}\r\n"
       ],
       "stderr": []
     }
