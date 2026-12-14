@@ -1,9 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Core.Inspection;
-using OutSystems.Model;
-using OutSystems.Model.Data;
-using OutSystems.Model.Types;
 
 namespace OmlCli.Core.Authoring;
 

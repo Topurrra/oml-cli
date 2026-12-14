@@ -3,7 +3,6 @@ using System.Text.RegularExpressions;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Checks;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 

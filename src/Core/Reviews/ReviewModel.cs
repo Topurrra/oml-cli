@@ -3,7 +3,6 @@ using System.Globalization;
 using System.Reflection;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Inspection;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Types;

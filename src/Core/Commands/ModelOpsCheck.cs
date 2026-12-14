@@ -1,7 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Core.Authoring;
-using OmlCli.Core.Specs;
 
 namespace OmlCli.Core.Commands;
 
