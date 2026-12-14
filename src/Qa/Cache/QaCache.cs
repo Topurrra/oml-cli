@@ -4,8 +4,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlCli.Project;
+using OmlCli.Qa.Engines;
+using OmlCli.Qa.Runner;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Cache;
 
 // The recording cache of agent steps, after e2e's trace cache (packages/core/src/cache, Apache-2.0, see
 // src/Qa/E2e/VENDORED.md). A script step {"act": "<instruction>"} is done by the agent that runs oml, never by a model

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 sealed partial class CdpEngine : IQaEngine
 {

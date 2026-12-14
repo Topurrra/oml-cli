@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // One read of the page's accessibility tree through UI Automation, and the page helper (QaScript) answered from it.
 // Chromium passes the DOM to UI Automation: an element's id is its AutomationId (so a widget's Name works as a target,

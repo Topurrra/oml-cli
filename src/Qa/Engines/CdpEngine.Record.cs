@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // `oml browser record`: a pointerdown listener in every document (also after navigations) asks the page helper what was
 // clicked, before the click acts, and sends it to oml through a DevTools binding. The listener is also in every iframe:

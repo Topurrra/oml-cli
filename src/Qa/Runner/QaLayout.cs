@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Runner;
 
 // Layout findings from the boxes of a screen's actions and fields: positions are for checking, never for clicking.
 //   overflow  the page or an element is wider than the window (a horizontal scroll bar, often at phone width)

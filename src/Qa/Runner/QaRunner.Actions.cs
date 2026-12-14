@@ -1,8 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Qa.Engines;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Runner;
 
 sealed partial class QaRunner
 {

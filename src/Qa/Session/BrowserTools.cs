@@ -3,8 +3,10 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OmlCli.Project;
+using OmlCli.Qa.Engines;
+using OmlCli.Qa.Runner;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Session;
 
 // The oml browser commands that look closer than a page summary. All need DevTools (the cdp engine):
 // look <url> <target> one element: its place in the module (screen > blocks > widget), box, computed values, the CSS

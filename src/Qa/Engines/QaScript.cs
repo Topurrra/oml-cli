@@ -1,4 +1,4 @@
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // The helper that runs inside the page. It knows how an OutSystems page names things: a widget's Name is the last part
 // of its DOM id ("b2-b3-ThemeButton" is the widget ThemeButton inside two block instances), "$b1" ids are block

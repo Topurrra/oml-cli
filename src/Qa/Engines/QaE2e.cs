@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // The page side of the new locators: e2e's reader (src/Qa/E2e/read-semantics.js, generated from the vendored .ts, see
 // src/Qa/E2e/VENDORED.md) and oml's resolver over it (src/Qa/E2e/locate.js), both embedded resources. They are sent

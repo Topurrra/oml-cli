@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // Left clicks for `oml browser record` with the UI Automation engine. A low-level mouse hook sees every click on the
 // desktop; it only queues the point, and the recorder keeps the ones inside its own browser window (WindowOf). The

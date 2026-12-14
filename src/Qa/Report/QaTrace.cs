@@ -3,8 +3,10 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Qa.Cache;
+using OmlCli.Qa.Engines;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Report;
 
 // What the page wrote to its console and the exceptions it threw, in order (CdpEngine.AppLog). Memory stays bounded:
 // past MaxLines the later lines are only counted, and trace.md says so.

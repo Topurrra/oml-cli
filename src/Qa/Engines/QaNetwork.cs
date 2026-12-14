@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // Every request of the page, from the Network events. OutSystems calls are named: a Reactive screen fetches its
 // aggregates and data actions and runs client-called server actions through

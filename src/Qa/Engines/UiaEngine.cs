@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // The fallback engine: a normal Edge or Chrome window (own throwaway profile, accessibility forced on) read and
 // driven through Windows UI Automation, for machines where a RemoteDebuggingAllowed=0 policy blocks DevTools.

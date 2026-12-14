@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // What the runner needs from a browser. Two engines:
 //   cdp  Chrome DevTools Protocol: reads the DOM, the network (OutSystems calls, rows, server exceptions) and

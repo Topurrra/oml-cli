@@ -1,7 +1,8 @@
 using System.Diagnostics;
 using System.Text.Json;
+using OmlCli.Qa.Report;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // One Edge or Chrome with its own throwaway profile, driven over CDP; or, with --attach, one new tab in the user's own
 // Chrome that runs with remote debugging (see Attach). Clicks and typing are real

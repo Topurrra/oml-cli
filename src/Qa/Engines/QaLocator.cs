@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // The locator forms of oml browser beside the old ones (a widget Name, "text:<label>", "css:<selector>", "Name#N"),
 // which QaScript's locate still answers exactly as before. A new locator is a chain of steps, each narrowing the

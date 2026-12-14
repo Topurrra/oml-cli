@@ -1,8 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Qa.Engines;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Runner;
 
 // `oml browser page <url> --style-conflicts <class prefix>`: for elements whose class starts with the prefix (the
 // module's own classes, such as "oui-"), the CSS properties the module's style sheets set where a rule of OutSystems UI

@@ -3,7 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // Iframes of another origin. The page library (locate.js) reads the page and its same-origin iframes itself; at an
 // iframe of another origin it hands off ({ handoff: { at, fi, hidden } }) and oml resolves the rest of the locator in

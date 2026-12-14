@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Engines;
 
 // A Chrome DevTools Protocol client for one page target: one WebSocket, commands matched to replies by id, events
 // handed to the listeners on the reader thread. No library: the protocol is JSON over a WebSocket.

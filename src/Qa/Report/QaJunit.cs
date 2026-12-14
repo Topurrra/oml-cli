@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Report;
 
 // --junit <file>: the run as JUnit XML for a pipeline. One <testsuite> for the script, one <testcase> per step (name
 // "N. <step>", classname the script's file name): a failed step has <failure>, a step that did not run <skipped>, a

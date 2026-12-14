@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Qa.Cache;
+using OmlCli.Qa.Engines;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Runner;
 
 // Agent steps: {"act": "<instruction>"} (optionally "cache": "<name>"). The agent that runs oml does the step; oml
 // never calls a model. With a saved recording (QaCache) the step replays it: each action's target is found again by

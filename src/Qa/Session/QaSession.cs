@@ -3,9 +3,12 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using OmlCli.Qa.Cache;
+using OmlCli.Qa.Engines;
+using OmlCli.Qa.Runner;
 using OmlCli.Shared.Terminal;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Session;
 
 // `oml browser start` keeps one browser open in a background `oml browser serve` process, so later `browser run` and
 // `browser page` skip the browser's cold start (6 to 8 seconds) and keep the app's login. They find the session through

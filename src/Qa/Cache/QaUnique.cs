@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
-namespace OmlCli.Qa;
+namespace OmlCli.Qa.Cache;
 
 // "$unique:<name>" in a browser script (after e2e's unique()): a value that is new on every run, such as a todo called
 // $unique:todo or an email $unique:mail@example.test. It is read as <name>-<six random letters and digits>
