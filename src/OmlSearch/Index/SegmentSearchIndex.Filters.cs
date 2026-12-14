@@ -1,9 +1,14 @@
 using System.Buffers;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -42,18 +47,19 @@ public sealed partial class SegmentSearchIndex
     private IdGate? MakeIdGate(Func<string, bool>? mask, long maskVersion, SearchScope? scope)
     {
         var combined = CombineIdFilters(mask, scope?.IdFilter);
+        var docBits = PlanMeta(scope)?.Bits;
         if (combined is null)
         {
-            return null;
+            return docBits is null ? null : new IdGate(null, null, null, docBits);
         }
 
         var scopeFilter = scope?.IdFilter;
-        if (DisableIdMemo || (mask is not null && maskVersion < 0) ||
+        if ((mask is not null && maskVersion < 0) ||
             (scopeFilter is not null && scope!.IdFilterKey is null))
         {
             // No key, so answers cannot be remembered: the decoded ids can (second unkeyed use on, small segments
             // only).
-            return new IdGate(combined, null, DisableIdMemo ? null : DecodedIdsForUnkeyedUse());
+            return new IdGate(combined, null, DecodedIdsForUnkeyedUse(), docBits);
         }
 
         var key = new IdMemoKey(mask is null ? -1 : maskVersion, scopeFilter is null ? null : scope!.IdFilterKey);
@@ -64,7 +70,7 @@ public sealed partial class SegmentSearchIndex
             Volatile.Write(ref _idMemo, memo);
         }
 
-        return new IdGate(combined, memo);
+        return new IdGate(combined, memo, null, docBits);
     }
 
     /// <summary>
@@ -348,7 +354,7 @@ public sealed partial class SegmentSearchIndex
             CollectPhraseDocs(span, phrase, excluded.Set);
         }
 
-        return EagerExclusion ? excluded.Materialize() : excluded;
+        return excluded;
     }
 
     private bool PassesFilters(
@@ -378,7 +384,12 @@ public sealed partial class SegmentSearchIndex
             foreach (var f in filters)
             {
                 bool match;
-                if (f.Meta)
+                if (f.Expr is not null)
+                {
+                    doc ??= DecodeDocLight(span, docId);
+                    match = f.Expr.Matches(doc);
+                }
+                else if (f.Meta)
                 {
                     match = MetaMatches(span, docId, f, ref doc);
                 }
@@ -423,7 +434,7 @@ public sealed partial class SegmentSearchIndex
                 doc ??= DecodeDocLight(span, docId);
                 return doc.Tags.Any(mf.Compare);
             default:
-                var v = ReadMetadataValue(span, docId, Encoding.UTF8.GetBytes(f.Field));
+                var v = ReadMetadataValue(span, docId, f.KeyUtf8);
                 return v is not null && mf.Compare(v);
         }
     }

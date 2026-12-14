@@ -27,9 +27,6 @@ internal static class RankedRrf
         return a.Doc < b.Doc;
     }
 
-    /// <summary>Test switch: when set, searches take the exhaustive path (results are identical either way).</summary>
-    internal static bool Disabled { get; set; }
-
     private static long s_fallbacks;
     private static long s_pruned;
 
@@ -116,7 +113,7 @@ internal static class RankedRrf
         {
             var hk = counted.ToArray();
             Array.Sort(hk, static (a, b) => Before(a, b) ? -1 : Before(b, a) ? 1 : 0);
-            var better = CountBetter(ps, hk);
+            var better = CountBetter(ps, hk, options.SingleThreadSearch);
 
             // Candidates are counted once, as plain matches by their score before the proximity bonus (when their
             // source has a dense array) or not at all; put each at its real key. A key ranks before the sorted keys
@@ -196,7 +193,7 @@ internal static class RankedRrf
     }
 
     /// <summary>For each sorted key, how many plain matches of all sources (by dense score) rank before it.</summary>
-    private static long[] CountBetter(SourcePartial[] ps, Item[] hk)
+    private static long[] CountBetter(SourcePartial[] ps, Item[] hk, bool oneThread)
     {
         var m = hk.Length;
         var work = new List<(int Src, int From, int To)>();
@@ -237,8 +234,7 @@ internal static class RankedRrf
             parts[w] = cnt;
         }
 
-        if (work.Count > 1) Parallel.For(0, work.Count, Run);
-        else if (work.Count == 1) Run(0);
+        Fan.For(work.Count, oneThread, Run);
 
         // A match inserted at position p ranks before the keys p.. : better[j] = number of matches inserted at p <= j.
         var better = new long[m];

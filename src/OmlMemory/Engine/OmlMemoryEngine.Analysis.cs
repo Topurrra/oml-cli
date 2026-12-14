@@ -1,5 +1,9 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -12,7 +16,6 @@ using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
@@ -44,9 +47,15 @@ public sealed partial class OmlMemoryEngine
 
         public string[]? ClaimTokens => analysis?.ClaimTokens;
 
-        /// <summary>
-        /// The polarity signature of the text (kept on the record's analysis), or null without an analysis.
-        /// </summary>
+        /// <summary>The <see cref="LexicalContradictionDetector.TokenInfo"/> flags of <see cref="ClaimTokens"/>, or
+        /// null without an analysis.</summary>
+        public byte[]? ClaimTokenFlags => analysis?.ClaimFlags;
+
+        /// <summary>How many claim tokens are not polarity words (0 without an analysis).</summary>
+        public int ClaimCore => analysis?.ClaimCore ?? 0;
+
+        /// <summary>The polarity signature of the text (kept on the record's analysis), or null without an
+        /// analysis.</summary>
         public LexicalContradictionDetector.PolaritySignature? Polarity => analysis?.Polarity;
 
         public LexicalContradictionDetector.PreparedText Prepared => _prepared ??= analysis is not null
@@ -87,6 +96,41 @@ public sealed partial class OmlMemoryEngine
         /// </summary>
         public LexicalContradictionDetector.PolaritySignature Polarity =>
             _polarity ??= LexicalContradictionDetector.Signature(ClaimTokens, Text);
+
+        private byte[]? _claimFlags;
+        private int _claimCore;
+
+        /// <summary>Per claim token, its <see cref="LexicalContradictionDetector.TokenInfo"/> flags (made once; an
+        /// immutable array once published).</summary>
+        public byte[] ClaimFlags
+        {
+            get
+            {
+                if (Volatile.Read(ref _claimFlags) is { } have) return have;
+                var tokens = ClaimTokens;
+                var flags = new byte[tokens.Length];
+                var core = 0;
+                for (var i = 0; i < tokens.Length; i++)
+                {
+                    flags[i] = LexicalContradictionDetector.TokenInfo(tokens[i], out _, out _);
+                    if ((flags[i] & LexicalContradictionDetector.TokenPolarity) == 0) core++;
+                }
+
+                _claimCore = core;
+                Volatile.Write(ref _claimFlags, flags);
+                return flags;
+            }
+        }
+
+        /// <summary>How many claim tokens are not polarity words.</summary>
+        public int ClaimCore
+        {
+            get
+            {
+                _ = ClaimFlags;
+                return _claimCore;
+            }
+        }
 
         /// <summary>The signature if it is already made, else null (nothing is computed).</summary>
         public LexicalContradictionDetector.PolaritySignature? PolarityIfMade => Volatile.Read(ref _polarity);
@@ -309,30 +353,93 @@ public sealed partial class OmlMemoryEngine
         }
     }
 
-    // A plain dictionary under a lock (recalls run in parallel under the read lock): it shares its compiled code with
+    // Plain dictionaries under a lock (recalls run in parallel under the read lock): they share their compiled code
+    // with
     // the engine's other Dictionary<int, class> maps, which matters for a cold ReadyToRun process. At most this many
     // records' analyses are kept (two small string arrays each, about 9 MB when full, the strings themselves shared
-    // through the word caches); the cache starts over when it is full.
-    private const int AnalysisCacheMax = 32768;
-    private readonly Dictionary<int, RecordAnalysis> _analysis = [];
+    // through the word caches), in two halves: new entries go to the newer half; when it is full it becomes the older
+    // half and the older one is dropped, and an entry found in the older half moves back to the newer one. The cache
+    // used to start over when it was full, so a scan over more records than it holds (adds into a scope of 33k records,
+    // or adds that switch between scopes of a store that size) analysed every record again on every add.
+    internal int AnalysisCacheMax = 32768;
+
+    /// <summary>How often the newer half of the analysis cache became the older one (tests).</summary>
+    internal int AnalysisTurnovers;
+    private readonly object _analysisLock = new();
+    private Dictionary<int, RecordAnalysis> _analysis = [];
+    private Dictionary<int, RecordAnalysis> _analysisOld = [];
+
+    // Reusable ordinal token sets for the add-time scans (FindClashes runs Add-only under the write lock, and
+    // FindSimilar's set never outlives its call): one per thread, cleared on each use, so a warm add allocates
+    // no HashSet for the pairwise tests. Small and bounded (one set per thread that ever adds).
+    [ThreadStatic]
+    private static HashSet<string>? t_claimScratch;
+    [ThreadStatic]
+    private static HashSet<string>? t_termScratch;
+
+    private static HashSet<string> ClaimScratch()
+    {
+        var s = t_claimScratch;
+        if (s is null) { s = new HashSet<string>(StringComparer.Ordinal); t_claimScratch = s; }
+        return s;
+    }
+
+    private static HashSet<string> ClearedTermScratch()
+    {
+        var s = t_termScratch;
+        if (s is null) { s = new HashSet<string>(StringComparer.Ordinal); t_termScratch = s; }
+        else { s.Clear(); }
+        return s;
+    }
 
     private RecordAnalysis Analysis(MemoryRecord r)
     {
-        lock (_analysis)
+        lock (_analysisLock)
         {
             if (_analysis.TryGetValue(r.Seq, out var a) && ReferenceEquals(a.Text, r.Text))
             {
                 return a;
             }
 
-            if (_analysis.Count >= AnalysisCacheMax)
+            // The older half: an entry used again moves to the newer one (what is in use survives the next turnover).
+            if (_analysisOld.Remove(r.Seq, out a) && ReferenceEquals(a.Text, r.Text))
             {
-                _analysis.Clear();
+                AnalysisInsert(r.Seq, a);
+                return a;
             }
 
             a = new RecordAnalysis(r.Text, this);
-            _analysis[r.Seq] = a;
+            AnalysisInsert(r.Seq, a);
             return a;
         }
+    }
+
+    /// <summary>The record's analysis if one is kept, else a new one that is not kept (a scan table holds what it needs
+    /// of it).</summary>
+    private RecordAnalysis AnalysisNoKeep(MemoryRecord r)
+    {
+        lock (_analysisLock)
+        {
+            if ((_analysis.TryGetValue(r.Seq, out var a) || _analysisOld.TryGetValue(r.Seq, out a))
+                && ReferenceEquals(a.Text, r.Text))
+            {
+                return a;
+            }
+        }
+
+        return new RecordAnalysis(r.Text, this);
+    }
+
+    private void AnalysisInsert(int seq, RecordAnalysis a)
+    {
+        if (_analysis.Count >= AnalysisCacheMax / 2)
+        {
+            // Turnover: the newer half becomes the older one and the oldest entries go (never all of them at once).
+            (_analysisOld, _analysis) = (_analysis, _analysisOld);
+            _analysis.Clear();
+            AnalysisTurnovers++;
+        }
+
+        _analysis[seq] = a;
     }
 }

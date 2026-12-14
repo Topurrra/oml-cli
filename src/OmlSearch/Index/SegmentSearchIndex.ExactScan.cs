@@ -1,6 +1,14 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -39,7 +47,7 @@ public sealed partial class SegmentSearchIndex
         var on = new TermCursor[n];
         var hasFilters = filters is not null || userFilter is not null || idFilter is not null;
         var heap = heapLimit > 0
-            ? new PriorityQueue<CandidateDoc, MinHeapKey>(LegacyCapacity ? heapLimit + 1 : Math.Min(heapLimit + 1, 16))
+            ? new PriorityQueue<CandidateDoc, MinHeapKey>(Math.Min(heapLimit + 1, 16))
             : null;
         var full = false;
         var dropped = false; // skipped by an upper bound: final score strictly below theta + boostSlack
@@ -156,7 +164,7 @@ public sealed partial class SegmentSearchIndex
                     }
 
                     if (minLast == int.MaxValue) return int.MaxValue;
-                    if (!BelowThreshold(ub, LegacyUnionScan ? theta : ThetaFor(pc))) return t;
+                    if (!BelowThreshold(ub, ThetaFor(pc))) return t;
                     dropped = true;
                     t = minLast + 1;
                 }
@@ -193,7 +201,7 @@ public sealed partial class SegmentSearchIndex
 
             void UpdateOptional()
             {
-                if (LegacyUnionScan || (theta == optSeenTheta && theta0 == optSeenTheta0)) return;
+                if (theta == optSeenTheta && theta0 == optSeenTheta0) return;
                 optSeenTheta = theta;
                 optSeenTheta0 = theta0;
                 var acc = reqUb;
@@ -262,7 +270,7 @@ public sealed partial class SegmentSearchIndex
                 // The cursors on the document (the required ones) are scored first; a cursor behind it is decoded at it
                 // only while the exact part plus the block maxima of the others can still reach the threshold.
                 var pruned = false;
-                if (theta > double.NegativeInfinity && !LegacyUnionScan)
+                if (theta > double.NegativeInfinity)
                 {
                     var sum = 0.0;
                     var rest = 0.0;
@@ -336,7 +344,7 @@ public sealed partial class SegmentSearchIndex
                 d = next == int.MaxValue ? int.MaxValue : NextCandidate(next);
             }
         }
-        else if (heap is not null && !LegacyUnionScan && n <= 64)
+        else if (heap is not null && n <= 64)
         {
             // Block-max MaxScore. Cursors sorted by upper bound; the longest prefix whose bounds sum below the
             // threshold is non-essential: a document holding only those terms cannot reach it, so only documents of

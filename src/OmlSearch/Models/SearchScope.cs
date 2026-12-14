@@ -1,5 +1,14 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Globalization;
-
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Models;
 
 /// <summary>How a <see cref="MetadataFilter"/> compares a metadata value.</summary>
@@ -46,7 +55,8 @@ public sealed record MetadataFilter(
         var opAt = spec.AsSpan().IndexOfAny("=<>!");
         if (opAt <= 0)
         {
-            error = $"Filter '{spec}' has no key or no operator. Write key=value, key>=n, key<=n, key>n, key<n, key=from..to or key!=value.";
+            error = $"Filter '{spec}' has no key or no operator. Write key=value, key>=n, key<=n, key>n, key<n, " +
+                "key=from..to or key!=value.";
             return false;
         }
 
@@ -107,7 +117,8 @@ public sealed record MetadataFilter(
             {
                 if (end.Length > 0 && !TryNumber(end, out _) && !TryDate(end, out _))
                 {
-                    error = $"Filter '{spec}': '{end}' is not a number or an ISO date (2024-12-31), which range filters need.";
+                    error = $"Filter '{spec}': '{end}' is not a number or an ISO date (2024-12-31), which range " +
+                        "filters need.";
                     return false;
                 }
             }
@@ -328,6 +339,15 @@ public sealed record SearchScope
     /// <summary>All filters must match.</summary>
     public IReadOnlyList<MetadataFilter> Filters { get; init; } = [];
 
+    /// <summary>
+    /// A boolean filter (<c>AND</c>, <c>OR</c>, <c>NOT</c>, <c>IN [..]</c>, <c>EXISTS(field)</c>; see <see
+    /// cref="FilterExpression"/>)
+    /// applied before scoring, in addition to <see cref="Filters"/>. When the index stores a metadata column index
+    /// (<see cref="SearchOptions.IndexMetadata"/>) it is turned into a document bitset first; otherwise each candidate
+    /// document is tested. The hits are the same either way. Null (default): none.
+    /// </summary>
+    public FilterExpression? Where { get; init; }
+
     /// <summary>Fields to count: a metadata key, or the built-ins <c>kind</c> and <c>tag</c>.</summary>
     public IReadOnlyList<string> Facets { get; init; } = [];
 
@@ -351,6 +371,50 @@ public sealed record SearchScope
     /// as without a key. Null (default): the filter is called every time.
     /// </summary>
     public object? IdFilterKey { get; init; }
+
+    /// <summary>
+    /// Pagination: skip this many hits of the final ranked list (after sorting and grouping), then return the next
+    /// <c>top</c>. Default 0. Negative values are rejected with <see cref="ArgumentOutOfRangeException"/>. The engine
+    /// ranks <c>Offset + top</c> hits to do this, so very deep pages cost more.
+    /// </summary>
+    public int Offset { get; init; }
+
+    /// <summary>
+    /// Keep at most <see cref="GroupLimit"/> hits per value of this field (a metadata key, or <c>kind</c>, <c>id</c>,
+    /// <c>title</c>, <c>parent</c>), best-ranked first: RAG chunk de-duplication such as <c>GroupBy = "source"</c>. A
+    /// document without a value is never merged with another. Null (default): no grouping.
+    /// </summary>
+    public string? GroupBy { get; init; }
+
+    /// <summary>Hits kept per <see cref="GroupBy"/> value. Default 1; must be at least 1.</summary>
+    public int GroupLimit { get; init; } = 1;
+
+    /// <summary>
+    /// Order the matches by these keys instead of by relevance alone (see <see cref="SortField"/>); relevance then
+    /// document
+    /// id break ties. Sorting needs every match, so the engine scores all of them: use it with filters or a selective
+    /// query. Empty (default): relevance order.
+    /// </summary>
+    public IReadOnlyList<SortField> SortBy { get; init; } = [];
+
+    /// <summary>
+    /// Makes pages of a hybrid (BM25 + vectors) search consistent: hybrid fusion normalizes scores over a candidate
+    /// pool whose
+    /// size follows the number of hits asked for, so ranks 1-10 of a top-10 search can differ at the margin from ranks
+    /// 1-10 of a top-20
+    /// search, and page 2 (Offset 10) would not continue page 1. With this on, every page is cut from the ranking of
+    /// one
+    /// fixed pool: the smallest power of two that is at least 64 and at least <c>Offset + top</c> (so pages within the
+    /// first 64 ranks, then within the
+    /// first 128, and so on, all slice one ranking). Opt-in (default false) because it ranks page 1 with a wider pool
+    /// than a plain
+    /// <c>Search(query, top)</c> does. Lexical-only searches do not drift and are unaffected in results.
+    /// </summary>
+    public bool StablePaging { get; init; }
+
+    /// <summary>True when the result list needs the post-processing of <see cref="Offset"/>, <see cref="GroupBy"/>,
+    /// <see cref="SortBy"/> or <see cref="StablePaging"/>.</summary>
+    internal bool NeedsPostProcessing => Offset != 0 || GroupBy is not null || SortBy.Count > 0 || StablePaging;
 }
 
 /// <summary>One facet value and the number of matching documents that have it.</summary>

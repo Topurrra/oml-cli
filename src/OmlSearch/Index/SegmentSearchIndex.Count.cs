@@ -1,12 +1,17 @@
 using System.Buffers;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
-
+using OmlSearch.Storage;
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
 {
+
     /// <summary>
     /// Number of documents the query matches, without scoring or ranking: every document that holds at least one
     /// expanded query term (or is an exact-name match) and passes required words, phrases, exclusions and filters.
@@ -16,7 +21,15 @@ public sealed partial class SegmentSearchIndex
     public int CountMatches(string query, SearchScope? scope = null, Func<SearchDocument, bool>? filter = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return CountMatchesCore(query, scope, filter, null, null);
+        query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out _)!;
+        try
+        {
+            return CountMatchesCore(query, scope, SegmentCorruption.Guard(filter), null, null);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     /// <summary>
@@ -38,7 +51,7 @@ public sealed partial class SegmentSearchIndex
         }
 
         var parsed = QueryMemo.Parse(query, _options.ParseOperators);
-        if (parsed.PrefixTerms.Count > 0 || parsed.PositivePhrases.Count > 0)
+        if (parsed.PrefixTerms.Count > 0 || parsed.PositivePhrases.Count > 0 || LastPrefixToken(parsed) is not null)
         {
             return false;
         }
@@ -135,7 +148,7 @@ public sealed partial class SegmentSearchIndex
 
             // Counts from document counts alone where the match set is one or two posting lists (no facets, filters,
             // exact-name matches or phrases): no document walk. The same number as the walk below.
-            if (sink is null && !hasFilters && exact.Length == 0 && !LegacyCountWalk)
+            if (sink is null && !hasFilters && exact.Length == 0)
             {
                 var noExclusion = excludedDocs is null || excludedDocs.Count == 0;
                 var single = noExclusion ? null : excludedDocs!.SingleUnmovedTerm;

@@ -10,6 +10,11 @@ namespace OmlMemory.Engine;
 public sealed record MemoryOptions
 {
     public IRedactionProvider Redactor { get; init; } = DefaultSecretRedactor.Instance;
+    /// <summary>
+    /// What Add/Retract/Consolidate do when the redactor finds a secret: refuse the write (the fail-closed default)
+    /// or store it with the secret spans replaced by <c>[REDACTED:kind]</c> markers (see <see cref="SecretMode"/>).
+    /// </summary>
+    public SecretMode SecretMode { get; init; } = SecretMode.Refuse;
     public IContradictionDetector ContradictionDetector { get; init; } = LexicalContradictionDetector.Instance;
     /// <summary>
     /// Search options. Fusion is pinned to RRF, the ranking the memory quality suite was tuned on; OmlSearch's own
@@ -129,4 +134,45 @@ public sealed record MemoryOptions
     /// intent of a query, are not limited by it. A negative value turns the limit off.
     /// </summary>
     public double GraphBoostCap { get; init; } = 0.05;
+    /// <summary>
+    /// Preference-aware recall (Phase 4, experimental): a preference-shaped question ("what does X prefer",
+    /// "my favorite ...") softly boosts records of kind "pref" and records whose text states a preference.
+    /// Off by default until measured on the public preference splits; the CLI opt-in is <c>--pref</c>.
+    /// </summary>
+    public bool PreferenceAware { get; init; }
+    /// <summary>With <see cref="PreferenceAware"/>: score multiplier for records of kind "pref".</summary>
+    public double PrefKindBoost { get; init; } = 1.25;
+    /// <summary>With <see cref="PreferenceAware"/>: score multiplier for records whose text states a
+    /// preference.</summary>
+    public double PrefTextBoost { get; init; } = 1.15;
+    /// <summary>
+    /// Evidence boost (Phase 6, experimental): a consolidated record (one carrying evidence seqs) scores up to
+    /// <see cref="EvidenceBoostCap"/> higher, scaled by log2 of its proof count, so a merge backed by many sources
+    /// outranks a comparable single record. 0 (the default) is off until measured.
+    /// </summary>
+    public double EvidenceBoost { get; init; }
+    /// <summary>Largest extra fraction (0.15 = 15 percent) the evidence boost may add.</summary>
+    public double EvidenceBoostCap { get; init; } = 0.15;
+    /// <summary>
+    /// Deterministic entity aliasing (experimental): query tokens and graph lookups also match known entities under
+    /// case/separator folding ("order_submitter", "order-submitter" and "OrderSubmitter" name the same node).
+    /// Off by default until measured on the graph benches; the CLI opt-in is <c>--aliases</c> (recall, graph).
+    /// </summary>
+    public bool EntityAliases { get; init; }
+    /// <summary>
+    /// Subject check on chat stores: a question that names one speaker ("What did Caroline realize after her charity
+    /// race?") whose best matching turns belong to the other speaker sets <see cref="Models.MemoryRecallResult.Weak"/>,
+    /// because the store most likely holds that event under someone else's name. Tri-state like <see cref="Rerank"/>:
+    /// null (the default) is on for a chat-shaped store only, true always, false never. It only adds to the weak flag;
+    /// the hits and their order do not change. Measured on LoCoMo (RESULTS.md, M19).
+    /// </summary>
+    public bool? SubjectCheck { get; init; }
+    /// <summary>
+    /// Answer-type boost (global recall): a question that asks for a name (who, where, which, "what books ...") scores
+    /// the best candidates whose text names some other entity (a capitalised span or a quoted title, not a speaker and
+    /// not
+    /// a name the question already holds) this fraction higher (0.4 = 40 percent). 0 (the default) is off: the measured
+    /// gain is small (RESULTS.md, M19).
+    /// </summary>
+    public double AnswerTypeBoost { get; init; }
 }

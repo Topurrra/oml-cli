@@ -1,8 +1,11 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text;
+using OmlSearch.Domain;
+using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -17,7 +20,7 @@ public sealed partial class SegmentSearchIndex
 
     private int LookupTermId(ReadOnlySpan<byte> span, string term)
     {
-        if (NoTermIdMemo || string.IsNullOrEmpty(term))
+        if (string.IsNullOrEmpty(term))
         {
             return SearchTermId(span, term);
         }
@@ -91,7 +94,15 @@ public sealed partial class SegmentSearchIndex
             {
                 var pOff = BinaryPrimitives.ReadInt32LittleEndian(span[(entryOff + 8)..]);
                 var cnt = BinaryPrimitives.ReadInt32LittleEndian(span[(entryOff + 12)..]);
-                var postBase = (int)_header.Section(SegmentSection.ExactPostings).Offset + pOff * 4;
+                var postSec = _header.Section(SegmentSection.ExactPostings);
+                if (pOff < 0 || cnt < 0 || (pOff + (long)cnt) * 4 > postSec.Length)
+                {
+                    // Checked before the result array is sized from the stored count.
+                    throw new InvalidDataException(
+                        "Corrupted OML2 index: an exact-name posting list lies outside its section.");
+                }
+
+                var postBase = (int)postSec.Offset + pOff * 4;
                 var result = new int[cnt];
                 for (var i = 0; i < cnt; i++)
                 {

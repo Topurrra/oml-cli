@@ -1,12 +1,17 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
 {
+
     public static SegmentSearchIndex Build(
         IReadOnlyList<SearchDocument> docs,
         SearchOptions? options = null,
@@ -43,7 +48,22 @@ public sealed partial class SegmentSearchIndex
     /// <see cref="SearchOptions.LazySymSpell"/> builds it on first use. False for an index written without the
     /// table and opened without lazy building (corrections are then off; everything else is unchanged).
     /// </summary>
-    public bool TypoToleranceAvailable => !_header.NoSymTable || _options.LazySymSpell;
+    public bool TypoToleranceAvailable => !_header.NoSymTable || BuildsSymTableOnUse;
+
+    /// <summary>The typo table is not stored and is built on first use: a v9 index, or an older one opened with <see
+    /// cref="SearchOptions.LazySymSpell"/>.</summary>
+    private bool BuildsSymTableOnUse => _header.NoSymTable && (_header.LazySymTable || _options.LazySymSpell);
+
+    /// <summary>Tests: true once this segment's typo table was built or loaded on first use.</summary>
+    internal bool LazySymTableReady => Volatile.Read(ref _lazySym) is not null;
+
+    /// <summary>Tests: the typo table built on first use is read from its mapped cache file, not held in the managed
+    /// heap.</summary>
+    internal bool LazySymTableMapped => Volatile.Read(ref _lazySym)?.Mapped is not null;
+
+    /// <summary>Tests and benchmarks: how the typo table of the last first use was obtained (built, or loaded from the
+    /// cache file).</summary>
+    internal bool LazySymLoadedFromCache { get; private set; }
 
     private static SegmentSearchIndex OpenBuffer(
         MmapBuffer buf,
@@ -66,6 +86,11 @@ public sealed partial class SegmentSearchIndex
             }
 
             return new SegmentSearchIndex(buf, header, options ?? new SearchOptions());
+        }
+        catch (Exception ex) when (SegmentCorruption.IsDecodeFailure(ex))
+        {
+            buf.Dispose();
+            throw SegmentCorruption.Translate(ex);
         }
         catch
         {
@@ -109,5 +134,6 @@ public sealed partial class SegmentSearchIndex
         if (_disposed) return;
         _disposed = true;
         _buffer.Dispose();
+        DisposeLazySym();
     }
 }

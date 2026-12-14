@@ -96,44 +96,198 @@ internal sealed class LegacyMemoryStore
 
     public sealed record Problem(int Id, string What);
 
-    public (List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes) Scan() =>
-        ScanBytes(ReadBytes());
-
-    public static (List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes) ScanBytes(byte[] buf)
+    /// <summary>
+    /// Result of reading memory.log. <see cref="Total"/> counts record numbers 0..Total-1, which can differ from the
+    /// number of 850-byte slots when bytes were added or removed. <see cref="SkippedBytes"/> counts bytes in the middle
+    /// of the file beyond the slots of the records it lost: stray copies of earlier records and added bytes.
+    /// </summary>
+    public sealed record ScanResult(
+        List<MemoryRecord> Records, List<Problem> Problems, int Total, long TailBytes, long SkippedBytes)
     {
-        var total = buf.Length / LegacyLogFormat.RecordBytes;
-        var records = new List<MemoryRecord>(total);
-        var problems = new List<Problem>();
-        var previous = LegacyLogFormat.NoHash;
-
-        for (var i = 0; i < total; i++)
+        public void Deconstruct(
+            out List<MemoryRecord> records, out List<Problem> problems, out int total, out long tailBytes)
         {
-            var start = i * LegacyLogFormat.RecordBytes;
-            var r = LegacyLogFormat.Unpack(buf, start, out var error);
-            if (r is null)
+            (records, problems, total, tailBytes) = (Records, Problems, Total, TailBytes);
+        }
+    }
+
+    public ScanResult Scan() => ScanBytes(ReadBytes());
+
+    /// <summary>
+    /// Reads every record it can. A record that cannot be read costs only itself: when its length changed (bytes cut
+    /// out or added), the scan looks for the next whole record further on and carries on from there, and when whole
+    /// records were removed or duplicated, the record numbers say which ones are missing. Every lost record number is
+    /// listed in the problems with the reason; a record whose predecessor was lost cannot have its hash checked and is
+    /// listed too, after which the chain continues from it.
+    /// </summary>
+    public static ScanResult ScanBytes(byte[] buf)
+    {
+        const int size = LegacyLogFormat.RecordBytes;
+        var records = new List<MemoryRecord>(buf.Length / size);
+        var problems = new List<Problem>();
+        string? previous = LegacyLogFormat.NoHash;
+        long pos = 0;
+        long skipped = 0;
+        var place = 0;
+        var nothingAhead = false;
+
+        while (pos + size <= buf.Length)
+        {
+            var at = (int)pos;
+            var r = LegacyLogFormat.Unpack(buf, at, out var error);
+
+            if (r is not null && r.Seq < place)
             {
-                problems.Add(new Problem(i, "unreadable: " + error));
-                previous = LegacyLogFormat.RawHash(buf, start) ?? previous;
+                var after = LegacyLogFormat.Unpack(buf, at + size, out _);
+                if (after is not null && after.Seq == place + 1)
+                {
+                    // The record after it carries on the numbering, so this is record #place with a damaged number.
+                    problems.Add(new Problem(
+                        place, $"the record number is {r.Seq}, but this is place {place} (a record was removed, " +
+                            "moved or renumbered)"));
+                    previous = r.Hash;
+                    pos += size;
+                    place++;
+                    continue;
+                }
+
+                // A stray copy of an earlier record (duplicated or pasted in again) holds no new record number.
+                skipped += size;
+                pos += size;
                 continue;
             }
 
-            var want = LegacyLogFormat.Recompute(previous, buf, start);
-            previous = r.Hash;
-            if (r.Seq != i)
+            if (r is not null && r.Seq > place && !ConfirmedJump(buf, at, r))
+            {
+                // A record number that jumps ahead but is not backed by the next record is a damaged number, not a gap.
                 problems.Add(new Problem(
-                    i,
-                    $"the record number is {r.Seq}, but this is place {i} (a record was removed, moved or renumbered)"));
-            else if (want != r.Hash)
+                    place, $"the record number is {r.Seq}, but this is place {place} (a record was removed, moved or " +
+                        "renumbered)"));
+                previous = r.Hash;
+                pos += size;
+                place++;
+                continue;
+            }
+
+            if (r is null)
+            {
+                var next = nothingAhead ? -1 : FindNextRecord(buf, pos + 1, place);
+                if (next < 0)
+                {
+                    nothingAhead = true;
+                    problems.Add(new Problem(place, "unreadable: " + error));
+                    previous = LegacyLogFormat.RawHash(buf, at) ?? previous;
+                    pos += size;
+                    place++;
+                    continue;
+                }
+
+                var found = LegacyLogFormat.Unpack(buf, (int)next, out _)!;
+                var lost = found.Seq - place;
+                if (lost > 0) problems.Add(new Problem(place, "unreadable: " + error));
+                for (var k = place + 1; k < found.Seq; k++)
+                {
+                    problems.Add(new Problem(
+                        k, $"lost in a damaged stretch of the file (bytes {pos} to {next - 1}); the next readable " +
+                            $"record is #{found.Seq}"));
+                }
+
+                skipped += Math.Max(0, next - pos - (long)lost * size);
+                previous = lost switch
+                {
+                    0 => previous,
+                    1 => HashOfDamaged(buf, at, next),
+                    _ => null,
+                };
+                place = found.Seq;
+                pos = next;
+                continue;
+            }
+
+            if (r.Seq > place)
+            {
+                for (var k = place; k < r.Seq; k++)
+                {
+                    problems.Add(new Problem(
+                        k, $"missing: the file goes on with record #{r.Seq} at byte {pos} (records were removed)"));
+                }
+
+                place = r.Seq;
+                previous = null;
+            }
+
+            if (previous is null)
+            {
+                problems.Add(new Problem(place, "its hash cannot be checked because the record before it was lost"));
+            }
+            else if (LegacyLogFormat.Recompute(previous, buf, at) != r.Hash)
+            {
                 problems.Add(new Problem(
-                    i,
-                    "the hash does not match (this record, or the one before it, was changed externally)"));
-            else if (r.Supersedes >= i)
-                problems.Add(new Problem(i, "it replaces a record that does not come before it"));
+                    place, "the hash does not match (this record, or the one before it, was changed externally)"));
+            }
+            else if (r.Supersedes >= place)
+            {
+                problems.Add(new Problem(place, "it replaces a record that does not come before it"));
+            }
             else
+            {
                 records.Add(r);
+            }
+
+            previous = r.Hash;
+            pos += size;
+            place++;
         }
 
-        return (records, problems, total, buf.Length % LegacyLogFormat.RecordBytes);
+        return new ScanResult(records, problems, place, buf.Length - pos, skipped);
+    }
+
+    /// <summary>
+    /// The stored hash of a damaged record that ends right before <paramref name="next"/>: read where the record
+    /// starts (bytes changed after its hash field) or counted back from its end (bytes changed before it), and kept
+    /// only when the next record's hash continues from it.
+    /// </summary>
+    private static string? HashOfDamaged(byte[] buf, int start, long next)
+    {
+        var fromEnd = next - LegacyLogFormat.RecordBytes;
+        foreach (var hash in new[] { LegacyLogFormat.RawHash(buf, start), fromEnd >= 0
+            ? LegacyLogFormat.RawHash(buf, (int)fromEnd) : null })
+        {
+            if (hash is not null && LegacyLogFormat.Unpack(buf, (int)next, out _) is { } r
+                && LegacyLogFormat.Recompute(hash, buf, (int)next) == r.Hash)
+                return hash;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// A record number ahead of its place is a real gap only when the record after it continues the chain from it.
+    /// </summary>
+    private static bool ConfirmedJump(byte[] buf, int start, MemoryRecord r)
+    {
+        var after = start + LegacyLogFormat.RecordBytes;
+        var next = LegacyLogFormat.Unpack(buf, after, out _);
+        return next is not null && next.Seq == r.Seq + 1 && LegacyLogFormat.Recompute(r.Hash, buf, after) == next.Hash;
+    }
+
+    /// <summary>
+    /// First offset at or after <paramref name="from"/> where a whole record numbered <paramref name="place"/> or later
+    /// starts, or -1. A number that skips ahead of the bytes in between must be confirmed by the record after it.
+    /// </summary>
+    private static long FindNextRecord(byte[] buf, long from, int place)
+    {
+        const int size = LegacyLogFormat.RecordBytes;
+        for (var p = from; p + size <= buf.Length; p++)
+        {
+            if (buf[p + size - 1] != (byte)'\n') continue;
+            var r = LegacyLogFormat.Unpack(buf, (int)p, out _);
+            if (r is null || r.Seq < place) continue;
+            var fits = (p - from + size) / size;
+            if (r.Seq - place <= fits || ConfirmedJump(buf, (int)p, r)) return p;
+        }
+
+        return -1;
     }
 
     internal static LegacyMemoryState Resolve(List<MemoryRecord> records, int total, int bad, int firstBad)
@@ -212,7 +366,8 @@ internal sealed class LegacyMemoryStore
         if (whole > 0 && ReadAt((int)(whole / LegacyLogFormat.RecordBytes) - 1) is null)
         {
             throw new MemoryException(
-                $"memory.log ends with {extra} stray bytes, and the last whole record is not readable, so the file was edited externally.",
+                $"memory.log ends with {extra} stray bytes, and the last whole record is not readable, so the file " +
+                    "was edited externally.",
                 1,
                 "Run 'doctor'. Restore memory.log from a backup, or move it away and re-init.");
         }

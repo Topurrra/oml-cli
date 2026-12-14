@@ -1,9 +1,13 @@
 using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
 using OmlSearch.Query;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -122,6 +126,7 @@ public sealed partial class SegmentSearchIndex
         // Candidates are decoded lazily and deduplicated by Parent/Open.
         var rerankCap = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
         var shown = new List<(SearchDocument Doc, int DocId, double Score, int Tier)>(rerankCap);
+        var shownDedup = new ShownDedup();
         var idx = 0;
         var truncated = !double.IsNaN(leftOut.StrictlyBelow) || !double.IsNaN(leftOut.AtMost);
         while (idx < candidateDocs.Count && shown.Count < rerankCap)
@@ -148,29 +153,16 @@ public sealed partial class SegmentSearchIndex
             if (runEnd - idx == 1)
             {
                 var candDoc = DecodeDoc(span, candidateDocs[idx].DocId, lazyBody: true);
-                if (!IsDuplicateShown(shown, candDoc))
+                if (!shownDedup.IsDuplicate(shown, candDoc))
                 {
                     shown.Add((candDoc, candidateDocs[idx].DocId, candidateDocs[idx].Score, candidateDocs[idx].Tier));
+                    shownDedup.Added(candDoc);
                 }
             }
             else
             {
-                var tied = new List<(CandidateDoc Cand, string Id)>(runEnd - idx);
-                for (var t = idx; t < runEnd; t++)
-                {
-                    tied.Add((candidateDocs[t], DecodeDocId(span, candidateDocs[t].DocId)));
-                }
-
-                tied.Sort(static (x, y) => StringComparer.Ordinal.Compare(x.Id, y.Id));
-                foreach (var item in tied)
-                {
-                    var candDoc = DecodeDoc(span, item.Cand.DocId, lazyBody: true);
-                    if (!IsDuplicateShown(shown, candDoc))
-                    {
-                        shown.Add((candDoc, item.Cand.DocId, item.Cand.Score, item.Cand.Tier));
-                        if (shown.Count == rerankCap) break;
-                    }
-                }
+                // Equal scores: by id. The ids are compared in the mapped file, so a long run costs no strings.
+                AddTiedRun(span, candidateDocs, idx, runEnd, shown, shownDedup, rerankCap);
             }
 
             idx = runEnd;
@@ -205,6 +197,8 @@ public sealed partial class SegmentSearchIndex
         var normalize = _options.Normalize;
         var fields = _options.Fields;
         var mode = Mode;
+        var highlightSource = _options.Highlight is { } ho ? new HighlightSource(matchedTerms, normalize, mode, ho)
+            : null;
         foreach (var (doc, _, score, tier) in shown)
         {
             // Snippet and matched fields tokenize the whole document: computed on first access only.
@@ -213,9 +207,10 @@ public sealed partial class SegmentSearchIndex
                 Math.Round(score, 2),
                 tier,
                 () => PassageSnippet.Extract(
-                    doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys,
-                    matchedTerms, normalize, int.MaxValue, mode),
-                () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
+                    doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms,
+                    normalize, int.MaxValue, mode),
+                () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode),
+                highlightSource);
             hits.Add(hit);
             rawScoredHits.Add((hit, score));
         }
@@ -281,7 +276,16 @@ public sealed partial class SegmentSearchIndex
                         else foreach (var t in tags.Distinct(StringComparer.Ordinal)) sink.Add(f, t);
                         break;
                     default:
-                        sink.Add(f, ReadMetadataValue(span, docId, keyBytes[f]));
+                        if (_meta is { } meta && meta.CanHandle(sink.Fields[f]))
+                        {
+                            var col = meta.Find(sink.Fields[f]);
+                            sink.Add(f, col < 0 ? null : meta.Value(span, col, docId));
+                        }
+                        else
+                        {
+                            sink.Add(f, ReadMetadataValue(span, docId, keyBytes[f]));
+                        }
+
                         break;
                 }
             }

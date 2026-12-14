@@ -32,6 +32,10 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
 
     internal int Count;
     internal int Dead;
+
+    /// <summary>When the table was last used (the engine's counter): the least recently used table goes
+    /// first.</summary>
+    internal long LastUse;
     internal bool AnyWindow;
 
     /// <summary>Some row is not where its record is in the live map's enumeration.</summary>
@@ -61,6 +65,54 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
     internal int[] TermPool = new int[4096];
     internal int TermPoolLen;
 
+    // Indexes that let a scan visit only the rows that can pass (same decisions as visiting every row):
+    // - NegRows / SideARows / SideBRows: the rows with a negation, and with each antonym side bit. A text without a
+    //   negation can clash only with a row that has one or that crosses one of its antonym pairs.
+    // - Prefix postings for the similar test (Jaccard share >= 3/5): each row is listed under the first
+    //   b - ceil(3b/5) + 1 of its b term ids in a fixed order (TermRank, then id). Two sets with share >= 3/5 have a
+    //   common term within both such prefixes (the prefix filter), so the rows listed under the new text's own prefix
+    //   are all the rows that can be similar. The order is the term frequencies when the index was made (a term first
+    //   seen later ranks 0); any fixed order is exact, a rare-first one keeps the lists short.
+    internal RowList NegRows;
+    internal readonly RowList[] SideARows = new RowList[64];
+    internal readonly RowList[] SideBRows = new RowList[64];
+    internal readonly Dictionary<int, RowList> Post = [];
+    internal int[] TermRank = [];
+    internal bool PostReady;
+
+    /// <summary>Per row: the visit stamp of the current scan (a row reached through several lists is tested
+    /// once).</summary>
+    internal int[] Seen = new int[256];
+    private int _seenStamp;
+
+    internal int NextSeenStamp()
+    {
+        if (_seenStamp == int.MaxValue)
+        {
+            Array.Clear(Seen);
+            _seenStamp = 0;
+        }
+
+        return ++_seenStamp;
+    }
+
+    /// <summary>The rank of a term id in the prefix order (0 for ids past the ranked ones).</summary>
+    internal int Rank(int id) => id < TermRank.Length ? TermRank[id] : 0;
+
+    /// <summary>A growable list of row numbers (ascending: rows are listed as they are made).</summary>
+    internal struct RowList
+    {
+        public int[]? Items;
+        public int Count;
+
+        public void Add(int row)
+        {
+            Items ??= new int[4];
+            if (Count == Items.Length) Array.Resize(ref Items, Count * 2);
+            Items[Count++] = row;
+        }
+    }
+
     /// <summary>Starts a row for the record and returns its index; the caller fills the id slices.</summary>
     internal int AddRow(MemoryRecord r, byte kindFlags)
     {
@@ -81,6 +133,7 @@ internal sealed class ScanTable(int claimGeneration, int termGeneration)
             Array.Resize(ref TermOff, n);
             Array.Resize(ref TermLen, n);
             Array.Resize(ref Negation, n);
+            Array.Resize(ref Seen, n);
         }
 
         // A record that is already a row (a replay writes the same sequence number again) is replaced.

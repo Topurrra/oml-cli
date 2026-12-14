@@ -1,9 +1,14 @@
 using System.Buffers;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
 using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Query;
 using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 internal sealed class GlobalSearchStats(
@@ -44,7 +49,14 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         _header = header;
         _options = options;
         _domain = new CompiledDomainPack(options.DomainPack);
+        _meta = header.HasMetaIndex ? MetaColumns.Open(buffer.Span, header.MetaColumns, header.DocCount) : null;
     }
+
+    /// <summary>The v7 metadata columns, or null for an index written without them.</summary>
+    private readonly MetaColumns? _meta;
+
+    /// <summary>True when this segment stores the metadata column index (format v7).</summary>
+    internal bool HasMetaIndex => _meta is not null;
 
     /// <summary>Set when opened from a file; locates the optional SymSpell cache file.</summary>
     private string? _path;
@@ -62,28 +74,17 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// (no top-list pruning).</summary>
     internal bool ForceExhaustiveScan { get; set; }
 
+    [ThreadStatic]
+    private static long t_daatWandScans;
+
+    /// <summary>Tests and benchmarks: how many Block-Max WAND scans the calling thread ran (a single-segment search
+    /// runs on its caller).</summary>
+    internal static long DaatWandScans => t_daatWandScans;
+
     private static long s_exactScanFallbacks;
 
     /// <summary>Benchmarks: how many pruned scans had to be redone exhaustively (process-wide).</summary>
     internal static long ExactScanFallbacks => Interlocked.Read(ref s_exactScanFallbacks);
-
-    /// <summary>Tests and benchmarks: CountMatches walks every matching document.</summary>
-    internal static bool LegacyCountWalk { get; set; }
-
-    /// <summary>Tests and benchmarks: candidate lists and the scan's heap start at their full size.</summary>
-    internal static bool LegacyCapacity { get; set; }
-
-    /// <summary>Tests and benchmarks: AdvanceTo reads the block header and steps through the block one id at a
-    /// time.</summary>
-    internal static bool LegacyAdvance { get; set; }
-
-    /// <summary>Tests and benchmarks: passed position lists are skipped 16 bytes at a time with a per-position
-    /// loop.</summary>
-    internal static bool LegacySkipPositions { get; set; }
-
-    /// <summary>Tests and benchmarks: v6 position tables are checked but not used; positions are walked as in
-    /// v5.</summary>
-    internal static bool LegacyPositionTable { get; set; }
 
     /// <summary>Semantic top-list key: cosine, then the smaller document id wins a tie (it is kept, the larger is
     /// evicted).</summary>
@@ -96,9 +97,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         }
     }
 
-    /// <summary>Tests: the semantic scan of large segments with a priority queue per shard.</summary>
-    internal static bool LegacySemanticScan { get; set; }
-
     private readonly record struct MinHeapKey(double Score, int DocId) : IComparable<MinHeapKey>
     {
         public int CompareTo(MinHeapKey other)
@@ -108,9 +106,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
             return cmp != 0 ? cmp : other.DocId.CompareTo(DocId);
         }
     }
-
-    /// <summary>Tests: the ranked hybrid scan of a store's source on one thread.</summary>
-    internal static bool LegacyDenseScan { get; set; }
 
     private IdMemo? _idMemo;
 
@@ -126,34 +121,55 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     internal long DecodedIdCacheBytes =>
         Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
 
-    /// <summary>Tests: never remember id filter answers (every document asks the filter).</summary>
-    internal static bool DisableIdMemo { get; set; }
-
-    /// <summary>Tests: every pruning bound carries the full proximity bonus.</summary>
-    internal static bool LegacyProximitySlack { get; set; }
-
-    /// <summary>Tests: the pruned union scan walks WAND pivots (no block-max MaxScore).</summary>
-    internal static bool LegacyUnionScan { get; set; }
-
-    /// <summary>Tests: decode posting blocks through bounds-checked spans only.</summary>
-    internal static bool SafeDecode { get; set; }
-
-    /// <summary>Tests and benchmarks: a cursor decodes and stores the positions of every document it passed in a
-    /// block.</summary>
-    internal static bool StorePassedPositions { get; set; }
-
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads
     /// (0 = off).</summary>
     internal static int PrefetchAhead = 6;
 
-    /// <summary>Tests: a lexical one-segment search with one or two cursors keeps the plain WAND scan.</summary>
-    internal static bool LegacyWandScan { get; set; }
-
     private SymTable? _lazySym;
     private readonly object _lazySymLock = new();
 
-    /// <summary>Tests: build every excluded-document set up front (no skipping).</summary>
-    internal static bool EagerExclusion { get; set; }
+    /// <summary>
+    /// The last word of the query when <see cref="SearchOptions.PrefixLastToken"/> treats it as being typed (lower
+    /// case), else null: the query
+    /// must not end in white space, and the word is plain letters or digits (two at least), starts the query or follows
+    /// white space, and is
+    /// the last free word (so not an operator, a phrase, a field scope or a wildcard).
+    /// </summary>
+    private string? LastPrefixToken(ParsedQuery parsed)
+    {
+        if (!_options.PrefixLastToken)
+        {
+            return null;
+        }
+
+        var raw = parsed.Raw;
+        if (raw.Length == 0 || char.IsWhiteSpace(raw[^1]) || parsed.FreeTerms.Count == 0)
+        {
+            return null;
+        }
+
+        var last = parsed.FreeTerms[^1];
+        if (last.Length < 2 || !raw.EndsWith(last, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        var before = raw.Length - last.Length;
+        if (before > 0 && !char.IsWhiteSpace(raw[before - 1]))
+        {
+            return null;
+        }
+
+        foreach (var c in last)
+        {
+            if (!char.IsLetterOrDigit(c))
+            {
+                return null;
+            }
+        }
+
+        return last.ToLowerInvariant();
+    }
 
     /// <summary>A looked-up term and its id (-1: not in this segment); entries are replaced whole, so readers need no
     /// lock.</summary>
@@ -172,20 +188,18 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
 
     private const int TermIdMemoSize = 64;
 
-    /// <summary>Tests and benchmarks: every term lookup searches the dictionary.</summary>
-    internal static bool NoTermIdMemo { get; set; }
-
-    /// <summary>Tests and benchmarks: hits carry their body decoded.</summary>
-    internal static bool EagerBodies { get; set; }
-
     /// <summary>A semantic scan started before the lexical scan: the query vector and the running shard scan
     /// (null when the vector is empty).</summary>
     private sealed record EarlySemantic(sbyte[]? QVec, float QScale, Task<SemanticTops>? Tops);
 
     /// <summary>The best <c>rawLimit</c> cosines of each shard, packed as <see cref="SemOrderKey"/>, plus every cosine
     /// by document.</summary>
-    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count) : IDisposable
+    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count, ulong cutoffKey = 0) : IDisposable
     {
+        /// <summary>The largest of the shards' smallest kept keys among shards that dropped some (0: none did).
+        /// Anything not kept has a smaller key.</summary>
+        public ulong CutoffKey { get; } = cutoffKey;
+
         public float[] CosAll { get; } = cosAll;
 
         public ulong[] Tops { get; } = tops;

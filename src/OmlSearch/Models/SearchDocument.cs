@@ -1,3 +1,14 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Models;
 
 /// <summary>
@@ -48,6 +59,26 @@ public sealed class SearchDocument
     public string? Parent { get; init; }
     public bool TitleIsName { get; init; } = true;
     public string[] Tags { get; init; } = [];
+
+    /// <summary>
+    /// An embedding computed outside the engine (any model, any dimension, the same for every document of an index). It
+    /// is
+    /// L2-normalised, quantised to Int8 and stored with the document; <c>SearchByVector</c> and <c>SearchSimilar</c>
+    /// rank by cosine
+    /// against it, and it takes the place of the embedder's vector for this document. An index built from external
+    /// vectors
+    /// alone needs no embedder (its model id is "external"); documents without a vector then have none and never match
+    /// a vector
+    /// search. When a store rebuilds a segment (compaction), the stored vector (Int8, so quantised once) is handed back
+    /// here.
+    /// Null by default.
+    /// </summary>
+    public float[]? Vector { get; init; }
+
+    /// <summary>The <see cref="Vector"/> was read back from an index (already unit length and quantised once): a
+    /// rebuild stores it as it is instead of normalising it again, so segments can be rebuilt without their cosines
+    /// drifting.</summary>
+    internal bool VectorIsStored { get; init; }
     public DateTimeOffset? TimestampUtc { get; init; }
 
     /// <summary>

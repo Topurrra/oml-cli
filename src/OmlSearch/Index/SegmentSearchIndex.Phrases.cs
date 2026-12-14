@@ -1,7 +1,13 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
+using OmlSearch.Models;
 using OmlSearch.Query;
+using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -14,7 +20,7 @@ public sealed partial class SegmentSearchIndex
     /// </summary>
     private bool[]? ProximityCursors(ReadOnlySpan<byte> span, TermCursor[] cursors, List<string> primaryTerms)
     {
-        if (LegacyProximitySlack || cursors.Length == 0) return null;
+        if (cursors.Length == 0) return null;
         var flags = new bool[cursors.Length];
         foreach (var t in primaryTerms)
         {

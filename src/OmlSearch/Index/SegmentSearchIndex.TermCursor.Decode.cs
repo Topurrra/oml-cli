@@ -1,8 +1,13 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
+using OmlSearch.Models;
+using OmlSearch.Query;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -86,7 +91,7 @@ public sealed partial class SegmentSearchIndex
             // damaged file can exceed the block buffers, so it must fit them too (the checked path then throws as
             // before).
             var i0 = 0;
-            if (!SafeDecode && p + cnt * 21L <= _totalLen
+            if (p + cnt * 21L <= _totalLen
                 && cnt <= _docIds.Length && cnt <= _tfT.Length && cnt <= _tfK.Length && cnt <= _tfB.Length)
             {
                 p = DecodeUnchecked(p, cnt);
@@ -139,7 +144,8 @@ public sealed partial class SegmentSearchIndex
         private const int MaxPositionsPerPosting = 64;
 
         private static InvalidDataException CorruptBlock() =>
-            new("Corrupted OML2 index: a bitpacked posting block is damaged. Rebuild the index: omlsearch index <folder> --out <file>.");
+            new("Corrupted OML2 index: a bitpacked posting block is damaged. Rebuild the index: omlsearch index " +
+                "<folder> --out <file>.");
 
         /// <summary>
         /// The 128 document ids of the full bitpacked block at <paramref name="blockOff"/> (its count byte) into
@@ -228,24 +234,9 @@ public sealed partial class SegmentSearchIndex
                     ParsePositionTable();
                 }
 
-                if (!LegacyPositionTable && !StorePassedPositions)
-                {
-                    try
-                    {
-                        DecodePositionsAt(upTo);
-                    }
-                    catch (IndexOutOfRangeException)
-                    {
-                        throw CorruptTable();
-                    }
-
-                    return;
-                }
-
-                // Legacy walk over the positions that follow the table (tests and benchmarks).
                 try
                 {
-                    DecodePositionsCore(upTo);
+                    DecodePositionsAt(upTo);
                 }
                 catch (IndexOutOfRangeException)
                 {
@@ -279,7 +270,7 @@ public sealed partial class SegmentSearchIndex
             var p = _posBytesStart;
             var totalPos = _posTotal;
             var first = _posDecodedCount;
-            if (!SafeDecode && !StorePassedPositions && upTo > first)
+            if (upTo > first)
             {
                 // The cursor never moves back within a block, so the positions of the documents it passed are skipped,
                 // not stored: each is a count and that many varints (a varint ends at a byte below 0x80).
@@ -301,6 +292,15 @@ public sealed partial class SegmentSearchIndex
                     // The writer stores at most 64 positions per document and term: more is damage, refused before
                     // the position buffer grows for it.
                     throw CorruptBlock();
+                }
+
+                if ((uint)pCnt > (uint)Math.Max(0, s.Length - p))
+                {
+                    // Every position takes at least one byte: a larger count is damage, refused before the buffer
+                    // grows.
+                    throw new InvalidDataException(
+                        "Corrupted OML2 index: a position count exceeds the stored bytes. "
+                        + "Rebuild the index: omlsearch index <folder> --out <file>.");
                 }
 
                 _posOffsets[i] = totalPos;
@@ -330,7 +330,8 @@ public sealed partial class SegmentSearchIndex
         }
 
         private static InvalidDataException CorruptTable() =>
-            new("Corrupted OML2 index: a posting block's position table is damaged. Rebuild the index: omlsearch index <folder> --out <file>.");
+            new("Corrupted OML2 index: a posting block's position table is damaged. Rebuild the index: omlsearch " +
+                "index <folder> --out <file>.");
 
         /// <summary>
         /// Reads the current block's v6 position table header (at <see cref="_posBytesStart"/>): checks the width,
@@ -479,7 +480,7 @@ public sealed partial class SegmentSearchIndex
                 throw CorruptTable();
             }
 
-            // The walking path can take over from here (a legacy switch flipped between two documents of the block).
+            // The walking path can take over from here.
             _posOffsets[upTo] = 0;
             _posCounts[upTo] = pCnt;
             _posTotal = pCnt;
@@ -493,7 +494,7 @@ public sealed partial class SegmentSearchIndex
         {
             var s = Span;
             var d = 0;
-            if (!LegacySkipPositions && System.Runtime.Intrinsics.X86.Avx2.IsSupported)
+            if (System.Runtime.Intrinsics.X86.Avx2.IsSupported)
             {
                 // 64 bytes per step, one bit per byte that ends a varint, the count varint read without bounds checks.
                 // Only while the count varint (at most 5 bytes read) and the step lie in the file.

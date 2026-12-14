@@ -1,15 +1,18 @@
+using System.Buffers;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
-
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
+using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
 {
     private readonly record struct MergedEntry(int Src, int DocId, int Tier, double Score);
-
-    /// <summary>Tests and benchmarks: store statistics in their own parallel pass before the collection
-    /// (before S15a).</summary>
-    internal static bool SeparateStatsPass { get; set; }
 
     /// <summary>
     /// Store statistics built by the workers of the sources' parallel collection: a worker first expands its own
@@ -41,19 +44,6 @@ public sealed partial class IncrementalSearchStore
             _dfs = new Dictionary<string, int>[sources.Length];
             _claimed = new int[sources.Length];
         }
-
-        private StatsJob(GlobalSearchStats stats)
-        {
-            _sources = [];
-            _query = "";
-            _terms = [];
-            _dfs = [];
-            _claimed = [];
-            _stats = stats;
-        }
-
-        /// <summary>Statistics built beforehand.</summary>
-        public static StatsJob Done(GlobalSearchStats stats) => new(stats);
 
         /// <summary>The statistics; <paramref name="preferred"/> is the caller's own source (expanded first),
         /// or -1.</summary>
@@ -176,8 +166,8 @@ public sealed partial class IncrementalSearchStore
         // prune against the k-th best of the shown count; documents left out that way trigger the exact fallback
         // below.
         var shownCount = _options.Reranker is not null ? Math.Max(top * 3, 24) : top;
-        var shared = new SharedTopK(hybrid ? candidateLimit : (LegacyPerSegTopBound ? perSegTop : shownCount));
-        var shownTop = hybrid || LegacyPerSegTopBound ? 0 : top;
+        var shared = new SharedTopK(hybrid ? candidateLimit : shownCount);
+        var shownTop = hybrid ? 0 : top;
 
         var wantFacets = scope is { Facets.Count: > 0 };
         var sinks = new FacetAccumulator?[n];
@@ -192,7 +182,7 @@ public sealed partial class IncrementalSearchStore
                 tombVersion, shownTop);
         }
 
-        var sequential = RunSequential(n, liveCount, parsed);
+        var sequential = _options.SingleThreadSearch || RunSequential(n, liveCount, parsed);
         var tCollect = QueryProfiler.Start();
         ForEachSource(n, sequential, Collect);
         if (ps.Any(static p => p.Ranked) && !ps.All(static p => p.Ranked))
@@ -336,7 +326,7 @@ public sealed partial class IncrementalSearchStore
             if (cmp != 0) return cmp;
             cmp = b.Score.CompareTo(a.Score);
             if (cmp != 0) return cmp;
-            return string.CompareOrdinal(sources[a.Src].GetDocumentId(a.DocId), sources[b.Src].GetDocumentId(b.DocId));
+            return SegmentSearchIndex.CompareIds(sources[a.Src], a.DocId, sources[b.Src], b.DocId);
         });
 
     /// <summary>

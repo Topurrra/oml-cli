@@ -9,11 +9,15 @@ public sealed class MemoryException(string message, int exitCode = 2, string? hi
     public string? Hint { get; } = hint;
 }
 
+/// <param name="Stale">True on a consolidated record whose scope+kind group received new records after its
+/// <see cref="MemoryRecord.AsOfSeq"/>: the merge no longer covers everything the store knows (re-run
+/// consolidate).</param>
 public sealed record MemoryHit(
     MemoryRecord Record,
     double Score,
     int[] Overrides,
-    string Snippet);
+    string Snippet,
+    bool Stale = false);
 
 public sealed record MemoryRecallResult(
     string Query,
@@ -37,7 +41,9 @@ public sealed record MemoryRecallResult(
 /// <param name="TopCosine">Embedding cosine of the question and the top hit.</param>
 /// <param name="TopGap">(top score - second score) / top score.</param>
 /// <param name="AnswerProbability">Calibrated chance that the store holds the answer (fitted on a dev split, see
-/// RESULTS.md M9).</param>
+/// RESULTS.md M9 and M19).</param>
+/// <param name="SubjectMismatch">Chat turns: the question names one speaker, and another speaker's turns match it
+/// better (see RESULTS.md M19).</param>
 public sealed record MemoryRecallSignals(
     int QueryTerms,
     double TopCoverage,
@@ -45,7 +51,8 @@ public sealed record MemoryRecallSignals(
     double MissingIdf,
     double TopCosine,
     double TopGap,
-    double AnswerProbability)
+    double AnswerProbability,
+    bool SubjectMismatch = false)
 {
     internal static MemoryRecallSignals Empty(int queryTerms) =>
         new(queryTerms, 0, 0, queryTerms == 0 ? 0 : 1, 0, 0, 0);
@@ -67,12 +74,17 @@ public sealed record MemoryDoctorResult(
     int FirstBadRecord,
     long TailBytes,
     string[] TornFiles,
-    IReadOnlyList<(int Seq, string Reason)> Problems);
+    IReadOnlyList<(int Seq, string Reason)> Problems,
+    long SkippedBytes = 0);
 
 public sealed record TrapMatch(
     MemoryRecord Trap,
     string[] MatchedTerms,
     int Score);
+
+/// <summary>One pages-lite entry (Phase 5): the canonical summary record of a scope and whether the scope moved
+/// since.</summary>
+public sealed record MemoryPage(string Scope, MemoryRecord Summary, bool Stale);
 
 public sealed record LegacyImportProblem(
     int Seq,
@@ -82,4 +94,5 @@ public sealed record LegacyImportResult(
     int ImportedCount,
     int TotalLegacyRecords,
     IReadOnlyList<LegacyImportProblem> Problems,
-    long TailBytes);
+    long TailBytes,
+    long SkippedBytes = 0);

@@ -12,10 +12,17 @@ internal sealed record FieldFilter(
     bool Negated,
     MetadataOp Op = MetadataOp.Eq,
     string? Upper = null,
-    bool Meta = false)
+    bool Meta = false,
+    FilterExpression? Expr = null)
 {
-    /// <summary>The metadata filter this wraps, for comparing a stored value.</summary>
-    public MetadataFilter AsMetadataFilter() => new(Field, Op, Value, Upper, Negated);
+    private MetadataFilter? _metadataFilter;
+    private byte[]? _keyUtf8;
+
+    /// <summary>The metadata filter this wraps, for comparing a stored value (made once, not per document).</summary>
+    public MetadataFilter AsMetadataFilter() => _metadataFilter ??= new(Field, Op, Value, Upper, Negated);
+
+    /// <summary>The field name as UTF-8, for reading a stored metadata value (made once, not per document).</summary>
+    public byte[] KeyUtf8 => _keyUtf8 ??= System.Text.Encoding.UTF8.GetBytes(Field);
 }
 
 internal sealed record ParsedQuery(

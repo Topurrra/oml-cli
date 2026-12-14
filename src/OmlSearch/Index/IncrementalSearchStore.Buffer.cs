@@ -1,5 +1,13 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json;
+using OmlSearch.Domain;
 using OmlSearch.Models;
-
+using OmlSearch.Semantic;
+using OmlSearch.Storage;
 namespace OmlSearch.Index;
 
 public sealed partial class IncrementalSearchStore
@@ -125,9 +133,18 @@ public sealed partial class IncrementalSearchStore
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query) =>
-        hits.Count == 0
-        || (hits[0].Score < _options.WeakScore
-            && CoverageOf(hits[0].Document, query) < _options.WeakCoverage);
+        hits.Count == 0 || (hits[0].Score < _options.WeakScore
+            && Coverage(hits[0].Document, query) < _options.WeakCoverage);
 
-    public double Coverage(SearchDocument doc, string query) => CoverageOf(doc, query);
+    public double Coverage(SearchDocument doc, string query)
+    {
+        try
+        {
+            return CoverageOf(doc, query);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
+    }
 }

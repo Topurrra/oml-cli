@@ -1,4 +1,8 @@
+using System.Buffers;
+using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
@@ -10,11 +14,11 @@ using OmlMemory.Storage;
 using OmlSearch.Index;
 using OmlSearch.Models;
 using OmlSearch.Text;
-
 namespace OmlMemory.Engine;
 
 public sealed partial class OmlMemoryEngine
 {
+
     private IncrementalSearchStore EnsureSearchSynced()
     {
         var existing = Volatile.Read(ref _search);
@@ -30,25 +34,43 @@ public sealed partial class OmlMemoryEngine
                 return _search;
             }
 
-            Directory.CreateDirectory(_searchDir);
-            IncrementalSearchStore search;
             try
             {
-                search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+                return OpenAndSyncSearchLocked();
             }
             catch (InvalidDataException)
             {
-                // The search folder is derived data (rebuilt from the WAL records below). One this build cannot read,
-                // such as a newer index format written by a later build or a damaged segment, is dropped and rebuilt
-                // instead of failing every recall.
-                Directory.Delete(_searchDir, recursive: true);
-                Directory.CreateDirectory(_searchDir);
-                search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+                // A segment found damaged while the folder was brought up to date (not only on open): rebuild it all.
                 _forceSearchRebuild = true;
+                return OpenAndSyncSearchLocked();
             }
+        }
+    }
 
-            search.AutoFlushThreshold = Math.Max(1, _options.AutoFlushThreshold);
+    /// <summary>Opens the search folder and brings it up to date with the records. Callers hold <see
+    /// cref="_searchInitLock"/>.</summary>
+    private IncrementalSearchStore OpenAndSyncSearchLocked()
+    {
+        Directory.CreateDirectory(_searchDir);
+        IncrementalSearchStore search;
+        try
+        {
+            search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+        }
+        catch (InvalidDataException)
+        {
+            // The search folder is derived data (rebuilt from the WAL records below). One this build cannot read, such
+            // as a newer index format written by a later build or a damaged segment, is dropped and rebuilt instead
+            // of failing every recall.
+            Directory.Delete(_searchDir, recursive: true);
+            Directory.CreateDirectory(_searchDir);
+            search = IncrementalSearchStore.OpenOrCreate(_searchDir, BuildSearchOptions(_options));
+            _forceSearchRebuild = true;
+        }
 
+        search.AutoFlushThreshold = Math.Max(1, _options.AutoFlushThreshold);
+        try
+        {
             var (syncedSeq, syncedModelId) = ReadSyncMeta();
             var curModelId = CurrentModelId();
             var maxAllSeq = _allRecords.Count > 0 ? _allRecords[^1].Seq : -1;
@@ -108,6 +130,12 @@ public sealed partial class OmlMemoryEngine
             }
 
             return search;
+        }
+        catch
+        {
+            // Not published: a store left half-synced is closed, so its files can be deleted for the rebuild.
+            if (!ReferenceEquals(Volatile.Read(ref _search), search)) search.Dispose();
+            throw;
         }
     }
 
@@ -255,29 +283,40 @@ public sealed partial class OmlMemoryEngine
             throw new MemoryException("Scope must contain letters, digits, _ . - and single inner spaces.", 2);
         }
 
-        if (entities.Any(e => !NameFormRegex().IsMatch(e.Replace("/", ""))))
+        foreach (var e in entities)
         {
-            throw new MemoryException("Entities contain invalid characters.", 2);
-        }
-
-        if (tags.Any(t => !NameFormRegex().IsMatch(t)))
-        {
-            throw new MemoryException("Tags contain invalid characters.", 2);
-        }
-
-        foreach (var (field, value) in new[]
-                 {
-                     ("text", text), ("--why", why), ("--tags", string.Join(',', tags)),
-                     ("--entities", string.Join(',', entities)), ("--scope", scope ?? ""), ("--src", source),
-                 })
-        {
-            if (_options.Redactor.FindFirst(value) is { } secret)
+            if (!NameFormRegex().IsMatch(e.Replace("/", "")))
             {
-                throw new MemoryException(
-                    $"The {field} holds what looks like a secret ({secret}). Memory refuses storing secrets cleanly.",
-                    2,
-                    "Write the environment variable name instead (e.g. 'API token is read from SERVICE_API_TOKEN').");
+                throw new MemoryException("Entities contain invalid characters.", 2);
             }
+        }
+
+        foreach (var t in tags)
+        {
+            if (!NameFormRegex().IsMatch(t))
+            {
+                throw new MemoryException("Tags contain invalid characters.", 2);
+            }
+        }
+
+        // The same fields in the same order as the old tuple-array loop; the joined tag/entity strings are built
+        // when their turn comes instead of up front (same scans, same first failure, fewer allocations).
+        CheckSecretFree("text", text);
+        CheckSecretFree("--why", why);
+        CheckSecretFree("--tags", string.Join(',', tags));
+        CheckSecretFree("--entities", string.Join(',', entities));
+        CheckSecretFree("--scope", scope ?? "");
+        CheckSecretFree("--src", source);
+    }
+
+    private void CheckSecretFree(string field, string value)
+    {
+        if (_options.Redactor.FindFirst(value) is { } secret)
+        {
+            throw new MemoryException(
+                $"The {field} holds what looks like a secret ({secret}). Memory refuses storing secrets cleanly.",
+                2,
+                "Write the environment variable name instead (e.g. 'API token is read from SERVICE_API_TOKEN').");
         }
     }
 

@@ -1,10 +1,11 @@
 using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Text;
+using OmlSearch.Domain;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 using OmlSearch.Storage;
 using OmlSearch.Text;
-
 namespace OmlSearch.Index;
 
 public sealed partial class SegmentSearchIndex
@@ -40,9 +41,10 @@ public sealed partial class SegmentSearchIndex
             Math.Round(score, 2),
             tier,
             () => PassageSnippet.Extract(
-                doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys,
-                matchedTerms, normalize, int.MaxValue, mode),
-            () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode));
+                doc.Shown.Length > 0 ? doc.Shown : doc.Body.Length > 0 ? doc.Body : doc.Keys, matchedTerms, normalize,
+                int.MaxValue, mode),
+            () => MatchedFieldsForDoc(doc, matchedTerms, fields, normalize, mode),
+            _options.Highlight is { } ho ? new HighlightSource(matchedTerms, normalize, mode, ho) : null);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -86,7 +88,7 @@ public sealed partial class SegmentSearchIndex
         var blobBase = (int)_header.Section(SegmentSection.DocBlob).Offset + (int)blobOff;
         return ParallelSegmentBuilder.DecodeDocBlob(
             span.Slice(blobBase, blobLen), _header.HasLexicalKeys, _header.CompressedBody,
-            lazyBody: lazyBody && !EagerBodies);
+            lazyBody: lazyBody);
     }
 
     internal string DecodeDocIdInternal(ReadOnlySpan<byte> span, int docId) => DecodeDocId(span, docId);
@@ -116,7 +118,10 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// Decodes the stored document at <paramref name="docId"/> (0-based internal segment id).
+    /// Decodes the stored document at <paramref name="docId"/> (0-based internal segment id). In an index of external
+    /// vectors
+    /// the document carries its stored vector (dequantised) in <see cref="SearchDocument.Vector"/>, so a rebuild keeps
+    /// it.
     /// </summary>
     public SearchDocument GetDocument(int docId)
     {
@@ -126,7 +131,15 @@ public sealed partial class SegmentSearchIndex
             throw new ArgumentOutOfRangeException(nameof(docId));
         }
 
-        return DecodeDoc(_buffer.Span, docId);
+        try
+        {
+            var doc = DecodeDoc(_buffer.Span, docId);
+            return ExternalVectors && DequantisedVector(_buffer.Span, docId) is { } v ? WithVector(doc, v) : doc;
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     /// <summary>
@@ -140,7 +153,14 @@ public sealed partial class SegmentSearchIndex
             throw new ArgumentOutOfRangeException(nameof(docId));
         }
 
-        return DecodeDoc(_buffer.Span, docId, lazyBody: true);
+        try
+        {
+            return DecodeDoc(_buffer.Span, docId, lazyBody: true);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     /// <summary>
@@ -154,7 +174,14 @@ public sealed partial class SegmentSearchIndex
             throw new ArgumentOutOfRangeException(nameof(docId));
         }
 
-        return DecodeDocId(_buffer.Span, docId);
+        try
+        {
+            return DecodeDocId(_buffer.Span, docId);
+        }
+        catch (Exception ex) when (SegmentCorruption.Handles(ex))
+        {
+            throw SegmentCorruption.Translate(ex);
+        }
     }
 
     /// <summary>
