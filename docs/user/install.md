@@ -35,7 +35,7 @@ dotnet tool update --global oml --add-source <folder-or-feed>
 
 The second line upgrades.
 
-**Repeated commands are fast only with the zip.** With the zip, commands that read modules run in warm background workers and take about 0.1 s after the first one. The dotnet tool does not start these workers yet, because its package has no `oml.exe`, which the workers need. With the tool, each such command pays Service Studio's 2 to 5 s start.
+**Repeated commands are fast with either install.** Commands that read modules run in warm background workers and take about 0.1 s after the first one or two, which pay Service Studio's 2 to 5 s start. If they stay slow, `oml warm` says why no worker runs and what to do.
 
 ## Check a fresh install
 

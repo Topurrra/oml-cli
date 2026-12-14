@@ -462,6 +462,12 @@ Unit 'warm-check' {
   try { & (Join-Path $tests 'warm-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL warm checks: $_" }
 }
+# warm-fresh-check: workers on a fresh install: the dotnet tool layout (no oml.exe, the worker runs as dotnet oml.dll), an
+# empty state folder (the worker runs the self-test itself), and the reason oml warm gives when none can run.
+Unit 'warm-fresh-check' {
+  try { & (Join-Path $tests 'warm-fresh-check.ps1') -Oml $oml -Tmp $tmp }
+  catch { $global:fail++; Write-Host "FAIL warm fresh checks: $_" }
+}
 Unit 'encoding-check' {
   try { & (Join-Path $tests 'encoding-check.ps1') -Oml $oml -Tmp $tmp }
   catch { $global:fail++; Write-Host "FAIL encoding checks: $_" }

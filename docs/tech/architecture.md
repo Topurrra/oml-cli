@@ -126,9 +126,11 @@ The warm pool ([src/Warm/](../../src/Warm)):
 - The pool size is `performance.warmWorkers` (default 2, at most 8). When every worker is busy, the caller runs the
   command itself. A worker stops after `performance.warmIdleMinutes` idle minutes (default 20) or `oml warm stop`.
 - A worker runs from a copy of the build, `bin-<key>` in oml's state folder, so rebuilding is never blocked by a
-  running worker. The key covers the oml files and the Service Studio build.
-- Any failure on the warm path runs the command cold. No command takes a worker before the build's self-test is
-  recorded.
+  running worker. The key covers the oml files and the Service Studio build. A copy without `oml.exe` (the dotnet
+  tool package) starts as `dotnet oml.dll` ([src/Warm/WarmLaunch.cs](../../src/Warm/WarmLaunch.cs)).
+- Any failure on the warm path runs the command cold. A worker serves nothing before the build's self-test is
+  recorded: on a fresh state folder its own warm-up runs the self-test (callers run cold meanwhile); a build that
+  fails is written to `warm/selftest-failed.txt` and gets no worker. `oml warm` gives `why` and `fix` when none can run.
 
 ## 7. The studio add-on
 

@@ -49,7 +49,8 @@ that need a real Service Studio are in [tests/live-pass.md](../../tests/live-pas
 API once per (oml build, Service Studio build) and records the result in `selftest-passed.txt` under oml's state
 folder (`Locations.SelfTestRecord`). `Cli.Run` runs it before `new`, `inspect`, `validate`, `apply`, `tidy` and
 `install`. A Service Studio update that breaks something fails here with a message, not halfway through an edit.
-Warm workers wait for the record. The hidden `--selftest-limit` bounds the run in tests, and a self-test that passes its
+A warm worker serves nothing until the record holds its build; on a fresh state folder it runs the self-test itself
+first, and a build that fails gets no worker. The hidden `--selftest-limit` bounds the run in tests, and a self-test that passes its
 limit fails the call, not the server. `oml doctor --selftest --show` prints the report.
 
 ## Crash guard
