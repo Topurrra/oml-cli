@@ -136,11 +136,12 @@ static partial class Dashboard
                 if (!listener.IsListening) return;
                 continue;
             }
-            _ = Task.Run(() => Handle(context));
+            _ = Task.Run(() => ServeRequest(context));
         }
     }
 
-    static async Task Handle(HttpListenerContext context)
+    // One request: the safety headers, the Host and Origin checks, then Route; the response is always closed.
+    static async Task ServeRequest(HttpListenerContext context)
     {
         var (request, response) = (context.Request, context.Response);
         try
@@ -202,6 +203,10 @@ static partial class Dashboard
         }
         if (path.StartsWith("/view/", StringComparison.Ordinal) && request.HttpMethod == "GET")
         {
+            // No key: the id is the credential. It is random (128 bits), lives 30 minutes (AddView), is made only by a
+            // keyed API call and goes only to the page that made that call. A key in this address would hand the
+            // dashboard key to the generated page's own scripts (they read their location), which the sandbox keeps
+            // away from the API.
             await View(response, path[6..]);
             return;
         }
@@ -253,15 +258,19 @@ static partial class Dashboard
         await Text(response, 404, "Not found.");
     }
 
+    static bool HostAllowed(HttpListenerRequest request) => HostAllowed(request.Headers["Host"], port);
+    static bool OriginAllowed(HttpListenerRequest request) => OriginAllowed(request.Headers["Origin"], port);
+    static bool KeyMatches(string? given) => KeyMatches(given, key);
+
     // DNS rebinding: a page on another name that resolves to 127.0.0.1 still sends its own name in Host.
-    static bool HostAllowed(HttpListenerRequest request) =>
-        request.Headers["Host"] is { } host && (host == $"127.0.0.1:{port}" || host == $"localhost:{port}");
+    internal static bool HostAllowed(string? host, int port) =>
+        host is not null && (host == $"127.0.0.1:{port}" || host == $"localhost:{port}");
 
-    static bool OriginAllowed(HttpListenerRequest request) =>
-        request.Headers["Origin"] is not { } origin || origin == $"http://127.0.0.1:{port}"
-            || origin == $"http://localhost:{port}";
+    // No Origin (a plain navigation) or this server's own.
+    internal static bool OriginAllowed(string? origin, int port) =>
+        origin is null || origin == $"http://127.0.0.1:{port}" || origin == $"http://localhost:{port}";
 
-    static bool KeyMatches(string? given) =>
+    internal static bool KeyMatches(string? given, string key) =>
         given is not null
             && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(given), Encoding.UTF8.GetBytes(key));
 

@@ -80,8 +80,12 @@ public static partial class Cli
 
     // From the launcher (CoreHost, through CoreEntry.Connect): the project's commands.* gate (ProjectConfig.Gate), the
     // refusal as JSON or null. Core runs install, publish, references, pull and studio, and every way into Core (the
-    // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here.
+    // CLI, oml batch, oml mcp, a warm worker, the dashboard) passes Run, so a turned-off command never runs here. A
+    // Core that was never connected has no gate and runs nothing (Run): it fails closed.
     internal static Func<string[], string?>? Gate;
+
+    internal const string NotConnected =
+        "{\"error\":\"This oml engine (OmlCli.Core) was loaded without oml's launcher, so it cannot ask the project's commands.* switches and runs nothing.\",\"next\":\"Run the command with oml.exe.\"}";
 
     // From the launcher with Gate: Isolate(true) makes the launcher read no project profile (every setting its
     // default), Isolate(false) gives the profile back. The self-test runs isolated (SelfTest.Run).
@@ -153,6 +157,11 @@ public static partial class Cli
 
     public static int Run(string serviceStudioDir, string[] argv)
     {
+        if (Gate is null)
+        {
+            Console.WriteLine(TerminalOutput.Render(NotConnected));
+            return 2;
+        }
         Model.ServiceStudioDir = serviceStudioDir;
         JsonOutput.Pretty = argv.Contains("--pretty");
         Timings.Start(argv.Contains("--timings"));
@@ -183,7 +192,7 @@ public static partial class Cli
                 TerminalOutput.PrintHelp(CliUsage.ForLine(CliUsage.For(command), args), command);
                 return 0;
             }   // the launcher's gate relies on this (CommandTable.OnlyHelp)
-            if (Gate?.Invoke(args.ToArray()) is { } refused)
+            if (Gate(args.ToArray()) is { } refused)
             {
                 Console.WriteLine(TerminalOutput.Render(refused));
                 return 2;

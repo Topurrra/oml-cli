@@ -36,7 +36,7 @@ static partial class StudioBridge
     internal const string WatchLatest = "latest.json";
 
     // How review, check and inspect run: in this process (Program.RunCore), or in the dashboard's own Core
-    // (Dashboard.RunWatch).
+    // (InProcessCommand.RunWatch).
     internal static Func<string[], int> CoreRunner = Program.RunCore;
 
     internal static int Watch(string[] args)

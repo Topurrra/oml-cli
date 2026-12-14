@@ -87,8 +87,9 @@ internal static class CommandTable
         new("skills", (_, f) => CompanySkills.Run(Rest(f)), NoTimings: true, Mcp: "read"),
         new("dashboard", (_, f) => Dashboard.Run(Rest(f)), NoTimings: true),
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
-        new("architecture", null, Mcp: "read", Warm: true), new("check", null, Mcp: "read", Warm: true), new(
-            "review", null, Mcp: "read", Warm: true),
+        new("architecture", null, Mcp: "read", Warm: true),
+        new("check", null, Mcp: "read", Warm: true),
+        new("review", null, Mcp: "read", Warm: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part
         // inside Service Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio
         // reports it and Service Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close)
@@ -120,16 +121,26 @@ internal static class CommandTable
         new("plugin", (_, f) => PluginCommand.Run(Rest(f)), NoTimings: true),   // plugin export: writes files; no oml mcp tool runs it
         // Commands Core runs, listed here only for the tool of `oml mcp` that runs them.
         // Warm: the command may run in a warm worker (WarmPool); Warms has the exceptions per subcommand and option.
-        new("version", null, Mcp: "read"), new("inspect", null, Mcp: "read", Warm: true), new(
-            "describe", null, Mcp: "read", Warm: true), new("find", null, Mcp: "read", Warm: true),
-        new("tree", null, Mcp: "read", Warm: true), new("flow", null, Mcp: "read", Warm: true),
-        new("openapi", null, Mcp: "read", Warm: true), new("export", null, Mcp: "read", Warm: true),
-        new("app", null, Mcp: "read"), new("extension", null, Mcp: "read"), new("query", null, Mcp: "read", Warm: true), new(
-            "validate", null, Mcp: "read", Warm: true), new("batch", null, Mcp: "read write", Warm: true),
-        new("apply", null, Mcp: "write", Warm: true), new("tidy", null, Mcp: "write", Warm: true), new(
-            "new", null, Mcp: "write", Warm: true),
-        new("install", null, Mcp: "gated"), new("publish", null, Mcp: "gated"), new(
-            "references", null, Mcp: "gated"), new("pull", null, Mcp: "gated"),
+        new("version", null, Mcp: "read"),
+        new("inspect", null, Mcp: "read", Warm: true),
+        new("describe", null, Mcp: "read", Warm: true),
+        new("find", null, Mcp: "read", Warm: true),
+        new("tree", null, Mcp: "read", Warm: true),
+        new("flow", null, Mcp: "read", Warm: true),
+        new("openapi", null, Mcp: "read", Warm: true),
+        new("export", null, Mcp: "read", Warm: true),
+        new("app", null, Mcp: "read"),
+        new("extension", null, Mcp: "read"),
+        new("query", null, Mcp: "read", Warm: true),
+        new("validate", null, Mcp: "read", Warm: true),
+        new("batch", null, Mcp: "read write", Warm: true),
+        new("apply", null, Mcp: "write", Warm: true),
+        new("tidy", null, Mcp: "write", Warm: true),
+        new("new", null, Mcp: "write", Warm: true),
+        new("install", null, Mcp: "gated"),
+        new("publish", null, Mcp: "gated"),
+        new("references", null, Mcp: "gated"),
+        new("pull", null, Mcp: "gated"),
         // Hidden maintainer commands: not in the usage text, not in help.
         new("commands", (_, f) => Commands(f), Hidden: true, Mcp: "read"),
         // oml crash-test [--handlers]: makes a module, then throws on a background thread; must end with exit code 4
@@ -198,30 +209,161 @@ internal static class CommandTable
     // -h anywhere (OnlyHelp: the launcher prints the usage of every command before anything runs).
     internal static bool OnlyPrintsHelp(string[] a) => CliUsage.IsHelp(a) || OnlyHelp(a);
 
-    static string[] McpToolsOfLine(string[] a)
+    internal static string[] McpToolsOfLine(string[] a)
     {
-        var (cmd, sub) = (a.FirstOrDefault() ?? "", a.Length > 1 ? a[1] : "");
-        if (cmd == "afk") return sub is "show" or "list" ? ["read"] : ["write"];   // plan, idea, note, verify and report write under .afk
-        if (cmd == "memory" && sub is "add" or "retract" or "dream" or "init") return ["write"];
-        if (cmd == "map" && sub == "build") return ["write"];   // writes the stored map
-        if (cmd == "map" && a.Contains("--html")) return ["write"];   // map impact --html writes a page (--force replaces one)
-        if (cmd == "studio" && sub == "open") return ["gated"];   // opens a module in Service Studio
-        if (cmd == "studio" && sub == "pull") return ["write"];   // writes .oml files through oml studio
-        if (cmd == "studio" && sub == "permit") return a.Length > 2 ? [] : ["read"];   // showing a permit reads; making or revoking one is the person's own act, no tool does it
-        if (cmd == "studio" && sub is "start" or "setup") return ["gated"];   // starts Service Studio; adds a Start-menu shortcut
-        if (cmd == "apply" && a.Contains("--user-approved")) return ["gated"];   // saves deletes and data-risk changes: a person says yes
-        if (cmd == "skills" && sub is "add" or "remove") return ["write"];   // installs or removes a skill
-        if (cmd == "skills" && sub == "sync") return ["gated"];   // copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over the network
-        if (cmd == "doc" && sub == "library")
-            return a.Length > 2 && a[2] is "fetch" or "update" ? ["gated"] : ["read"];
-        if (cmd == "spec" && sub is "model-types" or "widget-types" or "expr") return ["read"];
-        if (cmd == "map" && sub == "mock") return [];
-        if (cmd == "test" && sub == "data" && a.Length > 2 && a[2] is "allow" or "create" or "update" or "cleanup")
-            return ["gated"];   // changes data on a server
-        var tools = All.FirstOrDefault(c => c.Name == cmd)?.Mcp?.Split(' ') ?? [];
+        if (McpRules.FirstOrDefault(r => r.Form.Matches(a)) is { } rule) return [.. rule.Tools];
+        var tools = All.FirstOrDefault(c => c.Name == (a.FirstOrDefault() ?? ""))?.Mcp?.Split(' ') ?? [];
         // What only reads by its table entry but writes a file with these arguments: the write tool only.
         return tools.Contains("read") && WritesFile(a) ? ["write"] : tools;
     }
+
+    // A form of a command line, by its first words: Words in order, then (Next) one of these words, or any word when
+    // Next is empty, and an Option the line carries. Label: how the tool descriptions name it, when the words do not.
+    internal sealed record LineForm(string Words, string[]? Next = null, string? Option = null, string? Label = null)
+    {
+        readonly string[] words = Words.Split(' ');
+
+        public bool Matches(string[] a)
+        {
+            if (a.Length < words.Length || words.Where((w, i) => a[i] != w).Any()) return false;
+            if (Next is not null && (a.Length <= words.Length || Next.Length > 0 && !Next.Contains(a[words.Length])))
+                return false;
+            return Option is null || a.Contains(Option);
+        }
+
+        public string Text =>
+            Label ?? Words + (Next is { Length: > 0 } ? " " + string.Join("/", Next) : "")
+            + (Option is null ? "" : " " + Option);
+    }
+
+    // The tools of `oml mcp` for a form whose tools are not its command's table entry (Mcp). Empty: no tool runs it.
+    internal sealed record McpRule(LineForm Form, string[] Tools);
+
+    // The one place a form of a command line gets other tools than its command (the first rule that fits decides);
+    // McpTools, the tool descriptions and oml code's guide (Host.OmlPrompt) all read it.
+    internal static McpRule[] McpRules => Rules.Mcp;
+
+    // The rule tables are made on first use, not with the command table that every command reads at start: they name
+    // the command classes (AfkCommand, EvolveCommand), whose static fields would be built for every oml call.
+    static class Rules
+    {
+        internal static readonly McpRule[] Mcp = McpTable();
+        internal static readonly DashboardRule[] Dashboard = DashboardTable();
+    }
+
+    static McpRule[] McpTable() =>
+    [
+        new(new("afk", AfkCommand.ReadSubcommands), ["read"]),
+        // plan, idea, note, verify and report write under .afk
+        new(new("afk", Label: "afk plan/idea/note/verify/report"), ["write"]),
+        new(new("memory", ["add", "retract", "dream", "init"]), ["write"]),
+        new(new("map", ["build"]), ["write"]),   // writes the stored map
+        new(new("map", Option: "--html"), ["write"]),   // map impact --html writes a page (--force replaces one)
+        new(new("studio", ["open"]), ["gated"]),   // opens a module in Service Studio
+        new(new("studio", ["pull"]), ["write"]),   // writes .oml files through oml studio
+        // Making or revoking a permit is the person's own act: no tool does it. Showing one reads.
+        new(new("studio permit", []), []),
+        new(new("studio", ["permit"]), ["read"]),
+        new(new("studio", ["start", "setup"]), ["gated"]),   // starts Service Studio; adds a Start-menu shortcut
+        // Saves deletes and data-risk changes: a person says yes.
+        new(new("apply", Option: "--user-approved"), ["gated"]),
+        new(new("skills", ["add", "remove"]), ["write"]),   // installs or removes a skill
+        // Copies skills in, may write hooks and MCP servers into an agent tool's config; a git source is fetched over
+        // the network.
+        new(new("skills", ["sync"]), ["gated"]),
+        new(new("doc library", ["fetch", "update"]), ["gated"]),
+        new(new("doc", ["library"]), ["read"]),
+        new(new("spec", ["model-types", "widget-types", "expr"]), ["read"]),
+        new(new("map", ["mock"]), []),
+        new(new("test data", ["allow", "create", "update", "cleanup"]), ["gated"]),   // changes data on a server
+    ];
+
+    // The forms McpRules gives this tool, for its description; except, for read: the forms of read commands that it
+    // does not run.
+    internal static string[] McpForms(string tool, bool except = false) =>
+        McpRules.Where(
+                r => except
+                    ? r.Tools.Length > 0 && !r.Tools.Contains(tool)
+                    && All.FirstOrDefault(c => c.Name == r.Form.Words.Split(' ')[0])?.Mcp?.Split(' ').Contains(tool)
+                    == true
+                    : r.Tools.Contains(tool))
+            .Select(r => r.Form.Text).Distinct().ToArray();
+
+    // What the dashboard (and oml menu explorer run) may run in this process: the first rule that fits a line decides,
+    // and a line no rule fits is refused. Launcher: the command runs in the launcher (InProcessCommand), else in Core.
+    // Refusal: the line is refused with these words. Core refuses the same Core forms on its own too
+    // (Cli.DashboardAllowed, which the unit tests hold equal to these).
+    internal sealed record DashboardRule(LineForm Form, bool Launcher = false, string? Refusal = null);
+
+    internal static DashboardRule[] DashboardRules => Rules.Dashboard;
+
+    static DashboardRule[] DashboardTable() =>
+    [
+        new(new("doctor"), Launcher: true),
+        new(new("spec"), Launcher: true),
+        new(new("doc"), Launcher: true),
+        new(new("font"), Launcher: true),
+        new(new("log"), Launcher: true),   // the usage log's summary (UsageLog.Summary): the dashboard's own form
+        new(new("learn", EvolveCommand.ReadSubcommands), Launcher: true),
+        new(new("learn"), Refusal: "The dashboard only reads: run oml learn accept, reject and undo yourself."),
+        new(new("upskill"), Launcher: true),
+        new(new("afk", AfkCommand.ReadSubcommands), Launcher: true),
+        new(
+            new("afk"),
+            Refusal: "The dashboard only reads: run oml afk plan, idea, verify and report yourself, at the end of a session."),
+        new(new("config"), Launcher: true),
+        // The map's queries only read the stored map; the Impact page builds one in a child oml (DashboardAgents.cs).
+        new(new("map", ["build"]), Refusal: "The dashboard builds the map from the Impact page only."),
+        new(new("map"), Launcher: true),
+        new(new("watch"), Launcher: true),
+        // The memory page lists the store itself (DashboardAgents.cs); only add and retract come here, on a person's
+        // edit.
+        new(new("memory", ["add", "retract"]), Launcher: true),
+        new(
+            new("memory"),
+            Refusal: "The dashboard edits memory only by adding a record that supersedes one, or by retracting one."),
+        // oml studio's reads and status (the Home page's canary check) run in the launcher, as on the command line
+        // (StudioBridge); bare oml studio and its other forms go to Core.
+        new(new("studio", ["apps", "api", "changes", "status"]), Launcher: true),
+        new(new("describe")),
+        new(new("find")),
+        new(new("flow")),
+        new(new("image")),
+        new(new("inspect")),
+        new(new("openapi")),
+        new(new("architecture")),
+        new(new("check")),
+        new(new("studio")),
+        new(new("pull")),
+        new(new("version")),
+        new(new("review")),
+        new(new("tree")),
+        new(new("validate")),
+        new(new("test", ["bdd"])),
+        new(new("app", ["list", "extract"])),
+        new(new("extension", ["inspect"])),
+        new(new("templates")),
+        new(new("translations", ["export"])),
+    ];
+
+    // The dashboard's rule for this line (normalized, command first), or null when it may not run there.
+    internal static DashboardRule? DashboardRuleOf(string[] a) => DashboardRules.FirstOrDefault(r => r.Form.Matches(a));
+
+    // The file options of WriteOptions as the tool descriptions name them.
+    internal static string FileOutputs => string.Join(", ", WriteOptions) + ", check --json <file>";
+
+    // What writes a file by default (WritesByDefault), as the tool descriptions name it.
+    internal static string DefaultOutputs =>
+        string.Join(", ", WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
+
+    // One line per tool for oml code's guide when the server cannot be asked (Host.OmlPrompt).
+    internal static string McpSummary(string tool) => tool switch
+    {
+        "read" => $"commands that only read: {string.Join(", ", McpCommands("read"))}, {string.Join(", ", McpForms("read"))}, help and a command's --help.",
+        "write" => $"commands that write a new file: {string.Join(", ", McpCommands("write").Concat(McpForms("write")))}; "
+            + $"{DefaultOutputs} (they write a file by default); a read command with a file output ({FileOutputs}).",
+        _ => string.Join(", ", McpCommands(tool).Concat(McpForms(tool))) + ".",
+    };
 
     // Options that name a file or folder the command writes (or --force, which replaces one). Any command reached
     // through the read tool with one of them goes to write instead, so a new --out on a read command never writes

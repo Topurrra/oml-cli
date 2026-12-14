@@ -53,7 +53,7 @@
     { "id": "select", "paths": ["src/Shared/Terminal/SelectPath.cs", "tests/select-check.ps1"], "units": ["select-check", "mcp-check", "batch-check", "code-check", "terminal-check"], "why": "--select: the parser and evaluator, and the hooks of the CLI, oml batch and oml mcp" },
     { "id": "src-migrate", "paths": ["src/Migrate/**", "src/Data/ui-library-map.json"], "units": ["migrate-check", "traditional-check", "ui-update-check"] },
     { "id": "src-platform-apps", "paths": ["src/Shared/PlatformApps.cs", "src/Core/StudioLink/StudioPredicates.cs", "src/Data/platform-apps.json"], "units": ["platform-guard-check", "oap-check", "platform.json"] },
-    { "id": "src-setup", "paths": ["src/Cli/Setup.cs", "src/oml-dashboard.cmd"], "units": ["setup-check", "commands-check", "dashboard-check", "menu-check"] },
+    { "id": "src-setup", "paths": ["src/Cli/Setup.cs", "src/Cli/ExplorerAction.cs", "src/Cli/InProcessCommand.cs", "src/oml-dashboard.cmd"], "units": ["setup-check", "commands-check", "dashboard-check", "menu-check"] },
     { "id": "src-spec", "paths": ["src/Specs/SpecCheck*.cs", "src/Specs/SpecCommand.cs", "src/Specs/SpecDocs.cs", "src/Shared/SpecFiles.cs", "src/Core/Specs/SpecHelp.cs"], "units": ["spec-check", "names-check", "model-ops-check", "encoding-check", "data-check", "ui-update-check", "test-scaffold-check", "evolve-check", "doc-check"] },
     { "id": "src-studio-bridge", "paths": ["src/Studio/**", "src/Shared/Studio/Studio*.cs"], "sets": ["studio"] },
     { "id": "src-usage-log", "paths": ["src/Shared/UsageLog.cs"], "units": ["log-check", "aliases-check"] },

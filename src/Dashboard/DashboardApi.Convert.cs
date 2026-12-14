@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Result = OmlCli.Cli.InProcessCommand.Result;
 
 namespace OmlCli;
 

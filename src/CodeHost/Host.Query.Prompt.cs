@@ -57,17 +57,11 @@ internal sealed partial class Host
         return sb.ToString();
     }
 
-    static readonly (string Name, string Text)[] OmlFallback =
-    [
-        ("read",
-            "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
-                 + "architecture --publish-order, map, doc, spec, memory recall/list, batch, help and a command's --help."),
-        ("write",
-            "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
-                  + "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "
-                  + "a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>)."),
-        ("gated", "install, publish, references, pull, apply --user-approved, studio open."),
-    ];
+    // The tools of the oml connector as the command table classifies them (CommandTable.McpSummary); made when a
+    // prompt is asked for, not with every oml code call.
+    static (string Name, string Text)[] OmlFallback =>
+        [.. OmlToolNames.Select(t => (t, Cli.CommandTable.McpSummary(t)))];
+    static readonly string[] OmlToolNames = ["read", "write", "gated"];
 
     // oml_guide.prompt(tools): tools are (name, description, policy) as the server and the policy give them; none: the
     // fallback list.

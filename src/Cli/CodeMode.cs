@@ -22,6 +22,7 @@ internal static class CodeMode
 {
     internal const string InstallHint = CodeHost.PythonLocator.InstallHint;
 
+    // Help, the folder, the config and the environment here; then the C# host (CodeHost.Host) or the Python host.
     public static int Run(string[] args)
     {
         // The hidden option --host python (the compare tests only, never documented) sends the command to the Python
@@ -32,20 +33,7 @@ internal static class CodeMode
             pythonHost = true;
             args = args.Where((_, k) => k != h && k != h + 1).ToArray();
         }
-        if (args.Length == 0 || args[0] is "--help" or "-h" or "help")
-        {
-            // What the main reads return: agents that run oml code from a shell read this help, not the code-mode
-            // guide.
-            var reads = Folder() is { } codeFolder && File.Exists(Path.Combine(codeFolder, "oml_reads.txt"))
-                ? Environment.NewLine + File.ReadAllText(Path.Combine(codeFolder, "oml_reads.txt")).TrimEnd() : "";
-            TerminalOutput.PrintHelp(
-                CliUsage.For(
-                    "code") + Environment.NewLine
-                        + "One subcommand in detail: oml code <subcommand> --help. Guide: oml doc commands#code-mode"
-                + Environment.NewLine
-                    + "helpers.oml.many() takes commands with or without the tool: [[\"map\", \"uses\", \"X\"], [\"inspect\", \"A.oml\"]]." + reads, "code");
-            return 0;
-        }
+        if (args.Length == 0 || args[0] is "--help" or "-h" or "help") return Help();
         var folder = Folder();
         if (folder is null)
             return Fail(
@@ -64,12 +52,36 @@ internal static class CodeMode
             config = WriteConfig(root, home, folder, needsConnector, out var note);
             if (note is not null) Console.Error.WriteLine("oml code: " + note);
         }
-        catch (CodeModeConfigError e) { return Fail("ConfigError", e.Message, e.Hint); }
+        catch (CommandException e) { return Fail("ConfigError", e.Message, e.Hint ?? ""); }
 
+        PrepareEnvironment(root);
         // run, get, approve, reject, cancel, wait, show, executions and verify run here, on OmlCodeMode
         // (CodeHost/Host.cs); what it does not take (and everything with the hidden option --host python) goes on to
-        // the Python host below, unchanged. The variables the Python host gets below: the oml MCP server's env names
-        // ${InternalEnv.Exe}, and hints print this oml.
+        // the Python host, unchanged. get, reject and cancel need no Python there; run starts its sandbox with the
+        // interpreter found last time while that file is unchanged (KnownPython), which saves a Python start per
+        // command.
+        if (!pythonHost && CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done)
+            return done;
+        return RunPythonHost(args, root, home, folder, config);
+    }
+
+    // What the main reads return: agents that run oml code from a shell read this help, not the code-mode guide.
+    static int Help()
+    {
+        var reads = Folder() is { } codeFolder && File.Exists(Path.Combine(codeFolder, "oml_reads.txt"))
+            ? Environment.NewLine + File.ReadAllText(Path.Combine(codeFolder, "oml_reads.txt")).TrimEnd() : "";
+        TerminalOutput.PrintHelp(
+            CliUsage.For(
+                "code") + Environment.NewLine
+                    + "One subcommand in detail: oml code <subcommand> --help. Guide: oml doc commands#code-mode"
+            + Environment.NewLine
+                + "helpers.oml.many() takes commands with or without the tool: [[\"map\", \"uses\", \"X\"], [\"inspect\", \"A.oml\"]]." + reads, "code");
+        return 0;
+    }
+
+    // The variables both hosts read: the oml MCP server's env names ${InternalEnv.Exe}, and hints print this oml.
+    static void PrepareEnvironment(string root)
+    {
         Environment.SetEnvironmentVariable(
             InternalEnv.Exe, Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "oml.exe"));
         Environment.SetEnvironmentVariable(InternalEnv.CodeProject, root);
@@ -78,10 +90,11 @@ internal static class CodeMode
         // has no effect. The vendored Python host still starts its daemon when this is not "0", so oml always says "0"
         // (the host reads it, it is no option).
         Environment.SetEnvironmentVariable(InternalEnv.CodeDaemon, "0");
-        // get, reject and cancel need no Python there; run starts its sandbox with the interpreter found last time
-        // while that file is unchanged (KnownPython), which saves a Python start per command.
-        if (!pythonHost && CodeHost.Host.TryRun(args, home, config, folder, () => KnownPython(home)) is { } done)
-            return done;
+    }
+
+    // The vendored Python host in codemode/, for what the C# host does not take: its exit code.
+    static int RunPythonHost(string[] args, string root, string home, string folder, string config)
+    {
         var python = FindPython(out var problem);
         if (python is null) return Fail("PythonNotFound", problem, InstallHint);
 
@@ -133,17 +146,30 @@ internal static class CodeMode
         finally { Console.CancelKeyPress -= keep; }
     }
 
-    // Copies a child's stream to ours as it arrives, and keeps the start of it as text for the usage log.
-    static Task Pump(Stream from, Stream to, System.Text.StringBuilder kept) => Task.Run(() =>
+    // Copies a child's stream to ours as it arrives, and keeps the start of it as text for the usage log. When ours can
+    // no longer be written (the reader of oml's output went away), the child's stream is still read to its end: a
+    // child that cannot write blocks once its pipe is full, and oml would wait for its exit forever.
+    internal static Task Pump(Stream from, Stream to, System.Text.StringBuilder kept) => Task.Run(() =>
     {
         var buffer = new byte[16 * 1024];
         var chars = new char[buffer.Length + 4];
         var decoder = new System.Text.UTF8Encoding(false).GetDecoder();
+        var relaying = true;
         int read;
         while ((read = from.Read(buffer, 0, buffer.Length)) > 0)
         {
-            to.Write(buffer, 0, read);
-            to.Flush();
+            if (relaying)
+            {
+                try
+                {
+                    to.Write(buffer, 0, read);
+                    to.Flush();
+                }
+                catch (Exception e) when (e is IOException or ObjectDisposedException or NotSupportedException)
+                {
+                    relaying = false;
+                }
+            }
             UsageLog.AddChildBytes(read);
             var count = decoder.GetChars(buffer, 0, read, chars, 0);
             if (kept.Length < UsageLog.KeepText)
@@ -207,11 +233,8 @@ internal static class CodeMode
         if (found is null) return null;
         try
         {
-            Directory.CreateDirectory(home);
-            var temp = file + "." + Environment.ProcessId + ".tmp";
-            File.WriteAllText(
-                temp, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
-            File.Move(temp, file, overwrite: true);
+            AtomicFile.WriteText(
+                file, new JsonObject { ["key"] = chosen, ["exe"] = found, ["stamp"] = Stamp(found) }.ToJsonString());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // the cache is optional: the next run finds Python again
         return found;
@@ -281,9 +304,9 @@ internal static class CodeMode
                 "this oml has no `oml mcp` server yet, so the oml connector is left out. Give its command in .oml/codemode.json ({\"connectors\": {\"oml\": {\"command\": [...]}}}) or update oml.";
         }
         if (connectors.Count == 0 && needsConnector)
-            throw new CodeModeConfigError(
+            throw new CommandException(
                 note ?? ".oml/codemode.json removes every connector.",
-                "Add a connector in .oml/codemode.json, or update oml to a build with `oml mcp`.");
+                hint: "Add a connector in .oml/codemode.json, or update oml to a build with `oml mcp`.");
         var policy = config["policy"]!.AsObject();
         var replace = policy["replace"] is JsonValue flag && flag.TryGetValue<bool>(out var yes) && yes;
         // code.requireTerminal is a setting of the person (oml config); .oml/codemode.json is a file an agent can
@@ -462,22 +485,23 @@ internal static class CodeMode
         }
         catch (JsonException e)
         {
-            throw new CodeModeConfigError(
-                $"{path} is not valid JSON: {e.Message}", "Fix the file, or remove it to use oml's defaults.");
+            throw new CommandException(
+                $"{path} is not valid JSON: {e.Message}", hint: "Fix the file, or remove it to use oml's defaults.");
         }
         catch (IOException e)
         {
-            throw new CodeModeConfigError(
-                $"{path} cannot be read: {e.Message}", "Close the program that holds it and try again.");
+            throw new CommandException(
+                $"{path} cannot be read: {e.Message}", hint: "Close the program that holds it and try again.");
         }
         if (node is not JsonObject obj)
-            throw new CodeModeConfigError(
-                $"{path} must hold a JSON object.", "For example {\"connectors\": {}, \"policy\": {\"allow\": []}}.");
+            throw new CommandException(
+                $"{path} must hold a JSON object.",
+                hint: "For example {\"connectors\": {}, \"policy\": {\"allow\": []}}.");
         var unknown = obj.Select(p => p.Key).Where(k => !TopKeys.Contains(k)).ToList();
         if (unknown.Count > 0)
-            throw new CodeModeConfigError(
+            throw new CommandException(
                 $"{path}: unknown key(s) {string.Join(", ", unknown)}.",
-                "Valid keys: " + string.Join(", ", TopKeys) + ".");
+                hint: "Valid keys: " + string.Join(", ", TopKeys) + ".");
         return obj;
     }
 
@@ -559,9 +583,4 @@ internal static class CodeMode
     }
 
     static string Slash(string path) => path.Replace('\\', '/');
-}
-
-internal sealed class CodeModeConfigError(string message, string hint) : Exception(message)
-{
-    public string Hint { get; } = hint;
 }

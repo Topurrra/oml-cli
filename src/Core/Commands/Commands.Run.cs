@@ -269,51 +269,10 @@ public static partial class Cli
                 command = _ => { Emit(new { error = message }); return 2; };
             }
         }
-        var (output, error) = (new StringWriter(), new StringWriter());
-        var (previousOut, previousError) = (Console.Out, Console.Error);
-        Console.SetOut(output);
-        Console.SetError(error);
-        var previousRun = TerminalOutput.InRun;
-        TerminalOutput.InRun = true; // a step's output is part of the run's JSON envelope
+        // A step's output is part of the run's JSON envelope.
         var watch = Stopwatch.StartNew();
-        int code;
-        try { code = (command ?? RunStepCommand)(step); }
-        catch (Exception e) when (e is not OutOfMemoryException)
-        {
-            while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
-            if (e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase))
-            {
-                Emit(
-                    new
-                    {
-                        error = e
-                        .Message,
-                        hint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio."
-                    });
-                code = 2;
-            }
-            else
-            {
-                var path = CliUsage.PathProblem(e);
-                Emit(
-                    new
-                    {
-                        error = $"{e.GetType().Name}: {e.Message}",
-                        hint = path
-                        ? "Check the path and the arguments of the step (oml <command> --help)."
-                        : "This is a bug in oml (the step crashed). Report the step and this message."
-                    });
-                code = path ? 2 : CrashExit;
-            }
-        }
-        finally
-        {
-            watch.Stop();
-            TerminalOutput.InRun = previousRun;
-            Console.SetOut(previousOut);
-            Console.SetError(previousError);
-        }
-        var (stdout, stderr) = (output.ToString(), error.ToString());
+        var (code, stdout, stderr) = ConsoleCapture.Run(() => GuardStep(step, command ?? RunStepCommand));
+        watch.Stop();
         if (select is not null) (code, stdout) = SelectPath.Apply(select, code, stdout);
         if (saveTo is not null) (code, stdout) = OutFile.Finish(saveTo, code, stdout);
         if (command is null)
@@ -328,11 +287,44 @@ public static partial class Cli
         return (code, stdout, stderr, watch.ElapsedMilliseconds);
     }
 
+    // The step's command, with an exception turned into the step's error (RunStep).
+    static int GuardStep(string[] step, Func<string[], int> command)
+    {
+        try { return command(step); }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            while (e is System.Reflection.TargetInvocationException { InnerException: { } inner }) e = inner;
+            if (e.Message.Contains("System modules cannot be loaded", StringComparison.OrdinalIgnoreCase))
+            {
+                Emit(
+                    new
+                    {
+                        error = e
+                        .Message,
+                        hint = "This is an OutSystems system module: Service Studio's model does not load it outside Service Studio, so oml cannot read it (not a bug in oml). Read what your own module uses from it instead: oml inspect <your module.oml> --only references; or open it in Service Studio."
+                    });
+                return 2;
+            }
+            var path = CliUsage.PathProblem(e);
+            Emit(
+                new
+                {
+                    error = $"{e.GetType().Name}: {e.Message}",
+                    hint = path
+                    ? "Check the path and the arguments of the step (oml <command> --help)."
+                    : "This is a bug in oml (the step crashed). Report the step and this message."
+                });
+            return path ? 2 : CrashExit;
+        }
+    }
+
     // `oml dashboard`: one read command with its own output, called from the launcher's single command thread.
     // Modules it only reads stay open for the next call, as in a run. Not logged: these are a person's clicks, not
-    // agent turns. The launcher allows only read commands; this refusal is the second lock on the same door.
-    static readonly string[] DashboardAllowed =
-        ["describe",
+    // agent turns. The launcher allows only these (CommandTable.DashboardRules, which the unit tests hold equal to this
+    // list); this refusal is the second lock on the same door.
+    internal static readonly string[] DashboardAllowed =
+    [
+        "describe",
         "find",
         "flow",
         "image",
@@ -344,14 +336,15 @@ public static partial class Cli
         "pull",
         "version",
         "review",
-            "tree",
-            "validate",
-            "test bdd",
-            "app list",
-            "app extract",
-            "extension inspect",
-            "templates",
-            "translations export"];
+        "tree",
+        "validate",
+        "test bdd",
+        "app list",
+        "app extract",
+        "extension inspect",
+        "templates",
+        "translations export",
+    ];
     // A command with subcommands is allowed per subcommand: `app list` yes, `app pack` no; `test bdd` only.
     static bool DashboardAllows(string[] s) => s[0] is "app" or "extension" or "translations" or "test"
         ? s.Length > 1 && DashboardAllowed.Contains(s[0] + " " + s[1])

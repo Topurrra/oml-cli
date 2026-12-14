@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using OmlCli.Cli;
 using OmlCli.Project;
 using OmlCli.Studio;
+using Result = OmlCli.Cli.InProcessCommand.Result;
 
 namespace OmlCli;
 

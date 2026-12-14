@@ -17,26 +17,31 @@ internal static partial class McpServer
     static JsonObject InProcess(string[] args)
     {
         var watch = Stopwatch.StartNew();
-        var (output, error) = (new StringWriter(), new StringWriter());
-        var (previousOut, previousError) = (Console.Out, Console.Error);
         var filtered = Filter(args);
-        var code = 2;
-        Console.SetOut(output);
-        Console.SetError(error);
+        var (code, stdout, stderr) = ConsoleCapture.Run(() => Answer(args, filtered));
+        UsageLog.Record(filtered, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
+        return Envelope(code, stdout, stderr);
+    }
+
+    // One call's command, printing into the call's captured output; its exit code.
+    static int Answer(string[] args, string[] filtered)
+    {
         try
         {
             if (Abandoned() is { } stopped)
-                TerminalOutput.PrintObject(new { error = stopped });
-            else if (filtered.Contains("--timings") && Program.TimingsRefused.Contains(filtered[0]))
-                TerminalOutput.PrintObject(new { error = Program.TimingsRefusal(filtered[0]) });
-            else
             {
-                JsonOutput.Pretty = args.Contains("--pretty");
-                ProjectConfig.ApplyEnvironment(filtered);   // this server's folder may hold another project's configuration than the last call saw
-                code =
-                    ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true)
-                    ?? Program.Dispatch(args, filtered);
+                TerminalOutput.PrintObject(new { error = stopped });
+                return 2;
             }
+            if (filtered.Contains("--timings") && Program.TimingsRefused.Contains(filtered[0]))
+            {
+                TerminalOutput.PrintObject(new { error = Program.TimingsRefusal(filtered[0]) });
+                return 2;
+            }
+            JsonOutput.Pretty = args.Contains("--pretty");
+            ProjectConfig.ApplyEnvironment(filtered);   // this server's folder may hold another project's configuration than the last call saw
+            return ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true)
+                ?? Program.Dispatch(args, filtered);
         }
         catch (Exception e)   // broad on purpose: any failure of a command becomes its JSON error, never a crash of the server
         {
@@ -53,18 +58,8 @@ internal static partial class McpServer
                         ? "Check the path and the arguments of the command (oml <command> --help)."
                         : "This is a bug in oml. Report the command and this message."
                     }));
-            code = path ? 2 : CrashGuard.ExitCode;
+            return path ? 2 : CrashGuard.ExitCode;
         }
-        finally
-        {
-            JsonOutput.Pretty = false;
-            TerminalOutput.InRun = true;
-            Console.SetOut(previousOut);
-            Console.SetError(previousError);
-        }
-        var (stdout, stderr) = (output.ToString(), error.ToString());
-        UsageLog.Record(filtered, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
-        return Envelope(code, stdout, stderr);
     }
 
     static string[] Filter(string[] args) =>

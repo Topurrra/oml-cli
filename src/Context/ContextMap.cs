@@ -93,25 +93,10 @@ static class ContextMap
     {
         var args = new List<string> { "brief", "--module", module };
         if (project is not null) { args.Add("--project"); args.Add(project); }
-        var (previous, previousRun, previousDir) = (Console.Out, TerminalOutput.InRun, Environment.CurrentDirectory);
-        var captured = new StringWriter();
-        int code;
+        var (code, stdout, _) = ConsoleCapture.Run(() => MapCommand.Run(args.ToArray()), error: false, folder: folder);
         try
         {
-            Console.SetOut(captured);
-            TerminalOutput.InRun = true;   // machine JSON, never the human view
-            Directory.SetCurrentDirectory(folder);
-            code = MapCommand.Run(args.ToArray());
-        }
-        finally
-        {
-            Console.SetOut(previous);
-            TerminalOutput.InRun = previousRun;
-            Directory.SetCurrentDirectory(previousDir);
-        }
-        try
-        {
-            if (JsonNode.Parse(captured.ToString()) is not JsonObject json)
+            if (JsonNode.Parse(stdout) is not JsonObject json)
                 return (null, "oml map brief gave no answer");
             if (code != 0 || json["error"] is not null)
                 return (null, (json["error"]?.GetValue<string>() ?? "oml map brief failed").Trim());

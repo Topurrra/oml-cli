@@ -81,6 +81,7 @@ internal static partial class McpServer
         Active = true;
         TerminalOutput.InRun = true;   // every captured output is machine JSON
         TerminalOutput.ForceJson = true;
+        JsonOutput.Pretty = false;   // the server's own answers are compact; a call asks for --pretty on its line
         protocol = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false))
         {
             AutoFlush = true,
@@ -92,7 +93,7 @@ internal static partial class McpServer
         new Thread(CommandLoop, 16 * 1024 * 1024) { IsBackground = true, Name = "oml mcp" }.Start();
 
         while (input.ReadLine() is { } line)
-            if (line.Trim().Length > 0) Handle(line);
+            if (line.Trim().Length > 0) DispatchMessage(line);
 
         // stdin closed: answer what was asked (at most 5 minutes more), then end.
         lock (Gate) { stopping = true; Monitor.PulseAll(Gate); }
@@ -101,7 +102,8 @@ internal static partial class McpServer
         return 0;
     }
 
-    static void Handle(string line)
+    // One JSON-RPC message from stdin: parsed, then answered by its method (tools/call goes on to Call).
+    static void DispatchMessage(string line)
     {
         JsonNode? message;
         try { message = JsonNode.Parse(line, null, Deep); }
@@ -173,23 +175,21 @@ internal static partial class McpServer
         },
     };
 
-    // The commands come from the command table; the exceptions are the rules of CommandTable.McpTools.
+    // Every command and form comes from the command table (CommandTable.McpCommands and McpRules), so a description
+    // names what the tool runs.
     static string Describe(string tool)
     {
-        var commands = string.Join(", ", CommandTable.McpCommands(tool));
+        var commands = string.Join(", ", CommandTable.McpCommands(tool).Concat(CommandTable.McpForms(tool)));
         var result = " Returns {exit, output, stderr}: output is the command's JSON.";
-        // What writes a file by default (CommandTable.WritesByDefault), for both descriptions.
-        var defaults = string.Join(", ", CommandTable.WritesByDefault.Where(w => !w.Hidden).Select(w => w.Label));
         return tool switch
         {
-            "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: memory add/retract/dream/init, map build, studio pull, skills add/remove, "
-                      + $"what writes a file by default ({defaults}), any file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>), "
-                      + "test data allow/create/update/cleanup. A batch here may only have read steps." + result,
-            "write" => $"Run an oml command that writes new files: {commands}, memory add/retract/dream/init, map build, studio pull, skills add/remove, "
-                       + $"what writes a file by default ({defaults}), and a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>). "
+            "read" => $"Run an oml command that only reads. Commands: {commands}, help (also a command's --help). Not: {string.Join(", ", CommandTable.McpForms("read", except: true))}, "
+                      + $"what writes a file by default ({CommandTable.DefaultOutputs}), any file output ({CommandTable.FileOutputs}). "
+                      + "A batch here may only have read steps." + result,
+            "write" => $"Run an oml command that writes new files: {commands}, "
+                       + $"what writes a file by default ({CommandTable.DefaultOutputs}), and a read command with a file output ({CommandTable.FileOutputs}). "
                        + "A batch goes here when a step writes (apply). apply --user-approved is gated. browser runs in a child process. Nothing here starts a server (dashboard and mcp run in a terminal)." + result,
-            _ => $"Run a command that needs a person's approval first: {commands}, apply --user-approved, "
-                 + "test data allow/create/update/cleanup. Runs in a child oml process." + result,
+            _ => $"Run a command that needs a person's approval first: {commands}. Runs in a child oml process." + result,
         };
     }
 
