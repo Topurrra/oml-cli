@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Checks;
 using OmlCli.Core.Commands;
 using OmlCli.Shared.Checks;

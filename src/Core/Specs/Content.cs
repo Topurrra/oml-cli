@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Text.Json;
 using OmlCli.Core.Authoring;
-using OmlCli.Core.Checks;
 using OmlCli.Core.Commands;
 using OmlCli.Core.Inspection;
 using OutSystems.Model;

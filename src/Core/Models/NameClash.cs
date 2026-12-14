@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using OmlCli.Core.Checks;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Data;

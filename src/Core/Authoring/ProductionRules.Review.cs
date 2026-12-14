@@ -1,11 +1,9 @@
 using System.Text.RegularExpressions;
-using OmlCli.Core.Authoring;
-using OmlCli.Core.Specs;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
 
-namespace OmlCli.Core.Checks;
+namespace OmlCli.Core.Authoring;
 
 sealed partial class ProductionRules
 {
@@ -76,13 +74,13 @@ sealed partial class ProductionRules
         foreach (var entity in all.OfType<IEntitySignature>()
             .Where(e => source.Contains(Key(e)) && !referenced.Contains(Key(e))))
         {
-            foreach (var index in EntityOptions.Indexes(entity).Where(i => Reflect.Get(i, "Unique") is true))
-                if (!uniqueIndexes.Contains(Key(entity) + "/" + EntityOptions.IndexName(index)))
+            foreach (var index in EntityIndexes.Indexes(entity).Where(i => Reflect.Get(i, "Unique") is true))
+                if (!uniqueIndexes.Contains(Key(entity) + "/" + EntityIndexes.IndexName(index)))
                     risks.Add(
                         new(
                             5,
                             Name(entity),
-                            $"unique index {EntityOptions.IndexName(index)} ({string.Join(", ", EntityOptions.Columns(index))}) on the existing entity '{Name(entity)}': publish fails if production has duplicate values."));
+                            $"unique index {EntityIndexes.IndexName(index)} ({string.Join(", ", EntityIndexes.Columns(index))}) on the existing entity '{Name(entity)}': publish fails if production has duplicate values."));
             // Rule 1: existing rows are production data. With Delete, deleting a referenced record deletes these rows
             // too.
             foreach (var attribute in entity.Attributes.Where(
@@ -182,8 +180,8 @@ sealed partial class ProductionRules
         }
         foreach (var entity in elements.OfType<IEntitySignature>())
         {
-            foreach (var index in EntityOptions.Indexes(entity).Where(i => Reflect.Get(i, "Unique") is true))
-                rules.uniqueIndexes.Add(Key(entity) + "/" + EntityOptions.IndexName(index));
+            foreach (var index in EntityIndexes.Indexes(entity).Where(i => Reflect.Get(i, "Unique") is true))
+                rules.uniqueIndexes.Add(Key(entity) + "/" + EntityIndexes.IndexName(index));
             foreach (var attribute in entity.Attributes)
                 if (Reflect.Get(attribute, "DeleteRule")?.ToString() is { } rule)
                     rules.deleteRules[Key(attribute)] = rule;

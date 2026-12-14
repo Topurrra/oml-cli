@@ -188,13 +188,13 @@ static partial class Describe
             if (!e.ExposeReadOnly) Line(indent, "expose read only: no");
             if (e.UpdateBehavior == OutSystems.Model.Enumerations.UpdateEntityBehaviorType.Optimized)
                 Line(indent, "update behavior: changed attributes");
-            foreach (var index in OmlCli.Core.Specs.EntityOptions.Indexes(e)
-                .OrderBy(i => OmlCli.Core.Specs.EntityOptions.IndexName(i), StringComparer.Ordinal))
+            foreach (var index in EntityIndexes.Indexes(e)
+                .OrderBy(i => EntityIndexes.IndexName(i), StringComparer.Ordinal))
                 Line(
                     indent,
-                    "index " + OmlCli.Core.Specs.EntityOptions.IndexName(index) + "(" + string.Join(
+                    "index " + EntityIndexes.IndexName(index) + "(" + string.Join(
                         ", ",
-                        OmlCli.Core.Specs.EntityOptions.Columns(index)) + ")"
+                        EntityIndexes.Columns(index)) + ")"
                             + (Reflect.Get(index, "Unique") is true ? " [unique]" : ""));
         }
 

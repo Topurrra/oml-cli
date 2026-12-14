@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using OmlCli.Core.Checks;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Models;
 using OmlCli.Core.Reviews;

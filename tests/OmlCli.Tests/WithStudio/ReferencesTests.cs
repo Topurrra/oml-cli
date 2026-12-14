@@ -1,5 +1,5 @@
 using System.Text.Json;
-using OmlCli.Core.Checks;
+using OmlCli.Core.Authoring;
 using OmlCli.Core.Models;
 using OmlCli.Core.Specs;
 using OutSystems.Model;

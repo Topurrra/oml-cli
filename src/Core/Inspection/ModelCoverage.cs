@@ -4,7 +4,7 @@ using System.Reflection.Emit;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Json.Nodes;
-using OmlCli.Core.Checks;
+using OmlCli.Core.Authoring;
 using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 
