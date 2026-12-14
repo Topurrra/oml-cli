@@ -1,6 +1,6 @@
 param([string]$Oml, [string]$Tmp)
 # oml's Service Studio MCP client against a local mock (tests/studio-mock.ps1), never a real Service Studio:
-# an early contract 1 build (listApps) and a newer one (listOpenModules, searchApps, openModule, "MCP contract 2").
+# an early contract 1 build (listApps) and a newer one (listOpenModules, searchApps, openModule, "MCP contract 3").
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = [IO.Path]::GetFullPath($Tmp)
@@ -65,7 +65,7 @@ try {
 
   # 2. Newer build: listOpenModules only; listApps is an unknown tool there.
   $r = Run 1 @('studio')
-  Assert ($r.Exit -eq 0 -and $r.Json.apps.Count -eq 2 -and $r.Json.apps[0].tabId -eq 't-1' -and $r.Json.canOpen -eq $true -and $r.Json.server -match 'MCP contract 2') "studio on a newer build: $($r.Out)"
+  Assert ($r.Exit -eq 0 -and $r.Json.apps.Count -eq 2 -and $r.Json.apps[0].tabId -eq 't-1' -and $r.Json.canOpen -eq $true -and $r.Json.server -match 'MCP contract 3' -and $r.Json.mcpContract -eq 3 -and -not $r.Json.warning) "studio on a newer build: $($r.Out)"
   Assert ((Calls 1) -notcontains 'listApps' -and (Calls 1) -contains 'listOpenModules') "newer build: wrong list tool: $(Calls 1)"
   Write-Host "ok   studio: a newer build lists open modules with listOpenModules and shows its contract line"
   $r = Run 1 @('query', 'Orders', 'Root { Name }', '--live')

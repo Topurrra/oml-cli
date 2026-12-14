@@ -3,8 +3,8 @@
 #   $Port      an early contract 1 build (11.55.97): listApps, no searchApps or openModule, no contract line; its rows
 #              carry isReference and include a loaded reference (SharedTheme, isOpen false, no tabId; not an
 #              OutSystems module, which oml refuses to publish before it asks Service Studio anything);
-#   $Port + 1  a newer build (11.55.99.65452+): listOpenModules, searchApps, openModule, closeModule, "MCP contract 2";
-#              one row per open tab and no reference rows (official skill 91c9e09; contract 2 from 11.55.99: 5ded562).
+#   $Port + 1  a newer build (11.55.99.65452+): listOpenModules, searchApps, openModule, closeModule, "MCP contract 3" (11.55.101: the number is in the
+#              server instructions and in the createSessionToken description); one row per open tab, no reference rows.
 # Shapes follow the official skill (OutSystems/outsystems11-mcp, servicestudio-mcp-oml/reference/module-discovery.md,
 # verb-reference.md and contracts.md); no real server was recorded. Every tool call is a line "<port offset> <tool>" in
 # $CallLog. A call of the wrong shape is written to $ProblemFile and answers an error, so the check fails with the reason.
@@ -292,7 +292,7 @@ function OpenRows([int]$mode) {
         foreach ($n in @(Get-Content -LiteralPath $OpenedFile | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)) { $tab++; $rows += (Row "k-$n" "t-$tab" $n $true $false '0') }
     }
     if ($mode -eq 0) { foreach ($r in $rows) { $r.Remove('tabId'); $r.Remove('isSelected') } }
-    else { foreach ($r in $rows) { $r.Remove('isReference') } }
+    else { foreach ($r in $rows) { $r.Remove('isReference') } }   # contract 2 and later list no reference rows
     , $rows
 }
 $catalog = @(
@@ -319,12 +319,16 @@ try {
             switch ($rpc.method) {
                 'initialize' {
                     $result = @{ protocolVersion = '2025-06-18'; capabilities = @{ tools = @{} }; serverInfo = @{ name = 'outsystems-studio'; version = '0.0.1' } }
-                    if ($mode -eq 1) { $result.instructions = "Service Studio 11.55.99.65460, MCP contract 2.`nGet the latest skill at https://github.com/OutSystems/outsystems11-mcp." }
+                    if ($mode -eq 1) { $result.instructions = "Service Studio 11.55.101.65529, MCP contract 3.`nGet the latest skill at https://github.com/OutSystems/outsystems11-mcp." }
                 }
                 'notifications/initialized' { }
                 'tools/list' {
                     $names = if ($mode -eq 0) { @('createSessionToken', 'listApps', 'runQuery', 'omlPublish') } else { @('createSessionToken', 'listOpenModules', 'searchApps', 'openModule', 'closeModule', 'runQuery', 'omlPublish') }
-                    $result = @{ tools = @($names | ForEach-Object { @{ name = $_; inputSchema = @{ type = 'object' } } }) }
+                    $contractText = 'Asks the user to approve this agent and, once approved, returns a new session token to pass as the sessionToken argument of every other tool call. Pass ''clientName'' with your own agent/application name so the user can identify who is asking. This server speaks MCP contract 3.'
+                    $result = @{ tools = @($names | ForEach-Object {
+                        $t = @{ name = $_; inputSchema = @{ type = 'object' } }
+                        if ($_ -eq 'createSessionToken' -and $mode -eq 1) { $t.description = $contractText }
+                        $t }) }
                 }
                 'tools/call' {
                     $tool = $rpc.params.name; $arguments = $rpc.params.arguments
