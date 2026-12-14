@@ -122,6 +122,22 @@ static class StudioPush
                $"Service Studio would answer 'A concurrent publication was detected'. Run: oml pull {module} --out <new.oml>, apply the spec to that file, and publish it. Nothing was changed.";
     }
 
+    // After a push the open copy is the file plus the pushed texts, so nothing in the file may differ from it. Any
+    // difference (the file changed since it was compared, or the comparison missed something) means the file holds work
+    // the server does not have: it is never overwritten. Null when the copy may replace the file.
+    internal static string? WriteBackRefusal(string module, IESpace copy, IESpace file)
+    {
+        var (edits, other) = Differences(copy, file);
+        var found = edits.Select(e => $"{e.Kind} {e.Name}: {e.Property}").Concat(other).ToList();
+        return found.Count == 0 ? null
+            : $"the file differs from the open copy of '{module}' in {found.Count} place{(found.Count == 1 ? "" : "s")} ({string.Join("; ", found.Take(5))}{(found.Count > 5 ? "; ..." : "")}), " +
+              "so it was kept as it is and those changes are not published";
+    }
+
+    // True when Service Studio's edit-session save is the file itself: then it says nothing about the open module.
+    internal static bool IsTheFile(string saved, string file) =>
+        string.Equals(Path.GetFullPath(saved), Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase);
+
     // Puts a new copy over a file, after a backup next to it (as oml install names them). Returns the backup's path.
     internal static string ReplaceWithBackup(string target, string copy)
     {

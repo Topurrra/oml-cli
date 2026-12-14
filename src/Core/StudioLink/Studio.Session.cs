@@ -79,7 +79,13 @@ static partial class Studio
         try
         {
             var openCopy = Path.Combine(temp, "open.oml");
-            File.Copy(SessionSave(name, "eSpace => { }"), openCopy);
+            var saved = SessionSave(name, "eSpace => { }");
+            // A save that is the file itself would compare the file with itself and call it a match.
+            if (StudioPush.IsTheFile(saved, path))
+                throw new CliError(
+                    $"Service Studio's copy of '{name}' is this file itself, so oml cannot tell what differs. Nothing was changed. Close '{name}' in Service Studio and run again.",
+                    2);
+            File.Copy(saved, openCopy);
             List<StudioPush.TextEdit> edits; List<string> other; string? stale;
             using (var open = Model.Load(openCopy))
             using (var file = Model.Load(path))

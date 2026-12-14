@@ -256,7 +256,8 @@ static partial class Studio
         if (concurrent)
             warnings.Add(
                 $"Service Studio answered 'concurrent publication': this file is not based on the version on the server (a file from a package is version 0 to Service Studio). " +
-                         $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it.");
+                         $"Close the open '{name}' tab without saving and open it from the server: oml studio open {name} --environment <server host> (Service Studio 11.55.99.65452 and later; ask the user first), or the user uses Open from Environment. Then oml pull {name} --out <file.oml>, apply the spec to that file and publish it. " +
+                         StudioGuards.ConcurrentAfterPublish(name));
         // First only when it may be the cause: after 'concurrent publication' or a blocked publish, that warning leads.
         if (StudioGuards.VersionZeroAfter(name, zero, published, concurrent) is { } zeroAfter)
             if (concurrent || blocked) warnings.Add(zeroAfter); else warnings.Insert(0, zeroAfter);
@@ -295,6 +296,11 @@ static partial class Studio
                 StartSession(name, "oml publish");
                 try { File.Copy(SessionSave(name, "eSpace => { }"), temp); }
                 finally { Call("endOmlEditSession", new JsonObject { ["eSpaceName"] = name }); }
+                // Never over a file that holds more than the open copy (a changed file is not lost to the write-back).
+                string? refusal;
+                using (var copy = Model.Load(temp))
+                using (var file = Model.Load(path)) refusal = StudioPush.WriteBackRefusal(name, copy, file);
+                if (refusal is not null) throw new CliError(refusal, 2);
                 return (path, StudioPush.ReplaceWithBackup(path, temp));
             }
             catch (CliError e) when (attempt < 4 && e.Kind == CliErrorKind.StudioBusy)
