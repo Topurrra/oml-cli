@@ -1,5 +1,4 @@
 using System.Text.Json;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 using OutSystems.Model.Logic.Nodes;

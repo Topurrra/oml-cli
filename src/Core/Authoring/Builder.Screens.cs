@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Text.Json;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Reviews;
-using OmlCli.Core.Specs;
 using OmlCli.Core.Visuals;
 using OmlCli.Shared;
 using OutSystems.Model;
@@ -109,9 +108,29 @@ partial class Builder
         return flow;
     }
 
+    // Adds the scripts the owner does not require yet; returns how many it added.
+    static int RequireScripts(IESpace m, object owner, List<string>? names)
+    {
+        if (names is null) return 0;
+        var collection =
+            Reflect.Get(owner, "RequiredScripts")
+            ?? throw new ModelError("RequiredScripts is unavailable on this build");
+        var added = 0;
+        foreach (var name in names)
+        {
+            var script = Refs.Find(m, name, typeof(OutSystems.Model.UI.IScriptSignature));
+            if (!((System.Collections.IEnumerable)collection).Cast<object>().Contains(script))
+            {
+                Reflect.Call(collection, "Add", script);
+                added++;
+            }
+        }
+        return added;
+    }
+
     void ScreenParts(object screen, ScreenSpec s, string label)
     {
-        OmlCli.Core.Specs.Content.RequireScripts(m, screen, s.RequiredScripts);
+        RequireScripts(m, screen, s.RequiredScripts);
         if (s.StyleSheet is not null)
             Queue(label, m, screen, "StyleSheet", JsonSerializer.SerializeToElement(s.StyleSheet));
         if (s.Description is not null && Reflect.Property(screen, "Description", writable: true) is { } description)

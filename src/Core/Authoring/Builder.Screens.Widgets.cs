@@ -1,7 +1,6 @@
 using System.Text.Json;
 using OmlCli.Core.Inspection;
 using OmlCli.Core.Models;
-using OmlCli.Core.Specs;
 using OmlCli.Shared;
 using OutSystems.Model;
 

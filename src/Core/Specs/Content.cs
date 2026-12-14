@@ -439,26 +439,6 @@ static class Content
         return problems.Count == 0 ? 0 : 1;
     }
 
-    // Adds the scripts the owner does not require yet; returns how many it added.
-    public static int RequireScripts(IESpace m, object owner, List<string>? names)
-    {
-        if (names is null) return 0;
-        var collection =
-            Reflect.Get(owner, "RequiredScripts")
-            ?? throw new ModelError("RequiredScripts is unavailable on this build");
-        var added = 0;
-        foreach (var name in names)
-        {
-            var script = Refs.Find(m, name, typeof(OutSystems.Model.UI.IScriptSignature));
-            if (!((IEnumerable)collection).Cast<object>().Contains(script))
-            {
-                Reflect.Call(collection, "Add", script);
-                added++;
-            }
-        }
-        return added;
-    }
-
     public static object Inspect(IESpace m) => new
     {
         images = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Images")).Select(x => new

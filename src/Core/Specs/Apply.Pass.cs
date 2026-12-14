@@ -313,7 +313,7 @@ static partial class Apply
             }).Where(x => !refused.Contains(x.s)).ToList();
         }
 
-        // Pass 2: attributes. An existing attribute listed again goes through Reuse.Attribute (its type never changes,
+        // Pass 2: attributes. An existing attribute listed again goes through Apply.Attribute (its type never changes,
         // rule 2).
         void AddEntityAttributes(List<(EntitySpec s, IEntity e, bool isNew)> entities)
         {
@@ -344,7 +344,7 @@ static partial class Apply
                     if (old is not null)
                     {
                         if (!isNew)
-                            Reuse.Attribute(
+                            Apply.Attribute(
                                 m,
                                 old,
                                 a,
@@ -383,7 +383,7 @@ static partial class Apply
                     if (st.Attributes.FirstOrDefault(x => x.Name == a.Name) is { } old)
                     {
                         if (!rules.Existed(st)) { existing.Add($"attribute {s.Name}.{a.Name}"); continue; }
-                        Reuse.Attribute(
+                        Apply.Attribute(
                             m,
                             old,
                             a,
