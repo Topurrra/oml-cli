@@ -248,7 +248,10 @@ static partial class Doctor
                 Program.EntryOf(context.LoadFromAssemblyName(new AssemblyName("OmlCli.Core"))).SelfTestReport(ss);
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.GetProperty("passed").GetBoolean())
+            {
+                OmlCli.Warm.WarmPool.ClearSelfTestFailed();   // a worker's earlier failure on this machine no longer holds workers back
                 return new Check("selfTest", "ok", $"Self-test passed on Service Studio {label}.");
+            }
             var first = doc.RootElement.TryGetProperty("failures", out var failures)
                 ? failures.EnumerateArray().Select(f => f.GetString()).FirstOrDefault() : null;
             return new Check(

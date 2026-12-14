@@ -113,6 +113,30 @@ try {
   # Right after the batch the worker is starting (the self-test runs first) or already ready; never silent.
   Require ($early.Out -match 'self-test|"ready":true') "warm-fresh: a fresh state folder's status says nothing: $($early.Out)"
   Write-Host 'ok   warm-fresh: oml warm says why no worker runs, and the one thing to do'
+
+  # (d) A worker whose self-test failed left selftest-failed.txt (WarmPool.RecordSelfTestFailed: the build, one per line): no
+  # worker starts for that build, oml warm names the failed self-test and the fix, a model command runs cold, and once the
+  # self-test is recorded (that cold command ran it) and oml doctor --selftest passed, a worker starts again.
+  $laD = Join-Path $Tmp 'la-failed'; New-Item -ItemType Directory -Force (Join-Path $laD 'oml-cli\warm') | Out-Null
+  $stateFolders += $laD; $stoppers += , @($Oml, @('warm', 'stop', '--all'), $project, $laD)
+  $buildName = @(Get-Content -LiteralPath (Join-Path $laA 'oml-cli\selftest-passed.txt'))[0]
+  Require ($buildName) 'warm-fresh: no Service Studio build name in the self-test record of the first case'
+  $marker = Join-Path $laD 'oml-cli\warm\selftest-failed.txt'
+  [IO.File]::WriteAllText($marker, "$buildName`n", (New-Object Text.UTF8Encoding $false))
+  $failedWhy = (Invoke-Proc $Oml @('warm', 'status') $project $laD).Out | ConvertFrom-Json
+  Require ($failedWhy.why -match 'self-test failed' -and $failedWhy.fix -match 'oml doctor --selftest') "warm-fresh: a failed self-test is not named with its fix: $($failedWhy | ConvertTo-Json -Compress)"
+  $coldRun = Invoke-Proc $Oml @('inspect', $mod, '--own') $project $laD
+  Require ($coldRun.Code -eq 0) "warm-fresh: the model command failed with a failed self-test marker: $($coldRun.Out) $($coldRun.Err)"
+  Require (@(Get-ChildItem -LiteralPath (Join-Path $laD 'oml-cli\warm') -Directory -Filter 'bin-*' -ErrorAction SilentlyContinue).Count -eq 0) 'warm-fresh: a worker copy exists although the self-test failed on this build'
+  Require (@((Status $Oml @() $laD).running | Where-Object thisBuild).Count -eq 0) 'warm-fresh: a worker runs although the self-test failed on this build'
+  Require (Test-Path -LiteralPath (Join-Path $laD 'oml-cli\selftest-passed.txt')) 'warm-fresh: the cold command did not run and record the self-test'
+  Require (Test-Path -LiteralPath $marker) 'warm-fresh: the failure marker was removed by something other than a passing doctor --selftest'
+  $fixed = Invoke-Proc $Oml @('doctor', '--selftest') $coldProject $laD
+  Require (-not (Test-Path -LiteralPath $marker)) "warm-fresh: oml doctor --selftest passed but left the failure marker: $($fixed.Out) $($fixed.Err)"
+  $again = Invoke-Proc $Oml @('inspect', $mod, '--own') $project $laD
+  Require ($again.Code -eq 0) "warm-fresh: the model command after the fix failed: $($again.Out) $($again.Err)"
+  Wait-Ready $Oml @() $laD 'after the failed self-test was cleared'
+  Write-Host 'ok   warm-fresh: a failed worker self-test starts no worker, is named with its fix, and doctor --selftest clears it'
 }
 finally {
   foreach ($s in $stoppers) { try { Invoke-Proc $s[0] $s[1] $s[2] $s[3] | Out-Null } catch { } }

@@ -113,7 +113,7 @@ The dashboard is for looking. It must not run `install`, `publish`, `references`
 5. Use the shared widgets in `web/core/` (`table.js`, `popup.js`, `picker.js`, `ui.js`) so pages look alike. No
    framework, no dependency, no inline script (the page's content-security policy is `script-src 'self'`). Keep files
    under 400 lines (convention in `web/readme.md`).
-6. Add a check to `tests/dashboard-check.ps1` and run it with `$env:OML_KEEP_TEST_TMP = 1` to keep the screenshots
+6. Add a check to `tests/dashboard-check.ps1` and run it with `-KeepTmp` (or `regress.ps1 -Only dashboard-check -KeepTmp`) to keep the screenshots
    in `tmp/dashboard-<id>/`. Look at them in light and dark.
 
 Proof: `dashboard-check`. It also compares the sidebar with `nav.js` and the served files with the embedded ones.

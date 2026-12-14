@@ -96,8 +96,8 @@ Output is printed per unit in the order of the list in the script, with the unit
 6. Isolate the script. Dot-source `tests/lib.ps1` and work in a fresh subfolder of `-Tmp`, removed in a `finally`:
    `$Fixtures = $Tmp; $Tmp = New-TestFolder $Tmp '<name>'; try { ... } finally { Remove-TestWorkFolder $Tmp }` (read
    fixture modules such as `r0.oml` from `$Fixtures`). Remove folders with `Remove-TestFolder`, never `Remove-Item -Recurse`
-   on a tree that may hold a junction or symlink. Call `Require-TestFile` for a module the check needs. Set
-   `OML_KEEP_TEST_TMP=1` to keep the subfolder (screenshots, reports) for a look.
+   on a tree that may hold a junction or symlink. Call `Require-TestFile` for a module the check needs. Run
+   `tests/regress.ps1 -KeepTmp` to keep the subfolder (screenshots, reports) for a look (a check run by hand: `$global:TestKeepWork = $true`).
 7. Make the unit reachable from `tests/affected-map.json` (a rule for its files, or its name in a rule's `units`). `affected-map-check`
    fails on a tracked file with no rule and on a rule that names a missing unit.
 

@@ -34,7 +34,7 @@
 #   on and (where the unit allows) the behaviour parts off: run it alone on a quiet machine. -Tier full (the default) is the whole
 #   suite, behaviour and timing, and the only release gate. A unit passes -Parts functional|timing|all to its check script (a
 #   parameter, never an environment variable). fast and timing never write regress-passed.json or regress-times.json.
-param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0, [int]$UnitMinutes = 30, [ValidateSet('full', 'fast', 'timing')][string]$Tier = 'full')
+param([int]$Throttle = [math]::Min(16, [math]::Max(4, [int]([Environment]::ProcessorCount / 2))), [switch]$Smoke, [string[]]$Only, [switch]$Warm, [int]$WarmWorkers = 0, [int]$UnitMinutes = 30, [ValidateSet('full', 'fast', 'timing')][string]$Tier = 'full', [switch]$KeepTmp)   # -KeepTmp: keep each unit's work folder under tmp (screenshots, reports) for a look
 $ErrorActionPreference = "Stop"
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $tests = $PSScriptRoot
@@ -49,6 +49,33 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 # oml servers running, and they keep starting workers under tmp, which fail the leak check at the end of this run. Nothing else is
 # touched: an oml.exe of this repository that a person or another tool started is not this run's to stop.
 $repoPrefix = ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd([char]92) + [char]92)
+# Exact first: every run records the Start-Job host processes it starts (pid and start time) in .regress-jobs.json at the repository
+# root (outside tmp, which is wiped; gitignored) and removes the file when it ends. A file found here is a killed run's: each
+# recorded process that still runs, and is really that host (same pid, same start time, pwsh with -s), is stopped with its whole
+# child tree (taskkill /T /F: its oml.exe servers and workers), and the file is removed.
+$jobsFile = Join-Path $repoPrefix '.regress-jobs.json'
+function Save-JobHosts {
+  # The hosts are the pwsh -s children of this process; the ones recorded earlier stay in the file until the run ends.
+  $now = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $PID" -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'pwsh.exe' -and "$($_.CommandLine)" -match '\s-s(\s|$)' })
+  foreach ($h in $now) { $script:jobHosts["$($h.ProcessId)"] = $h.CreationDate.ToUniversalTime().Ticks }
+  $rows = @(foreach ($k in $script:jobHosts.Keys) { [ordered]@{ pid = [int]$k; startTicks = [int64]$script:jobHosts[$k] } })
+  Set-Content -LiteralPath $jobsFile -Value (ConvertTo-Json -InputObject @($rows) -Compress)
+}
+$jobHosts = @{}
+if (Test-Path -LiteralPath $jobsFile) {
+  $recorded = @(try { ConvertFrom-Json (Get-Content -LiteralPath $jobsFile -Raw) } catch { @() })
+  $stoppedAny = $false
+  foreach ($rec in $recorded) {
+    $live = Get-CimInstance Win32_Process -Filter "ProcessId = $([int]$rec.pid)" -ErrorAction SilentlyContinue
+    if ($live -and $live.Name -eq 'pwsh.exe' -and "$($live.CommandLine)" -match '\s-s(\s|$)' -and $live.CreationDate.ToUniversalTime().Ticks -eq [int64]$rec.startTicks) {
+      & taskkill /T /F /PID $live.ProcessId 2>&1 | Out-Null
+      Write-Host "note stopped the job host pid $($live.ProcessId) and its child processes: left by a killed earlier run"
+      $stoppedAny = $true
+    }
+  }
+  if (-not $stoppedAny) { Write-Host 'note found the job record of an earlier run; none of its processes still run' }
+  Remove-Item -LiteralPath $jobsFile -Force -ErrorAction SilentlyContinue
+}
 $allProc = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
 $byId = @{}; foreach ($proc in $allProc) { $byId[[int]$proc.ProcessId] = $proc }
 foreach ($orphan in @($allProc | Where-Object { $_.Name -eq 'oml.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -and $_.ExecutablePath -notlike '*\tmp\release-*' })) {
@@ -165,6 +192,7 @@ if ($usageBad) { $fail++; Write-Host "FAIL command with missing arguments prints
 
 # --- Code every unit gets before its body: helpers and the paths of its own work folder. ---
 $preamble = @'
+$global:TestKeepWork = [bool]$keepWork   # regress.ps1 -KeepTmp: Remove-TestWorkFolder (lib.ps1) leaves the unit's work folder
 $reactive = Join-Path $tmp "r0.oml"; $service = Join-Path $tmp "s0.oml"; $web = Join-Path $tmp "w0.oml"
 # sql/delete/static fixtures: exit code must be 0 too.
 function Check-Fixture($fixture, $source) {
@@ -181,7 +209,7 @@ function Check-Case($fixture, $source) {
 
 # --- What runs in each unit's process. ---
 $runner = {
-  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm, $warmRun, $parts)
+  param($name, $oml, $tests, $base, $work, $preamble, $bodyText, $publish, $warm, $warmRun, $parts, $keepWork)
   $ErrorActionPreference = 'Stop'
   Set-Location (Split-Path $tests -Parent)
   . (Join-Path $tests 'lib.ps1')
@@ -966,7 +994,8 @@ while ($true) {
       (-not $_.Group -or [int]$busy[$_.Group] -lt $groupLimit[$_.Group]) } | Select-Object -First 1
     if (-not $u) { break }
     $u.Started = $true
-    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name), ([bool]$Warm), $parts
+    $u.Job = Start-Job -ScriptBlock $runner -ArgumentList $u.Name, $oml, $tests, $base, (Join-Path $tmp $u.Name), $preamble, $u.Body, $u.Publish, ($Warm -and $coldUnits -notcontains $u.Name), ([bool]$Warm), $parts, ([bool]$KeepTmp)
+    Save-JobHosts
     $running[$u.Job.Id] = $u
   }
   if ($running.Count -eq 0) { break }
@@ -990,7 +1019,7 @@ while ($true) {
   }
   Flush-Output
 }
-} finally { Remove-RunConfig }
+} finally { Remove-RunConfig; Remove-Item -LiteralPath $jobsFile -Force -ErrorAction SilentlyContinue }
 # Safety net, before anything else stops workers (oml warm stop ends every worker of this build, which would hide a leak): no
 # oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
 # stopped and fails the run, naming the unit folder, so a new leak cannot hide.

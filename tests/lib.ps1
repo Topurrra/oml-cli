@@ -49,9 +49,11 @@ function Stop-OwnWarmWorkers {
   }
 }
 
-# Removes the folder a check worked in. Set OML_KEEP_TEST_TMP=1 to keep it (screenshots, reports) for a look.
+# Removes the folder a check worked in. Keeps it (screenshots, reports) for a look when $global:TestKeepWork is true: regress.ps1
+# -KeepTmp sets it in each unit's preamble; a check run by hand sets it from its own -KeepTmp switch. Not an environment variable.
+if ($null -eq $global:TestKeepWork) { $global:TestKeepWork = $false }
 function Remove-TestWorkFolder([string]$Path) {
-  if ($env:OML_KEEP_TEST_TMP) { return }
+  if ($global:TestKeepWork) { return }
   Remove-TestFolder $Path
 }
 
