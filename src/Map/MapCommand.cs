@@ -43,17 +43,10 @@ static partial class MapCommand
 
     static (List<string> words, string? project, string? module) Options(string[] args, string sub)
     {
-        var words = new List<string>();
-        string? project = null, module = null;
-        for (var i = 0; i < args.Length; i++)
-        {
-            if (args[i] == "--project" && i + 1 < args.Length) project = args[++i].ToLowerInvariant();
-            else if (args[i] == "--module" && i + 1 < args.Length) module = args[++i];
-            else if (args[i].StartsWith("--", StringComparison.Ordinal))
-                throw new CommandException(CliUsage.UnknownOption("map " + sub, args[i]), 2, "Run 'oml map --help'.");
-            else words.Add(args[i]);
-        }
-        return (words, project, module);
+        var read = OptionReader.Read(
+            args, ["--project", "--module"], [], "Run 'oml map --help'.",
+            unknown: a => CliUsage.UnknownOption("map " + sub, a), incompleteIsUnknown: true);
+        return (read.Words, read.Get("--project")?.ToLowerInvariant(), read.Get("--module"));
     }
 
     static string One(List<string> words, string usage) =>
