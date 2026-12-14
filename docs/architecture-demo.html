@@ -6,464 +6,1051 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Architecture</title>
 <style>
-:root { color-scheme: dark; --bg:#0c0c0d; --panel:#141415; --card:#1b1b1d; --card2:#242427; --line:#3d3d42; --text:#f3f3f4; --muted:#a9a9b0; --red:#ff6476; --ui:#ff9bac; --core:#8abbff; --foundation:#59dfb6; --edge:#8f8f98; --group0:#b6a0ff; --group1:#f5bd60; --group2:#64cee9; --group3:#e49cdd; }
-:root[data-theme="light"] { color-scheme:light; --bg:#f4f5f9; --panel:#fff; --card:#fff; --card2:#eef0f6; --line:#b8becf; --text:#202332; --muted:#515b70; --red:#bc233a; --ui:#a52c52; --core:#2457ad; --foundation:#087755; --edge:#65728a; --group0:#7053b7; --group1:#956000; --group2:#087591; --group3:#a13e97; }
-* { box-sizing:border-box; } [hidden] { display:none!important; }
-body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
-button,input,summary { font:inherit; } button,summary { cursor:pointer; }
-button,input { color:var(--text); background:var(--card); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
-button:hover { border-color:var(--red); } button[aria-pressed="true"].toggle,.seg button[aria-pressed="true"] { border-color:var(--core); background:var(--card2); } :focus-visible { outline:3px solid var(--core); outline-offset:3px; }
-header { display:flex; align-items:center; gap:16px; padding:20px 26px; border-bottom:1px solid var(--line); background:linear-gradient(180deg,var(--panel),var(--bg)); flex-wrap:wrap; }
-.mark { display:grid; place-items:center; width:42px; height:42px; background:linear-gradient(135deg,#ff3d52,#c42030); border-radius:11px; color:white; font-size:23px; font-weight:800; box-shadow:0 6px 20px #ff3d522e; }
-.ttl { min-width:0; flex:1 1 420px; }
-h1 { margin:0; font-size:22px; letter-spacing:-.03em; overflow-wrap:anywhere; } h2 { font-size:17px; margin:0 0 12px; } h3 { font-size:14px; margin:20px 0 8px; } p { margin:6px 0 12px; }
-.sub,.hint { color:var(--muted); font-size:12px; } .tools { margin-left:auto; display:flex; gap:10px; align-items:center; flex-wrap:wrap; } input { width:250px; max-width:100%; }
-.stats { display:flex; gap:10px; padding:14px 26px; flex-wrap:wrap; }
-.stat { flex:1; min-width:110px; background:linear-gradient(180deg,var(--card),var(--card2)); border:1px solid var(--line); border-left:3px solid var(--accent,var(--core)); border-radius:10px; padding:8px 14px; }
-.stat b { display:block; font-size:24px; line-height:1.3; } .stat span { color:var(--muted); font-size:12px; }
-main { display:grid; grid-template-columns:minmax(0,1fr) 350px; margin:0 26px 20px; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
-.canvas-wrap { min-width:0; background:var(--bg); }
-.toolbar { padding:10px 14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; border-bottom:1px solid var(--line); } .toolbar .hint { margin-left:auto; }
-.seg { display:inline-flex; } .seg button:first-child { border-radius:8px 0 0 8px; } .seg button:last-child { border-radius:0 8px 8px 0; margin-left:-1px; }
-#graph { width:100%; height:var(--graph-h,650px); display:block; touch-action:none; cursor:grab; } #graph:active { cursor:grabbing; }
-#graph text { fill:var(--text); font-family:inherit; } .band { fill:var(--panel); stroke:var(--line); } .band-title { font-size:20px; font-weight:700; } .band-note { font-size:12px; fill:var(--muted)!important; }
-.box { fill:none; stroke:var(--muted); stroke-width:1.4; stroke-dasharray:7 5; } #graph .box-label { font-size:13px; font-weight:600; paint-order:stroke; stroke:var(--panel); stroke-width:5px; stroke-linejoin:round; } .box-toggle { cursor:pointer; } .box-toggle rect { fill:var(--card); stroke:var(--core); } #graph .box-toggle text { fill:var(--core); font-size:12px; font-weight:600; text-anchor:middle; } .box-toggle:focus-visible { outline:3px solid var(--core); }
-.fmark circle { fill:var(--red); } #graph .fmark text { fill:var(--card); font-size:11px; font-weight:700; text-anchor:middle; dominant-baseline:central; }
-.node { cursor:pointer; } .node rect.card { fill:var(--card); stroke-width:1.6; } .node rect.stack { fill:var(--card2); stroke:var(--line); stroke-width:1.2; } .node .name { font-size:14px; font-weight:650; } .node .meta { font-size:12px; fill:var(--muted)!important; } .node.external rect.card { fill:var(--card2); stroke-dasharray:5 4; } .node.selected rect.card,.node:focus-visible rect.card { stroke:var(--red); stroke-width:3; } .node .plus { font-size:16px; font-weight:700; text-anchor:middle; fill:var(--muted)!important; }
-.edge { fill:none; stroke:var(--edge); stroke-width:1.5; opacity:.7; } .edge.weak { stroke-dasharray:6 5; } .edge.violation { stroke:var(--red); stroke-width:2; } .edge.active { opacity:1; stroke-width:2.5; }
-.badge circle { fill:var(--card); stroke:var(--edge); stroke-width:1.2; } .badge text { font-size:10px; font-weight:700; text-anchor:middle; dominant-baseline:central; }
-.faded { opacity:.13!important; } .node.match rect.card { stroke:var(--red); stroke-width:3; }
-.legend { display:flex; flex-wrap:wrap; gap:10px 18px; padding:12px 16px; border-top:1px solid var(--line); font-size:12px; color:var(--muted); }
-.legend i { display:inline-block; vertical-align:middle; width:19px; border-top:2px solid var(--edge); margin-right:5px; } .legend .weak { border-top-style:dashed; } .legend .violation { border-color:var(--red); } .legend .external { border:1px dashed var(--muted); height:12px; }
-#details { background:var(--panel); padding:18px; border-left:1px solid var(--line); max-height:1100px; overflow:auto; overflow-wrap:anywhere; }
-#details h2 { margin-top:10px; } .detail-section { border-top:1px solid var(--line); padding-top:8px; margin-top:16px; } ul { margin:6px 0; padding-left:19px; } li { margin:4px 0; }
-dl { margin:0; display:grid; grid-template-columns:1fr auto; gap:4px 12px; } dt { color:var(--muted); } dd { margin:0; }
-.link { padding:2px 6px; text-align:left; color:var(--core); } #search-results { margin:0 26px 12px; } #search-results:empty { display:none; } #search-results button { margin:3px; }
-.findings { margin:20px 26px 28px; } .findings-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; } .severity { border:1px solid var(--line); border-radius:10px; padding:16px; background:var(--panel); }
-.finding { border-top:1px solid var(--line); padding:12px 0; } .finding button { width:100%; text-align:left; font-weight:600; } .finding p { font-size:13px; } .finding .fix { color:var(--muted); } .high { color:var(--red); } .medium { color:var(--ui); } .low { color:var(--core); }
-footer { padding:0 26px 22px; color:var(--muted); font-size:12px; } .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
-@media(max-width:1000px) { main { grid-template-columns:1fr; } #details { border-left:0; border-top:1px solid var(--line); max-height:500px; } .findings-grid { grid-template-columns:1fr; } }
-@media print { .box-toggle { display:none; } :root,:root[data-theme] { --bg:white; --panel:#fafafa; --card:white; --card2:#eee; --line:#999; --text:#111; --muted:#444; --red:#ac1730; --ui:#9a244a; --core:#2457ad; --foundation:#087755; --edge:#666; } body { font-size:11px; } header { padding:8px; } .tools,.toolbar,#search-results,#reset { display:none; } main { display:block; margin:8px 0; border:0; } #graph { height:auto; aspect-ratio:var(--graph-ratio,1.5); } .node,.edge { opacity:1!important; } #details { max-height:none; overflow:visible; border:0; } .stats { padding:8px 0; } .findings { margin:12px 0; } .findings-grid { display:block; } .severity { margin-bottom:12px; } .finding { break-inside:avoid; } footer { padding:4px 0; } }
+:root {
+  color-scheme: dark;
+  --bg: #000; --surface: #0b0b0b; --raised: #141414; --hover: #1a1a1a; --node: #101010; --lane: rgba(255,255,255,.025);
+  --line: rgba(255,255,255,.08); --line2: rgba(255,255,255,.16); --edge: #5a5a5a;
+  --text: #ededed; --text2: #a3a3a3; --muted: #6e6e6e;
+  --accent: #5b9dff; --accent-soft: rgba(91,157,255,.14);
+  --danger: #f0565b; --danger-soft: rgba(240,86,91,.12); --warn: #e3a23b;
+  --ok: #3cb37a; --ok-soft: rgba(60,179,122,.14);
+  --shadow: 0 12px 32px rgba(0,0,0,.55);
+}
+:root[data-theme=light] {
+  color-scheme: light;
+  --bg: #f4f4f4; --surface: #fff; --raised: #f5f5f5; --hover: #ededed; --node: #fff; --lane: rgba(0,0,0,.025);
+  --line: rgba(0,0,0,.09); --line2: rgba(0,0,0,.18); --edge: #a8a8a8;
+  --text: #161616; --text2: #525252; --muted: #767676;
+  --accent: #2563eb; --accent-soft: rgba(37,99,235,.09);
+  --danger: #d23b40; --danger-soft: rgba(210,59,64,.08); --warn: #b7791f;
+  --ok: #1d8f5a; --ok-soft: rgba(29,143,90,.1);
+  --shadow: 0 12px 32px rgba(0,0,0,.1);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+button, input { font: inherit; color: inherit; }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
+
+.app { display: grid; grid-template-rows: 52px minmax(0,1fr); height: 100vh; }
+header { display: flex; align-items: center; gap: 12px; padding: 0 16px; min-width: 0; }
+.brand { font-weight: 600; }
+.sep { color: var(--muted); }
+#title { margin: 0; font-size: 14px; font-weight: 500; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.search { position: relative; }
+.search input { width: 280px; max-width: 100%; height: 32px; padding: 0 10px 0 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 13px; }
+.search input::placeholder { color: var(--muted); }
+.search input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.search > svg { position: absolute; left: 10px; top: 8px; color: var(--muted); pointer-events: none; }
+#search-results { position: absolute; top: 38px; right: 0; width: 320px; max-height: 60vh; overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow); z-index: 10; }
+#search-results:empty { display: none; }
+#search-results .hint { display: block; padding: 4px 8px; color: var(--muted); font-size: 12px; }
+.icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; border: 0; background: transparent; color: var(--text2); cursor: pointer; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+
+.body { display: grid; grid-template-columns: 272px minmax(0,1fr) 336px; gap: 8px; padding: 0 8px 8px; min-height: 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+
+.tabs { display: flex; gap: 4px; padding: 8px; border-bottom: 1px solid var(--line); }
+.tab { flex: 1; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--text2); cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 6px; }
+.tab[aria-selected=true] { background: var(--raised); color: var(--text); box-shadow: inset 0 0 0 1px var(--line); }
+.tab .cnt { color: var(--muted); font-size: 12px; }
+.list { overflow: auto; padding: 8px; flex: 1; }
+.group { margin: 4px 0 16px; }
+.group-h { display: flex; justify-content: space-between; padding: 4px 8px 6px; color: var(--muted); font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; text-align: left; cursor: pointer; color: var(--text2); font-size: 13px; }
+.row:hover { background: var(--hover); color: var(--text); }
+.row[aria-current=true] { background: var(--accent-soft); color: var(--text); }
+.row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .meta { color: var(--muted); font-size: 12px; }
+.row.finding { align-items: flex-start; padding: 8px; }
+.row.finding .name { white-space: normal; }
+.row.finding small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.dot { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; }
+.dot.high { background: var(--danger); }
+.dot.medium { background: var(--warn); }
+.dot.low { background: var(--muted); }
+.row.finding .dot { margin-top: 7px; }
+.empty { color: var(--muted); font-size: 13px; padding: 8px; margin: 0; }
+
+.canvas { position: relative; }
+#graph { width: 100%; height: 100%; display: block; user-select: none; touch-action: none; }
+#graph:focus-visible { outline: none; }
+.toolbar { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; align-items: center; gap: 4px; pointer-events: none; flex-wrap: wrap; }
+.toolbar > * { pointer-events: auto; }
+.spacer { flex: 1; }
+.tb-group { display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.menu-btn, .seg button { height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text2); cursor: pointer; font-size: 13px; }
+.menu-btn:hover, .seg button:hover { background: var(--hover); color: var(--text); }
+.menu-btn[aria-expanded=true] { background: var(--hover); color: var(--text); }
+.seg button[aria-pressed=true] { background: var(--accent-soft); color: var(--text); }
+.menu { position: absolute; top: 44px; min-width: 240px; padding: 4px; background: var(--surface); border: 1px solid var(--line2); border-radius: 10px; box-shadow: var(--shadow); display: none; z-index: 5; }
+.menu.open { display: block; }
+.menu .row { color: var(--text); }
+.menu .row small { color: var(--muted); font-size: 12px; }
+.check { width: 16px; color: var(--accent); visibility: hidden; }
+.row[aria-checked=true] .check { visibility: visible; }
+#stats { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 6px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; font-size: 12px; color: var(--text2); white-space: nowrap; max-width: calc(100% - 24px); overflow: hidden; }
+#stats b { color: var(--text); font-weight: 500; }
+#stats .add { color: var(--ok); }
+#stats .del { color: var(--danger); }
+#stats i { width: 1px; height: 12px; background: var(--line2); flex: none; }
+
+#details { overflow: auto; overflow-x: hidden; padding: 20px; overflow-wrap: anywhere; }
+#details.flush { padding: 0; }
+.card-h { display: flex; align-items: flex-start; gap: 8px; padding: 16px 12px 10px 20px; position: sticky; top: 0; background: var(--surface); }
+.card-h h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.card-h p { margin: 2px 0 0; color: var(--muted); font-size: 12px; }
+.sec { padding: 12px 20px 14px; border-top: 1px solid var(--line); }
+.sec h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.sec p { margin: 0; color: var(--text2); font-size: 13px; }
+.sec ul { margin: 4px 0 0; padding-left: 18px; color: var(--text2); font-size: 13px; }
+.sec summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.link { display: flex; align-items: center; gap: 8px; width: 100%; padding: 4px 6px; margin: 0 -6px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; text-align: left; font-size: 13px; color: var(--text); }
+.link:hover { background: var(--hover); }
+.link .arrow { color: var(--muted); }
+.link .what { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.link .mono { flex: none; }
+.tag { font-size: 11px; padding: 0 6px; border-radius: 6px; line-height: 18px; white-space: nowrap; }
+.tag.add { color: var(--ok); background: var(--ok-soft); }
+.tag.del { color: var(--danger); background: var(--danger-soft); }
+.tag.weak { color: var(--muted); box-shadow: inset 0 0 0 1px var(--line2); }
+.counts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--text2); }
+.counts b { color: var(--text); font-weight: 500; }
+.f-item { display: flex; gap: 8px; padding: 4px 0; font-size: 13px; }
+.f-item .dot { margin-top: 7px; }
+.f-item button { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; color: var(--text); }
+.f-item button:hover { text-decoration: underline; text-underline-offset: 3px; }
+.eyebrow { font-size: 12px; color: var(--accent); margin: 0 0 6px; }
+#details h1 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+#details .lead { color: var(--text2); margin: 0 0 16px; }
+#details .about h2 { font-size: 13px; font-weight: 600; margin: 20px 0 4px; }
+#details .about p { margin: 0; color: var(--text2); font-size: 13px; }
+#details hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0 0; }
+.key { display: grid; grid-template-columns: 36px 1fr; gap: 6px 10px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--text2); }
+.box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+#details .box h2 { margin: 0 0 4px; display: flex; gap: 8px; align-items: center; }
+.mods { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { border: 1px solid var(--line2); background: var(--surface); border-radius: 6px; padding: 0 8px; font-size: 12px; line-height: 22px; cursor: pointer; color: var(--text); }
+.chip:hover { border-color: var(--accent); }
+.chip.gone { cursor: default; color: var(--danger); text-decoration: line-through; }
+
+.col-label { font-size: 12px; fill: var(--text2); font-weight: 500; }
+.col-hint { font-size: 11px; fill: var(--muted); }
+.band-note { font-size: 11px; fill: var(--muted); }
+.lane-bg { fill: var(--lane); }
+.lane-label { font-size: 12px; fill: var(--muted); }
+.lane-toggle { cursor: pointer; }
+.lane-toggle .act { font-size: 11px; fill: var(--accent); }
+.lane-toggle:focus-visible { outline: none; }
+.lane-toggle:focus-visible .lane-label { fill: var(--accent); }
+.n { cursor: pointer; }
+.n:focus-visible { outline: none; }
+.n rect.box { fill: var(--node); stroke: var(--line2); stroke-width: 1; }
+.n rect.stack { fill: var(--node); stroke: var(--line); stroke-width: 1; }
+.n:hover rect.box { stroke: var(--text2); }
+.n:focus-visible rect.box { stroke: var(--accent); stroke-width: 2; }
+.n .kind { font-size: 11px; fill: var(--muted); }
+.n .nm { font-size: 13px; fill: var(--text); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.n .fc { font-size: 11px; fill: var(--text2); font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; }
+.n .fd.high { fill: var(--danger); }
+.n .fd.medium { fill: var(--warn); }
+.n.external rect.box { stroke-dasharray: 4 3; }
+.n.sel rect.box { stroke: var(--accent); stroke-width: 1.5; }
+.n.added rect.box { stroke: var(--ok); }
+.n .added-t { font-size: 11px; fill: var(--ok); }
+.n.hit rect.box { stroke: var(--accent); }
+.n, .e { transition: opacity .15s; }
+.dim { opacity: .22; }
+.e path { fill: none; stroke: var(--edge); stroke-width: 1.25; }
+.e.weak path { stroke-dasharray: 5 4; }
+.e.bad path { stroke: var(--danger); }
+.e.added path { stroke: var(--ok); stroke-width: 1.5; }
+.e.removed path { stroke: var(--danger); stroke-dasharray: 3 4; }
+.e.hl path { stroke: var(--accent); stroke-width: 1.75; }
+.mk-edge { fill: var(--edge); } .mk-bad, .mk-removed { fill: var(--danger); } .mk-added { fill: var(--ok); } .mk-hl { fill: var(--accent); }
+@media (prefers-reduced-motion: reduce) { .n, .e { transition: none; } }
+
+/* A phone: the panels stack under the graph, which gets at most 80% of the height; the page scrolls down, never sideways. */
+@media (max-width: 760px) {
+  body { overflow: auto; }
+  .app { height: auto; display: block; }
+  header { flex-wrap: wrap; padding: 8px 12px; gap: 8px; }
+  #title { flex-basis: calc(100% - 80px); }
+  .search { flex: 1; }
+  .search input { width: 100%; }
+  #search-results { width: 100%; }
+  .body { display: flex; flex-direction: column; padding: 0 8px 8px; }
+  .canvas { order: 1; height: min(70vh, 560px); flex: none; }
+  #details { order: 2; overflow: visible; }
+  .panel.list-panel { order: 3; }
+  .list { overflow: visible; }
+  #stats { gap: 8px; }
+}
 </style>
 </head>
 <body>
-<header><a href="index.html" style="color:inherit;text-underline-offset:3px">Back to oml</a><div class="mark" aria-hidden="true">A</div><div class="ttl"><h1 id="title">Architecture</h1><div class="sub" id="generated"></div></div><div class="tools"><label class="sr-only" for="search">Search module or element name</label><input id="search" type="search" placeholder="Search module or element…" autocomplete="off"><button id="theme" aria-label="Switch color theme">Theme</button></div></header>
-<section class="stats" aria-label="Architecture counts" id="stats"></section>
-<div id="search-results" role="region" aria-label="Search results" aria-live="polite"></div>
+<script type="application/json" id="oml-architecture">{"schema":1,"generatedAt":"2026-10-17T12:00:00Z","omlVersion":"0.8.0","input":{"sources":["exports/CustomerExperience.oap","exports/Operations.oap","exports/SharedPlatform.oap"],"apps":[],"team":null},"applications":[{"name":"Customer Experience","modules":["Shop_Portal","Support_UI","Orders_CS","Customers_Core","Commerce_Theme"]},{"name":"Operations","modules":["Operations_App","Inventory_CS","Shipping_API","Warehouse_BL","ERP_IS"]},{"name":"Shared Platform","modules":["Shared_UI","Identity_CS","Audit_Lib","Common_Lib","Design_Th"]}],"modules":[{"name":"Shop_Portal","application":"Customer Experience","external":false,"kind":"Reactive","layer":"EndUser","layerReason":"suffix _Portal","description":"Customers browse products, place orders and track delivery.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":2,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Home","OrderDetails"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Support_UI","application":"Customer Experience","external":false,"kind":"Traditional Web","layer":"EndUser","layerReason":"suffix _UI","description":"Support staff view customer requests. Literal example: \u003c/script\u003e\u003cscript\u003ewindow.untrustedExecuted=true\u003c/script\u003e \u0026 \u003cb\u003etext\u003c/b\u003e.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["OpenSupportRequest"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Orders_CS","application":"Customer Experience","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _CS","description":"Stores orders and applies pricing, payment and fulfilment rules.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":155,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":1,"processes":1,"siteProperties":0,"roles":1},"public":{"entities":["Order"],"actions":["GetOrder","SaveOrder","RepriceLegacyOrder"],"blocks":[],"structures":["OrderSummary"],"staticEntities":[]},"entities":[{"name":"Order","public":true,"attributes":6,"references":["Customer"]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":["CloseExpiredOrders"],"processes":["ApproveLargeOrder"]},{"name":"Customers_Core","application":"Customer Experience","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _Core","description":"Customers Core provides shared capabilities for Customer Experience.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Customer"],"actions":["GetCustomer","SaveCustomer"],"blocks":[],"structures":["CustomerSummary"],"staticEntities":[]},"entities":[{"name":"Customer","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Commerce_Theme","application":"Customer Experience","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Theme","description":"Commerce Theme provides shared capabilities for Customer Experience.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":0,"screens":0,"blocks":3,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Operations_App","application":"Operations","external":false,"kind":"Mobile","layer":"EndUser","layerReason":"suffix _App","description":"Operations App provides shared capabilities for Operations.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Inventory_CS","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _CS","description":"Inventory CS provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":1,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Inventory"],"actions":["GetInventory","SaveInventory","ReserveStock"],"blocks":[],"structures":["InventorySummary"],"staticEntities":["StockState"]},"entities":[{"name":"Inventory","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Shipping_API","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _API","description":"Shipping API provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":1,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Shipping"],"actions":["GetShipping","SaveShipping","CreateShipment"],"blocks":[],"structures":["ShippingSummary"],"staticEntities":[]},"entities":[{"name":"Shipping","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[{"name":"Shipments","methods":4}],"restConsumed":[],"timers":[],"processes":[]},{"name":"Warehouse_BL","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _BL","description":"Warehouse BL provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Warehouse"],"actions":["GetWarehouse","SaveWarehouse","AllocateShipment"],"blocks":[],"structures":["WarehouseSummary"],"staticEntities":[]},"entities":[{"name":"Warehouse","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"ERP_IS","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _IS","description":"Connects warehouse operations to the ERP service.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":1,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["ERP"],"actions":["GetERP","SaveERP","SendToERP"],"blocks":[],"structures":["ERPSummary"],"staticEntities":[]},"entities":[{"name":"ERP","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[{"name":"WarehouseERP","methods":5,"baseUrl":"https://erp.example.invalid/api"}],"timers":[],"processes":[]},{"name":"Shared_UI","application":"Shared Platform","external":false,"kind":"Reactive","layer":"EndUser","layerReason":"suffix _UI","description":"Shared CW provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":["StatusBadge"],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Identity_CS","application":"Shared Platform","external":false,"kind":"Reactive","layer":"Core","layerReason":"suffix _CS","description":"Identity CS provides shared capabilities for Shared Platform.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":1,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Identity"],"actions":["GetIdentity","SaveIdentity","Authorize"],"blocks":[],"structures":["IdentitySummary"],"staticEntities":[]},"entities":[{"name":"Identity","public":true,"attributes":6,"references":[]}],"screens":["ManageUsers"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Audit_Lib","application":"Shared Platform","external":false,"kind":"Reactive","layer":"Foundation","layerReason":"suffix _Lib","description":"Writes technical audit events. Currently also owns business audit records.","counts":{"entities":1,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["WriteEvent"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[{"name":"BusinessAudit","public":false,"attributes":7,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Common_Lib","application":"Shared Platform","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Lib","description":"Common Lib provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["FormatDate"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Design_Th","application":"Shared Platform","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Th","description":"Design Th provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":0,"screens":0,"blocks":3,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"OutSystemsUI","external":true,"layer":"Foundation","layerReason":"known platform module","application":"(external)"},{"name":"System","external":true,"layer":"Foundation","layerReason":"known platform module","application":"(external)"},{"name":"Crypto.xif","external":true,"layer":"Foundation","layerReason":"extension producer","application":"(external)"}],"edges":[{"from":"Shop_Portal","to":"Orders_CS","strong":true,"elements":[{"kind":"Entity","name":"Order"},{"kind":"ServerAction","name":"SaveOrder"},{"kind":"Structure","name":"OrderSummary"}]},{"from":"Shop_Portal","to":"Customers_Core","strong":false,"elements":[{"kind":"Entity","name":"Customer"}]},{"from":"Shop_Portal","to":"Commerce_Theme","strong":true,"elements":[{"kind":"Theme","name":"Commerce"}]},{"from":"Shop_Portal","to":"Support_UI","strong":true,"elements":[{"kind":"ServerAction","name":"OpenSupportRequest"}]},{"from":"Support_UI","to":"Customers_Core","strong":true,"elements":[{"kind":"ServerAction","name":"GetCustomer"}]},{"from":"Operations_App","to":"Inventory_CS","strong":true,"elements":[{"kind":"Entity","name":"Inventory"},{"kind":"ServerAction","name":"GetInventory"}]},{"from":"Operations_App","to":"Shipping_API","strong":false,"elements":[{"kind":"ServiceAction","name":"CreateShipment"}]},{"from":"Operations_App","to":"Design_Th","strong":true,"elements":[{"kind":"Theme","name":"Design"}]},{"from":"Orders_CS","to":"Inventory_CS","strong":true,"elements":[{"kind":"ServerAction","name":"ReserveStock"}]},{"from":"Inventory_CS","to":"Orders_CS","strong":true,"elements":[{"kind":"ServerAction","name":"GetOrder"}]},{"from":"Shipping_API","to":"Warehouse_BL","strong":true,"elements":[{"kind":"ServerAction","name":"AllocateShipment"}]},{"from":"Warehouse_BL","to":"ERP_IS","strong":false,"elements":[{"kind":"ServiceAction","name":"SendToERP"}]},{"from":"ERP_IS","to":"Common_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"FormatDate"}]},{"from":"Orders_CS","to":"Identity_CS","strong":true,"elements":[{"kind":"ServerAction","name":"Authorize"}]},{"from":"Identity_CS","to":"System","strong":true,"elements":[{"kind":"Role","name":"Registered"},{"kind":"Entity","name":"User"}]},{"from":"Audit_Lib","to":"Orders_CS","strong":false,"elements":[{"kind":"Entity","name":"Order"}]},{"from":"Orders_CS","to":"Audit_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"WriteEvent"}]},{"from":"Customers_Core","to":"Common_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"FormatDate"}]},{"from":"Shared_UI","to":"OutSystemsUI","strong":true,"elements":[{"kind":"Block","name":"Badge"}]},{"from":"Shop_Portal","to":"Shared_UI","strong":true,"elements":[{"kind":"Block","name":"StatusBadge"}]},{"from":"Design_Th","to":"OutSystemsUI","strong":true,"elements":[{"kind":"Theme","name":"OutSystemsUI"},{"kind":"Script","name":"Accessibility"}]},{"from":"Common_Lib","to":"Crypto.xif","strong":true,"elements":[{"kind":"ServerAction","name":"Encrypt"}]},{"from":"Support_UI","to":"System","strong":true,"elements":[{"kind":"Role","name":"Registered"},{"kind":"Image","name":"Logo"}]}],"findings":[{"id":"upward-reference","severity":"high","title":"Audit library depends on business data","modules":["Audit_Lib","Orders_CS"],"detail":"Audit_Lib is in Foundation but uses Order from Core. A shared technical service now depends on a specific business domain.","fix":"Pass a simple audit message into the library instead of importing the Order entity."},{"id":"side-reference-enduser","severity":"high","title":"User experiences depend on each other","modules":["Shop_Portal","Support_UI","Shared_UI"],"detail":"Shop_Portal calls an action in Support_UI and uses a block from Shared_UI. Strong dependencies between End-user modules make their releases harder to separate.","fix":"Move the shared support action into Core. Review whether the reusable status block belongs in a Foundation library."},{"id":"cycle","severity":"high","title":"Orders and inventory depend on each other","modules":["Orders_CS","Inventory_CS","Orders_CS"],"detail":"Cycle: Orders_CS → Inventory_CS → Orders_CS. These modules cannot evolve independently.","fix":"Move stock reservation coordination into a separate Core service, with dependencies in one direction."},{"id":"core-ui","severity":"medium","title":"Identity mixes user screens and business logic","modules":["Identity_CS"],"detail":"Identity_CS contains the ManageUsers screen. Core services are harder to reuse when they include a user experience.","fix":"Move ManageUsers into an End-user module and keep identity rules in Core."},{"id":"foundation-business","severity":"medium","title":"Audit library stores business records","modules":["Audit_Lib"],"detail":"Audit_Lib owns the non-static BusinessAudit entity. Business data in Foundation couples technical services to business rules.","fix":"Move BusinessAudit into a Core audit service and keep generic logging in the library."},{"id":"unused-public","severity":"low","title":"A legacy order action has no input consumers","modules":["Orders_CS"],"detail":"RepriceLegacyOrder is public but no other input module uses it. It expands the interface that must be maintained.","fix":"Check consumers outside this snapshot, then make the action private or remove it if no longer needed."},{"id":"large-module","severity":"low","title":"Order management has grown large","modules":["Orders_CS"],"detail":"Orders_CS contains more than 150 actions, screens and entities. A large module is harder to understand and change safely.","fix":"Consider separating pricing, order storage and fulfilment along clear business responsibilities."},{"id":"missing-description","severity":"low","title":"Shipping has undocumented public elements","modules":["Shipping_API"],"detail":"Three public elements have no description. Consumers must inspect their implementation to understand the contract.","fix":"Describe the purpose, inputs and expected results of the public shipping elements."}],"layout":{"crossings":1,"ranks":9}}</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M8 11h6M11 8v6M20 20l-3.5-3.5"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 6h16M7 12h10M10 18h4"/></symbol>
+  <symbol id="i-diff" viewBox="0 0 24 24"><path d="M12 4v8M8 8h8M8 19h8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-expand" viewBox="0 0 24 24"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></symbol>
+  <defs>
+    <marker id="m-dot-edge" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle class="mk-edge" cx="5" cy="5" r="5"/></marker>
+    <marker id="m-arrow-edge" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-edge" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="m-dot-bad" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle class="mk-bad" cx="5" cy="5" r="5"/></marker>
+    <marker id="m-arrow-bad" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-bad" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="m-dot-added" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle class="mk-added" cx="5" cy="5" r="5"/></marker>
+    <marker id="m-arrow-added" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-added" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="m-dot-removed" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle class="mk-removed" cx="5" cy="5" r="5"/></marker>
+    <marker id="m-arrow-removed" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-removed" d="M0 0 10 5 0 10z"/></marker>
+    <marker id="m-dot-hl" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle class="mk-hl" cx="5" cy="5" r="5"/></marker>
+    <marker id="m-arrow-hl" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path class="mk-hl" d="M0 0 10 5 0 10z"/></marker>
+  </defs>
+</svg>
+
+<div class="app">
+  <header>
+    <span class="brand">oml</span><span class="sep" aria-hidden="true">/</span>
+    <h1 id="title">Architecture</h1>
+    <div class="search" role="search">
+      <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="search" type="search" placeholder="Find a module or element  /" aria-label="Find a module or element" autocomplete="off" aria-controls="search-results">
+      <div id="search-results" role="region" aria-label="Search results" aria-live="polite"></div>
+    </div>
+    <button class="icon-btn" id="theme" aria-label="Switch to the light theme"><svg class="i" aria-hidden="true"><use id="theme-i" href="#i-sun"/></svg></button>
+  </header>
+
+  <div class="body">
+    <aside class="panel list-panel" aria-label="Applications and findings">
+      <div class="tabs" role="tablist">
+        <button class="tab" role="tab" id="tab-apps" aria-selected="true" aria-controls="list"><span id="tab-apps-label">Applications</span> <span class="cnt" id="n-apps"></span></button>
+        <button class="tab" role="tab" id="tab-find" aria-selected="false" aria-controls="list">Findings <span class="cnt" id="n-find"></span></button>
+      </div>
+      <div class="list" id="list" role="tabpanel"></div>
+    </aside>
+
+    <main class="panel canvas" id="canvas">
+      <svg id="graph" role="group" aria-label="Modules in layers and the dependencies between them. Arrows point to the module that is used."><g id="world"><g id="lanes"></g><g id="edges"></g><g id="nodes"></g></g></svg>
+      <div class="toolbar">
+        <div class="tb-group" id="diff-group" hidden>
+          <button class="menu-btn" id="diff-btn" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-diff"/></svg><span id="diff-label">Now</span><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button>
+        </div>
+        <div class="menu" id="diff-menu" style="left:0" role="menu">
+          <button class="row" role="menuitemradio" id="diff-off" aria-checked="true"><svg class="i check" aria-hidden="true"><use href="#i-check"/></svg><span class="name">Now<br><small>The architecture as it is</small></span></button>
+          <button class="row" role="menuitemradio" id="diff-on" aria-checked="false"><svg class="i check" aria-hidden="true"><use href="#i-check"/></svg><span class="name"><span id="diff-on-label">Changes</span><br><small>Added in green, removed in red</small></span></button>
+        </div>
+        <div class="tb-group seg" id="detail-level" role="group" aria-label="Detail level">
+          <button id="view-apps" aria-pressed="false">Applications</button>
+          <button id="view-modules" aria-pressed="false">Modules</button>
+        </div>
+        <span class="spacer"></span>
+        <div class="tb-group">
+          <button class="icon-btn" id="zoom-out" aria-label="Zoom out" title="Zoom out (-)"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+          <button class="icon-btn" id="fit" aria-label="Show the whole graph" title="Show the whole graph (0)"><svg class="i" aria-hidden="true"><use href="#i-fit"/></svg></button>
+          <button class="icon-btn" id="zoom-in" aria-label="Zoom in" title="Zoom in (+)"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+          <button class="icon-btn" id="filter-btn" aria-label="What to show" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-filter"/></svg></button>
+          <button class="icon-btn" id="full" aria-label="Full screen"><svg class="i" aria-hidden="true"><use href="#i-expand"/></svg></button>
+        </div>
+        <div class="menu" id="filter-menu" style="right:0" role="menu">
+          <button class="row" role="menuitemcheckbox" id="weak" aria-checked="false"><svg class="i check" aria-hidden="true"><use href="#i-check"/></svg><span class="name">Weak links<br><small>Uses only entities, structures, service actions or screens</small></span></button>
+          <button class="row" role="menuitemcheckbox" id="platform" aria-checked="false"><svg class="i check" aria-hidden="true"><use href="#i-check"/></svg><span class="name">Platform modules<br><small>OutSystems and modules outside the input</small></span></button>
+        </div>
+      </div>
+      <div id="stats" aria-label="Counts"></div>
+    </main>
+
+    <aside class="panel" id="details" aria-label="Details" aria-live="polite"></aside>
+  </div>
+</div>
 <div id="status" class="sr-only" role="status" aria-live="polite"></div>
-<main><section class="canvas-wrap" aria-label="Layered architecture canvas"><div class="toolbar"><button id="zoom-in" aria-label="Zoom in">+</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="fit" aria-label="Fit all">Fit</button><button id="reset">Reset selection</button><span class="seg" id="detail-level" role="group" aria-label="Detail level"><button id="view-apps" aria-pressed="false">Applications</button><button id="view-modules" aria-pressed="false">Modules</button></span><button id="weak" class="toggle" aria-pressed="false">Weak links</button><button id="platform" class="toggle" aria-pressed="false">Platform modules</button><span class="hint">Scroll / pinch to zoom · drag to pan · + − 0 and arrow keys · Esc resets<span id="app-hint"> · click an application to open it</span></span></div><svg id="graph" tabindex="0" role="group" aria-label="Dependencies. Arrows point from a module to the module it uses."><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--edge)"/></marker><marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="var(--red)"/></marker></defs><g id="bands"></g><g id="edges"></g><g id="nodes"></g></svg><div class="legend" aria-label="Legend"><span style="color:var(--ui)">● End-user</span><span style="color:var(--core)">● Core</span><span style="color:var(--foundation)">● Foundation</span><span><i></i>Strong: server or client actions, blocks, themes, scripts, images, resources, roles or processes</span><span><i class="weak"></i>Weak: only entities, static entities, structures, service actions or screens</span><span><i class="violation"></i>Finding</span><span><i class="external"></i>External module</span><span>Arrow → module being used · a number on a line counts the dependencies merged into it</span></div></section><aside id="details" aria-label="Selected details"></aside></main>
-<section class="findings" aria-labelledby="findings-title"><h2 id="findings-title">What needs attention</h2><p class="hint">Select a finding to locate its modules. Each finding explains the impact and a possible next step.</p><div id="findings" class="findings-grid"></div></section>
-<footer>Generated by oml · Offline architecture snapshot · External modules show references only; their contents were not inspected. <span id="layout-stat"></span></footer>
-<script type="application/json" id="oml-architecture">{"schema":1,"generatedAt":"2026-10-17T12:00:00Z","omlVersion":"0.8.0","input":{"sources":["exports/CustomerExperience.oap","exports/Operations.oap","exports/SharedPlatform.oap"],"apps":[],"team":null},"applications":[{"name":"Customer Experience","modules":["Shop_Portal","Support_UI","Orders_CS","Customers_Core","Commerce_Theme"]},{"name":"Operations","modules":["Operations_App","Inventory_CS","Shipping_API","Warehouse_BL","ERP_IS"]},{"name":"Shared Platform","modules":["Shared_UI","Identity_CS","Audit_Lib","Common_Lib","Design_Th"]}],"modules":[{"name":"Shop_Portal","application":"Customer Experience","external":false,"kind":"Reactive","layer":"EndUser","layerReason":"suffix _Portal","description":"Customers browse products, place orders and track delivery.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":2,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Home","OrderDetails"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Support_UI","application":"Customer Experience","external":false,"kind":"Traditional Web","layer":"EndUser","layerReason":"suffix _UI","description":"Support staff view customer requests. Literal example: \u003c/script\u003e\u003cscript\u003ewindow.untrustedExecuted=true\u003c/script\u003e \u0026 \u003cb\u003etext\u003c/b\u003e.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["OpenSupportRequest"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Orders_CS","application":"Customer Experience","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _CS","description":"Stores orders and applies pricing, payment and fulfilment rules.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":155,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":1,"processes":1,"siteProperties":0,"roles":1},"public":{"entities":["Order"],"actions":["GetOrder","SaveOrder","RepriceLegacyOrder"],"blocks":[],"structures":["OrderSummary"],"staticEntities":[]},"entities":[{"name":"Order","public":true,"attributes":6,"references":["Customer"]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":["CloseExpiredOrders"],"processes":["ApproveLargeOrder"]},{"name":"Customers_Core","application":"Customer Experience","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _Core","description":"Customers Core provides shared capabilities for Customer Experience.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Customer"],"actions":["GetCustomer","SaveCustomer"],"blocks":[],"structures":["CustomerSummary"],"staticEntities":[]},"entities":[{"name":"Customer","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Commerce_Theme","application":"Customer Experience","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Theme","description":"Commerce Theme provides shared capabilities for Customer Experience.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":0,"screens":0,"blocks":3,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Operations_App","application":"Operations","external":false,"kind":"Mobile","layer":"EndUser","layerReason":"suffix _App","description":"Operations App provides shared capabilities for Operations.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Inventory_CS","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _CS","description":"Inventory CS provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":1,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Inventory"],"actions":["GetInventory","SaveInventory","ReserveStock"],"blocks":[],"structures":["InventorySummary"],"staticEntities":["StockState"]},"entities":[{"name":"Inventory","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Shipping_API","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _API","description":"Shipping API provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":1,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Shipping"],"actions":["GetShipping","SaveShipping","CreateShipment"],"blocks":[],"structures":["ShippingSummary"],"staticEntities":[]},"entities":[{"name":"Shipping","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[{"name":"Shipments","methods":4}],"restConsumed":[],"timers":[],"processes":[]},{"name":"Warehouse_BL","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _BL","description":"Warehouse BL provides shared capabilities for Operations.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Warehouse"],"actions":["GetWarehouse","SaveWarehouse","AllocateShipment"],"blocks":[],"structures":["WarehouseSummary"],"staticEntities":[]},"entities":[{"name":"Warehouse","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"ERP_IS","application":"Operations","external":false,"kind":"Service","layer":"Core","layerReason":"suffix _IS","description":"Connects warehouse operations to the ERP service.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":1,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["ERP"],"actions":["GetERP","SaveERP","SendToERP"],"blocks":[],"structures":["ERPSummary"],"staticEntities":[]},"entities":[{"name":"ERP","public":true,"attributes":6,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[{"name":"WarehouseERP","methods":5,"baseUrl":"https://erp.example.invalid/api"}],"timers":[],"processes":[]},{"name":"Shared_UI","application":"Shared Platform","external":false,"kind":"Reactive","layer":"EndUser","layerReason":"suffix _UI","description":"Shared CW provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":6,"screens":1,"blocks":2,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":["StatusBadge"],"structures":[],"staticEntities":[]},"entities":[],"screens":["Dashboard"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Identity_CS","application":"Shared Platform","external":false,"kind":"Reactive","layer":"Core","layerReason":"suffix _CS","description":"Identity CS provides shared capabilities for Shared Platform.","counts":{"entities":1,"staticEntities":0,"structures":1,"serverActions":12,"serviceActions":2,"clientActions":0,"screens":1,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":1},"public":{"entities":["Identity"],"actions":["GetIdentity","SaveIdentity","Authorize"],"blocks":[],"structures":["IdentitySummary"],"staticEntities":[]},"entities":[{"name":"Identity","public":true,"attributes":6,"references":[]}],"screens":["ManageUsers"],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Audit_Lib","application":"Shared Platform","external":false,"kind":"Reactive","layer":"Foundation","layerReason":"suffix _Lib","description":"Writes technical audit events. Currently also owns business audit records.","counts":{"entities":1,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["WriteEvent"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[{"name":"BusinessAudit","public":false,"attributes":7,"references":[]}],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Common_Lib","application":"Shared Platform","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Lib","description":"Common Lib provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":1,"serviceActions":0,"clientActions":0,"screens":0,"blocks":0,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":["FormatDate"],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"Design_Th","application":"Shared Platform","external":false,"kind":"Library","layer":"Foundation","layerReason":"suffix _Th","description":"Design Th provides shared capabilities for Shared Platform.","counts":{"entities":0,"staticEntities":0,"structures":0,"serverActions":0,"serviceActions":0,"clientActions":0,"screens":0,"blocks":3,"restExposed":0,"restConsumed":0,"timers":0,"processes":0,"siteProperties":0,"roles":0},"public":{"entities":[],"actions":[],"blocks":[],"structures":[],"staticEntities":[]},"entities":[],"screens":[],"restExposed":[],"restConsumed":[],"timers":[],"processes":[]},{"name":"OutSystemsUI","external":true,"layer":"Foundation","layerReason":"known platform module","application":"(external)"},{"name":"System","external":true,"layer":"Foundation","layerReason":"known platform module","application":"(external)"},{"name":"Crypto.xif","external":true,"layer":"Foundation","layerReason":"extension producer","application":"(external)"}],"edges":[{"from":"Shop_Portal","to":"Orders_CS","strong":true,"elements":[{"kind":"Entity","name":"Order"},{"kind":"ServerAction","name":"SaveOrder"},{"kind":"Structure","name":"OrderSummary"}]},{"from":"Shop_Portal","to":"Customers_Core","strong":false,"elements":[{"kind":"Entity","name":"Customer"}]},{"from":"Shop_Portal","to":"Commerce_Theme","strong":true,"elements":[{"kind":"Theme","name":"Commerce"}]},{"from":"Shop_Portal","to":"Support_UI","strong":true,"elements":[{"kind":"ServerAction","name":"OpenSupportRequest"}]},{"from":"Support_UI","to":"Customers_Core","strong":true,"elements":[{"kind":"ServerAction","name":"GetCustomer"}]},{"from":"Operations_App","to":"Inventory_CS","strong":true,"elements":[{"kind":"Entity","name":"Inventory"},{"kind":"ServerAction","name":"GetInventory"}]},{"from":"Operations_App","to":"Shipping_API","strong":false,"elements":[{"kind":"ServiceAction","name":"CreateShipment"}]},{"from":"Operations_App","to":"Design_Th","strong":true,"elements":[{"kind":"Theme","name":"Design"}]},{"from":"Orders_CS","to":"Inventory_CS","strong":true,"elements":[{"kind":"ServerAction","name":"ReserveStock"}]},{"from":"Inventory_CS","to":"Orders_CS","strong":true,"elements":[{"kind":"ServerAction","name":"GetOrder"}]},{"from":"Shipping_API","to":"Warehouse_BL","strong":true,"elements":[{"kind":"ServerAction","name":"AllocateShipment"}]},{"from":"Warehouse_BL","to":"ERP_IS","strong":false,"elements":[{"kind":"ServiceAction","name":"SendToERP"}]},{"from":"ERP_IS","to":"Common_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"FormatDate"}]},{"from":"Orders_CS","to":"Identity_CS","strong":true,"elements":[{"kind":"ServerAction","name":"Authorize"}]},{"from":"Identity_CS","to":"System","strong":true,"elements":[{"kind":"Role","name":"Registered"},{"kind":"Entity","name":"User"}]},{"from":"Audit_Lib","to":"Orders_CS","strong":false,"elements":[{"kind":"Entity","name":"Order"}]},{"from":"Orders_CS","to":"Audit_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"WriteEvent"}]},{"from":"Customers_Core","to":"Common_Lib","strong":true,"elements":[{"kind":"ServerAction","name":"FormatDate"}]},{"from":"Shared_UI","to":"OutSystemsUI","strong":true,"elements":[{"kind":"Block","name":"Badge"}]},{"from":"Shop_Portal","to":"Shared_UI","strong":true,"elements":[{"kind":"Block","name":"StatusBadge"}]},{"from":"Design_Th","to":"OutSystemsUI","strong":true,"elements":[{"kind":"Theme","name":"OutSystemsUI"},{"kind":"Script","name":"Accessibility"}]},{"from":"Common_Lib","to":"Crypto.xif","strong":true,"elements":[{"kind":"ServerAction","name":"Encrypt"}]},{"from":"Support_UI","to":"System","strong":true,"elements":[{"kind":"Role","name":"Registered"},{"kind":"Image","name":"Logo"}]}],"findings":[{"id":"upward-reference","severity":"high","title":"Audit library depends on business data","modules":["Audit_Lib","Orders_CS"],"detail":"Audit_Lib is in Foundation but uses Order from Core. A shared technical service now depends on a specific business domain.","fix":"Pass a simple audit message into the library instead of importing the Order entity."},{"id":"side-reference-enduser","severity":"high","title":"User experiences depend on each other","modules":["Shop_Portal","Support_UI","Shared_UI"],"detail":"Shop_Portal calls an action in Support_UI and uses a block from Shared_UI. Strong dependencies between End-user modules make their releases harder to separate.","fix":"Move the shared support action into Core. Review whether the reusable status block belongs in a Foundation library."},{"id":"cycle","severity":"high","title":"Orders and inventory depend on each other","modules":["Orders_CS","Inventory_CS","Orders_CS"],"detail":"Cycle: Orders_CS → Inventory_CS → Orders_CS. These modules cannot evolve independently.","fix":"Move stock reservation coordination into a separate Core service, with dependencies in one direction."},{"id":"core-ui","severity":"medium","title":"Identity mixes user screens and business logic","modules":["Identity_CS"],"detail":"Identity_CS contains the ManageUsers screen. Core services are harder to reuse when they include a user experience.","fix":"Move ManageUsers into an End-user module and keep identity rules in Core."},{"id":"foundation-business","severity":"medium","title":"Audit library stores business records","modules":["Audit_Lib"],"detail":"Audit_Lib owns the non-static BusinessAudit entity. Business data in Foundation couples technical services to business rules.","fix":"Move BusinessAudit into a Core audit service and keep generic logging in the library."},{"id":"unused-public","severity":"low","title":"A legacy order action has no input consumers","modules":["Orders_CS"],"detail":"RepriceLegacyOrder is public but no other input module uses it. It expands the interface that must be maintained.","fix":"Check consumers outside this snapshot, then make the action private or remove it if no longer needed."},{"id":"large-module","severity":"low","title":"Order management has grown large","modules":["Orders_CS"],"detail":"Orders_CS contains more than 150 actions, screens and entities. A large module is harder to understand and change safely.","fix":"Consider separating pricing, order storage and fulfilment along clear business responsibilities."},{"id":"missing-description","severity":"low","title":"Shipping has undocumented public elements","modules":["Shipping_API"],"detail":"Three public elements have no description. Consumers must inspect their implementation to understand the contract.","fix":"Describe the purpose, inputs and expected results of the public shipping elements."}],"layout":{"crossings":7,"ranks":7}}</script>
+
 <script>
 'use strict';
 (() => {
 const D = JSON.parse(document.getElementById('oml-architecture').textContent);
 const $ = id => document.getElementById(id);
-const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
-const modules = (D.modules || []).slice().sort((a,b) => compare(a.name,b.name));
-const edges = D.edges || [], findings = D.findings || [];
-const byName = new Map(modules.map(m => [m.name,m]));
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const modules = D.modules || [], edges = D.edges || [], findings = D.findings || [];
+const byName = new Map();
+for (const m of modules) if (!byName.has(m.name)) byName.set(m.name, m);
 const usable = edges.filter(e => byName.has(e.from) && byName.has(e.to) && e.from !== e.to);
-const BANDS = [['EndUser','End-user','Screens and experiences that people use.','--ui'],['Core','Core','Business rules and data shared by user experiences.','--core'],['Foundation','Foundation','Reusable technical services, themes and building blocks.','--foundation'],['Platform','Platform','OutSystems platform and modules outside the input.','--muted']];
-const CARD_W = 180, CARD_H = 70, DUMMY_W = 8, GAP = 18, LANE_GAP = 6, ROW_GAP = 66, PAD = 28, LABEL_W = 160, X0 = LABEL_W + 22, PASSES = 12, BIG = 30;
-// Row width and level count: the module view wraps at 6 cards and keeps up to 3 levels per layer; the application view wraps at 4 and keeps 1.
-const MODULE_VIEW = {cols:6,levels:3}, APP_VIEW = {cols:4,levels:1};
-function el(tag,text,cls,parent) { const n=document.createElement(tag); if(text!==undefined)n.textContent=text; if(cls)n.className=cls; if(parent)parent.append(n); return n; }
-function svg(tag,attrs,parent) { const n=document.createElementNS('http://www.w3.org/2000/svg',tag); for(const [k,v] of Object.entries(attrs || {}))n.setAttribute(k,v); if(parent)parent.append(n); return n; }
-function st(text,x,y,cls,parent) { const n=svg('text',{x,y,class:cls},parent); n.textContent=text; return n; }
-function fitText(node,text,width) { const chars=Array.from(text); node.textContent=text; while(chars.length&&node.getComputedTextLength()>width) { chars.pop(); node.textContent=chars.join('')+'…'; } }
-function button(text,fn,parent) { const b=el('button',text,'link',parent); b.addEventListener('click',fn); return b; }
-function wrap(text,max) { const out=[]; let line=''; for(const w of text.split(' ')) { if(line&&(line+' '+w).length>max) { out.push(line); line=w; } else line=line?line+' '+w:w; } if(line)out.push(line); return out; }
-function say(text) { $('status').textContent=text; }
-function theme(value) { document.documentElement.dataset.theme=value; $('theme').textContent=value==='dark'?'Light theme':'Dark theme'; $('theme').setAttribute('aria-pressed',String(value==='light')); }
-let saved; try { saved=localStorage.getItem('oml-architecture-theme'); } catch {}
-theme(saved==='light'||saved==='dark'?saved:(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
-$('theme').onclick=()=>{ const t=document.documentElement.dataset.theme==='dark'?'light':'dark'; theme(t); try { localStorage.setItem('oml-architecture-theme',t); } catch {} };
+const LAYERS = [
+  { id: 'EndUser', label: 'End-user', hint: 'What people use' },
+  { id: 'Core', label: 'Core', hint: 'Business rules and data' },
+  { id: 'Foundation', label: 'Foundation', hint: 'Shared technical pieces' },
+  { id: 'Platform', label: 'Platform', hint: 'OutSystems and extensions' },
+];
+const PLATFORM = 3, PASSES = 8, BIG = 30;
+const SEV = { high: 0, medium: 1, low: 2 };
+const COUNT_NAMES = { entities: 'entities', staticEntities: 'static entities', structures: 'structures', serverActions: 'server actions', serviceActions: 'service actions', clientActions: 'client actions', screens: 'screens', blocks: 'blocks', restExposed: 'REST exposed', restConsumed: 'REST consumed', timers: 'timers', processes: 'processes', siteProperties: 'site properties', roles: 'roles' };
+const ELEMENT_NAMES = { Entity: 'entity', ServerAction: 'server action', ServiceAction: 'service action', Structure: 'structure', Block: 'block', StaticEntity: 'static entity', ClientAction: 'client action', Theme: 'theme', Action: 'action', Screen: 'screen' };
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const total = m => Object.values(m.counts || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+const say = text => { $('status').textContent = text; };
 
-// Applications, platform modules and the starting view.
-const appOf = m => !m.external && m.application && m.application !== '(no application)' ? m.application : null;
-const bandOf = m => { if(m.external)return 3; const i=['EndUser','Core','Foundation'].indexOf(m.layer); return i<0?2:i; };
+// Columns are layers (an unknown layer is Foundation); lanes are applications, in the order the data lists them.
+const colOf = m => { if (m.external) return PLATFORM; const i = ['EndUser', 'Core', 'Foundation'].indexOf(m.layer); return i < 0 ? 2 : i; };
+const appOf = m => (!m.external && m.application && m.application !== '(no application)' ? m.application : null);
 const listed = (D.applications || []).map(a => a.name);
-const rank = a => listed.indexOf(a) < 0 ? 1e9 : listed.indexOf(a);
-const appNames = [...new Set(modules.map(appOf).filter(Boolean))].sort((a,b) => rank(a)-rank(b) || compare(a,b));
+const appRank = a => (listed.indexOf(a) < 0 ? 1e9 : listed.indexOf(a));
+const appNames = [...new Set(modules.map(appOf).filter(Boolean))].sort((a, b) => appRank(a) - appRank(b) || cmp(a, b));
+const hasLoose = modules.some(m => !m.external && !appOf(m));
+const laneApps = hasLoose ? [...appNames, null] : appNames;
+const laneOf = m => (m.external ? 0 : appOf(m) === null ? appNames.length : appNames.indexOf(appOf(m)));
 const inputMods = modules.filter(m => !m.external), externals = modules.filter(m => m.external);
-const appMods = new Map(appNames.map(a => [a, modules.filter(m => appOf(m)===a)]));
-const some = (names,max=4) => names.length>max ? names.slice(0,max).join(' · ')+' +'+(names.length-max)+' more' : names.join(' · ');
-// A loose .oml has no application: the module names are the title.
-const label = appNames.length ? some(appNames) : some(inputMods.map(m => m.name));
-$('title').textContent = label ? label+' — Architecture' : 'Architecture'; document.title = $('title').textContent;
-$('generated').textContent = 'Generated '+(D.generatedAt || '—')+' · oml '+(D.omlVersion || '—');
-for(const [text,count,color] of [['Input modules',inputMods.length,'--core'],['Applications',appNames.length,'--ui'],['Dependencies',edges.length,'--foundation'],['External modules',externals.length,'--core'],...['high','medium','low'].map(s => [s[0].toUpperCase()+s.slice(1)+' findings',findings.filter(f => f.severity===s).length,s==='high'?'--red':'--core'])]) { const box=el('div',undefined,'stat',$('stats')); box.style.setProperty('--accent',`var(${color})`); el('b',count,undefined,box); el('span',text,undefined,box); }
+const laneMods = laneApps.map((_, l) => inputMods.filter(m => laneOf(m) === l));
+const findingsOf = new Map();
+for (const f of findings) for (const n of new Set(f.modules || [])) (findingsOf.get(n) || findingsOf.set(n, []).get(n)).push(f);
+for (const list of findingsOf.values()) list.sort((a, b) => (SEV[a.severity] ?? 3) - (SEV[b.severity] ?? 3));
+const worst = names => { let w = null; for (const n of names) for (const f of findingsOf.get(n) || []) if (f.severity === 'high' || f.severity === 'medium') if (!w || SEV[f.severity] < SEV[w]) w = f.severity; return w; };
+// Red only for wrong-way links: both ends belong to one high finding, and the link goes up a layer or stays in its layer.
+const key = (a, b) => a + '\u0000' + b;
+const badEdges = new Set();
+for (const f of findings) if (f.severity === 'high') {
+  const set = new Set(f.modules || []);
+  for (const e of usable) if (set.has(e.from) && set.has(e.to) && colOf(byName.get(e.from)) >= colOf(byName.get(e.to))) badEdges.add(key(e.from, e.to));
+}
+const isBad = e => badEdges.has(key(e.from, e.to));
+const hasWeak = usable.some(e => !e.strong && !isBad(e));
+// Changes since an earlier run: only when the data has a compare object.
+const C = D.compare && typeof D.compare === 'object' ? D.compare : null;
+const addedMods = new Set(C ? C.addedModules || [] : []);
+const removedMods = C ? (C.removedModules || []) : [];
+const addedEdges = new Set(C ? (C.addedEdges || []).map(e => key(e.from, e.to)) : []);
+const removedEdges = C ? (C.removedEdges || []).filter(e => byName.has(e.from) && byName.has(e.to) && e.from !== e.to) : [];
+const sinceLabel = C ? String(C.since || '').slice(0, 10) || 'the earlier run' : '';
+
 const big = inputMods.length > BIG;
-const state = { expanded:new Set(big ? [] : appNames), platform:!big && externals.length <= 8, weak:!big };
-// An edge is a finding when both ends belong to a dependency finding (every edge inside a cycle lies on that cycle).
-const flagged = new Set();
-for(const f of findings) if(['upward-reference','side-reference-enduser','cycle'].includes(f.id)) for(const a of f.modules || []) for(const b of f.modules || []) if(a!==b) flagged.add(a+'\u0000'+b);
-const violation = e => flagged.has(e.from+'\u0000'+e.to);
+const state = {
+  expanded: new Set(big ? [] : laneApps.map((_, l) => l)), platform: !big && externals.length <= 8, weak: !big,
+  diff: false, selected: null, finding: null, tab: 'apps', query: '',
+};
+const laneOpen = l => laneApps[l] === null || state.expanded.has(l);
 
-// ---- Layout: the same algorithm as src/Core/ArchitectureLayout.cs (the JSON layout.crossings comes from there). ----
-function structure(n,nodeRank,R,pairs,nodeKey,dummyKey) {
- const seen=new Set(), keys=[];
- for(const [a,b] of pairs) { const k=Math.min(a,b)*n+Math.max(a,b); if(!seen.has(k)) { seen.add(k); keys.push(k); } }
- keys.sort((x,y) => x-y);
- const itemRank=nodeRank.slice(), up=[], down=[], keyOf=[], links=[];
- for(let v=0;v<n;v++) { up.push([]); down.push([]); keyOf.push(nodeKey(v)); }
- for(const key of keys) {
-  const lo=Math.floor(key/n), hi=key%n; let top=lo, bot=hi;
-  if(nodeRank[top]>nodeRank[bot]) [top,bot]=[bot,top];
-  if(nodeRank[top]===nodeRank[bot]) continue;
-  const chain=[top];
-  for(let r=nodeRank[top]+1;r<nodeRank[bot];r++) { chain.push(itemRank.length); itemRank.push(r); up.push([]); down.push([]); keyOf.push(dummyKey(key,r)); }
-  chain.push(bot);
-  for(let i=0;i+1<chain.length;i++) { down[chain[i]].push(chain[i+1]); up[chain[i+1]].push(chain[i]); }
-  links.push({key,top,bot,chain});
- }
- const ranks=Array.from({length:R},() => []);
- itemRank.forEach((r,i) => ranks[r].push(i));
- ranks.forEach(r => r.sort((x,y) => keyOf[x]-keyOf[y] || x-y));
- const S={n,itemRank,up,down,ranks,links,pos:new Array(itemRank.length).fill(0),crossings:0};
- reindex(S); return S;
-}
-function reindex(S) { S.ranks.forEach(r => r.forEach((i,p) => S.pos[i]=p)); }
-function inversions(a,m) { const t=new Array(m+1).fill(0); let c=0; for(let j=0;j<a.length;j++) { let s=0; for(let i=a[j]+1;i>0;i-=i&-i)s+=t[i]; c+=j-s; for(let i=a[j]+1;i<=m;i+=i&-i)t[i]++; } return c; }
-function count(S) { let total=0; for(let r=0;r+1<S.ranks.length;r++) { const segs=[]; for(const u of S.ranks[r]) for(const l of S.down[u].map(w => S.pos[w]).sort((x,y) => x-y)) segs.push(l); total+=inversions(segs,S.ranks[r+1].length); } return total; }
-function sortRank(S,r,ref) { const rank=S.ranks[r], score=new Map(); for(const i of rank) { const ns=ref[i]; score.set(i, ns.length ? ns.reduce((s,k) => s+S.pos[k],0)/ns.length : S.pos[i]); } rank.sort((x,y) => score.get(x)-score.get(y)); rank.forEach((i,p) => S.pos[i]=p); }
-function pairCross(S,u,v) { let c=0; for(const a of S.up[u]) for(const b of S.up[v]) if(S.pos[a]>S.pos[b])c++; for(const a of S.down[u]) for(const b of S.down[v]) if(S.pos[a]>S.pos[b])c++; return c; }
-function transpose(S) {
- let improved=true;
- for(let guard=0;improved&&guard<10;guard++) { improved=false;
-  for(const rank of S.ranks) for(let p=0;p+1<rank.length;p++) { const u=rank[p], v=rank[p+1]; if(pairCross(S,v,u)<pairCross(S,u,v)) { rank[p]=v; rank[p+1]=u; S.pos[v]=p; S.pos[u]=p+1; improved=true; } }
- }
-}
-function sweep(S) {
- let best=S.ranks.map(r => r.slice()), bestCount=count(S);
- for(let pass=0;pass<PASSES&&bestCount>0;pass++) {
-  if(pass%2===0) for(let r=1;r<S.ranks.length;r++) sortRank(S,r,S.up); else for(let r=S.ranks.length-2;r>=0;r--) sortRank(S,r,S.down);
-  transpose(S);
-  const c=count(S); if(c<bestCount) { bestCount=c; best=S.ranks.map(r => r.slice()); }
- }
- S.ranks=best; reindex(S); return bestCount;
-}
-function layoutGraph(bands,pairs,cols,maxLevels) {
- const n=bands.length, out=Array.from({length:n},() => []);
- for(const [a,b] of pairs) if(bands[a]===bands[b]) out[a].push(b);
- out.forEach(l => l.sort((x,y) => x-y));
- const color=new Array(n).fill(0), back=new Set(), level=new Array(n).fill(0);
- const dfs = v => { color[v]=1; for(const w of out[v]) { if(color[w]===1)back.add(v*n+w); else if(color[w]===0)dfs(w); } color[v]=2; };
- for(let v=0;v<n;v++) if(color[v]===0)dfs(v);
- const indegree=new Array(n).fill(0);
- for(let v=0;v<n;v++) for(const w of out[v]) if(!back.has(v*n+w))indegree[w]++;
- const queue=[]; for(let v=0;v<n;v++) if(indegree[v]===0)queue.push(v);
- for(let h=0;h<queue.length;h++) { const u=queue[h]; for(const w of out[u]) { if(back.has(u*n+w))continue; level[w]=Math.max(level[w],level[u]+1); if(--indegree[w]===0)queue.push(w); } }
- const groups=new Map();
- for(let v=0;v<n;v++) { const k=bands[v]*(n+1)+Math.min(level[v],maxLevels-1); if(!groups.has(k))groups.set(k,[]); groups.get(k).push(v); }
- const wide=[...groups.keys()].sort((x,y) => x-y).map(k => groups.get(k));
- const rank1=new Array(n); wide.forEach((g,r) => g.forEach(v => rank1[v]=r));
- // Dependencies between two modules of the same level are drawn as arcs inside the band; they take no part in the layout.
- const linkPairs=pairs.filter(([a,b]) => rank1[a]!==rank1[b]);
- const s1=structure(n,rank1,wide.length,linkPairs,v => v,(key) => 1e9+key);
- s1.crossings=sweep(s1);
- if(wide.every(g => g.length<=cols)) return s1;
- // Wrap wide levels into rows of at most `cols` nodes, in the order the sweeps found.
- const rank2=new Array(n), wideOf=[]; let rows=0;
- wide.forEach((_,w) => {
-  const ordered=s1.ranks[w].filter(i => i<n), total=ordered.length, k=Math.ceil(total/cols); let p=0;
-  for(let r=0;r<k;r++) { const size=Math.floor(total/k)+(r<total%k?1:0); for(let c=0;c<size;c++)rank2[ordered[p++]]=rows+r; wideOf.push(w); }
-  rows+=k;
- });
- const byKey=new Map(s1.links.map(l => [l.key,l]));
- const dummyKey=(key,r) => { const l=byKey.get(key); return l ? s1.pos[l.chain.find(i => s1.itemRank[i]===wideOf[r])] : 0; };
- const s2=structure(n,rank2,rows,linkPairs,v => s1.pos[v],dummyKey);
- s2.crossings=sweep(s2); return s2;
+// ---- Layout: the same algorithm as src/Core/Checks/ArchitectureLayout.cs (the JSON layout.crossings comes from there). ----
+// Nodes come sorted by column, lane and name, which is the starting order inside each cell (one lane in one column;
+// the Platform column is one cell beside all lanes). Each pass sorts every cell by the barycenter of its neighbours
+// outside the cell (the mean of their row numbers), columns left to right on even passes and right to left on odd
+// passes; ties go by name, then by node number, never by input order. The pass with the fewest crossings wins.
+// Rows: a node's row is the top row of its lane plus its place in the cell; a lane is as tall as its fullest cell and
+// one empty row separates two lanes; the Platform cell starts at row 0. ranks = the larger of the lane rows added up
+// and the number of Platform nodes.
+// Crossings: every pair of linked nodes once (a link both ways counts once) in two different columns. Two such links
+// cross when they join the same two columns and their ends are in strictly opposite row order on both sides. Links
+// inside one column, and links between different pairs of columns, never count as crossing.
+function layout(column, lane, name, pairs) {
+  const n = column.length, row = new Array(n).fill(0), cellOf = new Array(n);
+  let cells = [];
+  for (let v = 0; v < n; v++) {
+    if (v === 0 || column[v] !== column[v - 1] || lane[v] !== lane[v - 1]) cells.push([]);
+    cells[cells.length - 1].push(v); cellOf[v] = cells.length - 1;
+  }
+  let laneCount = 0;
+  for (let v = 0; v < n; v++) if (column[v] !== PLATFORM) laneCount = Math.max(laneCount, lane[v] + 1);
+  const laneRows = new Array(laneCount).fill(0);
+  for (const c of cells) if (column[c[0]] !== PLATFORM) laneRows[lane[c[0]]] = Math.max(laneRows[lane[c[0]]], c.length);
+  const laneTop = new Array(laneCount).fill(0);
+  for (let l = 1; l < laneCount; l++) laneTop[l] = laneTop[l - 1] + laneRows[l - 1] + 1;
+  let platform = 0;
+  for (const c of cells) if (column[c[0]] === PLATFORM) platform += c.length;
+  const ranks = Math.max(laneRows.reduce((s, x) => s + x, 0), platform);
+  const place = c => { const t = column[c[0]] === PLATFORM ? 0 : laneTop[lane[c[0]]]; for (let i = 0; i < c.length; i++) row[c[i]] = t + i; };
+  cells.forEach(place);
+  const seen = new Set(), links = [];
+  for (const [a, b] of pairs) if (a !== b) { const lo = Math.min(a, b), hi = Math.max(a, b), k = lo * n + hi; if (!seen.has(k)) { seen.add(k); links.push([lo, hi]); } }
+  links.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+  const adjacent = Array.from({ length: n }, () => []);
+  for (const [a, b] of links) { adjacent[a].push(b); adjacent[b].push(a); }
+  const cross = links.filter(([a, b]) => column[a] !== column[b]);
+  const count = () => {
+    const groups = new Map();
+    for (const [a, b] of cross) {
+      const [l, r] = column[a] < column[b] ? [a, b] : [b, a], k = column[l] * 4 + column[r];
+      let g = groups.get(k); if (!g) groups.set(k, g = []);
+      g.push(row[l], row[r]);
+    }
+    let t = 0;
+    for (const g of groups.values()) for (let i = 0; i < g.length; i += 2) for (let j = i + 2; j < g.length; j += 2) if ((g[i] - g[j]) * (g[i + 1] - g[j + 1]) < 0) t++;
+    return t;
+  };
+  let best = count(), bestCells = cells.map(c => c.slice());
+  const score = new Float64Array(n);
+  for (let pass = 0; pass < PASSES && best > 0; pass++) {
+    for (let k = 0; k < 4; k++) {
+      const col = pass % 2 === 0 ? k : 3 - k;
+      for (const cell of cells) {
+        if (column[cell[0]] !== col) continue;
+        for (const v of cell) {
+          let sum = 0, cnt = 0;
+          for (const w of adjacent[v]) if (cellOf[w] !== cellOf[v]) { sum += row[w]; cnt++; }
+          score[v] = cnt > 0 ? sum / cnt : row[v];
+        }
+        cell.sort((x, y) => score[x] - score[y] || cmp(name[x], name[y]) || x - y);
+        place(cell);
+      }
+    }
+    const now = count();
+    if (now < best) { best = now; bestCells = cells.map(c => c.slice()); }
+  }
+  cells = bestCells; cells.forEach(place);
+  return { row, cells, crossings: best, ranks, laneRows, laneTop };
 }
 
-// ---- View: nodes are modules, collapsed applications, or the collapsed Platform group. ----
-let nodes=[], links=[], nodeIndex=new Map(), S=null, pos=[], world={x:0,y:0,w:1000,h:600}, layoutMs=0;
-const nodeViews=new Map(), linkViews=[];
-let sel={names:[],active:null}, printing=false;
-const graph=$('graph');
-// An application sits in the layer most of its modules are in; a tie goes to the layer nearer the user.
-function appBand(ms) { const c=[0,0,0]; ms.forEach(m => c[bandOf(m)]++); return c.indexOf(Math.max(...c)); }
-function moduleNode(m) { return {id:'m:'+m.name,type:'module',name:m.name,m,mods:[m],band:bandOf(m),key:m.application || ''}; }
+// ---- View: nodes are modules, collapsed application cells (one card per layer), or the collapsed Platform group. ----
+let nodes = [], nodeIndex = new Map(), links = [], S = null, G = null, layoutMs = 0, drawMs = 0;
 function buildView() {
- nodes=[];
- for(const m of modules) { if(m.external) { if(state.platform)nodes.push(moduleNode(m)); } else if(!appOf(m) || state.expanded.has(appOf(m)))nodes.push(moduleNode(m)); }
- for(const a of appNames) if(!state.expanded.has(a)) { const ms=appMods.get(a); nodes.push({id:'a:'+a,type:'app',name:a,mods:ms,band:appBand(ms),key:a}); }
- if(externals.length && !state.platform)nodes.push({id:'p:',type:'platform',name:'Platform',mods:externals,band:3,key:''});
- nodes.sort((a,b) => a.band-b.band || compare(a.key,b.key) || compare(a.name,b.name));
- nodeIndex=new Map(); nodes.forEach((nd,i) => nd.mods.forEach(m => { if(!nodeIndex.has(m.name))nodeIndex.set(m.name,i); }));
- const n=nodes.length, info=new Map(), seen=new Set(), pairs=[];
- for(const e of usable) {
-  if(!state.weak && !e.strong && !violation(e))continue;
-  if(!state.platform && byName.get(e.to).external)continue; // lines to the closed Platform box would only add noise
-  const a=nodeIndex.get(e.from), b=nodeIndex.get(e.to); if(a===undefined||b===undefined||a===b)continue;
-  if(!seen.has(a+'>'+b)) { seen.add(a+'>'+b); pairs.push([a,b]); }
-  const key=Math.min(a,b)*n+Math.max(a,b); let li=info.get(key); if(!li) { li={items:[],strong:false,bad:false}; info.set(key,li); }
-  li.items.push({e,a,b}); li.strong=li.strong||Boolean(e.strong); li.bad=li.bad||violation(e);
- }
- const params=nodes.some(nd => nd.type==='app') ? APP_VIEW : MODULE_VIEW;
- const t0=performance.now();
- S=layoutGraph(nodes.map(nd => nd.band),pairs,params.cols,params.levels);
- layoutMs=performance.now()-t0;
- const linked=new Set(S.links.map(l => l.key));
- links=S.links.map(l => ({...l,...info.get(l.key),a:l.top,b:l.bot}));
- for(const [key,li] of info) if(!linked.has(key)) { const lo=Math.floor(key/n), hi=key%n; links.push({key,top:lo,bot:hi,chain:[lo,hi],arc:true,...li,a:lo,b:hi}); }
+  nodes = [];
+  for (const m of modules) {
+    if (m.external) { if (state.platform) nodes.push({ type: 'module', name: m.name, m, mods: [m], col: PLATFORM, lane: 0 }); }
+    else if (laneOpen(laneOf(m))) nodes.push({ type: 'module', name: m.name, m, mods: [m], col: colOf(m), lane: laneOf(m) });
+  }
+  laneApps.forEach((app, l) => {
+    if (laneOpen(l)) return;
+    for (let c = 0; c < 3; c++) { const ms = laneMods[l].filter(m => colOf(m) === c); if (ms.length) nodes.push({ type: 'cell', name: app, mods: ms, col: c, lane: l }); }
+  });
+  if (externals.length && !state.platform) nodes.push({ type: 'platform', name: 'Platform', mods: externals, col: PLATFORM, lane: 0 });
+  nodes.sort((a, b) => a.col - b.col || a.lane - b.lane || cmp(a.name, b.name));
+  nodeIndex = new Map();
+  nodes.forEach((nd, i) => nd.mods.forEach(m => { if (!nodeIndex.has(m.name)) nodeIndex.set(m.name, i); }));
+  const byPair = new Map(), pairs = [];
+  links = [];
+  for (const e of usable) {
+    if (!state.weak && !e.strong && !isBad(e)) continue;
+    if (!state.platform && (byName.get(e.to).external || byName.get(e.from).external)) continue;
+    const a = nodeIndex.get(e.from), b = nodeIndex.get(e.to);
+    if (a === undefined || b === undefined || a === b) continue;
+    let l = byPair.get(a + '>' + b);
+    if (!l) { l = { a, b, items: [], strong: false, bad: false, added: false }; byPair.set(a + '>' + b, l); links.push(l); pairs.push([a, b]); }
+    l.items.push(e); l.strong = l.strong || Boolean(e.strong); l.bad = l.bad || isBad(e);
+    l.added = l.added || addedEdges.has(key(e.from, e.to));
+  }
+  if (state.diff) for (const e of removedEdges) {
+    const a = nodeIndex.get(e.from), b = nodeIndex.get(e.to);
+    if (a === undefined || b === undefined || a === b || byPair.has(a + '>' + b)) continue;
+    const l = { a, b, items: [e], strong: true, bad: false, added: false, removed: true };
+    byPair.set(a + '>' + b, l); links.push(l);
+  }
+  const t0 = performance.now();
+  S = layout(nodes.map(nd => nd.col), nodes.map(nd => nd.lane), nodes.map(nd => nd.name), pairs);
+  G = geometry();
+  layoutMs = performance.now() - t0;
 }
-function place() {
- const N=nodes.length, R=S.ranks.length, wOf=i => i<N?CARD_W:DUMMY_W, gapOf=(i,j) => i<N&&j<N?GAP:LANE_GAP;
- const bandOfRank=S.ranks.map(r => nodes[r.find(i => i<N)].band), rankY=new Array(R), bandBoxes=[];
- let y=10;
- for(const b of externals.length?[0,1,2,3]:[0,1,2]) {
-  const rs=[]; for(let r=0;r<R;r++) if(bandOfRank[r]===b)rs.push(r);
-  if(!rs.length) { bandBoxes.push({b,y,h:44,rows:0,count:0}); y+=54; continue; }
-  const top=y; let yy=y+PAD+(b===3&&state.platform?34:0);
-  rs.forEach((r,k) => { rankY[r]=yy; yy+=CARD_H+(k+1<rs.length?ROW_GAP:0); });
-  bandBoxes.push({b,y:top,h:yy+PAD-top,rows:rs.length,count:nodes.filter(nd => nd.band===b).length}); y=yy+PAD+10;
- }
- const cx=new Array(S.itemRank.length).fill(0);
- for(const rank of S.ranks) { let x=X0; rank.forEach((i,k) => { cx[i]=x+wOf(i)/2; x+=wOf(i)+(k+1<rank.length?gapOf(i,rank[k+1]):0); }); }
- // Best centers for one row: closest to the wanted centers while keeping order and spacing (pool adjacent violators).
- const pack = (rank,want) => {
-  const off=[0]; for(let k=1;k<rank.length;k++) off.push(off[k-1]+(wOf(rank[k-1])+wOf(rank[k]))/2+gapOf(rank[k-1],rank[k]));
-  const blocks=[];
-  rank.forEach((_,k) => { blocks.push({sum:want[k]-off[k],n:1}); while(blocks.length>1&&blocks[blocks.length-2].sum/blocks[blocks.length-2].n>blocks[blocks.length-1].sum/blocks[blocks.length-1].n) { const t=blocks.pop(); blocks[blocks.length-1].sum+=t.sum; blocks[blocks.length-1].n+=t.n; } });
-  let k=0; const c=[]; for(const bl of blocks) for(let j=0;j<bl.n;j++,k++) c.push(bl.sum/bl.n+off[k]);
-  const shift=Math.max(0,X0-(c[0]-wOf(rank[0])/2));
-  rank.forEach((i,j) => cx[i]=c[j]+shift);
- };
- for(let it=0;it<12;it++) {
-  const down=it%2===0, ref=down?S.up:S.down;
-  for(let t=1;t<R;t++) { const r=down?t:R-1-t, rank=S.ranks[r]; pack(rank,rank.map(i => ref[i].length?ref[i].reduce((s,k) => s+cx[k],0)/ref[i].length:cx[i])); }
- }
- let minX=Infinity, maxX=-Infinity;
- S.ranks.forEach(r => r.forEach(i => { minX=Math.min(minX,cx[i]-wOf(i)/2); maxX=Math.max(maxX,cx[i]+wOf(i)/2); }));
- const dx=X0-minX; cx.forEach((_,i) => cx[i]+=dx);
- pos=nodes.map((_,i) => ({x:cx[i]-CARD_W/2,y:rankY[S.itemRank[i]]}));
- world={x:0,y:0,w:Math.max(maxX+dx+40,900),h:y};
- return {cx,rankY,bandBoxes};
+
+// ---- Geometry and routing ----
+// Links run in straight lines with rounded corners, a dot where they start and an arrowhead where they end. Every
+// link has its own port on the side of its module and its own vertical channel in the gap between two columns.
+//   to a column on the right: out of the right side, into the left side of the target;
+//   to a column on the left (against the layers): out of the left side, into the right side of the target;
+//   inside one column: down on the right side, up on the left side, so a two-way pair does not overlap;
+//   past a whole column: through the free space between two lanes, each link on its own track.
+const NW = 184, NH = 52, GY = 14, THIN = 64, LEFT = 16, TOP = 52, CORRIDOR = 26, TRACK = 5, CHANNEL = 5, MINGAP = 96, MAXGAP = 320, MARGIN = 28, R = 8;
+// An open lane has a head with its name; a collapsed lane has none, its cards carry the name.
+const LANE_HEAD = appNames.length ? 26 : 0;
+const head = l => (LANE_HEAD && laneOpen(l) ? LANE_HEAD : 0);
+function geometry() {
+  const N = nodes.length, ncol = externals.length ? 4 : 3, L = S.laneRows.length;
+  const colW = Array.from({ length: ncol }, (_, c) => (nodes.some(nd => nd.col === c) ? NW : THIN));
+  // Corridors: k = 0 above the first lane, k between lane k-1 and lane k, k = L below the last lane.
+  const corrRow = Array.from({ length: L + 1 }, (_, k) => (k < L ? S.laneTop[k] - 0.5 : S.laneTop[L - 1] + S.laneRows[L - 1] - 0.5));
+  const corrLinks = Array.from({ length: L + 1 }, () => []);
+  const segs = links.map((l, i) => {
+    const ca = nodes[l.a].col, cb = nodes[l.b].col, s = { l, i, ca, cb };
+    if (ca < cb) { s.sSide = 'R'; s.tSide = 'L'; } else if (ca > cb) { s.sSide = 'L'; s.tSide = 'R'; }
+    else s.sSide = s.tSide = S.row[l.a] < S.row[l.b] ? 'R' : 'L';
+    if (Math.abs(ca - cb) >= 2 && L > 0) {
+      const mid = (S.row[l.a] + S.row[l.b]) / 2;
+      let k = 0;
+      for (let j = 1; j <= L; j++) if (Math.abs(corrRow[j] - mid) < Math.abs(corrRow[k] - mid)) k = j;
+      s.corridor = k; corrLinks[k].push(s);
+    }
+    return s;
+  });
+  const corrH = corrLinks.map(list => Math.max(CORRIDOR, 14 + list.length * TRACK));
+  const laneY = [], laneH = [], corrY = [];
+  let y = TOP;
+  for (let k = 0; k < L; k++) {
+    corrY.push(y + corrH[k] / 2); y += corrH[k];
+    laneY.push(y); laneH.push(head(k) + S.laneRows[k] * (NH + GY) - GY); y += laneH[k];
+  }
+  if (L) { corrY.push(y + corrH[L] / 2); y += corrH[L]; }
+  const platformTop = L ? laneY[0] + head(0) : TOP + CORRIDOR;
+  const pos = nodes.map((nd, i) => ({ y: nd.col === PLATFORM ? platformTop + S.row[i] * (NH + GY) : laneY[nd.lane] + head(nd.lane) + (S.row[i] - S.laneTop[nd.lane]) * (NH + GY) }));
+  let height = y;
+  for (const p of pos) height = Math.max(height, p.y + NH + CORRIDOR);
+  height += 8;
+  // Tracks inside a corridor, ordered by where the links start and end.
+  for (const list of corrLinks) {
+    list.sort((u, v) => Math.min(u.ca, u.cb) - Math.min(v.ca, v.cb) || pos[u.l.a].y - pos[v.l.a].y || u.i - v.i);
+    list.forEach((s, t) => { s.cy = corrY[s.corridor] + (t - (list.length - 1) / 2) * TRACK; });
+  }
+  // Ports: the links on one side of a module, spread over its height in the order of where they go.
+  const sides = new Map();
+  const port = (node, side, s, end, other) => { const k = node + side; let a = sides.get(k); if (!a) sides.set(k, a = []); a.push({ s, end, other, node }); };
+  for (const s of segs) {
+    port(s.l.a, s.sSide, s, 'sy', s.cy ?? pos[s.l.b].y + NH / 2);
+    port(s.l.b, s.tSide, s, 'ty', s.cy ?? pos[s.l.a].y + NH / 2);
+  }
+  for (const arr of sides.values()) {
+    arr.sort((u, v) => u.other - v.other || u.s.i - v.s.i);
+    const top = pos[arr[0].node].y;
+    arr.forEach((x, i) => { x.s[x.end] = top + NH * (i + 1) / (arr.length + 1); });
+  }
+  // Vertical runs, by gap; gap g is left of column g, gap ncol is right of the last column.
+  const gaps = Array.from({ length: ncol + 1 }, () => []);
+  const vertical = (g, s, which, y1, y2) => gaps[g].push({ s, which, y1, y2 });
+  for (const s of segs) {
+    if (s.ca === s.cb) vertical(s.sSide === 'R' ? s.ca + 1 : s.ca, s, 0, s.sy, s.ty);
+    else if (s.cy === undefined) vertical(Math.max(s.ca, s.cb), s, 0, s.sy, s.ty);
+    else {
+      const first = s.ca < s.cb ? s.ca + 1 : s.ca, last = s.ca < s.cb ? s.cb : s.cb + 1;
+      vertical(first, s, 0, s.sy, s.cy); vertical(last, s, 1, s.cy, s.ty);
+    }
+  }
+  const gapW = gaps.map((runs, g) => (g === 0 || g === ncol ? (runs.length ? Math.min(MAXGAP, Math.max(MARGIN, 20 + runs.length * CHANNEL)) : MARGIN) : Math.min(MAXGAP, Math.max(MINGAP, 28 + runs.length * CHANNEL))));
+  const colX = [];
+  let x = LEFT + gapW[0];
+  for (let c = 0; c < ncol; c++) { colX.push(x); x += colW[c] + gapW[c + 1]; }
+  const width = x + LEFT;
+  gaps.forEach((runs, g) => {
+    const left = g === 0 ? LEFT : colX[g - 1] + colW[g - 1], right = g === ncol ? left + gapW[g] : colX[g];
+    runs.sort((u, v) => Math.min(u.y1, u.y2) - Math.min(v.y1, v.y2) || Math.max(u.y1, u.y2) - Math.max(v.y1, v.y2) || u.s.i - v.s.i);
+    const inner = right - left - 28;
+    runs.forEach((r, i) => { r.s['vx' + r.which] = runs.length === 1 ? (left + right) / 2 : left + 14 + inner * i / (runs.length - 1); });
+  });
+  nodes.forEach((nd, i) => { pos[i].x = colX[nd.col]; });
+  const routes = segs.map(s => {
+    const x1 = s.sSide === 'R' ? pos[s.l.a].x + NW : pos[s.l.a].x, x2 = s.tSide === 'R' ? pos[s.l.b].x + NW : pos[s.l.b].x;
+    const pts = s.cy === undefined
+      ? [[x1, s.sy], [s.vx0, s.sy], [s.vx0, s.ty], [x2, s.ty]]
+      : [[x1, s.sy], [s.vx0, s.sy], [s.vx0, s.cy], [s.vx1, s.cy], [s.vx1, s.ty], [x2, s.ty]];
+    return rounded(pts.map(([px, py]) => [Math.round(px * 10) / 10, Math.round(py * 10) / 10]));
+  });
+  return { pos, routes, colX, colW, laneY, laneH, width, height, ncol };
+}
+function rounded(raw) {
+  // Drop repeated points and points in the middle of a straight run; every remaining segment is level or upright.
+  const pts = [];
+  for (const p of raw) {
+    const last = pts[pts.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    const prev = pts[pts.length - 2];
+    if (prev && ((prev[0] === last[0] && last[0] === p[0]) || (prev[1] === last[1] && last[1] === p[1]))) pts.pop();
+    pts.push(p);
+  }
+  const f = v => Math.round(v * 100) / 100;
+  let d = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [px, py] = pts[i - 1], [cx, cy] = pts[i], [nx, ny] = pts[i + 1];
+    const l1 = Math.abs(cx - px) + Math.abs(cy - py), l2 = Math.abs(nx - cx) + Math.abs(ny - cy), r = Math.min(R, l1 / 2, l2 / 2);
+    d += ` L${f(cx + (px - cx) * r / l1)},${f(cy + (py - cy) * r / l1)} Q${cx},${cy} ${f(cx + (nx - cx) * r / l2)},${f(cy + (ny - cy) * r / l2)}`;
+  }
+  const [lx, ly] = pts[pts.length - 1];
+  return d + ` L${lx},${ly}`;
 }
 
 // ---- Drawing ----
-function draw(g) {
- const N=nodes.length;
- $('bands').replaceChildren(); $('edges').replaceChildren(); $('nodes').replaceChildren(); nodeViews.clear(); linkViews.length=0;
- for(const bb of g.bandBoxes) {
-  const [,title,note,color]=BANDS[bb.b], band=svg('g',{},$('bands'));
-  svg('rect',{x:8,y:bb.y,width:world.w-16,height:bb.h,rx:12,class:'band'},band);
-  const head=st(title,28,bb.rows?bb.y+bb.h/2-10:bb.y+bb.h/2+7,'band-title',band); head.style.fill=`var(${color})`;
-  if(bb.rows) { st(bb.count+(bb.count===1?' item':' items'),28,bb.y+bb.h/2+10,'band-note',band); wrap(note,23).forEach((line,k) => st(line,28,bb.y+bb.h/2+27+k*15,'band-note',band)); }
-  else st('no modules in this layer',28+head.getComputedTextLength()+12,bb.y+bb.h/2+6,'band-note',band);
- }
- if(state.platform && externals.length) {
-  const ps=nodes.map((nd,i) => i).filter(i => nodes[i].band===3);
-  if(ps.length) {
-   const x1=Math.min(...ps.map(i => pos[i].x))-14, x2=Math.max(...ps.map(i => pos[i].x))+CARD_W+14, y1=Math.min(...ps.map(i => pos[i].y))-34, y2=Math.max(...ps.map(i => pos[i].y))+CARD_H+14;
-   const grp=svg('g',{},$('nodes'));
-   svg('rect',{x:x1,y:y1,width:x2-x1,height:y2-y1,rx:10,class:'box'},grp);
-   st(`Platform · ${externals.length} ${externals.length===1?'module':'modules'}`,x1+14,y1+22,'box-label',grp);
-   const t=svg('g',{class:'box-toggle',tabindex:0,role:'button','aria-label':'Collapse the Platform group'},grp);
-   svg('rect',{x:x2-96,y:y1+6,width:84,height:24,rx:6},t); st('Collapse',x2-54,y1+22,undefined,t);
-   t.addEventListener('click',() => setPlatform(false)); t.addEventListener('keydown',e => { if(e.key==='Enter'||e.key===' ') { e.preventDefault(); setPlatform(false); } });
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, ...kids) => {
+  const e = tag.startsWith('svg:') ? document.createElementNS(NS, tag.slice(4)) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false || v == null) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v === true ? 'true' : v);
   }
- }
- // Ports: edges leave the bottom of the upper card and enter the top of the lower card, spread by where they go.
- const portOut=new Map(), portIn=new Map(), add=(map,key,item) => { if(!map.has(key))map.set(key,[]); map.get(key).push(item); };
- links.forEach((l,k) => { if(l.arc)return; add(portOut,l.top,{k,x:g.cx[l.chain[1]]}); add(portIn,l.bot,{k,x:g.cx[l.chain[l.chain.length-2]]}); });
- const portX=new Map();
- for(const [map,tag] of [[portOut,'o'],[portIn,'i']]) for(const [node,list] of map) { list.sort((a,b) => a.x-b.x || a.k-b.k); list.forEach((p,j) => portX.set(tag+p.k,pos[node].x+10+(j+1)*(CARD_W-20)/(list.length+1))); }
- const plural = (n,one,many) => `${n} ${n===1?one:many}`;
- function linkTitle(l) {
-  const lines=l.items.slice(0,8).map(it => it.e.from+' uses '+it.e.to+': '+(it.e.elements || []).map(v => v.kind+' '+v.name).join(', '));
-  const bad=l.items.filter(it => violation(it.e)).length, head=[];
-  if(l.items.length>1)head.push(plural(l.items.length,'dependency','dependencies')+(bad?`, ${bad} of them ${bad===1?'is a finding':'are findings'}`:''));
-  if(l.items.some(it => it.a===l.bot && !violation(it.e)) && (nodes[l.top].type!=='module'||nodes[l.bot].type!=='module'))head.push('Drawn upward because an application sits in the layer where most of its modules are. That alone is not a finding.');
-  return head.concat(lines).join('\n')+(l.items.length>8?`\n… and ${l.items.length-8} more`:'');
- }
- // An arc joins two cards of the same level: over the top inside one row, or straight down to the card in the row below.
- function arcPath(l) {
-  const pa=pos[l.top], pb=pos[l.bot];
-  if(pa.y===pb.y) { const [L,R]=pa.x<=pb.x?[l.top,l.bot]:[l.bot,l.top], x1=pos[L].x+CARD_W/2+14, x2=pos[R].x+CARD_W/2-14, y=pa.y, lift=30+Math.min(24,(x2-x1)/50); return {d:`M${x1},${y} C${x1},${y-lift} ${x2},${y-lift} ${x2},${y}`,start:L,mid:{x:(x1+x2)/2,y:y-lift*.75}}; }
-  const [U,W]=pa.y<pb.y?[l.top,l.bot]:[l.bot,l.top], x1=pos[U].x+CARD_W/2, x2=pos[W].x+CARD_W/2, y1=pos[U].y+CARD_H, y2=pos[W].y, ym=(y1+y2)/2;
-  return {d:`M${x1},${y1} C${x1},${ym} ${x2},${ym} ${x2},${y2}`,start:U,mid:{x:(x1+x2)/2,y:ym}};
- }
- links.forEach((l,k) => {
-  let d, mid=null, start=l.top;
-  if(l.arc) { const a=arcPath(l); d=a.d; mid=a.mid; start=a.start; }
-  else {
-   const c=l.chain, last=c.length-1;
-   let px=portX.get('o'+k), py=pos[c[0]].y+CARD_H; d=`M${px},${py}`;
-   const hop=Math.floor((last-1)/2);
-   for(let i=1;i<=last;i++) {
-    const tx=i===last?portX.get('i'+k):g.cx[c[i]], ty=g.rankY[S.itemRank[c[i]]], ym=(py+ty)/2;
-    d+=` C${px},${ym} ${tx},${ym} ${tx},${ty}`;
-    if(i-1===hop)mid={x:(px+tx)/2,y:(py+ty)/2};
-    if(i<last) { d+=` L${tx},${ty+CARD_H}`; px=tx; py=ty+CARD_H; }
-   }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return e;
+};
+const icon = id => { const s = el('svg:svg', { class: 'i', 'aria-hidden': 'true' }); s.append(el('svg:use', { href: '#' + id })); return s; };
+const clip = (text, max) => (text.length > max ? text.slice(0, max - 1) + '…' : text);
+const nodeViews = [], linkViews = [];
+function draw() {
+  const { pos, routes, colX, colW, laneY, laneH, height, ncol } = G;
+  const lanesG = $('lanes'), edgesG = $('edges'), nodesG = $('nodes');
+  lanesG.replaceChildren(); edgesG.replaceChildren(); nodesG.replaceChildren();
+  nodeViews.length = 0; linkViews.length = 0;
+  const bg = document.createDocumentFragment();
+  for (let c = 0; c < ncol; c++) {
+    bg.append(el('svg:text', { class: 'col-label', x: colX[c], y: 20 }, LAYERS[c].label));
+    if (colW[c] === NW) bg.append(el('svg:text', { class: 'col-hint', x: colX[c], y: 36 }, LAYERS[c].hint));
+    else bg.append(el('svg:text', { class: 'band-note', x: colX[c] + colW[c] / 2 + 4, y: TOP + 40, transform: `rotate(90 ${colX[c] + colW[c] / 2 + 4} ${TOP + 40})` }, 'no modules in this layer'));
   }
-  const end=l.items.some(it => it.a===start), first=l.items.some(it => it.a!==start), red=l.bad;
-  const p=svg('path',{d,class:'edge'+(l.strong?'':' weak')+(red?' violation':'')},$('edges'));
-  if(end)p.setAttribute('marker-end',`url(#${red?'arrow-red':'arrow'})`);
-  if(first)p.setAttribute('marker-start',`url(#${red?'arrow-red':'arrow'})`);
-  const title=linkTitle(l);
-  svg('title',{},p).textContent=title;
-  let badge=null;
-  if(l.items.length>1 && mid) { badge=svg('g',{class:'badge'},$('edges')); svg('circle',{cx:mid.x,cy:mid.y,r:9},badge); st(String(l.items.length),mid.x,mid.y,undefined,badge); svg('title',{},badge).textContent=title; }
-  linkViews.push({p,badge,l});
- });
- nodes.forEach((nd,i) => {
-  const m=nd.m, p=pos[i], color=BANDS[nd.band][3];
-  const found=findings.filter(f => (f.modules || []).some(x => nd.mods.some(m2 => m2.name===x))).length;
-  const gEl=svg('g',{class:'node'+(m&&m.external?' external':'')+(nd.type!=='module'?' '+nd.type:''),tabindex:0,role:'button',transform:`translate(${p.x},${p.y})`},$('nodes'));
-  if(nd.type!=='module') { svg('rect',{x:8,y:8,width:CARD_W,height:CARD_H,rx:9,class:'stack'},gEl); svg('rect',{x:4,y:4,width:CARD_W,height:CARD_H,rx:9,class:'stack'},gEl); }
-  svg('rect',{width:CARD_W,height:CARD_H,rx:9,class:'card',stroke:`var(${color})`},gEl);
-  let meta, third='', title, aria;
-  if(nd.type==='module') {
-   const app=appOf(m); meta=m.external?'External producer':(m.kind || 'Unknown')+(app?' · '+app:'');
-   if(app)svg('rect',{x:0,y:12,width:5,height:CARD_H-24,rx:2,fill:`var(--group${appNames.indexOf(app)%4})`},gEl);
-   title=m.name+(m.description?' — '+m.description:'');
-   aria=`${m.name}, ${m.layer}, ${m.application || ''}${m.external?', external':''}`;
+  const right = colX[2] + colW[2];
+  laneY.forEach((ly, l) => {
+    bg.append(el('svg:rect', { class: 'lane-bg', x: colX[0] - 10, y: ly - 6, width: right - colX[0] + 20, height: laneH[l] + 12, rx: 10 }));
+    const app = laneApps[l];
+    if (!head(l)) return;
+    const label = app === null ? 'No application' : app;
+    if (app === null) { bg.append(el('svg:text', { class: 'lane-label', x: colX[0], y: ly + 12 }, label)); return; }
+    const open = state.expanded.has(l);
+    const t = el('svg:g', { class: 'lane-toggle', tabindex: 0, role: 'button', 'aria-expanded': String(open), 'aria-label': `${open ? 'Collapse' : 'Open'} the application ${app}`, 'data-lane': l });
+    const tx = el('svg:text', { class: 'lane-label', x: colX[0], y: ly + 12 }, clip(label, 40), el('svg:tspan', { class: 'act', dx: 8 }, open ? 'Collapse' : 'Open'));
+    t.append(tx);
+    const act = () => (open ? closeLane(l) : openLane(l));
+    t.addEventListener('click', ev => { ev.stopPropagation(); act(); });
+    t.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); act(); } });
+    bg.append(t);
+  });
+  lanesG.append(bg);
+
+  const ef = document.createDocumentFragment();
+  links.forEach((l, i) => {
+    // While showing changes, a new link is green even when it also goes the wrong way.
+    const kind = l.removed ? 'removed' : state.diff && l.added ? 'added' : l.bad ? 'bad' : 'edge';
+    const cls = 'e ' + kind + (!l.removed && !l.strong ? ' weak' : '');
+    const g = el('svg:g', { class: cls, 'data-from': nodes[l.a].name, 'data-to': nodes[l.b].name, 'data-link': l.a + '>' + l.b });
+    const p = el('svg:path', { d: routes[i], 'marker-start': `url(#m-dot-${kind})`, 'marker-end': `url(#m-arrow-${kind})` });
+    const title = el('svg:title');
+    title.textContent = (l.removed ? 'Removed since ' + sinceLabel + ': ' : '') + l.items.map(e => `${e.from} uses ${e.to}` + ((e.elements || []).length ? ': ' + e.elements.map(v => v.kind + ' ' + v.name).join(', ') : '')).join('\n');
+    p.append(title); g.append(p); ef.append(g);
+    linkViews.push({ g, p, l, kind });
+  });
+  edgesG.append(ef);
+
+  const nf = document.createDocumentFragment();
+  nodes.forEach((nd, i) => {
+    const p = pos[i], names = nd.mods.map(m => m.name);
+    const added = state.diff && nd.type === 'module' && addedMods.has(nd.name);
+    const cls = 'n' + (nd.type !== 'module' ? ' ' + nd.type : '') + (nd.m && nd.m.external ? ' external' : '') + (added ? ' added' : '');
+    const g = el('svg:g', { class: cls, transform: `translate(${p.x},${p.y})`, tabindex: 0, role: 'button', 'data-name': nd.type === 'module' ? nd.name : null });
+    if (nd.type !== 'module') { g.append(el('svg:rect', { class: 'stack', x: 6, y: 6, width: NW, height: NH, rx: 8 })); g.append(el('svg:rect', { class: 'stack', x: 3, y: 3, width: NW, height: NH, rx: 8 })); }
+    g.append(el('svg:rect', { class: 'box', width: NW, height: NH, rx: 8 }));
+    const sev = worst(names), count = new Set(names.flatMap(n => (findingsOf.get(n) || []).filter(f => f.severity !== 'low'))).size;
+    let kindText, nameText, aria;
+    if (nd.type === 'module') {
+      const m = nd.m;
+      kindText = m.external ? 'Platform' : `${m.kind || 'Module'} · ${total(m)}`;
+      nameText = nd.name;
+      aria = `${nd.name}, ${m.external ? 'platform module' : (m.kind || 'module') + ' in ' + LAYERS[nd.col].label}${appOf(m) ? ', ' + appOf(m) : ''}`;
+    } else if (nd.type === 'cell') {
+      kindText = clip(nd.name, 24); nameText = plural(nd.mods.length, 'module', 'modules');
+      aria = `Application ${nd.name}, ${LAYERS[nd.col].label}: ${nameText}, collapsed. Press Enter to open the application.`;
+      g.setAttribute('aria-expanded', 'false');
+    } else {
+      kindText = 'Platform'; nameText = plural(nd.mods.length, 'module', 'modules');
+      aria = `Platform group, ${nameText}, collapsed. Press Enter to show the modules.`;
+      g.setAttribute('aria-expanded', 'false');
+    }
+    if (count) aria += `, ${plural(count, 'finding', 'findings')}`;
+    g.setAttribute('aria-label', aria);
+    g.append(el('svg:text', { class: 'kind', x: 12, y: 20 }, clip(kindText, 26)));
+    g.append(el('svg:text', { class: 'nm', x: 12, y: 39 }, clip(nameText, sev ? 18 : 21)));
+    if (sev) {
+      const fy = added ? 35 : 16;
+      g.append(el('svg:circle', { class: 'fd ' + sev, cx: NW - 30, cy: fy, r: 3 }, el('svg:title', {}, plural(count, 'finding', 'findings'))));
+      g.append(el('svg:text', { class: 'fc', x: NW - 22, y: fy + 4 }, count));
+    }
+    if (added) g.append(el('svg:text', { class: 'added-t', x: NW - 12, y: 20, 'text-anchor': 'end' }, 'Added'));
+    const title = el('svg:title');
+    title.textContent = nd.type === 'module' ? nd.name + (nd.m.description ? ' — ' + nd.m.description : '') : nd.type === 'cell' ? `${nd.name}: ${names.join(', ')}` : names.join(', ');
+    g.append(title);
+    const open = () => (nd.type === 'cell' ? openLane(nd.lane) : nd.type === 'platform' ? setPlatform(true) : select(nd.name));
+    g.addEventListener('click', ev => { ev.stopPropagation(); open(); });
+    g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } });
+    nf.append(g);
+    nodeViews.push(g);
+  });
+  nodesG.append(nf);
+}
+
+// ---- Selection and highlighting ----
+function highlight() {
+  const q = state.query.trim().toLowerCase();
+  const focus = new Set(), act = state.selected !== null ? nodeIndex.get(state.selected) : undefined;
+  if (act !== undefined) { focus.add(act); for (const l of links) { if (l.a === act) focus.add(l.b); if (l.b === act) focus.add(l.a); } }
+  const fset = state.finding ? new Set(state.finding.modules || []) : null;
+  if (fset) for (const n of fset) if (nodeIndex.has(n)) focus.add(nodeIndex.get(n));
+  const hits = new Set();
+  if (q) for (const m of modules) if (searchNames(m).some(x => x.toLowerCase().includes(q)) && nodeIndex.has(m.name)) hits.add(nodeIndex.get(m.name));
+  nodeViews.forEach((g, i) => {
+    g.classList.toggle('sel', i === act);
+    g.setAttribute('aria-pressed', String(i === act));
+    g.classList.toggle('hit', hits.has(i) && i !== act);
+    g.classList.toggle('dim', (focus.size > 0 && !focus.has(i)) || (q !== '' && !hits.has(i) && !focus.has(i)));
+  });
+  for (const v of linkViews) {
+    const l = v.l;
+    const on = (act !== undefined && (l.a === act || l.b === act)) || (fset && l.items.some(e => fset.has(e.from) && fset.has(e.to) && (state.finding.severity !== 'high' || isBad(e))));
+    const hl = !!on && v.kind === 'edge';
+    v.g.classList.toggle('hl', hl);
+    v.g.classList.toggle('dim', ((act !== undefined || fset) && !on) || q !== '');
+    const k = hl ? 'hl' : v.kind;
+    v.p.setAttribute('marker-start', `url(#m-dot-${k})`); v.p.setAttribute('marker-end', `url(#m-arrow-${k})`);
+  }
+}
+const nameCache = new Map();
+function searchNames(m) {
+  let names = nameCache.get(m);
+  if (!names) {
+    names = [m.name, ...Object.values(m.public || {}).flat(), ...(m.entities || []).map(e => e.name), ...(m.screens || []), ...(m.timers || []), ...(m.processes || []),
+      ...(m.restExposed || []).map(r => r.name), ...(m.restConsumed || []).map(r => r.name), ...usable.filter(e => e.from === m.name).flatMap(e => (e.elements || []).map(v => v.name))]
+      .map(x => String(typeof x === 'string' ? x : (x && x.name) || ''));
+    nameCache.set(m, names);
+  }
+  return names;
+}
+// Makes a module visible: opens its application or the Platform group. Returns true when the layout changed.
+function reveal(names) {
+  let changed = false;
+  for (const n of names) {
+    const m = byName.get(n); if (!m) continue;
+    if (m.external && !state.platform) { state.platform = true; changed = true; }
+    if (!m.external && !laneOpen(laneOf(m))) { state.expanded.add(laneOf(m)); changed = true; }
+  }
+  return changed;
+}
+// Clicking a module never changes the zoom; picking one from a list opens what hides it and, when zoomed in, brings it into view.
+function select(name, center) {
+  if (!byName.has(name)) return;
+  const changed = reveal([name]);
+  state.selected = name; state.finding = null;
+  if (changed) render(); else highlight();
+  if (center && !changed) centerOn(name);
+  listView(); details();
+  say(name + ' selected');
+}
+function clearSelection() { state.selected = null; state.finding = null; highlight(); listView(); details(); }
+function pickFinding(f) {
+  state.finding = f; state.selected = null; state.tab = 'find';
+  if (reveal(f.modules || [])) render(); else highlight();
+  listView(); details();
+  fitTo([...new Set(f.modules || [])]);
+  say('Finding: ' + (f.title || f.id));
+}
+function openLane(l) { state.expanded.add(l); render(); listView(); details(); say(laneApps[l] + ' opened'); }
+function closeLane(l) {
+  state.expanded.delete(l);
+  if (state.selected && byName.get(state.selected) && laneOf(byName.get(state.selected)) === l && !byName.get(state.selected).external) state.selected = null;
+  render(); listView(); details(); say(laneApps[l] + ' collapsed');
+}
+function setPlatform(open) {
+  state.platform = open;
+  if (!open && state.selected && byName.get(state.selected).external) state.selected = null;
+  render(); details(); say(open ? 'Platform modules shown' : 'Platform modules collapsed');
+}
+function setMode(all) {
+  state.expanded = new Set(all ? laneApps.map((_, l) => l) : []);
+  if (!all && state.selected && !byName.get(state.selected).external) state.selected = null;
+  render(); listView(); details(); say(all ? 'Showing every module' : 'Showing applications');
+}
+
+// ---- Details: the selected module, else the selected finding, else the overview ----
+function details() {
+  const d = $('details');
+  d.replaceChildren();
+  d.classList.toggle('flush', !!state.selected);
+  if (state.selected) return moduleDetails(d, state.selected);
+  if (state.finding) return findingDetails(d, state.finding);
+  overview(d);
+}
+const chip = n => el('button', { class: 'chip mono', onclick: () => select(n, true) }, n);
+function moduleDetails(d, name) {
+  const m = byName.get(name), app = appOf(m);
+  d.append(el('div', { class: 'card-h' },
+    el('div', { style: 'flex:1;min-width:0' }, el('h2', { class: 'mono' }, name),
+      el('p', {}, m.external ? 'Platform module, outside your applications' : [m.kind || 'Module', LAYERS[colOf(m)].label, app || 'no application'].join(' · '))),
+    el('button', { class: 'icon-btn', 'aria-label': 'Close the details', onclick: clearSelection }, icon('i-x'))));
+  const about = m.external ? 'Only its name and layer are known; its contents were not read.' : m.description || 'No module description recorded.';
+  d.append(el('div', { class: 'sec' }, el('p', {}, about), m.layerReason ? el('p', { style: 'margin-top:6px;color:var(--muted);font-size:12px' }, `${LAYERS[colOf(m)].label}: ${m.layerReason}`) : null));
+  if (state.diff && addedMods.has(name)) d.append(el('div', { class: 'sec' }, el('h3', {}, 'What changed'), el('p', {}, `New since ${sinceLabel}.`)));
+  const fs = findingsOf.get(name) || [];
+  if (fs.length) d.append(el('div', { class: 'sec' }, el('h3', {}, plural(fs.length, 'finding', 'findings')),
+    fs.map(f => el('div', { class: 'f-item' }, el('span', { class: 'dot ' + f.severity }), el('button', { onclick: () => pickFinding(f) }, f.title || f.id)))));
+  const out = usable.filter(e => e.from === name), inn = usable.filter(e => e.to === name);
+  const linkRow = (e, other, dir) => {
+    const els = e.elements || [];
+    const what = els.length === 1 ? `${ELEMENT_NAMES[els[0].kind] || els[0].kind} ${els[0].name}` : els.map(v => v.name).join(', ');
+    return el('button', { class: 'link', title: els.map(v => v.kind + ' ' + v.name).join(', '), onclick: () => select(other, true) },
+      el('span', { class: 'arrow', 'aria-hidden': 'true' }, dir), el('span', { class: 'mono' }, other),
+      !e.strong ? el('span', { class: 'tag weak' }, 'weak') : null,
+      isBad(e) ? el('span', { class: 'tag del' }, 'wrong way') : null,
+      state.diff && addedEdges.has(key(e.from, e.to)) ? el('span', { class: 'tag add' }, 'Added') : null,
+      el('span', { class: 'what' }, what));
+  };
+  d.append(el('div', { class: 'sec' }, el('h3', {}, `Uses ${out.length}`), out.length ? out.map(e => linkRow(e, e.to, '→')) : el('p', {}, 'Nothing.')));
+  d.append(el('div', { class: 'sec' }, el('h3', {}, `Used by ${inn.length}`), inn.length ? inn.map(e => linkRow(e, e.from, '←')) : el('p', {}, 'Nothing.')));
+  if (state.diff) {
+    const gone = removedEdges.filter(e => e.from === name || e.to === name);
+    if (gone.length) d.append(el('div', { class: 'sec' }, el('h3', {}, `Removed since ${sinceLabel}`), gone.map(e => el('p', {}, el('span', { class: 'tag del' }, 'Removed'), ' ', e.from + ' → ' + e.to))));
+  }
+  const counts = Object.entries(m.counts || {}).filter(([, v]) => v > 0);
+  if (counts.length) d.append(el('div', { class: 'sec' }, el('h3', {}, 'Contains'), el('div', { class: 'counts' }, counts.map(([k, v]) => el('span', {}, el('b', {}, v), ' ', COUNT_NAMES[k] || k)))));
+  const lists = [
+    ['Public elements', Object.entries(m.public || {}).flatMap(([k, vs]) => (vs || []).map(v => `${k}: ${typeof v === 'string' ? v : v.name}`))],
+    ['Entities', (m.entities || []).map(e => `${e.name}${e.public ? ' (public)' : ''} · ${e.attributes} attributes${(e.references || []).length ? ' · refers to ' + e.references.join(', ') : ''}`)],
+    ['Screens', m.screens || []], ['REST exposed', (m.restExposed || []).map(r => `${r.name} · ${r.methods} methods`)],
+    ['REST consumed', (m.restConsumed || []).map(r => `${r.name} · ${r.methods} methods${r.baseUrl ? ' · ' + r.baseUrl : ''}`)],
+    ['Timers', m.timers || []], ['Processes', m.processes || []],
+  ].filter(([, items]) => items.length);
+  if (lists.length) d.append(el('div', { class: 'sec' }, lists.map(([t, items]) => el('details', {}, el('summary', {}, `${t} · ${items.length}`), el('ul', {}, items.map(v => el('li', {}, String(v))))))));
+}
+function findingDetails(d, f) {
+  d.append(el('div', { class: 'about' },
+    el('p', { class: 'eyebrow' }, f.severity === 'high' ? 'High finding' : f.severity === 'medium' ? 'Medium finding' : 'Low finding'),
+    el('h1', {}, f.title || f.id), el('p', { class: 'lead' }, f.detail || ''),
+    el('h2', {}, 'How to fix it'), el('p', {}, f.fix || 'No fix recorded.'),
+    el('h2', {}, 'Modules'), el('div', { class: 'box', style: 'margin-top:8px' }, el('div', { class: 'mods', style: 'margin:0' }, [...new Set(f.modules || [])].map(chip))),
+    el('hr'), el('p', { style: 'margin-top:12px' }, el('button', { class: 'chip', onclick: clearSelection }, 'Back to the overview'))));
+}
+function svgKey(cls) {
+  const s = el('svg:svg', { width: 36, height: 10, 'aria-hidden': 'true', class: 'e ' + cls });
+  const kind = cls === 'bad' ? 'bad' : 'edge';
+  s.append(el('svg:path', { d: 'M3 5H28', 'marker-start': `url(#m-dot-${kind})`, 'marker-end': `url(#m-arrow-${kind})` }));
+  return s;
+}
+function overview(d) {
+  const high = findings.filter(x => x.severity === 'high');
+  const sources = ((D.input || {}).sources || []).length;
+  const a = el('div', { class: 'about' },
+    el('p', { class: 'eyebrow' }, sources ? plural(sources, 'application package', 'application packages') : 'Overview'),
+    el('h1', {}, 'Explore the architecture'),
+    el('p', { class: 'lead' }, `Which of the ${plural(inputMods.length, 'module uses', 'modules use')} which, in layers, and where the layers are crossed the wrong way. Select a module to see what it uses and who uses it.`),
+    el('h2', {}, 'How to read it'),
+    el('div', { class: 'key' },
+      svgKey(''), el('span', {}, 'Uses: the arrow points to the module it uses'),
+      svgKey('weak'), el('span', {}, 'Weak: uses only entities, structures, service actions or screens'),
+      svgKey('bad'), el('span', {}, 'Goes against the layers (a high finding)')),
+    el('p', { style: 'margin-top:10px' }, 'End-user modules use Core, and Core uses Foundation. Links going back to the left or staying in a layer are what to look at first.'));
+  if (appNames.length) a.append(el('p', { style: 'margin-top:8px' }, 'Each lane is one application. Click a collapsed card to open its application.'));
+  if (state.diff && C) {
+    a.append(el('h2', {}, `Changes since ${sinceLabel}`));
+    const shown = [...addedMods].filter(n => byName.has(n));
+    a.append(el('p', {}, `${plural(shown.length, 'module', 'modules')} added, ${plural(removedMods.length, 'module', 'modules')} removed, ${plural(addedEdges.size, 'dependency', 'dependencies')} added, ${plural((C.removedEdges || []).length, 'dependency', 'dependencies')} removed.`));
+    if (shown.length) a.append(el('div', { class: 'box' }, el('h2', {}, 'Added modules'), el('div', { class: 'mods' }, shown.map(chip))));
+    if (removedMods.length) a.append(el('div', { class: 'box', id: 'removed-modules' }, el('h2', {}, 'Removed modules'), el('div', { class: 'mods' }, removedMods.map(n => el('span', { class: 'chip mono gone' }, n)))));
+  }
+  a.append(el('h2', {}, high.length ? `Start here: ${plural(high.length, 'high finding', 'high findings')}` : 'No high findings'),
+    ...high.map(x => el('div', { class: 'box' },
+      el('h2', {}, el('span', { class: 'dot high' }), el('button', { class: 'chip', style: 'border:0;background:none;padding:0;font-size:13px;font-weight:600;text-align:left;line-height:1.4', onclick: () => pickFinding(x) }, x.title || x.id)),
+      el('p', {}, x.fix || ''), el('div', { class: 'mods' }, [...new Set(x.modules || [])].map(chip)))),
+    el('hr'),
+    el('p', { style: 'margin-top:12px;color:var(--muted);font-size:12px' }, `Generated ${String(D.generatedAt || '—').slice(0, 10)} · oml ${D.omlVersion || '—'} · read from the module files; nothing is published or run.`));
+  d.append(a);
+}
+
+// ---- Left list ----
+function listView() {
+  const list = $('list');
+  list.replaceChildren();
+  $('tab-apps').setAttribute('aria-selected', String(state.tab === 'apps'));
+  $('tab-find').setAttribute('aria-selected', String(state.tab === 'find'));
+  const frag = document.createDocumentFragment();
+  const modRow = n => {
+    const m = byName.get(n), sev = worst([n]);
+    return el('button', { class: 'row', 'aria-current': state.selected === n ? 'true' : null, onclick: () => select(n, true) },
+      el('span', { class: 'name mono' }, n), sev ? el('span', { class: 'dot ' + sev, title: plural((findingsOf.get(n) || []).length, 'finding', 'findings') }) : null,
+      el('span', { class: 'meta' }, m.external ? 'Platform' : LAYERS[colOf(m)].label));
+  };
+  if (state.tab === 'apps') {
+    laneApps.forEach((app, l) => {
+      const ms = laneMods[l].slice().sort((x, y) => colOf(x) - colOf(y) || cmp(x.name, y.name));
+      frag.append(el('div', { class: 'group' }, el('div', { class: 'group-h' }, el('span', {}, app === null ? (appNames.length ? 'No application' : 'Modules') : app), el('span', {}, ms.length)), ms.map(m => modRow(m.name))));
+    });
+    if (externals.length) frag.append(el('div', { class: 'group' }, el('div', { class: 'group-h' }, el('span', {}, 'Platform'), el('span', {}, externals.length)), externals.map(m => modRow(m.name))));
   } else {
-   const n=nd.mods.length; meta=plural(n,'module','modules');
-   const counts=[0,1,2,3].map(b => [b,nd.mods.filter(x => bandOf(x)===b).length]).filter(([,c]) => c>0);
-   third=nd.type==='app'?counts.map(([b,c]) => `${c} ${BANDS[b][1]}`).join(' · '):`used by ${plural(platformUsers,'module','modules')}`;
-   st('+',CARD_W-18,60,'plus',gEl); title=nd.name+' — click to show its modules'+(third?'\n'+third:'');
-   aria=`${nd.type==='app'?'Application':'Platform group'} ${nd.name}, ${meta}${third&&nd.type==='app'?' ('+third+')':''}, collapsed. Press Enter to show the modules.`;
-   gEl.setAttribute('aria-expanded','false');
+    for (const sev of ['high', 'medium', 'low']) {
+      const fs = findings.filter(f => f.severity === sev);
+      if (!fs.length) continue;
+      frag.append(el('div', { class: 'group' }, el('div', { class: 'group-h' }, el('span', {}, sev[0].toUpperCase() + sev.slice(1)), el('span', {}, fs.length)),
+        fs.map(f => el('button', { class: 'row finding', 'aria-current': state.finding === f ? 'true' : null, onclick: () => pickFinding(f) },
+          el('span', { class: 'dot ' + sev }), el('span', { class: 'name' }, f.title || f.id, el('small', { class: 'mono' }, [...new Set(f.modules || [])].join(' · ')))))));
+    }
+    if (!findings.length) frag.append(el('p', { class: 'empty' }, 'No findings.'));
   }
-  if(found)aria+=`, ${plural(found,'finding','findings')}`;
-  gEl.setAttribute('aria-label',aria);
-  fitText(st(nd.name,14,26,'name',gEl),nd.name,CARD_W-(found?50:nd.type==='module'?28:44));
-  fitText(st(meta,14,46,'meta',gEl),meta,CARD_W-28);
-  if(third)fitText(st(third,14,62,'meta',gEl),third,CARD_W-50);
-  if(found) { const f=svg('g',{class:'fmark'},gEl); svg('circle',{cx:CARD_W-18,cy:18,r:10},f); st(String(found),CARD_W-18,18,undefined,f); svg('title',{},f).textContent=plural(found,'finding','findings'); }
-  svg('title',{},gEl).textContent=title;
-  const open=() => nd.type==='app'?openApp(nd.name):nd.type==='platform'?setPlatform(true,true):select(nd.name);
-  gEl.addEventListener('click',open); gEl.addEventListener('keydown',e => { if(e.key==='Enter'||e.key===' ') { e.preventDefault(); open(); } });
-  gEl.addEventListener('focus',() => { if(!printing&&gEl.matches(':focus-visible'))zoomTo(nd.mods.map(x => x.name),false); });
-  nodeViews.set(i,gEl);
- });
+  list.append(frag);
 }
-const modeNow = () => { const all=appNames.every(a => state.expanded.has(a)), none=appNames.every(a => !state.expanded.has(a)); return all?'modules':none?'applications':'mixed'; };
-const platformUsers = new Set(usable.filter(e => byName.get(e.to).external && !byName.get(e.from).external).map(e => e.from)).size;
-const hasWeak = usable.some(e => !e.strong && !violation(e));
+
+// ---- Bottom line and toolbar ----
 function syncToolbar() {
- const mode=modeNow();
- $('view-apps').setAttribute('aria-pressed',String(mode==='applications')); $('view-modules').setAttribute('aria-pressed',String(mode==='modules'));
- $('weak').setAttribute('aria-pressed',String(state.weak)); $('platform').setAttribute('aria-pressed',String(state.platform));
- $('detail-level').hidden=!appNames.length; $('platform').hidden=!externals.length; $('weak').hidden=!hasWeak; $('app-hint').hidden=!appNames.length;
- // The numbers behind the layout stay in data attributes for the tests; the footer shows plain counts.
- const stat=$('layout-stat'), moduleView=mode==='modules'&&(state.platform||!externals.length)&&(state.weak||!hasWeak);
- stat.textContent=`${inputMods.length} ${inputMods.length===1?'module':'modules'} · ${edges.length} ${edges.length===1?'dependency':'dependencies'}`;
- stat.dataset.crossings=String(S.crossings); stat.dataset.moduleView=String(moduleView); stat.dataset.ms=layoutMs.toFixed(1); stat.dataset.rows=String(S.ranks.length);
-}
-// Fit to the width of the canvas; a tall diagram scrolls on the page. A phone gets at most 80% of the screen height.
-function sizeGraph() {
- const cw=graph.clientWidth || 1000, narrow=cw<700, cap=narrow?Math.max(260,.8*innerHeight):900;
- graph.style.setProperty('--graph-h',Math.round(Math.min(cap,Math.max(narrow?220:420,cw*world.h/world.w)))+'px');
- graph.style.setProperty('--graph-ratio',String(world.w/world.h));
+  const all = laneApps.every((_, l) => laneOpen(l)), none = appNames.every((_, l) => !state.expanded.has(l));
+  $('view-apps').setAttribute('aria-pressed', String(appNames.length > 0 && none && !all));
+  $('view-modules').setAttribute('aria-pressed', String(all));
+  $('detail-level').hidden = !appNames.length;
+  $('weak').setAttribute('aria-checked', String(state.weak)); $('platform').setAttribute('aria-checked', String(state.platform));
+  $('weak').hidden = !hasWeak; $('platform').hidden = !externals.length; $('filter-btn').hidden = !hasWeak && !externals.length;
+  const st = $('stats');
+  st.replaceChildren();
+  const by = s => findings.filter(f => f.severity === s).length;
+  if (state.diff) {
+    st.append(el('span', {}, 'Since ', sinceLabel), el('i'),
+      el('span', { class: 'add' }, `+${plural([...addedMods].filter(n => byName.has(n)).length, 'module', 'modules')}`),
+      el('span', { class: 'del' }, `−${plural(removedMods.length, 'module', 'modules')}`),
+      el('span', { class: 'add' }, `+${plural(addedEdges.size, 'dependency', 'dependencies')}`),
+      el('span', { class: 'del' }, `−${plural((C.removedEdges || []).length, 'dependency', 'dependencies')}`));
+  } else {
+    st.append(el('span', {}, el('b', {}, inputMods.length), inputMods.length === 1 ? ' module' : ' modules'));
+    if (appNames.length) st.append(el('span', {}, el('b', {}, appNames.length), appNames.length === 1 ? ' application' : ' applications'));
+    st.append(el('span', {}, el('b', {}, edges.length), edges.length === 1 ? ' dependency' : ' dependencies'), el('i'),
+      el('span', {}, el('b', {}, by('high')), ' high'), el('span', {}, el('b', {}, by('medium')), ' medium'), el('span', {}, el('b', {}, by('low')), ' low'));
+  }
+  // The numbers behind the layout stay in data attributes for the tests.
+  const moduleView = all && (state.platform || !externals.length) && (state.weak || !hasWeak);
+  Object.assign(st.dataset, { crossings: String(S.crossings), moduleView: String(moduleView), ms: layoutMs.toFixed(1), drawMs: drawMs.toFixed(1), rows: String(S.ranks) });
 }
 function render() {
- const keyboard=graph.contains(document.activeElement)&&document.activeElement!==graph;
- buildView(); const g=place(); draw(g); syncToolbar(); highlight(); search(true);
- sizeGraph(); fitAll();
- // Rebuilding the cards drops keyboard focus; put it back on the selection.
- if(keyboard) { const i=sel.names.length?nodeIndex.get(sel.names[0]):undefined; if(i!==undefined)nodeViews.get(i).focus({preventScroll:true}); }
+  const keyboard = $('graph').contains(document.activeElement);
+  const t0 = performance.now();
+  buildView(); draw(); drawMs = performance.now() - t0;
+  syncToolbar(); highlight(); fitAll();
+  if (keyboard) {
+    const i = state.selected !== null ? nodeIndex.get(state.selected) : undefined;
+    if (i !== undefined) nodeViews[i].focus({ preventScroll: true });
+  }
 }
 
-// ---- Camera ----
-let view={...world};
-function update() { graph.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`); }
-function bounds(names) {
- const ids=[...new Set(names.map(n => nodeIndex.get(n)).filter(v => v!==undefined))]; if(!ids.length)return null;
- const x=Math.min(...ids.map(i => pos[i].x))-45, y=Math.min(...ids.map(i => pos[i].y))-45;
- return {x,y,w:Math.max(...ids.map(i => pos[i].x+CARD_W))-x+45,h:Math.max(...ids.map(i => pos[i].y+CARD_H))-y+45};
+// ---- Zoom: the view stays put ----
+// The whole graph starts in view, and that view is the floor: zooming out never goes past it, and the canvas can never
+// be dragged or panned. Zooming in (wheel at the pointer, the buttons, the + key, a finding) is the only way to move,
+// and while zoomed in the graph never leaves the canvas.
+const graph = $('graph'), world = $('world');
+const BAR = 52, FOOT = 48, PAD = 16, MAXK = 1.25, ZOOM_MAX = 3;
+let view = { x: 0, y: 0, k: 1 }, home = { x: 0, y: 0, k: 1 };
+const apply = () => world.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
+function area() { const r = graph.getBoundingClientRect(); const w = r.width || 1000, h = r.height || 650; return { w, h, top: BAR, bottom: Math.max(BAR + 40, h - FOOT) }; }
+function homeView() {
+  const a = area();
+  const k = Math.min(MAXK, (a.w - PAD * 2) / G.width, (a.bottom - a.top) / G.height);
+  home = { k, x: (a.w - G.width * k) / 2, y: a.top + (a.bottom - a.top - G.height * k) / 2 };
 }
-function fitBox(b,min=0) { const ratio=(graph.clientWidth || 1000)/(graph.clientHeight || 650), w=Math.max(b.w,b.h*ratio,min),h=w/ratio; view={x:b.x+(b.w-w)/2,y:b.y+(b.h-h)/2,w,h}; update(); }
-// Never magnify the whole diagram: a small diagram is shown at natural size.
-function fitAll() { fitBox(world,graph.clientWidth || 1000); }
-function zoomTo(names,close=true) { const b=bounds(names); if(b) { if(!close){b.x-=120;b.y-=100;b.w+=240;b.h+=200;} fitBox(b); } }
-function zoom(factor,cx=graph.clientWidth/2,cy=graph.clientHeight/2) { const r=graph.getBoundingClientRect(),nx=cx/r.width,ny=cy/r.height,f=Math.max(240/view.w,Math.min(world.w*5/view.w,factor)); view={x:view.x+view.w*nx*(1-f),y:view.y+view.h*ny*(1-f),w:view.w*f,h:view.h*f};update(); }
+const atHome = () => view.k <= home.k + 1e-9;
+function clamp() {
+  const a = area();
+  view.k = Math.max(home.k, Math.min(Math.max(ZOOM_MAX, home.k), view.k));
+  if (atHome()) { view = { ...home }; return; }
+  const cw = G.width * view.k, ch = G.height * view.k;
+  view.x = cw <= a.w - PAD * 2 ? (a.w - cw) / 2 : Math.min(PAD, Math.max(a.w - PAD - cw, view.x));
+  view.y = ch <= a.bottom - a.top ? a.top + (a.bottom - a.top - ch) / 2 : Math.min(a.top, Math.max(a.bottom - ch, view.y));
+}
+function fitAll() { homeView(); view = { ...home }; apply(); }
+function fitTo(names) {
+  const ps = names.map(n => nodeIndex.get(n)).filter(i => i !== undefined).map(i => G.pos[i]);
+  if (!ps.length) return;
+  const x0 = Math.min(...ps.map(p => p.x)) - 80, y0 = Math.min(...ps.map(p => p.y)) - 40;
+  const x1 = Math.max(...ps.map(p => p.x)) + NW + 80, y1 = Math.max(...ps.map(p => p.y)) + NH + 40;
+  const a = area(), k = Math.max(home.k, Math.min(1.2, (a.w - PAD * 2) / (x1 - x0), (a.bottom - a.top) / (y1 - y0)));
+  view = { k, x: (a.w - (x1 + x0) * k) / 2, y: a.top + (a.bottom - a.top - (y1 + y0) * k) / 2 };
+  clamp(); apply();
+}
+function centerOn(name) {
+  if (atHome()) return;
+  const i = nodeIndex.get(name); if (i === undefined) return;
+  const p = G.pos[i], a = area();
+  view.x = a.w / 2 - (p.x + NW / 2) * view.k; view.y = (a.top + a.bottom) / 2 - (p.y + NH / 2) * view.k;
+  clamp(); apply();
+}
+function zoom(f, cx, cy) {
+  const a = area();
+  cx ??= a.w / 2; cy ??= (a.top + a.bottom) / 2;
+  const k = Math.max(home.k, Math.min(Math.max(ZOOM_MAX, home.k), view.k * f));
+  view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k;
+  clamp(); apply();
+}
+graph.addEventListener('wheel', e => { e.preventDefault(); const r = graph.getBoundingClientRect(); zoom(Math.exp(Math.max(-.3, Math.min(.3, -e.deltaY * 0.0015))), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
+graph.addEventListener('click', e => { if (!e.target.closest('.n, .lane-toggle')) clearSelection(); });
+$('zoom-in').onclick = () => zoom(1.25);
+$('zoom-out').onclick = () => zoom(0.8);
+$('fit').onclick = fitAll;
+$('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('canvas').requestFullscreen?.());
 
-// ---- Selection and details ----
-function highlight() {
- const ids=new Set(sel.names.map(n => nodeIndex.get(n)).filter(v => v!==undefined)), act=sel.active===null?undefined:nodeIndex.get(sel.active), related=new Set(ids);
- if(act!==undefined) for(const l of links) if(l.a===act||l.b===act) { related.add(l.a); related.add(l.b); }
- for(const [i,n] of nodeViews) { n.classList.toggle('faded',ids.size>0&&!related.has(i)); n.classList.toggle('selected',ids.has(i)); n.setAttribute('aria-pressed',String(ids.has(i))); }
- for(const {p,badge,l} of linkViews) { const on=act!==undefined?l.a===act||l.b===act:ids.has(l.a)&&ids.has(l.b); for(const x of [p,badge]) if(x) { x.classList.toggle('faded',ids.size>0&&!on); x.classList.toggle('active',ids.size>0&&on); } }
+// ---- Menus, search, theme, keys ----
+function closeMenus() {
+  for (const m of document.querySelectorAll('.menu.open')) m.classList.remove('open');
+  for (const b of document.querySelectorAll('.menu-btn[aria-expanded=true], #filter-btn[aria-expanded=true]')) b.setAttribute('aria-expanded', 'false');
 }
-function section(title,parent=$('details')) {const s=el('section',undefined,'detail-section',parent);el('h3',title,undefined,s);return s;}
-function list(title,items,line=v=>typeof v==='string'?v:JSON.stringify(v)) { const s=section(title);if(!items.length){el('p','None recorded.','hint',s);return;}const ul=el('ul',undefined,undefined,s);items.forEach(v=>el('li',line(v),undefined,ul)); }
-function renderFinding(f,parent) { const box=el('article',undefined,'finding',parent); button(f.title || f.id,() => { sel={names:f.modules || [],active:null}; highlight(); zoomTo(f.modules || []); },box);el('p',f.detail || '',undefined,box);el('p','Suggested fix: '+(f.fix || ''),'fix',box); el('div',(f.modules || []).join(' · '),'hint',box); }
-function connections(title,names,es,out) { const s=section(title); if(!es.length)el('p','None recorded.','hint',s); es.forEach(e => { const n=out?e.to:e.from; button(n,() => select(n),s); el('div',(e.strong?'Strong':'Weak')+' · '+(e.elements || []).map(v => v.kind+': '+v.name).join(', '),'hint',s); }); }
-function findingsFor(names,d) { const fs=section('Findings'), matches=findings.filter(f => (f.modules || []).some(n => names.includes(n))); if(!matches.length)el('p','No findings.','hint',fs); matches.forEach(f => renderFinding(f,fs)); }
-function details() { const d=$('details'); d.replaceChildren(); return d; }
-function intro() { const d=details(); el('h2','Explore the architecture',undefined,d); el('p','Select a module or application to see what it does, what it uses, and who uses it.',undefined,d); el('p','The layers separate user experiences, business logic, and shared building blocks. Read the canvas from top to bottom. A colored stripe on a card marks modules from the same application.','hint',d); }
-function showModule(m) {
- const d=details(), name=m.name; el('h2',m.name,undefined,d);el('p',`${m.layer} · ${m.layerReason || 'No reason recorded'}`,undefined,d);el('p','Application: '+(m.application || '(no application)'),undefined,d);
- const app=appOf(m); if(app) { const b=el('button','Collapse '+app,'link',d); b.addEventListener('click',() => closeApp(app)); }
- el('p',m.external?'External producer. Only its name and inferred layer are known.':m.description || 'No module description recorded.',undefined,d);
- if(!m.external) {
-  const counts=section('Contents'), dl=el('dl',undefined,undefined,counts);Object.entries(m.counts || {}).forEach(([k,v]) => {el('dt',k.replace(/([A-Z])/g,' $1').replace(/^./,s => s.toUpperCase()),undefined,dl);el('dd',v,undefined,dl);});
-  const pub=Object.entries(m.public || {}).flatMap(([k,vs]) => (vs || []).map(v => k+': '+v));list('Public elements',pub);
-  list('Entities',m.entities || [],e => `${e.name}${e.public?' (public)':''} · ${e.attributes} attributes${(e.references || []).length?' · refers to '+e.references.join(', '):''}`);
-  list('Screens',m.screens || []);list('REST exposed',m.restExposed || [],r => `${r.name} · ${r.methods} methods`);list('REST consumed',m.restConsumed || [],r => `${r.name} · ${r.methods} methods${r.baseUrl?' · '+r.baseUrl:''}`);list('Timers',m.timers || []);list('Processes',m.processes || []);
- }
- connections('Uses',[name],edges.filter(e => e.from===name),true);connections('Used by',[name],edges.filter(e => e.to===name),false);
- findingsFor([name],d);
+function menu(btn, box) {
+  btn.onclick = e => { e.stopPropagation(); const open = !box.classList.contains('open'); closeMenus(); box.classList.toggle('open', open); btn.setAttribute('aria-expanded', String(open)); if (open) box.querySelector('.row:not([hidden])')?.focus(); };
+  box.addEventListener('click', e => e.stopPropagation());
 }
-// Application and Platform summaries group the module-level dependencies by the other side.
-function groupSummary(title,names,out) {
- const s=section(title), set=new Set(names), groups=new Map();
- for(const e of edges) { const inside=set.has(out?e.from:e.to), other=out?e.to:e.from; if(!inside||set.has(other))continue; const om=byName.get(other), key=!om?other:om.external?'Platform':appOf(om)||other; const g=groups.get(key)||{n:0,strong:false}; g.n++; g.strong=g.strong||Boolean(e.strong); groups.set(key,g); }
- if(!groups.size)el('p','None recorded.','hint',s);
- for(const [key,g] of [...groups].sort((a,b) => compare(a[0],b[0]))) { el('div',`${key} · ${g.n} ${g.n===1?'dependency':'dependencies'} · ${g.strong?'strong':'weak'}`,undefined,s); }
+document.addEventListener('click', closeMenus);
+menu($('diff-btn'), $('diff-menu'));
+menu($('filter-btn'), $('filter-menu'));
+function setDiff(on) {
+  state.diff = on;
+  $('diff-off').setAttribute('aria-checked', String(!on)); $('diff-on').setAttribute('aria-checked', String(on));
+  $('diff-label').textContent = on ? 'Since ' + sinceLabel : 'Now';
+  closeMenus(); render(); details(); say(on ? 'Showing changes since ' + sinceLabel : 'Showing the architecture now');
 }
-function showGroup(title,names,note,collapse) {
- const d=details(); el('h2',title,undefined,d); el('p',note,undefined,d);
- if(collapse)el('button','Collapse','link',d).addEventListener('click',collapse);
- const ms=section(`Modules · ${names.length}`); names.forEach(n => button(n,() => select(n),ms));
- groupSummary('Uses',names,true); groupSummary('Used by',names,false); findingsFor(names,d);
+$('diff-off').onclick = () => setDiff(false);
+$('diff-on').onclick = () => setDiff(true);
+$('weak').onclick = () => { state.weak = !state.weak; render(); say(state.weak ? 'Weak links shown' : 'Weak links hidden'); };
+$('platform').onclick = () => setPlatform(!state.platform);
+$('view-apps').onclick = () => setMode(false);
+$('view-modules').onclick = () => setMode(true);
+$('tab-apps').onclick = () => { state.tab = 'apps'; listView(); };
+$('tab-find').onclick = () => { state.tab = 'find'; listView(); };
+for (const t of ['tab-apps', 'tab-find']) $(t).addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const o = t === 'tab-apps' ? 'tab-find' : 'tab-apps'; $(o).click(); $(o).focus(); } });
+function search() {
+  const q = $('search').value.trim().toLowerCase(), out = $('search-results');
+  state.query = q;
+  out.replaceChildren();
+  if (q) {
+    const found = modules.filter(m => searchNames(m).some(n => n.toLowerCase().includes(q)));
+    out.append(el('span', { class: 'hint' }, plural(found.length, 'matching module', 'matching modules')));
+    for (const m of found) out.append(el('button', { class: 'row', onclick: () => { pickResult(m.name); } }, el('span', { class: 'name mono' }, m.name), el('span', { class: 'meta' }, m.external ? 'Platform' : appOf(m) || LAYERS[colOf(m)].label)));
+  }
+  highlight();
 }
-function showApp(app) { const ms=appMods.get(app); showGroup(app,ms.map(m => m.name),`Application with ${ms.length} ${ms.length===1?'module':'modules'}.`,() => closeApp(app)); }
-function showPlatform() { showGroup('Platform',externals.map(m => m.name),'OutSystems platform modules and other modules outside the input. Only their names and inferred layers are known.',() => setPlatform(false)); }
-function select(name) {
- const m=byName.get(name); if(!m)return;
- const app=appOf(m); let changed=false;
- if(m.external&&!state.platform) { state.platform=true; changed=true; }
- if(app&&!state.expanded.has(app)) { state.expanded.add(app); changed=true; }
- sel={names:[name],active:name}; if(changed)render(); else highlight();
- zoomTo([name],false); showModule(m);
+function pickResult(name) { $('search').value = ''; state.query = ''; $('search-results').replaceChildren(); select(name, true); }
+function clearSearch() { $('search').value = ''; search(); }
+$('search').addEventListener('input', search);
+$('search').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { const b = $('search-results').querySelector('button'); if (b) b.click(); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); $('search-results').querySelector('button')?.focus(); }
+  else if (e.key === 'Escape') { e.stopPropagation(); clearSearch(); e.target.blur(); }
+});
+$('search-results').addEventListener('keydown', e => {
+  const bs = [...$('search-results').querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' && i >= 0) { e.preventDefault(); bs[Math.min(bs.length - 1, i + 1)].focus(); }
+  else if (e.key === 'ArrowUp' && i >= 0) { e.preventDefault(); (i === 0 ? $('search') : bs[i - 1]).focus(); }
+  else if (e.key === 'Escape') { e.stopPropagation(); clearSearch(); $('search').focus(); }
+});
+const root = document.documentElement;
+function theme(t) {
+  root.dataset.theme = t;
+  $('theme-i').setAttribute('href', t === 'light' ? '#i-moon' : '#i-sun');
+  $('theme').setAttribute('aria-label', t === 'light' ? 'Switch to the dark theme' : 'Switch to the light theme');
 }
-function openApp(app) { state.expanded.add(app); sel={names:appMods.get(app).map(m => m.name),active:null}; render(); zoomTo(sel.names,false); showApp(app); say(`${app} opened: ${sel.names.length} modules`); }
-function closeApp(app) { state.expanded.delete(app); sel={names:appMods.get(app).map(m => m.name),active:null}; render(); zoomTo(sel.names,false); showApp(app); say(`${app} collapsed`); }
-function setPlatform(open,show) { state.platform=open; sel=show||!open?{names:externals.map(m => m.name),active:null}:{names:[],active:null}; render(); if(sel.names.length) { zoomTo(sel.names,false); showPlatform(); } say(open?'Platform modules shown':'Platform modules collapsed'); }
-function setMode(all) { state.expanded=new Set(all?appNames:[]); sel={names:[],active:null}; render(); say(all?'Showing modules':'Showing applications'); }
-for(const s of ['high','medium','low']) { const fs=findings.filter(f => f.severity===s),box=el('section',undefined,'severity',$('findings'));el('h3',`${s[0].toUpperCase()+s.slice(1)} priority · ${fs.length}`,s,box);if(!fs.length)el('p','No findings.','hint',box);fs.forEach(f => renderFinding(f,box)); }
-function reset() { sel={names:[],active:null};highlight();$('search').value='';search();intro();fitAll(); }
-function search(keep) {
- const q=$('search').value.trim().toLowerCase(),result=$('search-results');result.replaceChildren();let count=0;
- const matched=new Set();
- for(const m of modules) { const names=[m.name,...Object.values(m.public || {}).flat(),...(m.entities || []).map(e => e.name),...(m.screens || []),...(m.timers || []),...(m.processes || []),...(m.restExposed || []).map(r => r.name),...(m.restConsumed || []).map(r => r.name),...edges.filter(e => e.from===m.name).flatMap(e => (e.elements || []).map(v => v.name))];
-  if(q&&names.some(n => String(n).toLowerCase().includes(q))) { count++; matched.add(nodeIndex.get(m.name)); button(m.name,() => select(m.name),result); } }
- for(const [i,n] of nodeViews) n.classList.toggle('match',matched.has(i));
- if(q)el('span',`${count} matching modules`,'hint',result);
-}
-$('search').addEventListener('input',() => search());$('reset').onclick=reset;$('fit').onclick=fitAll;$('zoom-in').onclick=() => zoom(.8);$('zoom-out').onclick=() => zoom(1.25);
-$('view-apps').onclick=() => setMode(false);$('view-modules').onclick=() => setMode(true);
-$('weak').onclick=() => { state.weak=!state.weak; render(); say(state.weak?'Weak links shown':'Weak links hidden'); };
-$('platform').onclick=() => setPlatform(!state.platform);
-graph.addEventListener('wheel',e=>{e.preventDefault();const r=graph.getBoundingClientRect();zoom(Math.exp(Math.max(-.3,Math.min(.3,e.deltaY*.002))),e.clientX-r.left,e.clientY-r.top);},{passive:false});
-const pointers=new Map();let drag=null,pinch=null,moved=false;
-graph.addEventListener('pointerdown',e=>{ if(e.button!==0)return; pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=false;if(pointers.size===1) {drag={x:e.clientX,y:e.clientY,v:{...view}};if(!e.target.closest('.node'))graph.setPointerCapture(e.pointerId);} if(pointers.size===2){ const ps=[...pointers.values()];pinch=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y); } });
-graph.addEventListener('pointermove',e=>{if(!pointers.has(e.pointerId))return;const old=pointers.get(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY}); if(drag?Math.hypot(e.clientX-drag.x,e.clientY-drag.y)>3:Math.abs(e.clientX-old.x)+Math.abs(e.clientY-old.y)>2)moved=true;if(pointers.size===2){const ps=[...pointers.values()],dist=Math.hypot(ps[0].x-ps[1].x,ps[0].y-ps[1].y),r=graph.getBoundingClientRect();if(pinch&&dist)zoom(pinch/dist,(ps[0].x+ps[1].x)/2-r.left,(ps[0].y+ps[1].y)/2-r.top);pinch=dist;} else if(drag&&moved){view={...drag.v,x:drag.v.x-(e.clientX-drag.x)*drag.v.w/graph.clientWidth,y:drag.v.y-(e.clientY-drag.y)*drag.v.h/graph.clientHeight};update();} });
-function release(e){pointers.delete(e.pointerId);drag=null;pinch=null;}
-graph.addEventListener('pointerup',release);graph.addEventListener('pointercancel',release);graph.addEventListener('lostpointercapture',release);graph.addEventListener('click',e=>{if(moved){e.stopImmediatePropagation();moved=false;}},true);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){reset();return;}if(e.target instanceof Element&&e.target.matches('input,textarea'))return;if(!graph.contains(document.activeElement)&&document.activeElement!==graph)return;let used=true;switch(e.key){case '+':case '=':zoom(.8);break;case '-':zoom(1.25);break;case '0':fitAll();break;case 'ArrowLeft':view.x-=view.w*.08;update();break;case 'ArrowRight':view.x+=view.w*.08;update();break;case 'ArrowUp':view.y-=view.h*.08;update();break;case 'ArrowDown':view.y+=view.h*.08;update();break;default:used=false;}if(used)e.preventDefault();});
-let beforePrint;window.addEventListener('beforeprint',()=>{printing=true;beforePrint={...view};view={...world};update();});window.addEventListener('afterprint',()=>{printing=false;if(beforePrint){view=beforePrint;update();}});
-window.addEventListener('resize',() => { sizeGraph(); fitAll(); });
-intro();
-render();
+let saved; try { saved = localStorage.getItem('oml-architecture-theme'); } catch {}
+// #theme=light|dark (set by the oml dashboard frame) wins over the saved choice and the system setting.
+const hashTheme = () => (/[#&]theme=(light|dark)/.exec(location.hash) || [])[1];
+theme(hashTheme() || (saved === 'light' || saved === 'dark' ? saved : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+addEventListener('hashchange', () => { if (hashTheme()) theme(hashTheme()); });
+$('theme').onclick = () => { const t = root.dataset.theme === 'light' ? 'dark' : 'light'; theme(t); try { localStorage.setItem('oml-architecture-theme', t); } catch {} };
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeMenus(); clearSearch(); clearSelection(); return; }
+  if (e.target instanceof Element && e.target.matches('input, textarea')) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === '+' || e.key === '=') zoom(1.25);
+  else if (e.key === '-') zoom(0.8);
+  else if (e.key === '0') fitAll();
+  else if (e.key === '/') { e.preventDefault(); $('search').focus(); }
+  else return;
+  e.preventDefault();
+});
+addEventListener('resize', () => { const was = atHome(); homeView(); if (was) view = { ...home }; else clamp(); apply(); });
+
+// ---- Start ----
+const label = appNames.length ? appNames.join(' · ') : inputMods.map(m => m.name).sort(cmp).join(' · ');
+$('title').textContent = label ? label + ' — Architecture' : 'Architecture';
+document.title = $('title').textContent;
+$('tab-apps-label').textContent = appNames.length ? 'Applications' : 'Modules';
+$('n-apps').textContent = appNames.length || inputMods.length;
+$('n-find').textContent = findings.length;
+if (C) { $('diff-group').hidden = false; $('diff-on-label').textContent = 'Changes since ' + sinceLabel; }
+render(); listView(); details();
 })();
 </script>
 </body>
