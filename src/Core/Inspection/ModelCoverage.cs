@@ -69,9 +69,10 @@ static partial class ModelCoverage
             "LogicExtensions", "clientVariables, sessionVariables, systemEvents, onException"),
         ("Content", "images, scripts, themes, resources, folders, locales, translations"), ("ImageAssets", "images"),
         ("ModuleSettings", "module"), ("ModuleReferences", "references"), ("Reuse", "copy"), (
-            "Reuse.Builder", "copy"), ("Packages", "copy"),
+            "Reuse.Builder", "copy"), ("Apply.Reuse", "copy"), ("Packages", "copy"),
         ("Scaffolding", "template"), ("TemplateCreation", "template"), ("Templates", "layout, template"),
-        ("EntityDiagrams", "entityDiagrams"), ("Extensions", "extensions"), ("FlowLayout", "tidyFlows"),
+        ("EntityDiagrams", "entityDiagrams"), ("Extensions", "extensions"), ("ExtensionTypes", "extensions"),
+        ("FlowLayout", "tidyFlows"),
         ("DataDeletion", "edits.delete"), ("ElementPaths", "edits"), ("Reflect", "edits.set"),
         ("Authorship", "apply (authorship)"), ("NameClash", "apply (names)"), ("History", "apply (history)"),
         ("StudioUi", "screens, blocks"),
