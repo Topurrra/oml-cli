@@ -68,9 +68,10 @@ internal static class WarmWorker
             // told "starting" until then, so they run cold). A build that did not pass serves nothing: the worker
             // records the failure and ends, and the next cold command reports it.
             core.WarmUp(ss);
-            if (!WarmPool.SelfTestRecorded(build))
+            var verdict = AfterWarmUp(WarmPool.SelfTestRecorded(build), stopping);
+            if (verdict == WarmUpVerdict.NoVerdict) return 0;
+            if (verdict == WarmUpVerdict.Failed)
             {
-                if (stopping) return 0;   // told to stop in the middle of it: no verdict
                 WarmPool.RecordSelfTestFailed(build);
                 return 2;
             }
@@ -94,6 +95,14 @@ internal static class WarmWorker
             BestEffort.DeleteFile(state);
         }
     }
+
+    internal enum WarmUpVerdict { Serve, NoVerdict, Failed }
+
+    // What the worker does once its warm-up is over: the self-test of this build is recorded (serve); it is not and the
+    // worker was told to stop in the middle of it (no verdict, nothing is remembered); it is not (the self-test failed:
+    // record it, so no worker starts for this build until oml doctor --selftest passes).
+    internal static WarmUpVerdict AfterWarmUp(bool selfTestRecorded, bool stopping) =>
+        selfTestRecorded ? WarmUpVerdict.Serve : stopping ? WarmUpVerdict.NoVerdict : WarmUpVerdict.Failed;
 
     static void Listen(string name)
     {

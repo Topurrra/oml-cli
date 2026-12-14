@@ -130,7 +130,8 @@ The warm pool ([src/Warm/](../../src/Warm)):
   tool package) starts as `dotnet oml.dll` ([src/Warm/WarmLaunch.cs](../../src/Warm/WarmLaunch.cs)).
 - Any failure on the warm path runs the command cold. A worker serves nothing before the build's self-test is
   recorded: on a fresh state folder its own warm-up runs the self-test (callers run cold meanwhile); a build that
-  fails is written to `warm/selftest-failed.txt` and gets no worker. `oml warm` gives `why` and `fix` when none can run.
+  fails is written to `warm/selftest-failed.txt` and gets no worker. `oml warm` gives `why` and `fix` when none can run; the fix is `oml doctor --selftest`, and a pass there
+  clears the marker (`WarmWorker.AfterWarmUp` is the worker's decision after warm-up).
 
 ## 7. The studio add-on
 
