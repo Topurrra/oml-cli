@@ -49,17 +49,7 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
         _header = header;
         _options = options;
         _domain = new CompiledDomainPack(options.DomainPack);
-        _meta = header.HasMetaIndex ? MetaColumns.Open(buffer.Span, header.MetaColumns, header.DocCount) : null;
     }
-
-    /// <summary>The v7 metadata columns, or null for an index written without them.</summary>
-    private readonly MetaColumns? _meta;
-
-    /// <summary>True when this segment stores the metadata column index (format v7).</summary>
-    internal bool HasMetaIndex => _meta is not null;
-
-    /// <summary>Set when opened from a file; locates the optional SymSpell cache file.</summary>
-    private string? _path;
 
     /// <summary>How this segment's terms were analyzed (from the header); queries and snippets must match it.</summary>
     private AnalyzerMode Mode => _header.AnalyzerMode;
@@ -73,18 +63,6 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     /// <summary>Tests: score every matching document on the filtered / required / multi-source paths
     /// (no top-list pruning).</summary>
     internal bool ForceExhaustiveScan { get; set; }
-
-    [ThreadStatic]
-    private static long t_daatWandScans;
-
-    /// <summary>Tests and benchmarks: how many Block-Max WAND scans the calling thread ran (a single-segment search
-    /// runs on its caller).</summary>
-    internal static long DaatWandScans => t_daatWandScans;
-
-    private static long s_exactScanFallbacks;
-
-    /// <summary>Benchmarks: how many pruned scans had to be redone exhaustively (process-wide).</summary>
-    internal static long ExactScanFallbacks => Interlocked.Read(ref s_exactScanFallbacks);
 
     /// <summary>Semantic top-list key: cosine, then the smaller document id wins a tie (it is kept, the larger is
     /// evicted).</summary>
@@ -117,16 +95,9 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
     private int _unkeyedGates;
     private readonly object _decodedIdsLock = new();
 
-    /// <summary>Bytes held by the decoded id cache (0 until the second search with an unkeyed id filter).</summary>
-    internal long DecodedIdCacheBytes =>
-        Volatile.Read(ref _decodedIds) is { } a ? a.Sum(static s => 24L + 2 * s.Length) + 8L * a.Length : 0;
-
     /// <summary>How many postings ahead a cursor prefetches the document lengths that scoring reads
     /// (0 = off).</summary>
     internal static int PrefetchAhead = 6;
-
-    private SymTable? _lazySym;
-    private readonly object _lazySymLock = new();
 
     /// <summary>
     /// The last word of the query when <see cref="SearchOptions.PrefixLastToken"/> treats it as being typed (lower
@@ -194,12 +165,8 @@ public sealed partial class SegmentSearchIndex : ISearchEngine
 
     /// <summary>The best <c>rawLimit</c> cosines of each shard, packed as <see cref="SemOrderKey"/>, plus every cosine
     /// by document.</summary>
-    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count, ulong cutoffKey = 0) : IDisposable
+    private sealed class SemanticTops(float[] cosAll, ulong[] tops, int count) : IDisposable
     {
-        /// <summary>The largest of the shards' smallest kept keys among shards that dropped some (0: none did).
-        /// Anything not kept has a smaller key.</summary>
-        public ulong CutoffKey { get; } = cutoffKey;
-
         public float[] CosAll { get; } = cosAll;
 
         public ulong[] Tops { get; } = tops;

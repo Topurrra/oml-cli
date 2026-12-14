@@ -65,28 +65,16 @@ public sealed partial class SegmentSearchIndex
     }
 
     /// <summary>
-    /// Search with metadata filters (applied before scoring) and facets (counts per value over the full lexical match
-    /// set, after all filters). See <see cref="SearchScope"/>.
+    /// Search with the id filter of <paramref name="scope"/> (applied before scoring). See <see cref="SearchScope"/>.
     /// </summary>
     public SearchResult Search(string query, SearchScope scope, int top = 10, Func<SearchDocument, bool>? filter = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
-        ScopedSearch.Validate(scope);
         query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out var capWarning)!;
         var guarded = SegmentCorruption.Guard(filter);
         try
         {
-            var result = ScopedSearch.Run(scope, top, Count, (s, n) =>
-            {
-                var sink = s.Facets.Count > 0 ? new FacetAccumulator(s.Facets) : null;
-                var r = SearchWithGlobalStatsCore(query, n, guarded, globalStats: null, out _, s, sink);
-                return sink is null ? r : r with { Facets = sink.ToResults(s.MaxFacetValues) };
-            }, (s, t) =>
-            {
-                var sink = s.Facets.Count > 0 ? new FacetAccumulator(s.Facets) : null;
-                var r = TrySearchByColumns(query, s, t, guarded, sink);
-                return r is null || sink is null ? r : r with { Facets = sink.ToResults(s.MaxFacetValues) };
-            });
+            var result = SearchWithGlobalStatsCore(query, top, guarded, globalStats: null, out _, scope);
             return Query.QueryGuard.WithWarning(result, capWarning);
         }
         catch (Exception ex) when (SegmentCorruption.Handles(ex))
@@ -95,41 +83,6 @@ public sealed partial class SegmentSearchIndex
         }
     }
 
-    private bool? _dedupeFree;
-
-    /// <summary>
-    /// True when no document has a Parent and no two documents share an Open text, so the Parent/Open de-duplication of
-    /// a result
-    /// list can never drop a hit and ordering the matches first gives the same list. Computed once from the stored
-    /// documents.
-    /// </summary>
-    private bool DedupeFree()
-    {
-        if (_dedupeFree is { } known)
-        {
-            return known;
-        }
-
-        var span = _buffer.Span;
-        var opens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var free = true;
-        for (var d = 0; d < _header.DocCount && free; d++)
-        {
-            var open = ParallelSegmentBuilder.ReadOpenAndParent(DocBlobSpan(span, d), out var hasParent);
-            if (hasParent || (open.Length > 0 && !opens.Add(open)))
-            {
-                free = false;
-            }
-        }
-
-        _dedupeFree = free;
-        return free;
-    }
-
-    internal SearchResult SearchWithGlobalStats(
-        string query, int top, Func<SearchDocument, bool>? filter, GlobalSearchStats? globalStats) =>
-        SearchWithGlobalStatsCore(query, top, filter, globalStats, out _);
-
     internal SearchResult SearchWithGlobalStatsRaw(
         string query,
         int top,
@@ -137,40 +90,8 @@ public sealed partial class SegmentSearchIndex
         GlobalSearchStats? globalStats,
         out List<(SearchHit Hit, double RawScore)> rawScoredHits,
         SearchScope? scope = null,
-        FacetAccumulator? facetSink = null,
         Func<string, bool>? idFilter = null) =>
-        SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, facetSink, idFilter);
-
-    private ParsedQuery ApplyScope(ParsedQuery parsed, SearchScope? scope)
-    {
-        if (scope is null || (scope.Filters.Count == 0 && scope.Where is null))
-        {
-            return parsed;
-        }
-
-        // Filters the column index answers become a document bit set (see MakeIdGate); the rest are tested per
-        // document.
-        var plan = PlanMeta(scope);
-        IReadOnlyList<MetadataFilter> filters = plan?.LeftoverFilters ?? scope.Filters;
-        var where = plan is { WhereHandled: true } ? null : scope.Where;
-        if (filters.Count == 0 && where is null)
-        {
-            return parsed;
-        }
-
-        var all = new List<FieldFilter>(parsed.Filters);
-        foreach (var f in filters)
-        {
-            all.Add(new FieldFilter(f.Field, f.Value, f.Negated, f.Op, f.Upper, Meta: true));
-        }
-
-        if (where is not null)
-        {
-            all.Add(new FieldFilter("", "", false, Expr: where));
-        }
-
-        return parsed with { Filters = all };
-    }
+        SearchWithGlobalStatsCore(query, top, filter, globalStats, out rawScoredHits, scope, idFilter);
 
     private static List<string>? WarningsOf(ParsedQuery parsed) =>
         parsed.Warnings is { Count: > 0 } w ? w : null;
@@ -182,7 +103,6 @@ public sealed partial class SegmentSearchIndex
         GlobalSearchStats? globalStats,
         out List<(SearchHit Hit, double RawScore)> rawScoredHits,
         SearchScope? scope = null,
-        FacetAccumulator? facetSink = null,
         Func<string, bool>? idFilter = null,
         bool forceExhaustive = false)
     {
@@ -205,7 +125,7 @@ public sealed partial class SegmentSearchIndex
         }
 
         var span = _buffer.Span;
-        var parsed = ApplyScope(QueryMemo.Parse(query, _options.ParseOperators), scope);
+        var parsed = QueryMemo.Parse(query, _options.ParseOperators);
 
         if (_options.Substring)
         {
@@ -221,7 +141,7 @@ public sealed partial class SegmentSearchIndex
         }
 
         var partial = CollectPartial(
-            span, parsed, query, top, filter, globalStats, scope, facetSink, gate, forceExhaustive,
+            span, parsed, query, top, filter, globalStats, scope, gate, forceExhaustive,
             PartialMode.Local, null);
         return FinishLocal(
             partial, span, parsed, query, top, filter, globalStats, scope, idFilterArg, sw, out rawScoredHits);
@@ -293,7 +213,7 @@ public sealed partial class SegmentSearchIndex
             rawQuery, parsed.PositiveText, subRawTerms, subStems, new Dictionary<string, double>(), []);
         return new SearchResult(
             rawQuery, hits, hits.Count == 0, _header.DocCount, Math.Round(sw.Elapsed.TotalMilliseconds, 3), subAnalyzed,
-            null, WarningsOf(parsed));
+            WarningsOf(parsed));
     }
 
     public bool IsWeak(IReadOnlyList<SearchHit> hits, string query)

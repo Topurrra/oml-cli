@@ -24,7 +24,6 @@ public sealed partial class SegmentSearchIndex
         Func<SearchDocument, bool>? filter,
         GlobalSearchStats? globalStats,
         SearchScope? scope,
-        FacetAccumulator? facetSink,
         Func<string, bool>? idFilter,
         bool forceExhaustive,
         PartialMode mode,
@@ -34,7 +33,7 @@ public sealed partial class SegmentSearchIndex
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         top = Math.Max(1, top);
-        var parsed = ApplyScope(QueryMemo.Parse(query, _options.ParseOperators), scope);
+        var parsed = QueryMemo.Parse(query, _options.ParseOperators);
         return CollectPartial(
             _buffer.Span,
             parsed,
@@ -43,7 +42,6 @@ public sealed partial class SegmentSearchIndex
             filter,
             globalStats,
             scope,
-            facetSink,
             MakeIdGate(idFilter, maskVersion, scope),
             forceExhaustive,
             mode,
@@ -59,7 +57,6 @@ public sealed partial class SegmentSearchIndex
         Func<SearchDocument, bool>? filter,
         GlobalSearchStats? globalStats,
         SearchScope? scope,
-        FacetAccumulator? facetSink,
         IdGate? idFilter,
         bool forceExhaustive,
         PartialMode mode,
@@ -109,11 +106,6 @@ public sealed partial class SegmentSearchIndex
             : null;
         QueryProfiler.Stop(QueryProfiler.Exact, tPhase);
 
-        if (facetSink is not null)
-        {
-            CollectFacets(span, parsed, weights, exactMap, excludedDocs, filter, idFilter, facetSink);
-        }
-
         tPhase = QueryProfiler.Start();
 
         var avgT = globalStats?.AvgLenTitle ?? _header.AvgLenTitle;
@@ -154,11 +146,8 @@ public sealed partial class SegmentSearchIndex
         }
 
         var cursors = cursorList.ToArray();
-        // A filter the column index turned into a document bit set does not stop Block-Max WAND: a document the set
-        // rejects is skipped like one the bounds skip, and only accepted documents raise the threshold.
-        var bitsOnly = idFilter is { BitsOnly: true } && parsed.Filters.Count == 0 && filter is null;
         var canUseWand = globalStats is null &&
-                         (!hasFilters || bitsOnly) &&
+                         !hasFilters &&
                          !hasPosPhrases &&
                          (excludedDocs is null || excludedDocs.Count == 0) &&
                          ParametersMatchBuild();
@@ -180,8 +169,7 @@ public sealed partial class SegmentSearchIndex
         // lexical candidates (by score before the proximity bonus) when the query has no filters, phrases or
         // exclusions,
         // and every match otherwise. Global statistics switch the WAND path off, so the exact scan with a heap does it.
-        var globalWandLike = globalHybrid && parsed.Filters.Count == 0 && filter is null && scope?.IdFilter is null
-            && idFilter?.DocBits is null &&
+        var globalWandLike = globalHybrid && parsed.Filters.Count == 0 && filter is null && scope?.IdFilter is null &&
                              parsed.PositivePhrases.Count == 0 && parsed.NegativeTerms.Count == 0
                                  && parsed.NegativePhrases.Count == 0 &&
                              ParametersMatchBuild();
@@ -299,13 +287,12 @@ public sealed partial class SegmentSearchIndex
                 seenExact,
                 excludedDocs,
                 hasPosPhrases ? parsed.PositivePhrases : null,
-                hasFilters && !bitsOnly ? parsed.Filters : null,
+                hasFilters ? parsed.Filters : null,
                 filter,
                 avgT,
                 avgK,
                 avgB,
-                candidateDocs,
-                bitsOnly ? idFilter!.DocBits : null);
+                candidateDocs);
         }
         else if (cursors.Length > 0 && rankedRrf)
         {

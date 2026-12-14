@@ -15,16 +15,15 @@ public sealed partial class SegmentSearchIndex
     /// <summary>
     /// Number of documents the query matches, without scoring or ranking: every document that holds at least one
     /// expanded query term (or is an exact-name match) and passes required words, phrases, exclusions and filters.
-    /// The same set facets count (<see cref="Search(string, SearchScope, int, Func{SearchDocument, bool}?)"/>), at a
-    /// fraction of the cost. In substring (grep) mode it is the number of hits of an unbounded search.
+    /// In substring (grep) mode it is the number of hits of an unbounded search.
     /// </summary>
-    public int CountMatches(string query, SearchScope? scope = null, Func<SearchDocument, bool>? filter = null)
+    public int CountMatches(string query, Func<SearchDocument, bool>? filter = null)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         query = Query.QueryGuard.Cap(query, _options.MaxQueryLength, out _)!;
         try
         {
-            return CountMatchesCore(query, scope, SegmentCorruption.Guard(filter), null, null);
+            return CountMatchesCore(query, SegmentCorruption.Guard(filter), null, null);
         }
         catch (Exception ex) when (SegmentCorruption.Handles(ex))
         {
@@ -71,7 +70,6 @@ public sealed partial class SegmentSearchIndex
 
     internal int CountMatchesCore(
         string query,
-        SearchScope? scope,
         Func<SearchDocument, bool>? filter,
         Func<string, bool>? idFilter,
         GlobalSearchStats? globalStats)
@@ -81,27 +79,25 @@ public sealed partial class SegmentSearchIndex
             return 0;
         }
 
-        var gate = MakeIdGate(idFilter, -1, scope);
-        idFilter = CombineIdFilters(idFilter, scope?.IdFilter);
+        var gate = MakeIdGate(idFilter, -1, null);
         var span = _buffer.Span;
-        var parsed = ApplyScope(QueryMemo.Parse(query, _options.ParseOperators), scope);
+        var parsed = QueryMemo.Parse(query, _options.ParseOperators);
         if (_options.Substring)
         {
             var sub = SearchWithGlobalStatsCore(
-                query, _header.DocCount, filter, globalStats, out _, scope, null, idFilter);
+                query, _header.DocCount, filter, globalStats, out _, null, idFilter);
             return sub.Hits.Count;
         }
 
         var (_, weights, _, _) = ExpandQuery(span, parsed, globalStats);
         var exactMap = _options.Exact ? CollectExactMatches(span, parsed.PositiveText) : null;
         using var excludedDocs = ComputeExcludedDocs(span, parsed);
-        return VisitMatches(span, parsed, weights, exactMap, excludedDocs, filter, gate, null);
+        return VisitMatches(span, parsed, weights, exactMap, excludedDocs, filter, gate);
     }
 
     /// <summary>
     /// Walks the full lexical match set in document order (union of the weighted terms plus exact-name matches, or the
-    /// conjunction of required terms when there are any; then exclusions, phrases and filters) and returns its size,
-    /// adding each document's facet values to <paramref name="sink"/> when given.
+    /// conjunction of required terms when there are any; then exclusions, phrases and filters) and returns its size.
     /// </summary>
     private int VisitMatches(
         ReadOnlySpan<byte> span,
@@ -110,16 +106,8 @@ public sealed partial class SegmentSearchIndex
         Dictionary<int, (int Tier, double Boost)>? exactMap,
         DocExclusion? excludedDocs,
         Func<SearchDocument, bool>? filter,
-        IdGate? idFilter,
-        FacetAccumulator? sink)
+        IdGate? idFilter)
     {
-        byte[][]? keyBytes = null;
-        if (sink is not null)
-        {
-            keyBytes = new byte[sink.Fields.Length][];
-            for (var i = 0; i < keyBytes.Length; i++) keyBytes[i] = Encoding.UTF8.GetBytes(sink.Fields[i]);
-        }
-
         var filters = parsed.Filters.Count > 0 ? parsed.Filters : null;
         var hasFilters = filters is not null || filter is not null || idFilter is not null;
 
@@ -146,9 +134,9 @@ public sealed partial class SegmentSearchIndex
                 return 0;
             }
 
-            // Counts from document counts alone where the match set is one or two posting lists (no facets, filters,
+            // Counts from document counts alone where the match set is one or two posting lists (no filters,
             // exact-name matches or phrases): no document walk. The same number as the walk below.
-            if (sink is null && !hasFilters && exact.Length == 0)
+            if (!hasFilters && exact.Length == 0)
             {
                 var noExclusion = excludedDocs is null || excludedDocs.Count == 0;
                 var single = noExclusion ? null : excludedDocs!.SingleUnmovedTerm;
@@ -191,7 +179,6 @@ public sealed partial class SegmentSearchIndex
                     if (inUnion && required.PhrasesMatch() && Passes(span, d))
                     {
                         count++;
-                        if (sink is not null) AddFacets(span, d, sink, keyBytes!);
                     }
                 }
 
@@ -211,7 +198,6 @@ public sealed partial class SegmentSearchIndex
                 if (Passes(span, d))
                 {
                     count++;
-                    if (sink is not null) AddFacets(span, d, sink, keyBytes!);
                 }
 
                 if (ep < exact.Length && exact[ep] == d) ep++;

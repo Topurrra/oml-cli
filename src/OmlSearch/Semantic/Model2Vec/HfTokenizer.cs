@@ -39,30 +39,7 @@ public sealed class HfTokenizer
         _maxWordLength = maxWordLength;
     }
 
-    public int VocabSize => _vocab.Count;
-    public int UnkId => _unkId;
     public bool IsSpecial(int id) => _specialIds.Contains(id);
-
-    public static HfTokenizer CreateInMemory(
-        Dictionary<string, int> vocab,
-        string subwordPrefix = "##",
-        bool isUnigram = false,
-        bool lowercase = true,
-        bool stripAccents = true,
-        int unkId = -1,
-        IEnumerable<int>? specialIds = null)
-    {
-        var copy = new Dictionary<string, int>(vocab, StringComparer.Ordinal);
-        if (unkId < 0 && copy.TryGetValue("[UNK]", out var u)) unkId = u;
-        return new HfTokenizer(
-            copy,
-            specialIds is not null ? new HashSet<int>(specialIds) : [],
-            unkId,
-            subwordPrefix,
-            isUnigram,
-            lowercase,
-            stripAccents);
-    }
 
     public static HfTokenizer LoadFromFile(string tokenizerJsonPath)
     {
@@ -431,26 +408,6 @@ public sealed class HfTokenizer
         }
 
         return char.IsPunctuation(c);
-    }
-
-    internal void WriteBinary(BinaryWriter w)
-    {
-        w.Write(_subwordPrefix);
-        w.Write(_isUnigram);
-        w.Write(_lowercase);
-        w.Write(_stripAccents);
-        w.Write(_unkId);
-        w.Write(_maxWordLength);
-
-        w.Write(_specialIds.Count);
-        foreach (var id in _specialIds.Order()) w.Write(id);
-
-        w.Write(_vocab.Count);
-        foreach (var (tok, id) in _vocab.OrderBy(static p => p.Value).ThenBy(static p => p.Key, StringComparer.Ordinal))
-        {
-            w.Write(tok);
-            w.Write(id);
-        }
     }
 
     internal static HfTokenizer ReadBinary(BinaryReader r, long streamLength)

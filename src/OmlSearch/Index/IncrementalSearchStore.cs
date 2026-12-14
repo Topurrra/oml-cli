@@ -499,11 +499,10 @@ public sealed partial class IncrementalSearchStore : ISearchEngine
         File.Move(temp, path, overwrite: true);
     }
 
-    /// <summary>A superseded segment file and its typo table cache file (<see cref="SymSidecar"/>), if any.</summary>
+    /// <summary>A superseded segment file.</summary>
     private static void TryDeleteSegmentFiles(string path)
     {
         TryDeleteFile(path);
-        TryDeleteFile(SymSidecar.PathFor(path));
     }
 
     private static void TryDeleteFile(string path)

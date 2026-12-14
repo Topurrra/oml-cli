@@ -16,29 +16,15 @@ internal sealed class IdGate
 
     /// <param name="ids">Decoded ids of every document of the segment (the lazy cache for unkeyed filters), or
     /// null.</param>
-    /// <param name="docBits">Documents allowed by the metadata filters (one bit per document id), or null: from the
-    /// column index.</param>
-    public IdGate(Func<string, bool>? filter, IdMemo? memo, string[]? ids = null, ulong[]? docBits = null)
+    public IdGate(Func<string, bool>? filter, IdMemo? memo, string[]? ids = null)
     {
         _filter = filter;
         _memo = memo;
         _ids = ids;
-        DocBits = docBits;
     }
-
-    /// <summary>Documents the metadata filters allow, as a bit set (null: all).</summary>
-    public ulong[]? DocBits { get; }
-
-    /// <summary>The gate holds only a document bit set: no id filter to call.</summary>
-    public bool BitsOnly => _filter is null;
 
     public bool Accepts(SegmentSearchIndex seg, ReadOnlySpan<byte> span, int docId)
     {
-        if (DocBits is { } bits && (bits[docId >> 6] & (1UL << (docId & 63))) == 0)
-        {
-            return false;
-        }
-
         if (_filter is null)
         {
             return true;

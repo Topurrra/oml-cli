@@ -27,19 +27,6 @@ internal static class RankedRrf
         return a.Doc < b.Doc;
     }
 
-    private static long s_fallbacks;
-    private static long s_pruned;
-
-    /// <summary>Number of fusions that left plain matches out (diagnostics for tests and benchmarks).</summary>
-    public static long Pruned => Interlocked.Read(ref s_pruned);
-
-    /// <summary>
-    /// Number of ranked fusions that had to be redone on the full lists (diagnostics for tests and benchmarks).
-    /// </summary>
-    public static long Fallbacks => Interlocked.Read(ref s_fallbacks);
-
-    public static void CountFallback() => Interlocked.Increment(ref s_fallbacks);
-
     private static long Key(int src, int doc) => ((long)src << 32) | (uint)doc;
 
     /// <param name="sem">
@@ -169,7 +156,6 @@ internal static class RankedRrf
 
         HybridFuser.Sort(fused);
 
-        if (hasLeft) Interlocked.Increment(ref s_pruned);
         truncated = hasLeft;
         atMost = hasLeft ? 100.0 * (lexW / (rrfK + q + 1.0) + 0.0) + 0.0 : double.NaN;
         return fused;

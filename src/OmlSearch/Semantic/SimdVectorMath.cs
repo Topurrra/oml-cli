@@ -65,30 +65,6 @@ public static class SimdVectorMath
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static void AddScaledInPlace(Span<float> dest, ReadOnlySpan<float> src, float scale = 1.0f)
-    {
-        var n = Math.Min(dest.Length, src.Length);
-        var i = 0;
-        var vLen = Vector<float>.Count;
-
-        if (Vector.IsHardwareAccelerated && n >= vLen)
-        {
-            var vScale = new Vector<float>(scale);
-            for (; i <= n - vLen; i += vLen)
-            {
-                var d = new Vector<float>(dest.Slice(i, vLen));
-                var s = new Vector<float>(src.Slice(i, vLen));
-                (d + s * vScale).CopyTo(dest.Slice(i, vLen));
-            }
-        }
-
-        for (; i < n; i++)
-        {
-            dest[i] += src[i] * scale;
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static unsafe void AddInt8ScaledInPlace(Span<float> dest, ReadOnlySpan<sbyte> src, float scale)
     {
         if (scale == 0f) return;
@@ -166,20 +142,6 @@ public static class SimdVectorMath
         }
 
         return scale;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
-    public static float DotInt8WithFloat(ReadOnlySpan<sbyte> qVec, float qScale, ReadOnlySpan<float> query)
-    {
-        if (qScale == 0f) return 0f;
-        var n = Math.Min(qVec.Length, query.Length);
-        float sum = 0f;
-        for (var i = 0; i < n; i++)
-        {
-            sum += qVec[i] * query[i];
-        }
-
-        return sum * qScale;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]

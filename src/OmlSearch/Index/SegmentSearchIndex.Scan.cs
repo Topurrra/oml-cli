@@ -27,10 +27,8 @@ public sealed partial class SegmentSearchIndex
         double avgT,
         double avgK,
         double avgB,
-        List<CandidateDoc> results,
-        ulong[]? docBits = null)
+        List<CandidateDoc> results)
     {
-        t_daatWandScans++;
         var active = cursors.Length;
         // Min-heap storing top candidateLimit non-exact documents with deterministic DocId tie-breaking
         var heap = new PriorityQueue<CandidateDoc, MinHeapKey>(candidateLimit + 1);
@@ -145,8 +143,7 @@ public sealed partial class SegmentSearchIndex
                 if (!excluded)
                 {
                     if ((positivePhrases is null || MatchesAllPositivePhrases(span, pivotDoc, positivePhrases)) &&
-                        (filters is null && userFilter is null || PassesFilters(span, pivotDoc, filters, userFilter)) &&
-                        (docBits is null || (docBits[pivotDoc >> 6] & (1UL << (pivotDoc & 63))) != 0))
+                        (filters is null && userFilter is null || PassesFilters(span, pivotDoc, filters, userFilter)))
                     {
                         double score = 0;
                         for (var i = 0; i <= pivotIdx; i++)

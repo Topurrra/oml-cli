@@ -120,38 +120,10 @@ public sealed record SearchOptions
 
     /// <summary>
     /// Build option. When false the index is written without its SymSpell typo table (about 45% of an index on
-    /// natural text). Searches over that index then have typo tolerance off unless <see cref="LazySymSpell"/> is set;
-    /// every other result is unchanged. Default true (the table is stored, as before).
+    /// natural text). Searches over that index then have typo tolerance off; every other result is unchanged.
+    /// Default true (the table is stored).
     /// </summary>
     public bool BuildSymSpellTable { get; init; } = true;
-
-    /// <summary>
-    /// Build option, with <see cref="BuildSymSpellTable"/>. When false the typo table is not stored: the index is
-    /// written as format v9 (a smaller file) and every reader builds the identical table on the first query that
-    /// needs a typo correction, then keeps it in a cache file next to the index (<see cref="PersistLazySymSpell"/>).
-    /// Older builds refuse a v9 file. Default true: the table is stored in the index (v4 to v8, readable by older
-    /// builds).
-    /// </summary>
-    public bool StoreSymSpellTable { get; init; } = true;
-
-    /// <summary>
-    /// Query option. For an index written with <see cref="BuildSymSpellTable"/> false: build the identical table in
-    /// memory on the first query that needs it (a one-off wait, same corrections and scores as a stored table).
-    /// Ignored for indexes that store their table, and not needed for v9 indexes (<see cref="StoreSymSpellTable"/>
-    /// false), which
-    /// always build it on first use. Default false: an index written without a table before v9 has typo tolerance off.
-    /// </summary>
-    public bool LazySymSpell { get; init; }
-
-    /// <summary>
-    /// Query option, for an index opened from a file whose typo table is built on first use (v9, or
-    /// <see cref="LazySymSpell"/>): keep the table in a cache file next to the index (<c>.sym</c>), and load it from
-    /// there in later processes instead of building it again. It is only a cache: it is written atomically, carries a
-    /// key of the index it belongs to and a checksum of its contents, and a missing, stale, truncated or damaged file
-    /// is ignored and rebuilt; a read-only folder means it is not written. It is about as big as the table the index
-    /// omitted. Default false: nothing extra is written.
-    /// </summary>
-    public bool PersistLazySymSpell { get; init; }
 
     /// <summary>
     /// Build option. When true each document's body is stored Deflate-compressed (about 13% smaller index on
@@ -178,45 +150,6 @@ public sealed record SearchOptions
     public bool PositionTable { get; init; } = true;
 
     /// <summary>
-    /// Build option. When true, each segment also stores a columnar metadata index (format v7): one dictionary-coded
-    /// column
-    /// per metadata key and for the kind. Filters (<see cref="SearchScope.Filters"/>, <see cref="SearchScope.Where"/>)
-    /// then become a
-    /// document bit set before scoring, facets and sorting read the columns instead of decoding stored documents, and
-    /// Block-Max WAND skipping stays on for filtered queries. Every result is the same as without it. Builds before S20
-    /// cannot open such an index (they report an unsupported version). Default false.
-    /// </summary>
-    public bool IndexMetadata { get; init; }
-
-    /// <summary>
-    /// Build option. When true and the index has vectors, each segment also stores a 1-bit sign code of every vector
-    /// (format v8:
-    /// <c>dimensions / 8</c> bytes per document) for <see cref="BinaryPrefilter"/>. Builds before S22 cannot open such
-    /// an index.
-    /// Default false.
-    /// </summary>
-    public bool BinaryVectors { get; init; }
-
-    /// <summary>
-    /// Query option. When true, a vector scan of a segment that has the 1-bit codes (<see cref="BinaryVectors"/>) and
-    /// at least
-    /// <see cref="BinaryPrefilterMinDocs"/> documents first picks the <see cref="BinaryOversample"/> times the wanted
-    /// hits
-    /// with the smallest Hamming distance (a popcount per 64 dimensions), then rescoring just those exactly with the
-    /// Int8 dot product.
-    /// Used by <c>SearchByVector</c>, <c>SearchSimilar</c> and the semantic half of hybrid search. Default false: every
-    /// scan is exact.
-    /// </summary>
-    public bool BinaryPrefilter { get; init; }
-
-    /// <summary>Query option: candidates kept by the 1-bit scan, as a multiple of the hits wanted (at least 128 in
-    /// all). Default 20.</summary>
-    public int BinaryOversample { get; init; } = 20;
-
-    /// <summary>Query option: segments with fewer documents are always scanned exactly. Default 8,192.</summary>
-    public int BinaryPrefilterMinDocs { get; init; } = 8192;
-
-    /// <summary>
     /// Query option for search-as-you-type. When true, the last word of the query, if the query does not end in white
     /// space and
     /// the word is plain text of at least two letters or digits (not an operator, a quoted phrase, a field scope or a
@@ -229,14 +162,6 @@ public sealed record SearchOptions
     /// before. Default false.
     /// </summary>
     public bool PrefixLastToken { get; init; }
-
-    /// <summary>
-    /// Query option. When set, every hit also carries <see cref="SearchHit.Highlights"/> and <see
-    /// cref="SearchHit.HighlightedSnippet"/>
-    /// (computed on first read, like the snippet); <see cref="SearchHit.Snippet"/> itself never changes. Default null
-    /// (off).
-    /// </summary>
-    public HighlightOptions? Highlight { get; init; }
 
     /// <summary>
     /// Query option for servers that answer many queries at once (<c>a server</c>). When true, a

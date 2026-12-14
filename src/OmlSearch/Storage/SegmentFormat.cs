@@ -75,35 +75,8 @@ internal readonly struct SegmentHeader
     /// </summary>
     public const int PositionTableVersion = 6;
 
-    /// <summary>
-    /// v7 (S20, opt-in with <see cref="Models.SearchOptions.IndexMetadata"/>): any of v4-v6 plus <see
-    /// cref="FlagMetaIndex"/> and the
-    /// metadata column section named in header bytes 400..415 (see <see cref="MetaColumnsBuilder"/>). Written only when
-    /// asked for.
-    /// </summary>
-    public const int MetaIndexVersion = 7;
-
-    /// <summary>
-    /// v8 (S22, opt-in with <see cref="Models.SearchOptions.BinaryVectors"/>): any of v4-v7 plus <see
-    /// cref="FlagVectorBits"/> and the 1-bit
-    /// vector code section named in header bytes 416..431 (<c>ceil(dim / 64) * 8</c> bytes per document: bit i is set
-    /// when component i is positive).
-    /// </summary>
-    public const int VectorBitsVersion = 8;
-
-    /// <summary>
-    /// v9 (default since R11, <see cref="Models.SearchOptions.StoreSymSpellTable"/> false): any of v4-v8 plus <see
-    /// cref="FlagNoSymTable"/>
-    /// and <see cref="FlagLazySymTable"/>. The typo table is not stored; every reader builds the identical table on the
-    /// first query that
-    /// needs a typo correction. The bump makes builds that read up to v8 refuse such a file with their version message
-    /// instead of
-    /// answering without typo corrections.
-    /// </summary>
-    public const int LazySymVersion = 9;
-
     /// <summary>Newest version this build reads.</summary>
-    public const int MaxReadableVersion = LazySymVersion;
+    public const int MaxReadableVersion = PositionTableVersion;
 
     /// <summary>v6: blocks with fewer postings than this carry no position table (their positions are
     /// walked).</summary>
@@ -124,9 +97,6 @@ internal readonly struct SegmentHeader
 
     /// <summary>v4: stems were produced with <see cref="Text.AnalyzerMode.FoldDiacritics"/>.</summary>
     public const int FlagFoldDiacritics = 1 << 6;
-
-    /// <summary>v4: at least one stored document carries metadata fields (a trailer in its blob).</summary>
-    public const int FlagHasMetadata = 1 << 7;
 
     /// <summary>How terms in this segment were analyzed; queries must use the same mode. v2/v3 files: always
     /// None.</summary>
@@ -178,31 +148,7 @@ internal readonly struct SegmentHeader
 
     public bool PositionTable => (Flags & FlagPositionTable) != 0;
 
-    /// <summary>v7: the file carries the metadata column section (<see cref="MetaColumns"/>).</summary>
-    public const int FlagMetaIndex = 1 << 13;
-
-    public bool HasMetaIndex => (Flags & FlagMetaIndex) != 0;
-
-    /// <summary>v8: the file carries the 1-bit vector codes (<see cref="VectorBits"/>).</summary>
-    public const int FlagVectorBits = 1 << 14;
-
-    public bool HasVectorBits => (Flags & FlagVectorBits) != 0 && VectorDim > 0;
-
-    /// <summary>v9: no typo table is stored (<see cref="FlagNoSymTable"/> is set too) and readers build it on first
-    /// use.</summary>
-    public const int FlagLazySymTable = 1 << 15;
-
-    /// <summary>v9: the typo table is built by the reader on the first query that needs it.</summary>
-    public bool LazySymTable => (Flags & FlagLazySymTable) != 0;
-
-    /// <summary>Bytes of the 1-bit code of one vector of <paramref name="dim"/> dimensions.</summary>
-    public static int VectorBitsStride(int dim) => ((dim + 63) >> 6) * 8;
-
-    public bool NoSymTable => (Flags & FlagNoSymTable) != 0;
-
     public bool CompressedBody => (Flags & FlagCompressedBody) != 0;
-
-    public bool HasMetadata => (Flags & FlagHasMetadata) != 0;
 
     public bool HasLexicalKeys => (Flags & FlagHasLexicalKeys) != 0;
 
@@ -237,19 +183,10 @@ internal readonly struct SegmentHeader
     public SectionSlice VectorData { get; init; }
     public SectionSlice VectorModelId { get; init; }
 
-    /// <summary>v7: the metadata column section (header bytes 400..415); empty without <see
-    /// cref="FlagMetaIndex"/>.</summary>
-    public SectionSlice MetaColumns { get; init; }
-
-    /// <summary>v8: the 1-bit vector codes (header bytes 416..431); empty without <see
-    /// cref="FlagVectorBits"/>.</summary>
-    public SectionSlice VectorBits { get; init; }
-
     public SectionSlice Section(SegmentSection s) => Sections[(int)s];
 
     public bool Normalize => (Flags & FlagNormalize) != 0;
     public bool Fields => (Flags & FlagFields) != 0;
-    public bool HasPositions => (Flags & FlagHasPositions) != 0;
     public bool HasVectors => (Flags & FlagHasVectors) != 0 && VectorDim > 0;
 
     public void WriteTo(Span<byte> dest)
@@ -294,14 +231,6 @@ internal readonly struct SegmentHeader
 
         // Bytes 392..395: v3 SymSpell directory bits
         BinaryPrimitives.WriteInt32LittleEndian(dest[392..], SymDirBits);
-
-        // Bytes 400..415: v7 metadata column section
-        BinaryPrimitives.WriteInt64LittleEndian(dest[400..], MetaColumns.Offset);
-        BinaryPrimitives.WriteInt64LittleEndian(dest[408..], MetaColumns.Length);
-
-        // Bytes 416..431: v8 1-bit vector codes
-        BinaryPrimitives.WriteInt64LittleEndian(dest[416..], VectorBits.Offset);
-        BinaryPrimitives.WriteInt64LittleEndian(dest[424..], VectorBits.Length);
     }
 
     public static SegmentHeader ReadAndValidate(ReadOnlySpan<byte> fileSpan, long fileLength)
@@ -337,21 +266,6 @@ internal readonly struct SegmentHeader
         {
             throw new InvalidDataException(
                 $"Corrupted OML2 header: position table flag in a version {version} index.");
-        }
-        if ((flags & FlagMetaIndex) != 0 && version < MetaIndexVersion)
-        {
-            throw new InvalidDataException($"Corrupted OML2 header: metadata index flag in a version {version} index.");
-        }
-
-        if ((flags & FlagVectorBits) != 0 && version < VectorBitsVersion)
-        {
-            throw new InvalidDataException($"Corrupted OML2 header: vector bits flag in a version {version} index.");
-        }
-
-        if ((flags & FlagLazySymTable) != 0 && (version < LazySymVersion || (flags & FlagNoSymTable) == 0))
-        {
-            throw new InvalidDataException(
-                $"Corrupted OML2 header: lazy typo table flag in a version {version} index or with a stored table.");
         }
 
         var docCount = BinaryPrimitives.ReadInt32LittleEndian(fileSpan[12..]);
@@ -438,29 +352,6 @@ internal readonly struct SegmentHeader
         if (vectorDim > 0 && vecDataLen != (long)docCount * (4 + vectorDim))
             throw new InvalidDataException("Corrupted VectorData size for DocCount and VectorDim.");
 
-        var metaOff = 0L;
-        var metaLen = 0L;
-        if ((flags & FlagMetaIndex) != 0)
-        {
-            metaOff = BinaryPrimitives.ReadInt64LittleEndian(fileSpan[400..]);
-            metaLen = BinaryPrimitives.ReadInt64LittleEndian(fileSpan[408..]);
-            if (metaOff < HeaderBytes || metaOff > fileLength || metaLen < 0 || metaLen > fileLength - metaOff
-                || metaLen > int.MaxValue)
-                throw new InvalidDataException("Corrupted metadata column section bounds.");
-        }
-
-        var bitsOff = 0L;
-        var bitsLen = 0L;
-        if ((flags & FlagVectorBits) != 0)
-        {
-            bitsOff = BinaryPrimitives.ReadInt64LittleEndian(fileSpan[416..]);
-            bitsLen = BinaryPrimitives.ReadInt64LittleEndian(fileSpan[424..]);
-            if (vectorDim <= 0 || bitsOff < HeaderBytes || bitsOff > fileLength || bitsLen < 0
-                || bitsLen > fileLength - bitsOff
-                || bitsLen != (long)docCount * VectorBitsStride(vectorDim))
-                throw new InvalidDataException("Corrupted vector bits section.");
-        }
-
         return new SegmentHeader
         {
             MagicValue = magic,
@@ -487,8 +378,6 @@ internal readonly struct SegmentHeader
             VectorQuantType = vectorQuantType,
             VectorData = new SectionSlice(vecDataOff, vecDataLen),
             VectorModelId = new SectionSlice(vecModelOff, vecModelLen),
-            MetaColumns = new SectionSlice(metaOff, metaLen),
-            VectorBits = new SectionSlice(bitsOff, bitsLen),
         };
     }
 }
