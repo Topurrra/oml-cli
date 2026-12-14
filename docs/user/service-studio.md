@@ -50,7 +50,7 @@ oml references Orders_CS
 - `oml publish` runs 1-Click Publish. To publish many modules in a set order: `oml publish --in modules --order order.json`. `oml architecture --publish-order` works out the order (see [Architecture](architecture.md)).
 - `oml references` runs Refresh All.
 
-`publish`, `references` and `pull` use Service Studio's own MCP server (`oml pull` needs it too). Start it in Service Studio with **Edit, then MCP Server, then Start MCP server**. `oml doctor` warns when it is off.
+`publish`, `references` and `pull` use Service Studio's own MCP server (`oml pull` needs it too). Start it in Service Studio with **Edit, then MCP Server, then Start MCP server**. `oml doctor` warns when it is off. The first time (and after Service Studio restarts) it shows an Approve dialog for 'oml-cli' in Service Studio: a person must click Approve, and oml waits up to 5 minutes. If it was missed, click Approve and run the same command again.
 
 These commands change an environment or a module, so they need your clear yes. From an agent, they go through the gated step of [oml mcp or code mode](mcp-vs-cli.md), where you approve each call. An agent cannot open a file in a new Service Studio on its own. You can allow that for a time with `oml studio permit --until <time> --environment <host>` in your own terminal (24 hours at most).
 

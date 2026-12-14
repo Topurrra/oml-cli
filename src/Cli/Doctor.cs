@@ -116,7 +116,9 @@ static partial class Doctor
                 : new Check("selfTest", "warn", $"Self-test has not run on Service Studio {build} yet.",
                     "Run oml doctor --selftest. The first model command runs it anyway."));
 
-        checks.Add(StudioMcp(version));
+        var studioMcp = StudioMcp(version);
+        checks.Add(studioMcp);
+        if (studioMcp.Status == "ok") checks.Add(StudioApproval(Locations.StudioTokenCached()));
         if (StudioSettingsCheck() is { } studioSettings) checks.Add(studioSettings);
 
         // studioCanary: only when oml's record of the last Service Studio it checked is out of date or found tools off
@@ -302,6 +304,17 @@ static partial class Doctor
                 "Install Service Studio 11.55.91 or later for publish and references.");
         return new Check("studioMcp", "ok", $"Service Studio {version} MCP server accepts connections at {url}.");
     }
+
+    // publishApproval: whether oml-cli holds a cached session token (a file read: no MCP message, no dialog). Status
+    // stays "ok" either way: it is a step a person does once, not a fault.
+    static Check StudioApproval(bool tokenCached) =>
+        tokenCached
+            ? new Check("studioApproval", "ok", "publishApproval: approved. oml-cli holds a Service Studio session token.")
+            : new Check(
+                "studioApproval",
+                "ok",
+                "publishApproval: needed. Service Studio has not approved oml-cli yet.",
+                "The first publish, references or pull shows an Approve dialog for 'oml-cli' in Service Studio: click Approve there (oml waits 5 minutes).");
 
     // What Service Studio's AI agent configuration dialog holds (StudioSettings reads five elements of its
     // Settings.xml). No line when the file has none of them (an older Service Studio, or none installed).
