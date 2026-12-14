@@ -356,6 +356,10 @@ finally {
   if ($mcp) { try { $mcp.Kill($true) } catch { } }
   if ($dash -and -not $dash.HasExited) { try { $dash.Kill($true) } catch { } }
   Pop-Location
+  # The projects of this check write profiles without performance.warm (warm is on there): stop the workers they started
+  # (LOCALAPPDATA is still this check's own here.)
+  # (Only the workers below this check's own LOCALAPPDATA: oml warm stop would end the workers of units that run at the same time.)
+  Stop-OwnWarmWorkers
   foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }
   Remove-TestFolder $Tmp
 }

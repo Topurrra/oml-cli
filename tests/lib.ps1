@@ -37,6 +37,18 @@ function New-TestFolder([string]$Parent, [string]$Name = 'check') {
   return $path
 }
 
+# Ends the warm workers that run from the current LOCALAPPDATA (a check that sets its own LOCALAPPDATA, or that regress gives one,
+# calls this in its finally). Not oml warm stop: that ends every worker of the build, also those of checks running at the same time.
+function Stop-OwnWarmWorkers {
+  $warm = (Join-Path $env:LOCALAPPDATA 'oml-cli\warm').TrimEnd([char]92) + [char]92
+  for ($i = 0; $i -lt 5; $i++) {
+    $own = @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($warm, [StringComparison]::OrdinalIgnoreCase) })
+    if (-not $own.Count) { return }
+    $own | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300   # a worker started a moment ago may not have shown up yet
+  }
+}
+
 # Removes the folder a check worked in. Set OML_KEEP_TEST_TMP=1 to keep it (screenshots, reports) for a look.
 function Remove-TestWorkFolder([string]$Path) {
   if ($env:OML_KEEP_TEST_TMP) { return }

@@ -44,6 +44,19 @@ $tmp = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\tmp"))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 # Start from nothing: a leftover from an earlier or interrupted run (a junction, an old r0.oml) must not matter. Links are
 # removed as links. release.ps1 keeps its own tmp\release-* folder while this runs, so that one stays.
+# What an interrupted earlier run left is stopped first: workers under tmp, and oml.exe processes of this repository whose parent is
+# gone, or is a pwsh whose own parent is gone (a killed run leaves its unit processes and their oml servers running; they keep
+# starting workers under tmp, which fail the leak check at the end of this run).
+$repoPrefix = ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd([char]92) + [char]92)
+$allProc = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+$byId = @{}; foreach ($proc in $allProc) { $byId[[int]$proc.ProcessId] = $proc }
+foreach ($orphan in @($allProc | Where-Object { $_.Name -eq 'oml.exe' -and $_.ExecutablePath -and $_.ExecutablePath.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -and $_.ExecutablePath -notlike '*\tmp\release-*' })) {
+  $parent = $byId[[int]$orphan.ParentProcessId]
+  $jobHost = if ($parent -and $parent.Name -eq 'pwsh.exe' -and -not $byId[[int]$parent.ParentProcessId]) { $parent } else { $null }
+  if (-not ($orphan.ExecutablePath.StartsWith($tmp.TrimEnd([char]92) + [char]92, [StringComparison]::OrdinalIgnoreCase) -or -not $parent -or $jobHost)) { continue }
+  if ($jobHost) { Stop-Process -Id $jobHost.ProcessId -Force -ErrorAction SilentlyContinue }
+  Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "note stopped $($orphan.ExecutablePath) (pid $($orphan.ProcessId)): left by an interrupted earlier run"
+}
 foreach ($child in @(Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.Name -notlike 'release-*' })) { Remove-TestFolder $child.FullName }
 $base = Join-Path $tmp "base"; New-Item -ItemType Directory -Force $base | Out-Null
 $env:TEMP = $tmp; $env:TMP = $tmp
@@ -57,7 +70,17 @@ foreach ($name in 'OML_AUTHOR','OML_AUTO_APPROVE_INSTALL','OML_AUTO_APPROVE_DELE
 for ($up = [IO.DirectoryInfo]$tmp; $up; $up = $up.Parent) {
   foreach ($profile in '.oml\oml-config.json', '.oml\config.json') {
     $file = Join-Path $up.FullName $profile
-    if (Test-Path -LiteralPath $file) { throw "A project profile applies to every unit: $file. Move it away for the run (or run from a clone without it); the units must see the defaults." }
+    if (Test-Path -LiteralPath $file) {
+      # The run config that Write-RunConfig (below) writes, left behind by a killed run: recognised by its exact content, removed.
+      if ((Get-Content -LiteralPath $file -Raw) -match '^\s*\{ "performance\.warm": (true|false), "usage\.log": false(, "performance\.warmWorkers": \d+)? \}\s*$') {
+        Remove-Item -LiteralPath $file -Force
+        $dirLeft = Split-Path $file -Parent
+        if (-not (Get-ChildItem -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $dirLeft -Force -ErrorAction SilentlyContinue }
+        Write-Host "note removed ${file}: the run config of an interrupted earlier run"
+        continue
+      }
+      throw "A project profile applies to every unit: $file. It is not the run config of an earlier run, so it is yours. Move it away for the run: Remove-Item -LiteralPath '$file' (or run from a clone without it); the units must see the defaults."
+    }
   }
 }
 # oml keeps all its state and caches in %LOCALAPPDATA%\oml-cli (maps, the read store, staged records, search and doc caches, the
@@ -184,6 +207,8 @@ $runner = {
     . ([scriptblock]::Create($preamble))
     . ([scriptblock]::Create($bodyText)) *>&1 | ForEach-Object { $lines.Add($_) }
   } catch { $global:fail++; $lines.Add("FAIL ${name}: $_") }
+  # A -Warm run starts workers by design (the run config says warm on): stop this unit's own, so the leak check at the end of the run stays meaningful.
+  if ($warmRun) { Stop-OwnWarmWorkers }
   if ($publish) {
     Get-ChildItem $work -Filter 'out-*.oml' | Where-Object { $before -notcontains $_.Name } |
       ForEach-Object { Move-Item $_.FullName $base -Force }
@@ -959,7 +984,16 @@ while ($true) {
   Flush-Output
 }
 } finally { Remove-RunConfig }
-# No warm worker of this build may outlive the suite (warm-check stops its own; this covers an interrupted unit).
+# Safety net, before anything else stops workers (oml warm stop ends every worker of this build, which would hide a leak): no
+# oml.exe may still run from below this run's tmp folder (a warm worker a unit started and did not stop). Each one is
+# stopped and fails the run, naming the unit folder, so a new leak cannot hide.
+$tmpPrefix = $tmp.TrimEnd([char]92) + [char]92
+foreach ($leak in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmpPrefix, [StringComparison]::OrdinalIgnoreCase) -and $_.Path.Substring($tmpPrefix.Length) -notlike 'release-*' })) {
+  $leakUnit = $leak.Path.Substring($tmpPrefix.Length).Split([char]92)[0]
+  Stop-Process -Id $leak.Id -Force -ErrorAction SilentlyContinue
+  $fail++; Write-Host "FAIL ${leakUnit}: left an oml.exe running after the unit ended (pid $($leak.Id), $($leak.Path)); the unit must stop its warm workers in a finally (oml warm stop)"
+}
+# No warm worker of this build may outlive the suite (the units stop their own; this covers an interrupted unit).
 & $oml warm stop | Out-Null
 foreach ($u in @($units | Where-Object { -not $_.Started })) {
   $fail++

@@ -5,7 +5,8 @@
 # every case is judged from the report of its own steps. Needs a DevTools browser; the check skips on a machine without one.
 # Also checks that the generated reader is current when Node is installed. (The UI Automation refusal of these forms needs a
 # real window, so it is not run here.)
-param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced, on the case files that have one
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all',   # functional: no timing assertion; timing: they are enforced, on the case files that have one
+  [string]$Cases = '', [switch]$Features)   # -Cases <wildcard on the file name without .json> runs only those files; -Features runs the features part also when -Cases narrows them
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'browser-e2e'
@@ -14,9 +15,9 @@ $never = $null
 try {
   function Require($condition, $message) { if (-not $condition) { throw "browser-e2e: $message" } }
   $root = Join-Path $PSScriptRoot 'fixtures/e2e'
-  # OML_E2E_CASES=<wildcard on the file name without .json> runs only those files (while writing cases).
+  # -Cases <wildcard on the file name without .json> runs only those files (while writing cases).
   # A file named *-pending.json holds cases oml does not pass yet (a known difference from e2e); it is not run.
-  $caseFiles = @(Get-ChildItem (Join-Path $root 'cases') -Filter *.json | Where-Object { $_.BaseName -notlike '*-pending' -and (-not $env:OML_E2E_CASES -or $_.BaseName -like $env:OML_E2E_CASES) } | Sort-Object Name)
+  $caseFiles = @(Get-ChildItem (Join-Path $root 'cases') -Filter *.json | Where-Object { $_.BaseName -notlike '*-pending' -and (-not $Cases -or $_.BaseName -like $Cases) } | Sort-Object Name)
   Require ($caseFiles.Count -ge 1) 'no case files in tests/fixtures/e2e/cases'
 
   # 0. The committed reader is what the vendored .ts gives (only where Node is installed; oml's build never needs it).
@@ -125,8 +126,8 @@ try {
   Require ($failures.Count -eq 0) ("$($failures.Count) of $total cases failed:`n  " + ($failures -join "`n  "))
 
   # The run features: soft checks, trace.md, --retries, --junit. Each runs a small script against this server's pages.
-  # (OML_E2E_FEATURES=1 runs this part also when OML_E2E_CASES narrows the case files.)
-  if ($Parts -ne 'timing' -and (-not $env:OML_E2E_CASES -or $env:OML_E2E_FEATURES)) {
+  # (-Features runs this part also when -Cases narrows the case files.)
+  if ($Parts -ne 'timing' -and (-not $Cases -or $Features)) {
     $page = { param($html) 'content?html=' + ([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$html)).TrimEnd('=').Replace('+', '-').Replace('/', '_')) }
     $run = {
       param($name, $steps, [string[]]$more = @(), [int]$timeout = 1000)
