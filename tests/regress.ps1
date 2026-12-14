@@ -44,9 +44,13 @@ $tmp = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\tmp"))
 New-Item -ItemType Directory -Force $tmp | Out-Null
 # Start from nothing: a leftover from an earlier or interrupted run (a junction, an old r0.oml) must not matter. Links are
 # removed as links. release.ps1 keeps its own tmp\release-* folder while this runs, so that one stays.
-# Workers an interrupted earlier run left under tmp are stopped first (they would hold their folders and fail the leak check at the end).
-foreach ($orphan in @(Get-Process -Name oml -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($tmp.TrimEnd([char]92) + [char]92, [StringComparison]::OrdinalIgnoreCase) -and $_.Path -notlike '*\tmp\release-*' })) {
-  Stop-Process -Id $orphan.Id -Force -ErrorAction SilentlyContinue; Write-Host "note stopped $($orphan.Path): left by an interrupted earlier run"
+# What an interrupted earlier run left is stopped first: workers under tmp, and oml.exe processes of this repository whose parent is
+# gone (a killed run orphans its oml servers; they keep starting workers under tmp, which fail the leak check at the end of this run).
+$repoPrefix = ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..')).TrimEnd([char]92) + [char]92)
+foreach ($orphan in @(Get-CimInstance Win32_Process -Filter "Name = 'oml.exe'" -ErrorAction SilentlyContinue | Where-Object {
+      $_.ExecutablePath -and $_.ExecutablePath.StartsWith($repoPrefix, [StringComparison]::OrdinalIgnoreCase) -and $_.ExecutablePath -notlike '*\tmp\release-*' -and
+      ($_.ExecutablePath.StartsWith($tmp.TrimEnd([char]92) + [char]92, [StringComparison]::OrdinalIgnoreCase) -or -not (Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue)) })) {
+  Stop-Process -Id $orphan.ProcessId -Force -ErrorAction SilentlyContinue; Write-Host "note stopped $($orphan.ExecutablePath) (pid $($orphan.ProcessId)): left by an interrupted earlier run"
 }
 foreach ($child in @(Get-ChildItem -LiteralPath $tmp -Force | Where-Object { $_.Name -notlike 'release-*' })) { Remove-TestFolder $child.FullName }
 $base = Join-Path $tmp "base"; New-Item -ItemType Directory -Force $base | Out-Null
