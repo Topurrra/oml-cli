@@ -63,7 +63,9 @@ public sealed class FileAndProcessHelperTests : IDisposable
     {
         var big = Path.Combine(dir, "big.txt");
         File.WriteAllText(big, string.Concat(Enumerable.Repeat("0123456789abcdef\r\n", 40_000)));
-        var result = ChildProcess.Run("cmd.exe", ["/c", $"type \"{big}\" & type \"{big}\" 1>&2 & exit 3"], null, TimeSpan.FromSeconds(60));
+        var script = Path.Combine(dir, "chatty.cmd");
+        File.WriteAllText(script, $"@echo off\r\ntype \"{big}\"\r\ntype \"{big}\" 1>&2\r\nexit /b 3\r\n");
+        var result = ChildProcess.Run("cmd.exe", ["/c", script], null, TimeSpan.FromSeconds(60));
         Assert.False(result.TimedOut);
         Assert.Equal(3, result.ExitCode);
         Assert.Equal(new FileInfo(big).Length, result.Stdout.Length);
