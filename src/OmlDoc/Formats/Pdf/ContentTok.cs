@@ -32,15 +32,15 @@ internal readonly struct ContentTok
     private static ContentTok Make(
         ContentTokKind kind, string str = "", byte[]? bytes = null, List<ContentTok>? array = null,
         Dictionary<string, PdfObj>? dict = null, double num = 0, bool flag = false) => new()
-    {
-        Kind = kind,
-        NumVal = num,
-        BoolVal = flag,
-        StrVal = str,
-        BytesVal = bytes ?? NoBytes,
-        ArrayVal = array ?? NoArray,
-        DictVal = dict ?? NoDict,
-    };
+        {
+            Kind = kind,
+            NumVal = num,
+            BoolVal = flag,
+            StrVal = str,
+            BytesVal = bytes ?? NoBytes,
+            ArrayVal = array ?? NoArray,
+            DictVal = dict ?? NoDict,
+        };
 
     public static readonly ContentTok Null = Make(ContentTokKind.Null);
     public static ContentTok ForBool(bool v) => Make(ContentTokKind.Bool, flag: v);
