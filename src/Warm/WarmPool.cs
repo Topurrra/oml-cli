@@ -37,28 +37,55 @@ internal static class WarmPool
     // This oml build and this Service Studio build.
     internal sealed record Build(string Key, string ServiceStudio, string ServiceStudioBuild, string BinDir);
 
-    static readonly string[] KeyFiles =
-        ["oml.exe", "oml.dll", "OmlCli.Core.dll", "oml.deps.json", "oml.runtimeconfig.json"];
+    // oml.dll and the files beside it are needed; oml.exe only when it exists (a dotnet tool install has none: the
+    // worker then runs as `dotnet oml.dll`, WarmLaunch).
+    static readonly string[] KeyFiles = ["oml.dll", "OmlCli.Core.dll", "oml.deps.json", "oml.runtimeconfig.json"];
 
     // Null when no worker can serve this process: Service Studio or one of oml's files is missing.
-    internal static Build? Current()
+    internal static Build? Current() => Probe(out _);
+
+    // Why no worker can run here, and the one thing to do about it.
+    internal sealed record Why(string Reason, string Fix);
+
+    internal static Build? Probe(out Why? why)
     {
+        why = null;
         try
         {
             var ss = Path.GetFullPath(Locations.ServiceStudio);
             var version = Path.Combine(ss, "Version.txt");
             var model = new FileInfo(Path.Combine(ss, "OutSystems.Model.V1.dll"));
-            if (!File.Exists(version) || !model.Exists) return null;
+            if (!File.Exists(version) || !model.Exists)
+            {
+                why = new Why(
+                    $"Service Studio 11 is not found at {ss} (Version.txt or OutSystems.Model.V1.dll is missing).",
+                    "Install Service Studio 11 (run oml doctor to see where oml looks).");
+                return null;
+            }
             var build = File.ReadAllText(version).Split(' ', '\r', '\n')[0];
             var bin = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             var text =
                 new StringBuilder(
                     $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}");
-            foreach (var name in KeyFiles)
+            foreach (var name in KeyFiles.Append("oml.exe"))
             {
                 var file = new FileInfo(Path.Combine(bin, name));
-                if (!file.Exists) return null;
+                if (!file.Exists)
+                {
+                    if (name == "oml.exe") continue;
+                    why = new Why(
+                        $"{name} is missing from oml's folder ({bin}).",
+                        "Reinstall oml (dotnet tool update -g oml, or unpack the release zip again).");
+                    return null;
+                }
                 text.Append(CultureInfo.InvariantCulture, $"|{name}|{file.Length}|{file.LastWriteTimeUtc.Ticks}");
+            }
+            if (WarmLaunch.ChooseHere(bin) is null)
+            {
+                why = new Why(
+                    "oml has no oml.exe here and the dotnet host that runs it was not found, so no worker can start.",
+                    "Set DOTNET_ROOT to the folder that holds dotnet.exe, or use the oml.exe of the release zip.");
+                return null;
             }
             var key =
                 Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant()[..16];
@@ -66,7 +93,55 @@ internal static class WarmPool
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException)
-        { return null; }
+        {
+            why = new Why($"oml could not read its own or Service Studio's files ({e.Message}).", "Run oml doctor.");
+            return null;
+        }
+    }
+
+    // The self-test of a worker that failed is remembered per build, so a failing build does not start a worker (and
+    // a self-test) on every command. A passing record (selftest-passed.txt) overrides it.
+    static string FailedPath => Path.Combine(StateDir, "selftest-failed.txt");
+
+    internal static bool SelfTestFailed(string build)
+    {
+        try { return File.Exists(FailedPath) && File.ReadAllLines(FailedPath).Contains(build); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    internal static void RecordSelfTestFailed(string build)
+    {
+        try
+        {
+            Directory.CreateDirectory(StateDir);
+            File.AppendAllLines(FailedPath, [build]);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+
+    // After a pass: the build is no longer a failed one.
+    internal static void ClearSelfTestFailed() => BestEffort.DeleteFile(FailedPath);
+
+    // Why this process gets no worker now (null: it may). Not a problem for a build whose self-test is only pending.
+    internal static Why? WhyNot(Settings settings, out bool pending)
+    {
+        pending = false;
+        if (!settings.On)
+            return new Why(
+                "Warm workers are off here (performance.warm is false in .oml/oml-config.json).",
+                "Run oml config set performance.warm true (in the project folder) to turn them on.");
+        if (settings.Workers < 1)
+            return new Why(
+                "performance.warmWorkers is 0 here, so no worker may run.",
+                "Run oml config set performance.warmWorkers 2.");
+        if (Probe(out var why) is not { } build) return why;
+        if (SelfTestRecorded(build.ServiceStudioBuild)) return null;
+        if (SelfTestFailed(build.ServiceStudioBuild))
+            return new Why(
+                $"The self-test failed on Service Studio {build.ServiceStudioBuild}, so no worker may serve commands.",
+                "Run oml doctor --selftest to see why; oml serves commands cold until it passes.");
+        pending = true;
+        return null;
     }
 
     internal static bool Alive(string key, int slot)
@@ -118,7 +193,12 @@ internal static class WarmPool
             var settings = Read();
             if (!settings.On || settings.Workers < 1) return null;
             var build = Current();
-            if (build is null || !SelfTestRecorded(build.ServiceStudioBuild)) return null;
+            if (build is null) return null;
+            // The self-test is the worker's to run: a worker that starts for a build not recorded yet answers
+            // "starting" (so callers run cold, as before) until its own self-test has passed, and stops when it
+            // fails. A build whose worker self-test failed starts no more workers (the cold command runs the
+            // self-test and reports it).
+            if (!SelfTestRecorded(build.ServiceStudioBuild) && SelfTestFailed(build.ServiceStudioBuild)) return null;
             return new Prepared(build, settings, Request(args, filtered, settings, pretty));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
@@ -179,7 +259,7 @@ internal static class WarmPool
         { return false; }
     }
 
-    static bool SelfTestRecorded(string build)
+    internal static bool SelfTestRecorded(string build)
     {
         var record = Locations.SelfTestRecord;
         return File.Exists(record) && File.ReadAllLines(record).Contains(build);
@@ -286,13 +366,15 @@ internal static class WarmPool
                         s.Key != build.Key
                         && string.Equals(s.Source, build.BinDir, StringComparison.OrdinalIgnoreCase)))
                 Ask(old, "stop");
-            var exe = ShadowCopy(build);
-            var info = new ProcessStartInfo(exe)
+            var launch = WarmLaunch.ChooseHere(ShadowCopy(build));
+            if (launch is null) return;
+            var info = new ProcessStartInfo(launch.File)
             {
                 UseShellExecute = true,
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = StateDir
             };
+            foreach (var a in launch.Prefix) info.ArgumentList.Add(a);
             foreach (var a in new[]
             {
                 "warm",
@@ -313,6 +395,7 @@ internal static class WarmPool
 
     // bin-<key>: oml's files for this build. Copied to a new folder that is renamed into place when complete, so two
     // callers that start workers at once never see half a copy. Older copies no worker runs from are removed.
+    // The folder of the copy.
     static string ShadowCopy(Build build)
     {
         Directory.CreateDirectory(StateDir);
@@ -330,7 +413,7 @@ internal static class WarmPool
             catch (IOException) { BestEffort.DeleteFolder(temp); }   // another caller was first
             RemoveOldCopies(build.Key);
         }
-        return Path.Combine(dir, "oml.exe");
+        return dir;
     }
 
     static void RemoveOldCopies(string key)
@@ -344,10 +427,11 @@ internal static class WarmPool
                 DateTime.UtcNow
                 - (File.Exists(marker) ? File.GetLastWriteTimeUtc(marker) : Directory.GetLastWriteTimeUtc(old));
             if (age < TimeSpan.FromMinutes(10)) continue;
+            // The file the worker runs from is held open by it: oml.exe, or oml.dll when the copy has no exe.
+            var held = Path.Combine(old, File.Exists(Path.Combine(old, "oml.exe")) ? "oml.exe" : "oml.dll");
             try
             {
-                using (new FileStream(
-                    Path.Combine(old, "oml.exe"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+                using (new FileStream(held, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             }
             catch (FileNotFoundException) { } // already deleted
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { continue; }   // a worker runs from it
@@ -424,6 +508,10 @@ internal static class WarmPool
                         memoryMb = info?["memoryMb"]?.GetValue<long>(),
                     };
                 }).ToArray();
+                // Why nothing can run, and the one thing to do, when no worker of this build runs and none can start.
+                var why = workers.Any(w => w.thisBuild) ? null : WhyNot(settings, out _);
+                var pendingNote = workers.Any(w => w.thisBuild) || why is not null || !settings.On
+                    ? null : PendingNote();
                 TerminalOutput.PrintObject(new
                 {
                     warm = settings.On,
@@ -432,6 +520,8 @@ internal static class WarmPool
                     running = workers,
                     note = settings.On
                         ? "Model commands (inspect, describe, apply, check, ...) run in these workers; oml warm stop stops them." : "Warm workers are off here (performance.warm in .oml/oml-config.json): every command starts Service Studio itself.",
+                    why = why?.Reason ?? pendingNote,
+                    fix = why?.Fix,
                 });
                 return 0;
             case ["stop", .. var options] when options.All(o => o == "--all"):
@@ -470,15 +560,23 @@ internal static class WarmPool
         }
     }
 
-    // For oml doctor: how many workers run for this build, or null when none.
+    // No worker runs yet and none is blocked: the first model command starts one.
+    static string? PendingNote() => "No worker runs yet: the first model command (inspect, batch, ...) starts one."
+        + (Probe(out _) is { } build && !SelfTestRecorded(build.ServiceStudioBuild)
+            ? " It runs the self-test on this Service Studio build first, and serves from then on." : "");
+
+    // For oml doctor: how many workers run for this build; why none can run when warm is on and blocked (with the
+    // fix); null otherwise.
     internal static string? Summary()
     {
         try
         {
             var current = Current()?.Key;
             var count = States().Count(s => s.Key == current);
-            return count == 0 ? null
-                : $"{count} warm worker{(count == 1 ? "" : "s")} for this oml build (oml warm status).";
+            if (count > 0) return $"{count} warm worker{(count == 1 ? "" : "s")} for this oml build (oml warm status).";
+            var settings = Read();
+            return settings.On && WhyNot(settings, out _) is { } why
+                ? $"No warm worker can run: {why.Reason} {why.Fix}" : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
