@@ -290,6 +290,29 @@ public class SelectPathTests
         f.Done();
     }
 
+    [Theory]
+    [InlineData("screens[*].actions[*].id", "[\"A1\",\"A2\",\"A3\"]")]
+    [InlineData("screens[*].{name,ids:actions[*].id}", "[{\"name\":\"Home\",\"ids\":[\"A1\",\"A2\"]},{\"name\":\"Edit\",\"ids\":[\"A3\"]},{\"name\":\"Big Screen\",\"ids\":[]}]")]
+    [InlineData("screens[*].{n:name}", "[{\"n\":\"Home\"},{\"n\":\"Edit\"},{\"n\":\"Big Screen\"}]")]
+    [InlineData("screens[0].{first:actions[0].id,count:actions.length}", "{\"first\":\"A1\",\"count\":2}")]
+    [InlineData("screens[*].{name,saves:actions[?type=save].id}", "[{\"name\":\"Home\",\"saves\":[\"A2\"]},{\"name\":\"Edit\",\"saves\":[\"A3\"]},{\"name\":\"Big Screen\",\"saves\":[]}]")]
+    [InlineData("screens[*].{\"the name\":name}", "[{\"the name\":\"Home\"},{\"the name\":\"Edit\"},{\"the name\":\"Big Screen\"}]")]
+    [InlineData("screens[?kind=web].{n:name,sub:{id:actions[0].id}}", "[{\"n\":\"Home\",\"sub\":{\"id\":\"A1\"}},{\"n\":\"Edit\",\"sub\":{\"id\":\"A3\"}}]")]
+    public void Projection_with_key_and_path(string path, string expected) =>
+        Assert.Equal(expected, Ok(path));
+
+    [Fact]
+    public void Projection_with_path_keeps_errors_clear()
+    {
+        Fails("screens[*].{n:}", "expected a path after ':'");
+        Fails("screens[*].{n:actions[}", "never closed");
+        Fails("screens[*].{n:actions[x]}", "not an index");
+        Fails("screens[0].{n:nope}", "no key 'nope'");
+        Fails("screens[*].{name", "never closed");
+        Fails("screens[*].{name[*]}", "expected ',' or '}'");
+        Fails("screens[*].{zzz}", "no key 'zzz'");
+    }
+
     static void Fails(string path, string contains)
     {
         var got = Ok(path);

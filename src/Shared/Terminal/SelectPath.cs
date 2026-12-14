@@ -10,7 +10,7 @@ namespace OmlCli.Shared.Terminal;
 // runs.
 //
 // Syntax (also the usage line in CliUsage):
-//   a.b.c  [n]  [-n]  [*]  [?field=value]  [?field!=value]  {a,b}  keys  length
+//   a.b.c  [n]  [-n]  [*]  [?field=value]  [?field!=value]  {a,b}  {key:path}  keys  length
 // A projection starts at [*] or a filter: the rest of the path maps over the items; [*] and filters inside a projection
 // flatten. Right after [*] or a filter, [n] and length act on the list itself (the first match, the count); later they
 // act on each item.
@@ -19,7 +19,7 @@ internal sealed class SelectError(string message) : Exception(message);
 internal static class SelectPath
 {
     public const string Option = "--select";
-    public const string Syntax = "a.b.c [n] [-n] [*] [?field=value] [?field!=value] {a,b} keys length";
+    public const string Syntax = "a.b.c [n] [-n] [*] [?field=value] [?field!=value] {a,b} {key:path} keys length";
 
     // The arguments without --select <path> (or --select=<path>), and the path; null when the option is not there.
     // A --select with no path is an error that says what to give.
@@ -99,7 +99,8 @@ internal static class SelectPath
         string[]? Names = null,
         string[]? Field = null,
         bool Negate = false,
-        string Value = "");
+        string Value = "",
+        string?[]? Subs = null);
 
     static List<Segment> Parse(string path)
     {
@@ -227,31 +228,69 @@ internal static class SelectPath
             Kind.Filter, start, Field: name.Split('.', StringSplitOptions.TrimEntries), Negate: negate, Value: value);
     }
 
+    // {a,b} keeps fields; {key:path} adds `key` with the value of `path` run on the item (path may use [*], [n],
+    // filters and further picks, e.g. {names:actions[*].id}).
     static Segment Pick(string s, ref int i)
     {
         var start = i++;
         var names = new List<string>();
+        var subs = new List<string?>();
         while (true)
         {
             while (i < s.Length && s[i] == ' ') i++;
             if (i >= s.Length) throw Bad(s, start, "'{' is never closed");
-            if (s[i] == '"') names.Add(Quoted(s, ref i));
+            string? sub = null;
+            if (s[i] == '"')
+            {
+                names.Add(Quoted(s, ref i));
+                while (i < s.Length && s[i] == ' ') i++;
+                if (i < s.Length && s[i] == ':') sub = SubPath(s, ref i);
+            }
             else
             {
                 var end = i;
-                while (end < s.Length && s[end] is not (',' or '}' or '"' or '{' or '[' or ']')) end++;
+                while (end < s.Length && s[end] is not (',' or '}' or '"' or '{' or '[' or ']' or ':')) end++;
                 var name = s[i..end].Trim();
                 if (name.Length == 0) throw Bad(s, i, "expected a field name inside { }");
                 names.Add(name);
                 i = end;
+                if (i < s.Length && s[i] == ':') sub = SubPath(s, ref i);
             }
+            subs.Add(sub);
             while (i < s.Length && s[i] == ' ') i++;
             if (i >= s.Length) throw Bad(s, start, "'{' is never closed");
             if (s[i] == ',') { i++; continue; }
             if (s[i] == '}') { i++; break; }
             throw Bad(s, i, $"expected ',' or '}}', found '{s[i]}'");
         }
-        return new Segment(Kind.Pick, start, Names: [.. names]);
+        return new Segment(Kind.Pick, start, Names: [.. names], Subs: [.. subs]);
+    }
+
+    // The path after ':' in a pick entry, up to the ',' or '}' that ends the entry (brackets, braces and quotes nest).
+    // i is at ':' and ends at the ',' or '}'. The path is parsed here so bad syntax is reported before anything runs.
+    static string SubPath(string s, ref int i)
+    {
+        var colon = i++;
+        var from = i;
+        var depth = 0;
+        while (i < s.Length)
+        {
+            var c = s[i];
+            if (c == '"') { Quoted(s, ref i); continue; }
+            if (c is '[' or '{') depth++;
+            else if (c == ']') depth--;
+            else if (c == '}')
+            {
+                if (depth == 0) break;
+                depth--;
+            }
+            else if (c == ',' && depth == 0) break;
+            i++;
+        }
+        var sub = s[from..i].Trim();
+        if (sub.Length == 0) throw Bad(s, colon, "expected a path after ':' (as in {name:items[*].id})");
+        _ = Parse(sub);
+        return sub;
     }
 
     // The value the path selects in a parsed output. A projection keeps its items in Items (Fresh: just made by [*] or
@@ -329,9 +368,12 @@ internal static class SelectPath
         if (seg.Kind == Kind.Pick && list.Count > 0)
         {
             var union = UnionKeys(list);
-            foreach (var name in seg.Names!)
-                if (!union.Contains(name))
+            for (var k = 0; k < seg.Names!.Length; k++)
+                if (seg.Subs?[k] is null && !union.Contains(seg.Names[k]))
+                {
+                    var name = seg.Names[k];
                     throw NoKey(name, union, before.Length == 0 ? "the top level" : $"'{before}'");
+                }
         }
         if (seg.Kind == Kind.Filter && list.Count > 0)
             CheckFilterField(list.SelectMany(n => n is JsonArray a ? a : []).ToList(), seg, before);
@@ -390,9 +432,21 @@ internal static class SelectPath
             default:
                 if (n is not JsonObject o) throw Wrong(n, "{...} picks fields of an object", where, lenient);
                 var picked = new JsonObject();
-                foreach (var name in seg.Names!)
+                for (var k = 0; k < seg.Names!.Length; k++)
                 {
-                    if (o.TryGetPropertyValue(name, out var v)) picked[name] = v?.DeepClone();
+                    var name = seg.Names[k];
+                    var sub = seg.Subs?[k];
+                    if (sub is not null)
+                    {
+                        // {key:path}: the path runs on this object; in a list an item that lacks it leaves the key out.
+                        try
+                        {
+                            var value = Evaluate(o, sub);
+                            picked[name] = value is null ? null : value.Parent is null ? value : value.DeepClone();
+                        }
+                        catch (SelectError) when (lenient) { }
+                    }
+                    else if (o.TryGetPropertyValue(name, out var v)) picked[name] = v?.DeepClone();
                     else if (!lenient) throw NoKey(name, o.Select(p => p.Key), where);
                 }
                 if (lenient && picked.Count == 0 && seg.Names!.Length > 0 && o.Count > 0) throw new Skip();

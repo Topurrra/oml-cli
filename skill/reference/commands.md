@@ -182,6 +182,7 @@ Queries show named groups (`group by Year = Year(Order.PlacedOn)`), `having`, `[
 | `[*]` | every item: the rest of the path runs on each item, and the result is a list |
 | `[?field=value]`, `[?field!=value]` | the items whose field, as text, is (or is not) value; case-sensitive, so `[?rule=0]`, `[?ok=true]` and `[?x=null]` work too. Quotes are optional; use `"..."` for a value with a dot or a bracket. A missing field is not equal to anything |
 | `{a,b}` | an object of only those fields (of each item after `[*]` or a filter) |
+| `{key:path}` | in the same braces, `key` gets the value of `path` run on the item, and `path` may use `[*]`, `[n]`, filters and `length`: `screens[*].{name,ids:actions[*].id}` |
 | `keys`, `length` | the names of an object; the count of a list, an object or a string (a real key of that name wins) |
 
 Examples: `screens[*].name`, `risks[?rule=0]`, `matches[*].{name,path}`, `modules.length`, `settings[?source=project].key`. Right after `[*]` or a filter, `[n]` and `length` act on the list of matches (`risks[?rule=0][0]` is the first match, `risks[?rule=0].length` the count); further on they act on each item. Inside a list of items, an item without the key is skipped (empty values are left out of the output).
