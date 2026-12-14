@@ -18,11 +18,21 @@ namespace OmlDoc.Formats.Odf;
 
 internal static partial class OdfTable
 {
-    public static List<Block> ParseTable(XmlElement elem, OdfCtx ctx)
+    public static List<Block> ParseTable(XmlElement elem, OdfCtx ctx) => ParseTable(elem, ctx, sheet: false);
+
+    private static List<Block> ParseTable(XmlElement elem, OdfCtx ctx, bool sheet, TableState? streamed = null)
     {
-        var state = new TableState { Checkboxes = ReadCheckboxes(elem) };
-        CollectHiddenCols(elem, state);
-        WalkRows(elem, ctx, state, true);
+        var state = streamed;
+        if (state is null)
+        {
+            state = new TableState { Checkboxes = ReadCheckboxes(elem), Sheet = sheet };
+            CollectHiddenCols(elem, state);
+            WalkRows(elem, ctx, state, true);
+        }
+        else
+        {
+            EndHeaderRegion(state);
+        }
         var table = state.Builder.Finish(TableKind.Data);
         if (state.HiddenRowsOmitted > 0 || state.HiddenColsOmitted.Count > 0)
         {
@@ -34,8 +44,9 @@ internal static partial class OdfTable
         return [new Block.TableBlock(table)];
     }
 
-    /// One sheet of a spreadsheet body.
-    public static List<Block> ParseSpreadsheet(XmlElement sheet, OdfCtx ctx)
+    /// One sheet of a spreadsheet body. With a row sink the parser already handed every row of
+    /// the sheets to it, and the tables are finished from what it built.
+    public static List<Block> ParseSpreadsheet(XmlElement sheet, OdfCtx ctx, SheetRowSink? rows = null)
     {
         var allTables = sheet.ChildElems().Where(e => e.Is(Ns.Table, "table")).ToList();
         bool checkHiddenSheet = ctx.Options.IncludeHidden || ctx.Options.EmitHiddenNotice;
@@ -59,7 +70,7 @@ internal static partial class OdfTable
         foreach (var (table, name, isHidden) in selected)
         {
             sheetNo++;
-            var content = ParseTable(table, ctx);
+            var content = ParseTable(table, ctx, sheet: true, rows?.Take(table));
             if (content.Count == 0) continue;
             int sheetFirstBlock = blocks.Count;
             if (multiSheet || isHidden)
@@ -69,6 +80,7 @@ internal static partial class OdfTable
             }
             blocks.AddRange(content);
             if (ctx.Options.Provenance) ProvenanceFill.Sheet(blocks, sheetFirstBlock, "content.xml", sheetNo);
+            ctx.Sink?.Commit(blocks, blocks.Count);
         }
         if (hiddenNames.Count > 0 && !ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice)
         {
@@ -77,8 +89,20 @@ internal static partial class OdfTable
         return blocks;
     }
 
-    private sealed class TableState
+    private static void EndHeaderRegion(TableState state)
     {
+        if (state.HeaderRegion is null) return;
+        if (state.HeaderRows == 0) state.HeaderRows = state.RowsEmitted - state.HeaderRegionStart;
+        state.HeaderRegion = null;
+    }
+
+    internal sealed class TableState
+    {
+        /// The open top-level table-header-rows while its rows are streamed, and RowsEmitted
+        /// when it began.
+        public XmlElement? HeaderRegion;
+        public int HeaderRegionStart;
+
         public GridBuilder Builder { get; } = new();
 
         /// Grid slots produced by expansion, checked against the fixed budget.
@@ -87,6 +111,12 @@ internal static partial class OdfTable
         /// Text bytes duplicated by expansion, checked against their own budget.
         public ulong ExpansionBytes;
         public ulong PendingRows;
+
+        /// Spreadsheet grid: a cell whose content is blank (an empty or
+        /// whitespace-only paragraph) is an empty cell, and a row of them is
+        /// an empty row, the same as the streaming reader that renders the
+        /// default Markdown sees them.
+        public bool Sheet;
         public int HeaderRows;
         public int RowsEmitted;
         public int HiddenRowsOmitted;
@@ -185,70 +215,6 @@ internal static partial class OdfTable
         public sealed record Cell(ulong Repeat, uint ColSpan, uint RowSpan, List<Block> Blocks, ulong Bytes) : RowCell;
     }
 
-    /// Approximate retained text bytes of parsed cell content.
-    private static ulong BlockBytes(IReadOnlyList<Block> blocks)
-    {
-        ulong total = 0;
-        foreach (var b in blocks)
-        {
-            total += b switch
-            {
-                Block.Paragraph p => InlineBytes(p.Inlines),
-                Block.Heading h => InlineBytes(h.Content),
-                Block.Math m => Bytes(m.Tex),
-                Block.ListBlock l => ListBytes(l.List),
-                Block.TableBlock t => TableBytes(t.Table),
-                Block.BlockQuote q => BlockBytes(q.Blocks),
-                Block.CodeBlock c => Bytes(c.Text),
-                _ => 0ul,
-            };
-        }
-        return total;
-    }
-
-    private static ulong ListBytes(Model.List list)
-    {
-        ulong total = 0;
-        foreach (var item in list.Items) total += BlockBytes(item.Blocks);
-        return total;
-    }
-
-    private static ulong TableBytes(Table table)
-    {
-        ulong total = 0;
-        foreach (var row in table.Grid)
-        {
-            foreach (var slot in row)
-            {
-                if (slot is CellSlot.Origin origin) total += BlockBytes(origin.Cell.Blocks);
-            }
-        }
-        return total;
-    }
-
-    private static ulong InlineBytes(IReadOnlyList<Inline> inlines)
-    {
-        ulong total = 0;
-        foreach (var i in inlines)
-        {
-            total += i switch
-            {
-                Inline.Text t => Bytes(t.Value),
-                Inline.Link l => InlineBytes(l.Content) + Bytes(l.Target.Value),
-                Inline.Image img => Bytes(img.Alt),
-                Inline.Math m => Bytes(m.Tex),
-                Inline.Anchor a => Bytes(a.Id),
-                Inline.NoteRef n => Bytes(n.Id),
-                Inline.Checkbox => 3ul,
-                Inline.LineBreak => 1ul,
-                _ => 0ul,
-            };
-        }
-        return total;
-    }
-
-    private static ulong Bytes(string s) => (ulong)Encoding.UTF8.GetByteCount(s);
-
     private static void WalkRows(XmlElement container, OdfCtx ctx, TableState state, bool top)
     {
         foreach (var child in container.ChildElems())
@@ -268,22 +234,25 @@ internal static partial class OdfTable
                     WalkRows(child, ctx, state, false);
                     break;
                 case "table-row":
-                {
-                    ulong repeat = Math.Max(ParseU64(child.Attr(Ns.Table, "number-rows-repeated")) ?? 1ul, 1ul);
-                    if (!ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice &&
-                        child.Attr(Ns.Table, "visibility") is "collapse" or "filter")
-                    {
-                        if (!RowIsEmpty(child))
-                        {
-                            state.HiddenRowsOmitted += (int)Math.Min(repeat, int.MaxValue);
-                        }
-                        break;
-                    }
-                    EmitRow(child, ctx, state, repeat);
+                    WalkRow(child, ctx, state);
                     break;
-                }
             }
         }
+    }
+
+    private static void WalkRow(XmlElement row, OdfCtx ctx, TableState state)
+    {
+        ulong repeat = Math.Max(ParseU64(row.Attr(Ns.Table, "number-rows-repeated")) ?? 1ul, 1ul);
+        if (!ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice &&
+            row.Attr(Ns.Table, "visibility") is "collapse" or "filter")
+        {
+            if (!RowIsEmpty(row))
+            {
+                state.HiddenRowsOmitted += (int)Math.Min(repeat, int.MaxValue);
+            }
+            return;
+        }
+        EmitRow(row, ctx, state, repeat);
     }
 
     private static void CollectHiddenCols(XmlElement table, TableState state)
@@ -321,6 +290,15 @@ internal static partial class OdfTable
             state.PendingRows = SatAdd(state.PendingRows, repeat);
             return;
         }
+        // Parse the row template exactly once: repeated rows clone the parsed
+        // cells instead of reparsing, so per-parse side effects (notes, assets)
+        // happen once and the duplicated text bytes are charged up front.
+        var cells = ParseRowCells(row, ctx, state);
+        if (state.Sheet && TemplateIsEmpty(cells))
+        {
+            state.PendingRows = SatAdd(state.PendingRows, repeat);
+            return;
+        }
         // Materialize any buffered empty gap first, in full: rows after the gap
         // keep their source coordinates. The rows are charged so a pathological
         // gap hits the budget instead of memory.
@@ -334,10 +312,6 @@ internal static partial class OdfTable
             }
             state.PendingRows = 0;
         }
-        // Parse the row template exactly once: repeated rows clone the parsed
-        // cells instead of reparsing, so per-parse side effects (notes, assets)
-        // happen once and the duplicated text bytes are charged up front.
-        var cells = ParseRowCells(row, ctx, state);
         state.Charge(repeat == 0 ? 0 : repeat - 1);
         foreach (var cell in cells)
         {
@@ -408,10 +382,29 @@ internal static partial class OdfTable
             uint colSpan = Math.Max(ParseU32(cell.Attr(Ns.Table, "number-columns-spanned")) ?? 1u, 1u);
             uint rowSpan = Math.Max(ParseU32(cell.Attr(Ns.Table, "number-rows-spanned")) ?? 1u, 1u);
             var blocks = CellBlocks(cell, ctx);
+            if (state.Sheet && BlocksAreBlank(blocks)) blocks = [];
             AppendCellCheckboxes(cell, state.Checkboxes, blocks);
             output.Add(new RowCell.Cell(repeat, colSpan, rowSpan, blocks, BlockBytes(blocks)));
         }
         return output;
+    }
+
+    private static bool TemplateIsEmpty(List<RowCell> cells)
+    {
+        foreach (var cell in cells)
+        {
+            if (cell is not RowCell.Cell { Blocks.Count: 0, ColSpan: 1, RowSpan: 1 }) return false;
+        }
+        return true;
+    }
+
+    private static bool BlocksAreBlank(List<Block> blocks)
+    {
+        foreach (var b in blocks)
+        {
+            if (b is not Block.Paragraph p || !Inline.AreEmpty(p.Inlines)) return false;
+        }
+        return true;
     }
 
     private static void EmitParsedCells(List<RowCell> cells, TableState state)

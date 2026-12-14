@@ -450,7 +450,7 @@ internal static partial class XlsxFast
             char c = s[i];
             if (c is '\t' or '\n') { sb.Append(' '); i++; }
             else if (c == '\r') { sb.Append(' '); i++; if (i < s.Length && s[i] == '\n') i++; }
-            else sb.Append(c);
+            else { sb.Append(c); i++; }
         }
         return sb.ToString();
     }

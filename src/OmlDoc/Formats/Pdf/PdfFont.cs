@@ -247,13 +247,32 @@ internal sealed class PdfFont
         return (text, width);
     }
 
-    public (string Text, double WidthEm, double[]? CharEndEm) DecodeAndMeasureWithCharEnds(
+    // Pooled decode scratch. Pages extract in parallel and PdfFont instances are shared across pages, so the
+    // buffers are per-thread. The returned char-end list is reused: it is only valid until the next decode
+    // call on the same thread, and both callers (ShowString/ShowArray) consume it immediately.
+    [ThreadStatic] private static StringBuilder? t_sb;
+    [ThreadStatic] private static List<double>? t_ends;
+
+    /// Cached single-char strings for the ASCII range, so the CID fallback below stops allocating one string
+    /// per glyph (the per-glyph ToString showed up in the arXiv extract-phase allocation profile).
+    private static readonly string[] AsciiSingles = MakeAsciiSingles();
+
+    private static string[] MakeAsciiSingles()
+    {
+        var a = new string[0x5F];
+        for (int c = 0x20; c <= 0x7E; c++) a[c - 0x20] = ((char)c).ToString();
+        return a;
+    }
+
+    public (string Text, double WidthEm, List<double>? CharEnds) DecodeAndMeasureWithCharEnds(
         byte[] raw, double charSpacingEm, double wordSpacingEm, bool trackChars = true)
     {
-        if (raw.Length == 0) return ("", 0, trackChars ? [] : null);
+        var sb = t_sb ??= new StringBuilder();
+        var charEnds = trackChars ? (t_ends ??= new List<double>()) : null;
+        sb.Clear();
+        charEnds?.Clear();
+        if (raw.Length == 0) return ("", 0, charEnds);
 
-        var sb = new StringBuilder(raw.Length);
-        var charEnds = trackChars ? new List<double>(raw.Length) : null;
         double width = 0;
 
         void AppendPiece(string piece, double adv)
@@ -308,7 +327,7 @@ internal sealed class PdfFont
                     pos += step;
                 }
             }
-            return (sb.ToString(), width, charEnds?.ToArray());
+            return (sb.ToString(), width, charEnds);
         }
 
         if (IsCid)
@@ -316,12 +335,12 @@ internal sealed class PdfFont
             for (int pos = 0; pos + 1 < raw.Length; pos += 2)
             {
                 int code = (raw[pos] << 8) | raw[pos + 1];
-                string piece = code is >= 0x20 and <= 0x7E ? ((char)code).ToString() : "";
+                string piece = code is >= 0x20 and <= 0x7E ? AsciiSingles[code - 0x20] : "";
                 double adv = GlyphWidthEm(code) + charSpacingEm;
                 if (code == 32) adv += wordSpacingEm;
                 AppendPiece(piece, adv);
             }
-            return (sb.ToString(), width, charEnds?.ToArray());
+            return (sb.ToString(), width, charEnds);
         }
 
         var table = SingleByteTable ?? PdfEncodings.WinAnsi;
@@ -342,7 +361,7 @@ internal sealed class PdfFont
             if (b == 32) adv += wordSpacingEm;
             AppendPiece(piece, adv);
         }
-        return (sb.ToString(), width, charEnds?.ToArray());
+        return (sb.ToString(), width, charEnds);
     }
 
     private double GlyphWidthEm(int code)

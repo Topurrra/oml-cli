@@ -12,14 +12,14 @@ internal static class PdfFilters
     public static byte[] Decode(
         PdfStreamData stream,
         PdfDocument doc,
-        Func<PdfObj?, PdfObj?>? resolve = null)
-    {
-        var raw = stream.Source.AsSpan(stream.Offset, stream.Length);
-        if (!stream.Dict.TryGetValue("Filter", out var filterObj))
-            return raw.ToArray();
+        Func<PdfObj?, PdfObj?>? resolve = null) => DecodeCore(stream, doc, resolve, skipLast: 0);
 
-        filterObj = resolve?.Invoke(filterObj) ?? filterObj;
+    /// The stream's filter names, in order (empty when unfiltered).
+    internal static List<string> FilterNames(PdfStreamData stream, Func<PdfObj?, PdfObj?>? resolve)
+    {
         var filters = new List<string>(2);
+        if (!stream.Dict.TryGetValue("Filter", out var filterObj)) return filters;
+        filterObj = resolve?.Invoke(filterObj) ?? filterObj;
         if (filterObj.AsName() is { } single) filters.Add(single);
         else if (filterObj.Kind == PdfKind.Array)
         {
@@ -29,6 +29,28 @@ internal static class PdfFilters
                 if (resolved.AsName() is { } name) filters.Add(name);
             }
         }
+        return filters;
+    }
+
+    /// Decode every filter except the last one (F5 image seam): what remains is exactly what the
+    /// final codec expects - for DCTDecode the JPEG file itself, for CCITTFaxDecode the fax data.
+    internal static byte[] DecodeExceptLast(
+        PdfStreamData stream,
+        PdfDocument doc,
+        Func<PdfObj?, PdfObj?>? resolve) => DecodeCore(stream, doc, resolve, skipLast: 1);
+
+    private static byte[] DecodeCore(
+        PdfStreamData stream,
+        PdfDocument doc,
+        Func<PdfObj?, PdfObj?>? resolve,
+        int skipLast)
+    {
+        var raw = stream.Source.AsSpan(stream.Offset, stream.Length);
+        if (!stream.Dict.TryGetValue("Filter", out var filterObj))
+            return raw.ToArray();
+
+        filterObj = resolve?.Invoke(filterObj) ?? filterObj;
+        var filters = FilterNames(stream, resolve);
         if (filters.Count == 0) return raw.ToArray();
 
         var parmsList = new List<PdfObj?>(filters.Count);
@@ -45,8 +67,9 @@ internal static class PdfFilters
             }
         }
 
+        int count = Math.Max(0, filters.Count - skipLast);
         byte[] current = raw.ToArray();
-        for (int i = 0; i < filters.Count; i++)
+        for (int i = 0; i < count; i++)
         {
             var parms = i < parmsList.Count ? parmsList[i] : null;
             current = ApplyFilter(filters[i], current, parms, doc, resolve);

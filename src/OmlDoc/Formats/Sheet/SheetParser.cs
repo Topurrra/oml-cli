@@ -51,7 +51,8 @@ internal static class SheetParser
         }
     }
 
-    public static Document Parse(byte[] bytes, Package.Package? existingZip = null, ConvertOptions? options = null)
+    public static Document Parse(
+        byte[] bytes, Package.Package? existingZip = null, ConvertOptions? options = null, BlockSink? sink = null)
     {
         var opts = options ?? ConvertOptions.Default;
         if (bytes.AsSpan().StartsWith(OleMagic))
@@ -86,7 +87,7 @@ internal static class SheetParser
             if (MainPart(pkg) is not { } wbPart) throw NotAWorkbook();
             return Classify(pkg, wbPart) switch
             {
-                Container.Xml => Xlsx.Parse(pkg, wbPart, opts),
+                Container.Xml => Xlsx.Parse(pkg, wbPart, opts, sink),
                 Container.Bin => Xlsb.Parse(pkg, wbPart, opts),
                 _ => throw NotAWorkbook(),
             };

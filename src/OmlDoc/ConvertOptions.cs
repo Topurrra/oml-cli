@@ -16,6 +16,7 @@ public sealed record ConvertOptions
         IncludeFormulas = false,
         EmitDeletedChangeNotice = false,
         IncludeFrontMatter = false,
+        Charts = false,
         OrderedDecimalLists = false,
         StripPageHeaders = false,
         PdfTables = false,
@@ -56,9 +57,9 @@ public sealed record ConvertOptions
     /// the Markdown is identical either way.
     public bool Provenance { get; init; }
 
-    /// Opt-in complete chart extraction (all plot types, scatter, index-aligned cached points,
-    /// XLSX chart parts). Off by default so default output stays byte-identical.
-    public bool Charts { get; init; }
+    /// Complete chart extraction (all plot types, scatter, index-aligned cached points, XLSX chart parts).
+    /// On by default since parser 3.16.0 (chart cached values are data in the file); off in AnydocCompat.
+    public bool Charts { get; init; } = true;
 
     /// PDF only. Also drop a running header or footer that occurs on one page only: 1 to 3 rows at body size or smaller
     /// in the outer 9% of the page, set apart from the body by more than 1.9 line pitches. Position alone cannot tell
@@ -78,4 +79,9 @@ public sealed record ConvertOptions
     /// PDF only. A small trained model (gradient-boosted trees over the text layer; no image, no download) decides
     /// which lines of a table without rules carry on the cell above instead of starting a row. Needs PdfTables.
     public bool TableModel { get; init; }
+
+    /// PDF only. A block of up to 3 rows at the page edge whose text says what it is (a cite-this or download notice,
+    /// a copyright line, a DOI, ISSN or journal citation) is a running line and is dropped. Off by default, so the
+    /// output stays what it was before this rule; needs PdfTables.
+    public bool SignedLines { get; init; }
 }

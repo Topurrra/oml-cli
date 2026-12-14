@@ -544,6 +544,9 @@ internal sealed class OdfCtx(OdfStyles styles, Package pkg, AssetSink assets, Co
     public Package Pkg { get; } = pkg;
     public AssetSink Assets { get; } = assets;
     public ConvertOptions Options { get; } = options ?? ConvertOptions.Default;
+
+    /// Takes each finished sheet of a spreadsheet as soon as it is built.
+    public BlockSink? Sink { get; init; }
     public List<Note> Notes { get; } = [];
     public List<string> Notices { get; } = [];
     public int DeletedChangesCount { get; set; }

@@ -142,15 +142,19 @@ internal static class MsgParser
             ulong len = (ulong)s.Length;
             if (len > Limits.MaxTotalBytes)
                 throw ConvertException.ResourceLimit("max_total_bytes", $"{streamName} exceeds budget");
-            var buf = new byte[(int)len];
-            int read = 0;
-            while (read < buf.Length)
+            // The declared length is only an upper bound: a few-KB container can declare a stream of hundreds of MB,
+            // so memory grows with the bytes the sector chain really yields.
+            var output = new MemoryStream((int)Math.Min(len, 81920));
+            var chunk = new byte[(int)Math.Min(len, 81920)];
+            ulong read = 0;
+            while (read < len)
             {
-                int n = s.Read(buf, read, buf.Length - read);
+                int n = s.Read(chunk, 0, (int)Math.Min((ulong)chunk.Length, len - read));
                 if (n == 0) break;
-                read += n;
+                output.Write(chunk, 0, n);
+                read += (ulong)n;
             }
-            return read == buf.Length ? buf : buf[..read];
+            return output.ToArray();
         }
         catch (Exception e) when (e is not ConvertException)
         {

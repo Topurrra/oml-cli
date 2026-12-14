@@ -20,7 +20,8 @@ internal static class DocxParser
     private const string FooterRel =
         "http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer";
 
-    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
+    public static Document Parse(
+        byte[] bytes, Package? existingZip = null, ConvertOptions? options = null, BlockSink? sink = null)
     {
         var opts = options ?? ConvertOptions.Default;
         var pkg = existingZip ?? Package.OpenDocument(bytes);
@@ -63,8 +64,10 @@ internal static class DocxParser
 
             if (opts.IncludeComments) AppendComments(pkg, docRels, mainPart, baseCtx, commentIds!, notes);
 
-            var blocks = DocxFast.ParseDocumentBody(mainBytes, mainPart, baseCtx);
-            if (opts.Provenance) ProvenanceFill.Ordinals(blocks, mainPart);
+            sink?.Begin(meta);
+            var committer = sink is null ? null : new BodyCommitter(sink, opts.Provenance, mainPart);
+            var blocks = DocxFast.ParseDocumentBody(mainBytes, mainPart, baseCtx, committer);
+            if (opts.Provenance) ProvenanceFill.Ordinals(blocks, mainPart, committer?.Stamped ?? 0);
 
             AppendFootnotesAndEndnotes(pkg, docRels, mainPart, baseCtx, notes);
 

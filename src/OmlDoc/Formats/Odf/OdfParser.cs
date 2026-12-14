@@ -45,31 +45,41 @@ internal static class OdfParser
         return true;
     }
 
-    public static Document Parse(byte[] bytes, Package? existingZip = null, ConvertOptions? options = null)
+    public static Document Parse(
+        byte[] bytes, Package? existingZip = null, ConvertOptions? options = null, BlockSink? sink = null)
     {
         var opts = options ?? ConvertOptions.Default;
         using var pkg = existingZip ?? Package.Open(bytes);
         if (IsEncrypted(pkg)) throw ConvertException.Encrypted();
-        return ParseOpen(pkg, opts);
+        return ParseOpen(pkg, opts, sink);
     }
 
-    private static Document ParseOpen(Package pkg, ConvertOptions opts)
+    private static Document ParseOpen(Package pkg, ConvertOptions opts, BlockSink? sink = null)
     {
         var meta = Metadata.ReadOdfMeta(pkg);
+        sink?.Begin(meta);
         // styles.xml is optional; corrupt -> skipped (default styling).
         var stylesTree = pkg.OptionalXmlPart("styles.xml");
-        var contentTree = pkg.RequiredXmlPart("content.xml");
-        pkg.ReleasePart("content.xml");
 
         var styles = new OdfStyles();
         if (stylesTree is { } tree) styles.Collect(tree);
+
+        var assets = new AssetSink();
+        var ctx = new OdfCtx(styles, pkg, assets, opts) { Sink = sink };
+
+        // Spreadsheet rows are read as they are parsed instead of from a tree of the whole sheet.
+        var rows = new OdfTable.SheetRowSink(ctx, docRoot =>
+        {
+            var wrapper = new XmlElement();
+            wrapper.Children.Add(docRoot);
+            styles.Collect(wrapper);
+        });
+        var contentTree = XmlParser.ParseXml(pkg.RequiredPart("content.xml"), rows);
+        pkg.ReleasePart("content.xml");
         styles.Collect(contentTree);
 
         var body = contentTree.Find(Ns.Office, "document-content")?.Find(Ns.Office, "body")
             ?? throw ConvertException.MalformedPart("content.xml", "no office:body");
-
-        var assets = new AssetSink();
-        var ctx = new OdfCtx(styles, pkg, assets, opts);
 
         List<Block> blocks;
         if (body.Find(Ns.Office, "text") is { } text)
@@ -77,7 +87,7 @@ internal static class OdfParser
             blocks = OdfText.ParseContainer(text, ctx);
             if (opts.Provenance) ProvenanceFill.Ordinals(blocks, "content.xml");
         }
-        else if (body.Find(Ns.Office, "spreadsheet") is { } sheet) blocks = OdfTable.ParseSpreadsheet(sheet, ctx);
+        else if (body.Find(Ns.Office, "spreadsheet") is { } sheet) blocks = OdfTable.ParseSpreadsheet(sheet, ctx, rows);
         else if (body.Find(Ns.Office, "presentation") is { } pres) blocks = ParsePresentation(pres, ctx);
         else
         {

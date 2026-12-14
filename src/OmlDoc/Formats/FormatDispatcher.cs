@@ -11,17 +11,28 @@ namespace OmlDoc.Formats;
 /// Formats not yet ported degrade to Unsupported.
 internal static class FormatDispatcher
 {
+    /// A sink gets the top-level blocks of this document only, never those of documents nested
+    /// in it, and only from parsers that know when blocks are final (Word, Excel, PowerPoint, ODS, PDF).
     public static Document Parse(
-        byte[] bytes, Format format, Package.Package? existingZip = null, ConvertOptions? options = null)
+        byte[] bytes, Format format, Package.Package? existingZip = null, ConvertOptions? options = null,
+        BlockSink? sink = null)
     {
-        var doc = ParseCore(bytes, format, existingZip, options);
-        // Formats with no richer provenance still report the block ordinal.
-        if (options is { Provenance: true }) ProvenanceFill.Ordinals(doc);
+        var doc = ParseCore(bytes, format, existingZip, options, sink);
+        if (options is { Provenance: true })
+        {
+            // Formats with no richer provenance still report the block ordinal. The blocks a sink took
+            // were stamped the same way when it took them. The part and page of the blocks inside a
+            // table, list or quote are for JSON; a sink writes lines that name top-level blocks only.
+            int stamped = sink?.Stamped ?? 0;
+            ProvenanceFill.Ordinals(doc.Blocks, null, stamped);
+            if (sink is null)
+                foreach (var b in doc.Blocks) ProvenanceFill.Nested(b);
+        }
         return doc;
     }
 
     private static Document ParseCore(
-        byte[] bytes, Format format, Package.Package? existingZip, ConvertOptions? options)
+        byte[] bytes, Format format, Package.Package? existingZip, ConvertOptions? options, BlockSink? sink)
     {
         switch (format)
         {
@@ -47,16 +58,16 @@ internal static class FormatDispatcher
                 existingZip?.Dispose();
                 return PlainTextParser.Parse(bytes, isMarkdown: false, options);
             case Format.Docx:
-                return DocxParser.Parse(bytes, existingZip, options);
+                return DocxParser.Parse(bytes, existingZip, options, sink);
             case Format.Excel:
-                return Sheet.SheetParser.Parse(bytes, existingZip, options);
+                return Sheet.SheetParser.Parse(bytes, existingZip, options, sink);
             case Format.Pptx:
-                return Pptx.PptxParser.Parse(bytes, existingZip, options);
+                return Pptx.PptxParser.Parse(bytes, existingZip, options, sink);
             case Format.Ppt:
                 existingZip?.Dispose();
                 return Ppt.PptParser.Parse(bytes);
             case Format.Odt or Format.Ods or Format.Odp:
-                return Odf.OdfParser.Parse(bytes, existingZip, options);
+                return Odf.OdfParser.Parse(bytes, existingZip, options, sink);
             case Format.Rtf:
                 existingZip?.Dispose();
                 return Rtf.RtfParser.Parse(bytes, options);
@@ -71,7 +82,7 @@ internal static class FormatDispatcher
                 return Doc.DocParser.Parse(bytes, options);
             case Format.Pdf:
                 existingZip?.Dispose();
-                return Pdf.PdfParser.Parse(bytes, options);
+                return Pdf.PdfParser.Parse(bytes, options, sink);
             default:
                 existingZip?.Dispose();
                 throw ConvertException.Unsupported($"format not yet ported: {format}");

@@ -40,6 +40,8 @@ internal sealed partial class PdfContentInterpreter
     private readonly PdfDocument _doc;
     private readonly PdfPageExtract _output = new();
     private readonly List<StrikeLine> _strikes = [];
+    private readonly StringBuilder _runSb = new();
+    private readonly List<double> _charBounds = [];
 
     private GState _gs = new()
     {

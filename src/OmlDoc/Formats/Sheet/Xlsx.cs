@@ -46,11 +46,19 @@ internal static partial class Xlsx
         List<Note> Notes,
         List<List<Block>> HeaderFooterSections);
 
-    public static Document Parse(Package.Package pkg, string wbPart, ConvertOptions? options = null)
+    public static Document Parse(
+        Package.Package pkg, string wbPart, ConvertOptions? options = null, BlockSink? sink = null)
     {
         var opts = options ?? ConvertOptions.Default;
         var (sheets, hiddenSheetNames, shared, styles, date1904, meta) = LoadWorkbookMeta(pkg, wbPart, opts);
         bool multiSheet = sheets.Count > 1;
+        // A sheet with cell links or comments makes blocks that need the rest of the workbook (link
+        // targets, note numbers): such a workbook is assembled whole, like without a sink.
+        if (sink is not null
+            && sheets.TrueForAll(s => s.Links.Count == 0 && (!opts.IncludeComments || s.Comments.Count == 0)))
+        {
+            return ParseStreaming(pkg, sheets, hiddenSheetNames, shared, styles, date1904, meta, multiSheet, opts, sink);
+        }
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown: false, opts);
 
         var doc = new Document { Metadata = meta };
@@ -58,6 +66,57 @@ internal static partial class Xlsx
         var drawings = SheetDrawingBlocks(pkg, sheets, opts, assets, out int hiddenShapes);
         AssembleDocument(doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, SheetCharts(pkg, sheets, opts),
             opts.Provenance ? sheets.ConvertAll(s => s.Part) : null, drawings, hiddenShapes);
+        doc.Assets = assets.Assets;
+        return doc;
+    }
+
+    /// Parse for a workbook whose sheets render alone: each sheet is put into the document and handed
+    /// to the sink as soon as it and the sheets before it are read, the sheets themselves read in
+    /// parallel. The document is the one Parse builds without a sink.
+    private static Document ParseStreaming(
+        Package.Package pkg, List<LoadedSheet> sheets, List<string> hiddenSheetNames, List<string> shared,
+        Styles styles, bool date1904, DocumentMetadata? meta, bool multiSheet, ConvertOptions opts, BlockSink sink)
+    {
+        var doc = new Document { Metadata = meta };
+        var assets = new AssetSink();
+        var drawings = SheetDrawingBlocks(pkg, sheets, opts, assets, out int hiddenShapes);
+        var charts = SheetCharts(pkg, sheets, opts);
+        var assembler = new SheetAssembler(doc, sheets.Count, multiSheet, opts, charts,
+            opts.Provenance ? sheets.ConvertAll(s => s.Part) : null, drawings, anyLinks: false);
+        sink.Begin(meta);
+
+        int released = 0; // blocks the sink has written for good, dropped from the list
+        bool Take(int i, ProcessedSheet res)
+        {
+            assembler.Add(i, res);
+            sink.Commit(doc.Blocks, doc.Blocks.Count);
+            released = sink.Release(doc.Blocks, released);
+            return true;
+        }
+
+        if (sheets.Count > 1 && ParallelContext.Depth == 0)
+        {
+            OrderedParallel.Run(sheets.Count,
+                i =>
+                {
+                    ParallelContext.Depth++;
+                    try
+                    {
+                        return ProcessSingleSheet(i, sheets[i], shared, styles, date1904, directMarkdown: false, opts);
+                    }
+                    finally
+                    {
+                        ParallelContext.Depth--;
+                    }
+                },
+                Take);
+        }
+        else
+        {
+            for (int i = 0; i < sheets.Count; i++)
+                Take(i, ProcessSingleSheet(i, sheets[i], shared, styles, date1904, directMarkdown: false, opts));
+        }
+        assembler.Finish(hiddenSheetNames, hiddenShapes);
         doc.Assets = assets.Assets;
         return doc;
     }
@@ -100,13 +159,16 @@ internal static partial class Xlsx
         }
         bool multiSheet = sheets.Count > 1;
         var charts = SheetCharts(pkg, sheets, opts);
-        var drawings = SheetDrawingBlocks(pkg, sheets, opts, new AssetSink(), out int hiddenShapes);
+        // A named sink: when drawings force the model path below, their image bytes must reach
+        // Document.Assets (asset-aware rendering, --image-meta, JSON and host consumers).
+        var drawingAssets = new AssetSink();
+        var drawings = SheetDrawingBlocks(pkg, sheets, opts, drawingAssets, out int hiddenShapes);
         bool directMarkdown = !hasCommentsOrHeaders && charts is null && drawings is null && hiddenShapes == 0;
         var results = ProcessSheets(sheets, shared, styles, date1904, directMarkdown, opts);
 
         if (!directMarkdown)
         {
-            var doc = new Document { Metadata = meta };
+            var doc = new Document { Metadata = meta, Assets = drawingAssets.Assets };
             AssembleDocument(
                 doc, sheets.Count, hiddenSheetNames, multiSheet, results, opts, charts, null, drawings, hiddenShapes);
             return MarkdownRenderer.Render(doc, opts);
@@ -190,31 +252,48 @@ internal static partial class Xlsx
         List<Block>?[]? drawings = null,
         int hiddenShapes = 0)
     {
-        int failed = 0;
-        ulong slots = 0;
-        int totalHiddenRows = 0;
-        int totalHiddenCols = 0;
-        var allHeaderSections = new List<IReadOnlyList<Block>>();
         bool anyLinks = false;
         foreach (var r in results) anyLinks |= r.Table is { HasLinks: true };
 
-        for (int i = 0; i < results.Length; i++)
+        var assembler = new SheetAssembler(doc, sheetCount, multiSheet, opts, charts, sheetParts, drawings, anyLinks);
+        for (int i = 0; i < results.Length; i++) assembler.Add(i, results[i]);
+        assembler.Finish(hiddenSheetNames, hiddenShapes);
+    }
+
+    /// Puts the processed sheets into the document one at a time, in sheet order, so a sink can be
+    /// handed each sheet's blocks as soon as that sheet is done.
+    private sealed class SheetAssembler(
+        Document doc,
+        int sheetCount,
+        bool multiSheet,
+        ConvertOptions opts,
+        List<Block>?[]? charts,
+        List<string>? sheetParts,
+        List<Block>?[]? drawings,
+        bool anyLinks)
+    {
+        private int _failed;
+        private ulong _slots;
+        private int _totalHiddenRows;
+        private int _totalHiddenCols;
+        private readonly List<IReadOnlyList<Block>> _allHeaderSections = [];
+
+        public void Add(int i, in ProcessedSheet res)
         {
-            ref readonly var res = ref results[i];
-            if (res.Failed) { failed++; continue; }
-            totalHiddenRows += res.HiddenRowsOmitted;
-            totalHiddenCols += res.HiddenColsOmitted;
+            if (res.Failed) { _failed++; return; }
+            _totalHiddenRows += res.HiddenRowsOmitted;
+            _totalHiddenCols += res.HiddenColsOmitted;
             if (res.HeaderFooterSections.Count > 0)
             {
-                foreach (var sec in res.HeaderFooterSections) allHeaderSections.Add(sec);
+                foreach (var sec in res.HeaderFooterSections) _allHeaderSections.Add(sec);
             }
-            if (res.Table is null && charts?[i] is not { Count: > 0 } && drawings?[i] is not { Count: > 0 }) continue;
+            if (res.Table is null && charts?[i] is not { Count: > 0 } && drawings?[i] is not { Count: > 0 }) return;
             if (res.Table is not null)
             {
-                slots = SaturatingAdd(slots, res.SlotsUsed);
-                if (slots > Limits.MaxGridSlots)
+                _slots = SaturatingAdd(_slots, res.SlotsUsed);
+                if (_slots > Limits.MaxGridSlots)
                     throw ConvertException.ResourceLimit(
-                        "max_grid_slots", $"workbook extent covers {slots} grid positions");
+                        "max_grid_slots", $"workbook extent covers {_slots} grid positions");
             }
             int sheetFirstBlock = doc.Blocks.Count;
             if (multiSheet || res.IsHidden)
@@ -230,19 +309,23 @@ internal static partial class Xlsx
             if (drawings?[i] is { } sheetDrawings) doc.Blocks.AddRange(sheetDrawings);
             if (opts.Provenance)
                 ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, sheetParts?[i], i + 1);
-            if (res.Table is null) continue;
+            if (res.Table is null) return;
             if (res.Notes.Count > 0) doc.Notes.AddRange(res.Notes);
         }
-        if (sheetCount != 0 && failed == sheetCount)
+
+        public void Finish(List<string> hiddenSheetNames, int hiddenShapes)
         {
-            throw ConvertException.Malformed("no sheet in the workbook could be read");
+            if (sheetCount != 0 && _failed == sheetCount)
+            {
+                throw ConvertException.Malformed("no sheet in the workbook could be read");
+            }
+            if (opts.IncludeHeadersAndFooters && _allHeaderSections.Count > 0)
+            {
+                doc.HeadersAndFooters = HeadersFooters.Deduplicate(_allHeaderSections, opts);
+            }
+            doc.Notices.AddRange(BuildHiddenNotices(hiddenSheetNames, _totalHiddenRows, _totalHiddenCols, opts));
+            if (hiddenShapes > 0) doc.Notices.Add($"{hiddenShapes} hidden shape(s) omitted; pass --hidden to include.");
         }
-        if (opts.IncludeHeadersAndFooters && allHeaderSections.Count > 0)
-        {
-            doc.HeadersAndFooters = HeadersFooters.Deduplicate(allHeaderSections, opts);
-        }
-        doc.Notices.AddRange(BuildHiddenNotices(hiddenSheetNames, totalHiddenRows, totalHiddenCols, opts));
-        if (hiddenShapes > 0) doc.Notices.Add($"{hiddenShapes} hidden shape(s) omitted; pass --hidden to include.");
     }
 
     internal static List<string> BuildHiddenNotices(
@@ -253,7 +336,8 @@ internal static partial class Xlsx
         if (hiddenSheetNames.Count > 0)
         {
             notices.Add(
-                $"{hiddenSheetNames.Count} hidden sheet(s) omitted ({string.Join(", ", hiddenSheetNames)}); pass --hidden to include.");
+                $"{hiddenSheetNames.Count} hidden sheet(s) omitted ({string.Join(", ", hiddenSheetNames)}); "
+                + "pass --hidden to include.");
         }
         if (hiddenRows > 0 || hiddenCols > 0)
         {

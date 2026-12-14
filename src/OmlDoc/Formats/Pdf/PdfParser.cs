@@ -8,7 +8,7 @@ namespace OmlDoc.Formats.Pdf;
 /// OCR-need detection, and structural Markdown layout recovery.
 internal static class PdfParser
 {
-    public static Document Parse(byte[] bytes, ConvertOptions? options = null)
+    public static Document Parse(byte[] bytes, ConvertOptions? options = null, BlockSink? sink = null)
     {
         bool provenance = options?.Provenance == true;
         var doc = PdfDocument.Open(bytes);
@@ -64,9 +64,10 @@ internal static class PdfParser
         if (!anyText)
             throw ConvertException.Unsupported($"PDF has no extractable text ({extracted.Length} pages)");
 
+        sink?.Begin(meta);
         var outDoc = PdfLayout.Assemble(extracted, provenance, options?.StripPageHeaders == true,
             legacyTables: options?.PdfTables == false, htmlTables: options?.HtmlTables == true,
-            tableModel: options?.TableModel == true);
+            tableModel: options?.TableModel == true, sink: sink, signedLines: options?.SignedLines == true);
         outDoc.Metadata = meta;
         return outDoc;
     }
