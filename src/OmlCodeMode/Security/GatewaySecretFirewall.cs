@@ -57,6 +57,7 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
         var dbCount = 0;
         current = DbUrlPasswordRegex().Replace(current, m =>
         {
+            if (IsPlaceholderValue(m.Groups[2].Value)) return m.Value;
             dbCount++;
             return $"{m.Groups[1].Value}[REDACTED]@";
         });
@@ -85,6 +86,23 @@ public sealed partial class GatewaySecretFirewall : IGatewayRedactor
 
         matches = list;
         return current;
+    }
+
+    // Values that stand where a secret would go but are not one ("test", "none", "changeme", a local model's
+    // "ollama"). Masking them hides whether a real value is set. Whole value only, case-insensitive, never a
+    // prefix: "lm-studio-prod-99" is still a secret.
+    private static readonly string[] PlaceholderValues =
+        ["none", "null", "nil", "empty", "na", "n/a", "false", "true", "dummy", "fake", "test", "example",
+         "changeme", "placeholder", "your-api-key", "your_api_key", "not-needed", "not_needed",
+         "ollama", "lm-studio", "lmstudio", "local", "xxx", "xxxx"];
+
+    public static bool IsPlaceholderValue(string value)
+    {
+        var t = value.AsSpan().Trim(" \t\r\n\"'".AsSpan());
+        if (t.IsEmpty) return true;
+        foreach (var p in PlaceholderValues)
+            if (t.Equals(p.AsSpan(), StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     private static string ReplaceWithKind(

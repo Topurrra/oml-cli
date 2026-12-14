@@ -164,7 +164,9 @@ internal sealed class McpConnector : IConnector, IDisposable
                         value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(p => p.Length >= 12));
                 }
             }
-        secrets = secrets.Where(s => s.Length >= 6).Distinct().ToList();
+        secrets = secrets
+            .Where(s => s.Length >= 6 && !OmlCodeMode.Security.GatewaySecretFirewall.IsPlaceholderValue(s))
+            .Distinct().ToList();
         return start;
     }
 
