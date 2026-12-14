@@ -1,32 +1,57 @@
-# Dashboard & Interactive Menu
+# Dashboard and menu
 
-[Back to User Guide](README.md)
+[Back to the guide](README.md)
 
-You do not have to memorize CLI flags to use `oml`. Two built-in interfaces make everyday work visual and guided.
+Use oml without remembering flags: a local web page, and a menu in the terminal.
 
-## `oml dashboard` (Local Web UI)
+## The common case
 
-Run `oml dashboard` in your project folder to open a local web page (`127.0.0.1`) in your browser.
+```powershell
+oml dashboard
+oml menu
+```
 
-What you can do in the dashboard:
-- **Modules & Explorer:** Browse your downloaded `.oml` modules, entities, screens, and actions.
-- **Check & Architecture:** Run quality/architecture checks and view interactive architecture diagrams and impact reports.
-- **Diff & Review:** Compare original vs. staged `.oml` changes visually.
-- **Watch & Activity:** Inspect `oml watch` environment change reports and recent command logs.
-- **Memory, Learned & Recipes:** Browse `oml memory` records and reusable spec recipes.
-- **Tools & Config:** Inspect or adjust project settings (`oml-config.json`), respecting all safety gates (the dashboard cannot bypass gated commands like `pull` unless allowed).
+## The dashboard
 
-> **Tip:** Run `oml dashboard --change` to jump straight into change/review workflows.
+`oml dashboard` opens a web page in your browser. It listens on `127.0.0.1` only, with a random key, so only your PC can reach it. It does not install, publish or approve anything.
 
-## `oml menu` (Interactive Terminal Menu)
+What you find, by menu group:
 
-Run `oml menu` in your terminal for a keyboard-driven menu (`Up`/`Down`, `Enter` to run, `Esc` to go back).
+| Group | Pages |
+|---|---|
+| Start | Home: setup status, commands run today, programs waiting for your approval, what changed since you last looked. |
+| Your module | Modules (explorer), Check, Impact, Architecture. Reports for the module you pick. |
+| Agents | Ready prompts and Change walkthrough; Activity (what agents ran, the last session); Learned (lessons from the usage log). |
+| Environment | Watch: the reports of `oml watch`. |
+| Tools | Small developer tools: JSON, Base64, URL, regex, diff, contrast, image and font converters, and more. |
+| Settings | Every project setting, each saved at once with `oml config set`. |
 
-- Shows every `oml` command it runs before executing it, so you can learn the CLI syntax as you go.
-- Includes `oml menu explorer` for browsing module structure interactively.
-- Includes a built-in Settings editor for `oml-config.json`.
+Options: `--module <file.oml>` opens with a module chosen, `--port N` picks a port, `--no-open` prints the address and opens no browser.
 
-## Next Steps
+A **change walkthrough** shows an agent's change with call stacks, flows, links to elements and the review, and lets you write comments to send back. Start it from a Markdown file the agent wrote:
 
-- [How oml Works](how-oml-works.md)
-- [Studio, Safety Rules & Migration](studio-safety-and-migration.md)
+```powershell
+oml dashboard --change changes\walkthrough.md
+```
+
+## The menu
+
+`oml menu` opens a keyboard menu in the terminal: Up and Down to move, Enter to run, Esc to go back. Before it runs a task it prints the exact `oml` command, so you learn the commands as you go. `oml menu explorer` is for browsing a module's structure. Agents never use the menu.
+
+## Explorer right-click entries
+
+```powershell
+oml menu explorer
+oml menu explorer --status
+oml menu explorer --remove
+```
+
+Adds right-click entries for the current Windows user: fonts to WOFF2, image tools, actions for `.oml` files (OpenAPI, dashboard) and an architecture report for folders. No admin rights. This changes your Windows shell settings, so it runs only when you ask.
+
+## If it fails
+
+- The page does not open: run `oml dashboard --no-open` and open the printed address yourself.
+- Settings do not save: pick a project first. Settings are saved in a project's own `.oml/oml-config.json`.
+- A command you want is a gated one (install, publish, pull): the dashboard shows the command and you run it yourself. See [Config and gates](config-and-gates.md).
+
+Next: [Config and gates](config-and-gates.md).

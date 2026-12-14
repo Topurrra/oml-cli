@@ -1,34 +1,44 @@
-# oml Engineering & Agent Maintenance Docs
+# Maintainer docs
 
-Start here if you are an engineer or AI coding agent modifying, debugging, or extending `oml-cli`.
+For developers and AI agents who change oml-cli. Users read [docs/user/README.md](../user/README.md) instead.
 
-For human end-user guides (Confluence-ready), see [docs/user/README.md](../user/README.md).
-For the concise single-page overview, see [ARCHITECTURE.md](../ARCHITECTURE.md).
+Start with [ARCHITECTURE.md](../ARCHITECTURE.md) (one page), then the page for your task.
 
-## Documentation Map
-
-| Document | Use it when you need to... |
+| Page | Read it when you need to |
 |---|---|
-| [Architecture Deep Dive](architecture.md) | Understand assemblies, the two `AssemblyLoadContext`s, `ICoreEntry` + `CoreHost`, feature folders, and vendored libraries. |
-| [Adding & Modifying Features](adding-features.md) | Add a CLI command, Core Model API command, MCP tool, spec key, check rule, Studio add-on tool, or Dashboard route. |
-| [Safety, Gates & Crash Handling](safety-and-gates.md) | Understand `ProjectConfig.Concern`, `Cli.Gate`, `StudioLaunch`/`StudioPermit`, `SelfTest`, `CrashGuard`, and `gate-check.ps1`. |
-| [Testing & Debugging Runbook](testing-and-debugging.md) | Run `ci-check.ps1`, `golden-check.ps1`, `smoke.ps1`, `regress.ps1`, or troubleshoot common build/test failures. |
-| [Fork Maintenance & Releases](fork-and-release.md) | Maintain independent forks, update vendored libraries, or cut a ReadyToRun release with `release.ps1`. |
+| [ARCHITECTURE.md](../ARCHITECTURE.md) | See the assemblies, one line per folder, and the path of one command. |
+| [architecture.md](architecture.md) | Understand the load contexts, the `ICoreEntry` seam, the command table, MCP, the warm pool, the studio add-on, the architecture page. |
+| [where-to-change.md](where-to-change.md) | Find the files to touch and the tests that prove a change. |
+| [adding-features.md](adding-features.md) | Follow the steps for a command, check rule, spec key, MCP tool, dashboard page, studio tool, or Spec Kit change, and change output safely. |
+| [safety-and-gates.md](safety-and-gates.md) | Change anything that gates, refuses, launches Service Studio or handles crashes. |
+| [testing-and-debugging.md](testing-and-debugging.md) | Run the checks, pick the units for a change, measure, and fix a failing check. |
+| [fork-and-release.md](fork-and-release.md) | Change the parser, search, memory or code-mode libraries, cut a release, or build the test package. |
+| [conventions.md](conventions.md) | Match the code style, analyzer, comment and file rules. |
+| [traps.md](traps.md) | Avoid the mistakes that cost a day. |
+| [../../CONTRIBUTING.md](../../CONTRIBUTING.md) | Build, run the suite, add a regression check, report a bug. |
 
-## Non-Negotiable Repo Invariants
+## First hour
 
-Before editing any C# file, verify your change respects every invariant below (enforced by automated checks):
+1. Windows, Service Studio 11 in its standard folder (or `-p:SS=<folder>`), the .NET 10 SDK ([global.json](../../global.json)),
+   PowerShell 7.
+2. `dotnet build src/OmlCli.csproj -c Release`. The build must have 0 warnings.
+3. `pwsh -NoProfile -File scripts/ci-check.ps1`, the fast checks.
+4. Change something, then `pwsh -NoProfile -File tests/affected.ps1 -Run` in a clone outside the repository (see
+   [testing-and-debugging.md](testing-and-debugging.md)).
 
-1. **Zero warnings (`TreatWarningsAsErrors`):** Both `src/OmlCli.csproj` and `studio/src/ServiceStudioBridge.csproj` must build with 0 warnings in `Release`.
-2. **Namespace = Folder:** Every file in `src/<Folder>/` must use `namespace OmlCli.<Folder>` (checked by `tests/structure-check.ps1`).
-3. **Strict project boundaries:**
-   - `OmlCli` (`oml.dll`) -> `OmlCli.Shared`
-   - `OmlCli.Core` -> `OmlCli.Shared`
-   - `OmlCli.Shared` references **neither** `OmlCli`, `OmlCli.Core`, nor any Service Studio assembly.
-   - The launcher never names a Core type except the `[assembly: CoreEntry]` seam (`ICoreEntry`, `CoreHost`).
-   - Do not rename reflection-bound contracts (`OmlCli.Core.Commands.Cli`, `OmlCli.ImageAssets`, `CoreHost.Gate/Isolate/LauncherRun`, `SelfTest.LimitSeconds`) without updating string references in the same commit.
-4. **Gates on every route:** Every `commands.*` gate must be enforced across `cli`, `mcp`, `batch`, `dashboard`, and `warm`.
-5. **CLI contracts never break silently:** Never change stdout/stderr text, JSON keys/order, or exit codes unintentionally (`tests/golden-check.ps1` verifies 354 cases byte-for-byte).
-6. **Every tracked file must be mapped:** Update `tests/affected-map.json` when adding files outside existing globs (`tests/affected-map-check.ps1`).
-7. **Formatting & `.editorconfig`:** Lines wrap at 120 chars; `tests/format-check.ps1` must pass cleanly.
-8. **Vendored runtime:** `src/OmlCodeMode/` is maintained here to the same standard as the rest (its `VENDORED.md` records the upstream origin); the Python runner files in `codemode/engine/` stay copy-only.
+## Rules that checks enforce
+
+Break one and a named check fails. Each line says which.
+
+1. The build has 0 warnings and warnings are errors (`Directory.Build.props`). `OmlCodeMode` is the exception.
+2. A file's namespace is its folder, except `src/` root files and `src/Dashboard/` (`structure-check`).
+3. The launcher references Shared, not Core. Core references Shared, not the launcher. Shared references neither, and no
+   Service Studio assembly (`structure-check`).
+4. Every `commands.*` gate holds on every route: CLI, batch, MCP, dashboard, warm (`gate-check`).
+5. No source file reads a profile switch outside `ProjectConfig.Concern` unless `gate-check` lists it with a reason.
+6. CLI output (stdout, stderr, JSON keys and order, exit codes) is recorded in `tests/golden/` and compared byte for
+   byte (`golden-check`). The same commands under other cultures must print the same (`culture-check`).
+7. Every tracked file is covered by a rule in `tests/affected-map.json` (`affected-map-check`).
+8. `dotnet format whitespace` and `dotnet format style` find nothing to change on `oml-cli.slnx`, without
+   `src/OmlCodeMode/` (`format-check`).
+9. Every command in the table has a usage line, and the reverse (`oml commands --check`, unit `commands-check`).

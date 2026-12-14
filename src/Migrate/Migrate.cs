@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using OmlCli.Cli;
 using OmlCli.Project;
 using OmlCli.Shared.Terminal;
 
@@ -17,11 +17,8 @@ namespace OmlCli.Migrate;
 // apply`.
 static partial class Migrate
 {
-    sealed class Refusal(string message, string? hint = null, int code = 2) : Exception(message)
-    {
-        public string? Hint =
-        hint; public int Code = code;
-    }
+    // A refusal with the hint before the exit code, the order the messages below are written in.
+    sealed class Refusal(string message, string? hint = null, int code = 2) : CommandException(message, code, hint);
 
     public static int Run(string[] args)
     {
@@ -32,19 +29,15 @@ static partial class Migrate
             Console.WriteLine(CliUsage.For("migrate"));
             return args.Length == 0 ? 2 : 0;
         }
-        try
+        return CommandRunner.Run(() => args[0] switch
         {
-            return args[0] switch
-            {
-                "plan" => Plan(args[1..]),
-                "status" => Status(args[1..]),
-                "check" => CheckCommand(args[1..]),
-                _ => throw new Refusal(
-                    $"Unknown migrate command '{args[0]}'.",
-                    "Usage: " + CliUsage.For("migrate").Replace("\r", "").Replace("\n", " | ")),
-            };
-        }
-        catch (Refusal r) { TerminalOutput.PrintObject(new { error = r.Message, hint = r.Hint }); return r.Code; }
+            "plan" => Plan(args[1..]),
+            "status" => Status(args[1..]),
+            "check" => CheckCommand(args[1..]),
+            _ => throw new Refusal(
+                $"Unknown migrate command '{args[0]}'.",
+                "Usage: " + CliUsage.For("migrate").Replace("\r", "").Replace("\n", " | ")),
+        });
     }
 
     static readonly Regex ModuleName = new("^[A-Za-z][A-Za-z0-9_]{0,49}$", RegexOptions.CultureInvariant);
@@ -253,32 +246,19 @@ static partial class Migrate
     static JsonNode Child(string command, string file) => Child([command, file]);
     static JsonNode Child(string[] args, bool tolerateFailure = false, string? stdin = null)
     {
-        var info = new ProcessStartInfo(Environment.ProcessPath!)
-        {
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8,
-            CreateNoWindow = true,
-            RedirectStandardInput = stdin is not null,
-            StandardInputEncoding = stdin is null ? null : new UTF8Encoding(false)
-        };
-        foreach (var x in args) info.ArgumentList.Add(x);
-        info.ArgumentList.Add("--json");   // read by this command, whatever output.format says
-        info.ArgumentList.Add(UsageLog.SuppressOption);   // the parent command is logged once
-        using var p = Process.Start(info) ?? throw new Refusal("Could not start oml.", code: 1);
-        var err = p.StandardError.ReadToEndAsync();
-        if (stdin is not null) { p.StandardInput.Write(stdin); p.StandardInput.Close(); }
-        var text = p.StandardOutput.ReadToEnd();
-        p.WaitForExit();
+        // "--json" is read by this command, whatever output.format says; the parent command is logged once.
+        string[] all = [.. args, "--json", UsageLog.SuppressOption];
+        ChildResult result;
+        try { result = ChildProcess.Run(Environment.ProcessPath!, all, stdin, Timeout.InfiniteTimeSpan); }
+        catch (InvalidOperationException) { throw new Refusal("Could not start oml.", code: 1); }
+        var (text, err, exitCode) = (result.Stdout, result.Stderr, result.ExitCode);
         JsonNode? node = null;
         // not JSON: node stays null and the failure below says what oml printed
         try { node = JsonNode.Parse(text); } catch (JsonException) { }
         var message = node is JsonObject o && o["error"] is JsonNode e ? e.ToString() : null;
-        if (node is null || p.ExitCode != 0 && (!tolerateFailure || message is not null))
+        if (node is null || exitCode != 0 && (!tolerateFailure || message is not null))
         {
-            var said = message ?? (text.Trim().Length > 0 ? text.Trim() : err.Result.Trim());
+            var said = message ?? (text.Trim().Length > 0 ? text.Trim() : err.Trim());
             throw new Refusal(
                 $"oml {string.Join(' ', args.Take(2).Select(x => Path.GetFileName(x)))} failed: {said}",
                 "Fix this and run the command again; a migrate plan writes nothing until every call has worked.",

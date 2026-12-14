@@ -1,14 +1,6 @@
 using OmlCli.Shared.Terminal;
 namespace OmlCli.Cli;
 
-// A command refused or failed in a way the reader can fix: the message, the exit code and an optional next step.
-// CommandRunner.Run prints it as {"error", "hint"}.
-sealed class CommandException(string message, int code = 2, string? hint = null) : Exception(message)
-{
-    public int Code { get; } = code;
-    public string? Hint { get; } = hint;
-}
-
 // What the environment did to a command (a locked file, an API that did not answer), reported with exit code 1 and the
 // system's own message after the prefix.
 readonly record struct CommandFailure(Func<Exception, bool> Matches, string Prefix, string? Hint = null)

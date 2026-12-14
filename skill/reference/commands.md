@@ -368,7 +368,6 @@ A line has `ts` (UTC), `cmd` (the command, with the verb for `app`, `spec check`
 For `oml learn` and memory recall a line can also hold: `session` (a hash of `CLAUDE_SESSION_ID` or `CLAUDE_CODE_SESSION_ID`, never the value; without one, a gap of 30 minutes starts a new session), `opts` (the option names, such as `--module`, never their values), `recalled` (the record ids a `memory recall` returned), `specKey` (the key path of the first spec problem, letters only, such as `entities.attributes`), `topic` (the id of `oml doc warning <id>`) and, for a `doc --search` or `spec --search` with no good hit, `query` (its words, secrets masked, cut to 100 characters) with `found: false`.
 
 `oml learn usage [--file <usage.jsonl>]` prints, per command: `count`, `failures`, `medianMs` and every failure message, most common first (`topFailures`). It shows where turns are lost, such as a command that fails again and again with the same message. Without `--file` it reads the default usage log. `--hours N` keeps only the last N hours, adds `totalSeconds` per command (sorted by it) and `sessions`: per session, `omlSeconds` (oml running commands), `betweenCommandsSeconds` (the rest: the agent thinking, or the user away) and the three `slowest` commands. It answers "was the agent slow, or oml?". A gap of 30 minutes starts a new session.
-Old name, still works: `oml log summary`.
 
 #### Module header and expressions: oml inspect --header, oml spec expr
 
@@ -384,7 +383,7 @@ oml spec expr "Amount > 100"         parse an expression; ok + canonical form, o
 - `oml inspect --header --diff <a.oml> <b.oml>` compares the two headers field by field and prints `same` plus the `differing` fields (`left` and `right`). This is the quick way to see what a save, a pull, or a round trip changed: a bumped `lastUpgradeVersion`, a new `elementsOrderVersion`, a regenerated `signature`, or a changed `contentHash`. Compare the open module's manual Save As against a pulled copy to see why the copy opens differently.
 - `oml spec expr "<text>"` parses an expression with the same parser `oml spec check` uses. Ok: `{"ok":true,"canonical":"<normalized text>"}` - keyword casing and spacing are normalized (`NOT A AND B` -> `not A and B`, `A+B` -> `A + B`), which is also how review reads expressions so whitespace changes are not edits. Invalid: `{"ok":false,"error":{...}}` with the parser's error id and position, and exit 1. It accepts the operators (`+ - * /`, comparisons, `and or not like`), literals (string, number, `#yyyy-M-d#`/`#H:m:s#` dates and times), identifiers, indexers, calls with named arguments, and record/list literals. It is a syntax check: it does not know whether a name or function exists (that needs a module).
 - The same parser powers the expression checks in `oml spec check` (below) and the optional strict write guard `oml config set apply.strictExpressions on` (refuses an apply that writes an unparsable expression to a module property).
-- Old names, still work: `oml header`, `oml expression`. `oml inspect <module.oml> --stats` (old name `oml stats`) counts the elements of each kind; it loads the model. `--own` leaves out what the references bring in (the `Reference*` kinds), so the counts are the module's own.
+- `oml inspect <module.oml> --stats` counts the elements of each kind; it loads the model. `--own` leaves out what the references bring in (the `Reference*` kinds), so the counts are the module's own.
 
 #### Migrate: oml migrate
 
@@ -467,7 +466,7 @@ oml spec --search "load detail on click"   the same, spec only
 
 - `oml doc <topic>` prints the Markdown file. The name is case-insensitive, may end in `.md`, and a unique start (`ui-react`) is enough. `#<section>` prints one section: from its heading to the next heading of the same level. The section is a heading anchor (`forms-and-validation`) or part of its title (`forms`). `oml doc rules` prints `skill/rules.md`, the rules every change follows.
 - An unknown topic or section exits 2 and lists the closest topics or all sections of the topic. A section name that matches several headings exits 2 and lists them.
-- `oml doc warning <id>` (old name, still works: `oml explain-warning`) prints the rows of `warnings.md` whose id matches (case-insensitive), under their group heading. When no id matches, it prints the rows whose title or ids contain every word. Nothing found exits 2 with up to five close ids, ranked by the search engine below. An id is close only when its row holds at least half of the query's words (or their typo fixes); when none is, the message says there is no close match.
+- `oml doc warning <id>` prints the rows of `warnings.md` whose id matches (case-insensitive), under their group heading. When no id matches, it prints the rows whose title or ids contain every word. Nothing found exits 2 with up to five close ids, ranked by the search engine below. An id is close only when its row holds at least half of the query's words (or their typo fixes); when none is, the message says there is no close match.
 - `oml doc warning --catalog [<prefix>]` lists the verification ids oml knows (the ids the IDE can emit: `Entity_*`, `InvalidFlow_*`, `Expression*`, `Parser*`, `Operator*`, `SQL_*`, ...). A prefix narrows the list (`oml doc warning --catalog SQL`). An id in the catalog but without a `warnings.md` page prints a short note instead of "no match": it is a real verification id, just one oml ships no fix text for. The catalog is built into `oml.exe`; it has no model or network.
 - `apply` and `validate` add `hint` (the Fix cell of `warnings.md`) to each entry of `newErrors`, `reopenNewErrors`, `newWarnings`, `errors` and `warnings` whose `id` the file lists (other entries have no `hint` field, also with `--pretty`), so an agent seldom needs `oml doc warning`. The generic plugin ids `CustomObjectWarning` and `CustomObjectError` get no hint; look up their `message`.
 
@@ -675,7 +674,7 @@ The shorthand `oml validate --warnings` omits the required module path. Use the 
 
 #### Packages, templates, and extensions
 
-`oml new --templates` lists the local template and sample modules and bundles for `oml new --template` (old name, still works: `oml templates`).
+`oml new --templates` lists the local template and sample modules and bundles for `oml new --template`.
 An `.oap` (application) or `.osp` (solution) package holds several modules, and no module command reads one: `inspect`, `describe`, `inspect --header` and the others exit 2 with the extract command, and `inspect --in` names the packages of the folder. Extract once, `oml app extract modules/<App>.oap modules/<App>`, and work on the `.oml` files there; `oml create --in <App>.oap` already puts them in `<App>/` next to the package. The map counts a module that is both in a package and in an `.oml` once: the newest file's facts, the package's application, and `repeated` when the copies differ.
 `app list` reads application metadata, modules (name, key, kind, byte size), and application dependencies.
 For `.osp`, it includes every application and loose module. `app extract` writes `.oml` and `.xif` files with SHA-256 hashes.
@@ -743,7 +742,7 @@ The first stdout line is JSON: `{"url": "http://127.0.0.1:<port>/?key=<key>", "w
 
 #### Explorer right-click entries
 
-`oml menu explorer` (old name, still works: `oml explorer-menu`) adds right-click entries to Windows Explorer for the current user, so developers can use the converters without a terminal. It needs no admin rights: it writes only under `HKCU\Software\Classes`. On Windows 11 the entries are under "Show more options" (or Shift+right-click).
+`oml menu explorer` adds right-click entries to Windows Explorer for the current user, so developers can use the converters without a terminal. It needs no admin rights: it writes only under `HKCU\Software\Classes`. On Windows 11 the entries are under "Show more options" (or Shift+right-click).
 
 | Right-click on | Entry | What it does |
 |---|---|---|
@@ -788,7 +787,7 @@ It runs these checks, in this order. Each one has a `status` (`ok`, `warn`, `fai
 
 `ok` is `false` when any check fails. The exit code is `0` when nothing fails, and `1` otherwise.
 `--text` prints one line per check, with the fix below each warning or failure.
-`--selftest` runs the self-test now. Without it, the check reads the saved result. `oml doctor --selftest --show` prints the whole self-test report instead of the checks (old name, still works: `oml selftest`).
+`--selftest` runs the self-test now. Without it, the check reads the saved result. `oml doctor --selftest --show` prints the whole self-test report instead of the checks.
 A self-test that does not finish in 10 minutes stops the process with exit 2 and an error. The record of checked builds is `%LOCALAPPDATA%\oml-cli\selftest-passed.txt`.
 
 **`oml doctor --install`.** The checks for a fresh install, each with the one exact fix. It reads only: it starts `oml mcp` and Python to ask them a question and stops them, and it never edits an MCP config. The JSON has `mode: "install"`, `checks` (`name`, `status`, `detail`, `fix` when not `ok`, `ms`), `ok`, `totalMs` and `slow` (the checks over one second; left out when none; each check is bounded to 5 seconds and the two that start a process run at once, so the whole run takes about 0.1 s on a working machine). Exit 0 unless a check fails (`1`), 2 with `--selftest` (a separate check).
@@ -1289,7 +1288,7 @@ Every command that writes a screenshot also takes `[--max-width N] [--max-height
 `oml browser raw <CDP method> [<params json | file.json>]`
 `oml browser run <script.json> --strict-cache`, `oml browser do <click|fill|select|check|uncheck|press> <target> [<text>]`, `oml browser recorder [--full] [--testid-attr <attr>] [--out <file.js>]`, `oml browser cache list|show <id>|clear <id>... | --script <file> | --all|save --script <file> --step <n> <recording.json>` (see [Agent steps](#agent-steps))
 
-The agent's browser and computer use for the published app: it looks at and drives the real app, with real data and server actions, like a manual tester. (`oml qa` is the old name and still works.) It opens Edge or Chrome with a new, empty profile, never yours. The profile is deleted at the end. To test an app behind SSO or MFA, attach it to your own Chrome instead (see [Your own Chrome](#your-own-chrome---attach)).
+The agent's browser and computer use for the published app: it looks at and drives the real app, with real data and server actions, like a manual tester. It opens Edge or Chrome with a new, empty profile, never yours. The profile is deleted at the end. To test an app behind SSO or MFA, attach it to your own Chrome instead (see [Your own Chrome](#your-own-chrome---attach)).
 
 `browser page` prints what the screen shows, in about 2 KB: `actions`, `inputs`, `tables` (columns, row count, 3 sample rows), `feedback` and `invalid` messages, `headings`, other named `widgets`, `layout` findings, the real `viewport`, and `errors`. With the DevTools engine it also prints `calls`: each OutSystems call with its `status`, `rows`, server `exception` and `ms`; `slowCalls`: calls of a second or more (an aggregate that fetches too much, a missing index); and `a11y`: buttons, links, fields and images without a name (with the widget Name), headings that skip a level, and no level-1 heading. Use it to find targets for a script.
 
@@ -1641,7 +1640,7 @@ The output has `ready`: one row per step with `status` (`done`, `skipped`, `fail
 - `--html` writes the same report as one offline page in the dashboard's look (light and dark, prints with every list open): the report date and the map's date, the verdict first (an out-of-date map is said inside it), what changed, in short, then what to test as a checklist people tick (ticks kept by test id in the browser; printed, with Pass, Fail, Notes and a Tested by line), what the list does not cover, which applications it touches (checks on screens, REST methods, timers and processes in each), the flows under Details for developers, and a box that explains the words (element, map, flow, direct, one step away, the kinds the report shows, REST method, timer, process, publish, refresh dependencies). It prints `written` and the counts; it never replaces a file without `--force`. The dashboard's Impact page makes it in three steps (module, element, Show impact) and shows it in plain words first.
 ## Mock
 
-`oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>]` (old name, still works: `oml mock`) writes mock responses for consumed REST APIs, to paste into a mock server such as Castlemock. It reads the application map (`oml map build` first), so the mocks agree with each other across the chain.
+`oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>]` writes mock responses for consumed REST APIs, to paste into a mock server such as Castlemock. It reads the application map (`oml map build` first), so the mocks agree with each other across the chain.
 
 - **Personas.** By default five: `normal` (two items in every list), `empty` (empty lists), `many` (five items), `not-found` (404) and `error` (500). Every persona has its own request values, and one value per linked group.
 - **Linked groups.** Values the map links share one value per persona: GetClient's `Response.CustomerId`, the `Customer.ExternalId` it is saved in, and the `CustomerId` input of GetCreditLines that reads it. So the CustomerId that GetClient returns for a persona is the value that selects GetCreditLines' answer for the same persona. An input the map links to nothing still gets one value per persona.
@@ -1654,7 +1653,7 @@ The output has `ready`: one row per step with `status` (`done`, `skipped`, `fail
 
 ## Show change (the Dif page)
 
-`oml dashboard --change <file.md> [--port N] [--no-open]` (old name, still works: `oml show-change`) starts the dashboard on its Dif page for one Markdown file: a change walkthrough an agent writes for a person, such as `changes/orders-export.md`. The person reads what changes and why, opens the elements it names, sees the review of the staged module, and sends comments back. The idea comes from diffmap (MIT); oml rebuilds it for OutSystems modules, inside the dashboard, with no Node or npm.
+`oml dashboard --change <file.md> [--port N] [--no-open]` starts the dashboard on its Dif page for one Markdown file: a change walkthrough an agent writes for a person, such as `changes/orders-export.md`. The person reads what changes and why, opens the elements it names, sees the review of the staged module, and sends comments back. The idea comes from diffmap (MIT); oml rebuilds it for OutSystems modules, inside the dashboard, with no Node or npm.
 
 The page shows normal Markdown (headings, lists, tables, code), and these oml parts. Relative paths are read from the Markdown file's folder.
 
@@ -1793,7 +1792,7 @@ The files hold this machine's `oml.exe` path, so they are personal and not commi
 
 ## OutSystems docs
 
-`oml doc library fetch` (old name, still works: `oml outsystems-docs`) downloads the OutSystems 11 documentation, so `oml doc --search "<words>" --library` can answer platform questions: Service Center, LifeTime, Platform Server, deployment zones, network, errors. `oml doc --search` without `--library` searches only oml's own docs; a weak match there suggests `--library`.
+`oml doc library fetch` downloads the OutSystems 11 documentation, so `oml doc --search "<words>" --library` can answer platform questions: Service Center, LifeTime, Platform Server, deployment zones, network, errors. `oml doc --search` without `--library` searches only oml's own docs; a weak match there suggests `--library`.
 
 **Sources.** Three public GitHub repositories of OutSystems: `docs-product` (product documentation, about 1,700 files), `docs-support` (troubleshooting and support, about 770) and `docs-howtos` (how-to guides, about 120). `--source product|support|howtos` fetches only the named ones; without it, all three.
 

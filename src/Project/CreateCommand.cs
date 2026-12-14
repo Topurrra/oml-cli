@@ -111,25 +111,27 @@ static class CreateCommand
         if (!ProjectName.IsMatch(name))
             return Fail($"Project name '{name}': use 1-40 lower-case letters, digits and hyphens, such as falcon.",
                 ProjectName.IsMatch(name.ToLowerInvariant()) ? $"Use {name.ToLowerInvariant()}." : null);
-        for (var i = 1; i < args.Length; i++)
+        // "--no-hooks" is accepted and does nothing: hooks are opt-in now (oml hooks install).
+        var usage = "Usage: " + CliUsage.For("create").Trim();
+        static string Unknown(string a) => $"Unknown or incomplete option {a}.{CliUsage.DidYouMean("create", a)}";
+        ParsedOptions read;
+        try
         {
-            switch (args[i])
-            {
-                case "--dir" when i + 1 < args.Length: o.Parent = args[++i]; break;
-                case "--in" when i + 1 < args.Length: o.Inputs.Add(Path.GetFullPath(args[++i])); break;
-                case "--author" when i + 1 < args.Length: o.Author = args[++i]; break;
-                case "--hooks" when i + 1 < args.Length: o.Hooks = args[++i].ToLowerInvariant(); break;
-                case "--speckit" when i + 1 < args.Length: o.Speckit = args[++i].ToLowerInvariant(); break;
-                case "--no-skill": o.Skill = false; break;
-                case "--no-hooks": break; // hooks are opt-in now: oml hooks install
-                case "--no-library": o.Library = false; break;
-                case "--no-doctor": o.Doctor = false; break;
-                default:
-                    return Fail(
-                        $"Unknown or incomplete option {args[i]}.{CliUsage.DidYouMean("create", args[i])}",
-                        "Usage: " + CliUsage.For("create").Trim());
-            }
+            read = OptionReader.Read(
+                args[1..], ["--dir", "--in", "--author", "--hooks", "--speckit"],
+                ["--no-skill", "--no-hooks", "--no-library", "--no-doctor"], usage, Unknown, incompleteIsUnknown: true);
         }
+        catch (CommandException e) { return Fail(e.Message, e.Hint); }
+        // After the name every argument is an option; a stray word is refused like an unknown option.
+        if (read.Words.Count > 0) return Fail(Unknown(read.Words[0]), usage);
+        o.Parent = read.Get("--dir") ?? o.Parent;
+        foreach (var input in read.All("--in")) o.Inputs.Add(Path.GetFullPath(input));
+        o.Author = read.Get("--author") ?? o.Author;
+        o.Hooks = read.Get("--hooks")?.ToLowerInvariant() ?? o.Hooks;
+        o.Speckit = read.Get("--speckit")?.ToLowerInvariant() ?? o.Speckit;
+        if (read.Has("--no-skill")) o.Skill = false;
+        if (read.Has("--no-library")) o.Library = false;
+        if (read.Has("--no-doctor")) o.Doctor = false;
         // The name oml writes as creator and last modifier in this project (`author` in .oml/oml-config.json).
         if (o.Author is not null)
         {
@@ -449,27 +451,16 @@ static class CreateCommand
 
     static (int Code, string? Error) RunExternal(string exe, string workDir, params string[] args)
     {
-        var psi = new ProcessStartInfo(exe)
+        ChildResult result;
+        try
         {
-            WorkingDirectory = workDir,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-        };
-        foreach (var arg in args) psi.ArgumentList.Add(arg);
-        using var proc = Process.Start(psi);
-        if (proc is null) return (1, $"Could not start {exe}.");
-        var stderrTask = proc.StandardError.ReadToEndAsync();
-        _ = proc.StandardOutput.ReadToEndAsync();
-        if (!proc.WaitForExit(60_000))
-        {
-            try { proc.Kill(entireProcessTree: true); }
-            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-            return (1, $"{Path.GetFileName(exe)} timed out.");
+            result = ChildProcess.Run(
+                exe, args, null, TimeSpan.FromSeconds(60), info => info.WorkingDirectory = workDir);
         }
-        var err = stderrTask.GetAwaiter().GetResult().Trim();
-        return (proc.ExitCode, err.Length > 0 ? err.Split('\n')[0].Trim() : null);
+        catch (InvalidOperationException) { return (1, $"Could not start {exe}."); }
+        if (result.TimedOut) return (1, $"{Path.GetFileName(exe)} timed out.");
+        var err = result.Stderr.Trim();
+        return (result.ExitCode, err.Length > 0 ? err.Split('\n')[0].Trim() : null);
     }
 
     // The setup check: what on this machine still stops the work (Service Studio, its MCP server).

@@ -53,7 +53,7 @@ internal sealed partial class Host
         if (helpersDir is not null && !Path.IsPathRooted(helpersDir)) return null;
         if (helpers.Sum(h => Encoding.UTF8.GetByteCount(PyJson.Str(h.Value) ?? "")) > Limit("max_value_bytes"))
             return null;
-        var probe = Probe(python, helpers);
+        var probe = Probe(python, helpers, TimeSpan.FromSeconds(Math.Max(0.1, Limit("startup_timeout_s"))));
         if (probe is null || (probe["helpers"] as JsonArray ?? []).Any(h => h!["error"] is not null)) return null;
 
         var checks = new JsonArray();
@@ -321,7 +321,7 @@ internal sealed partial class Host
         catch (HostError) { return null; }
     }
 
-    static JsonObject? Probe(string python, JsonObject helpers)
+    static JsonObject? Probe(string python, JsonObject helpers, TimeSpan timeout)
     {
         var start = new ProcessStartInfo(python)
         {
@@ -341,8 +341,14 @@ internal sealed partial class Host
             var bytes = Encoding.ASCII.GetBytes(PyJson.Dumps(helpers));
             process.StandardInput.BaseStream.Write(bytes);
             process.StandardInput.Close();
-            var output = process.StandardOutput.ReadToEnd();
-            process.WaitForExit();
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            // The same limit as the sandbox check beside it: a probe that hangs must not hang the doctor.
+            if (!process.WaitForExit(timeout))
+            {
+                process.Kill(true);
+                return null;
+            }
+            var output = outputTask.GetAwaiter().GetResult();
             errors.Wait();
             return process.ExitCode == 0 ? PyJson.Parse(output) as JsonObject : null;
         }

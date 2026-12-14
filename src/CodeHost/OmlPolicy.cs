@@ -45,20 +45,20 @@ internal sealed class OmlPolicy
     public Rule[] Allow { get; }
     public Rule[] Ask { get; }
     public Rule[] Deny { get; }
-    readonly PolicyEngine _engine;
+    readonly PolicyEngine engine;
     // Rule "deny#3" is the fourth deny rule: the engine names the rule it matched by this key, never "default".
-    readonly Dictionary<string, (int Action, int Index)> _byKey = new(StringComparer.Ordinal);
-    readonly PolicyEngine[][] _single;
+    readonly Dictionary<string, (int Action, int Index)> byKey = new(StringComparer.Ordinal);
+    readonly PolicyEngine[][] single;
 
     OmlPolicy(string mode, string @default, Rule[] allow, Rule[] ask, Rule[] deny)
     {
         Mode = mode; Default = @default; Allow = allow; Ask = ask; Deny = deny;
         var lists = new[] { deny, ask, allow };
         var rules = new List<PolicyRule>();
-        _single = new PolicyEngine[3][];
+        single = new PolicyEngine[3][];
         for (var a = 0; a < 3; a++)
         {
-            _single[a] = new PolicyEngine[lists[a].Length];
+            single[a] = new PolicyEngine[lists[a].Length];
             for (var i = 0; i < lists[a].Length; i++)
             {
                 var key = Order[a].Name + "#" + i;
@@ -71,15 +71,15 @@ internal sealed class OmlPolicy
                         r.Args.Length == 0 ? null
                             : r.Args.ToDictionary(x => x.Path, x => x.Glob, StringComparer.Ordinal));
                 rules.Add(rule);
-                _byKey[key] = (a, i);
+                byKey[key] = (a, i);
                 // One rule alone, for "is an earlier rule of the same action a match too?"; its default is never its
                 // action.
-                _single[a][i] =
+                single[a][i] =
                     new PolicyEngine(
                         [rule], Order[a].Action == PolicyAction.Allow ? PolicyAction.Deny : PolicyAction.Allow);
             }
         }
-        _engine =
+        engine =
             new PolicyEngine(
                 rules,
                 @default switch { "allow" => PolicyAction.Allow, "deny" => PolicyAction.Deny, _ => PolicyAction.Ask });
@@ -157,8 +157,8 @@ internal sealed class OmlPolicy
         (int Action, int Index)? best = null;
         foreach (var name in names)
         {
-            var d = _engine.Evaluate(name, null, null, 0, argsJson: argsJson);
-            if (!_byKey.TryGetValue(d.RuleName, out var hit)) continue; // the default
+            var d = engine.Evaluate(name, null, null, 0, argsJson: argsJson);
+            if (!byKey.TryGetValue(d.RuleName, out var hit)) continue; // the default
             if (best is null || hit.Action < best.Value.Action
                 || (hit.Action == best.Value.Action && hit.Index < best.Value.Index)) best = hit;
         }
@@ -167,7 +167,7 @@ internal sealed class OmlPolicy
         // Python names the first rule of that action in the list that matches: look at the ones before the engine's.
         for (var i = 0; i < index; i++)
             if (names.Any(
-                n => _single[action][i].Evaluate(n, null, null, 0, argsJson: argsJson).Action == Order[action].Action))
+                n => single[action][i].Evaluate(n, null, null, 0, argsJson: argsJson).Action == Order[action].Action))
             {
                 index = i;
                 break;

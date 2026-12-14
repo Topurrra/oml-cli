@@ -24,21 +24,13 @@ static partial class StudioBridge
     // The exclusive lock of one run (released when the run ends, or the process dies).
     static FileStream TakeWatchLock(string path)
     {
-        try
-        {
-            return new FileStream(
-                path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
-        }
-        catch (IOException)
-        {
-            throw new BridgeError(
-                $"Another oml watch is running for this project and environment ({path} is held). Wait for it to finish, then run again.");
-        }
-        catch (UnauthorizedAccessException e)
-        {
-            throw new BridgeError(
-                $"oml watch cannot open its lock file {path}: {e.Message} Check that the user can create and delete files in that folder; on Windows this also happens for a moment while another oml watch is closing.");
-        }
+        // One try, no waiting: a second watch for the same project says so at once.
+        return FileLock.Acquire(path, TimeSpan.Zero, e => e is UnauthorizedAccessException
+            ? new BridgeError(
+                $"oml watch cannot open its lock file {path}: {e.Message} Check that the user can create and delete files in that folder; on Windows this also happens for a moment while another oml watch is closing.")
+            : new BridgeError(
+                $"Another oml watch is running for this project and environment ({path} is held). Wait for it to finish, then run again."),
+            deleteOnClose: true);
     }
 
     // The modules a run downloaded and did not finish reviewing (pending.json), or none.

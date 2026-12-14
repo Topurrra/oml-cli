@@ -54,6 +54,7 @@ $wrong = @(Get-ChildItem -LiteralPath $src -Recurse -Filter *.cs | Where-Object 
   $folder = if ($parts.Count -gt 1) { $parts[0] } else { '' }
   $expected = if ($folder -eq 'Core') { if ($parts.Count -gt 2) { "OmlCli.Core.$($parts[1])" } else { 'OmlCli.Core' } }
     elseif ($folder -eq 'Shared') { if ($parts.Count -gt 2) { "OmlCli.Shared.$($parts[1])" } else { 'OmlCli.Shared' } }
+    elseif ($folder -eq 'Qa' -and $parts.Count -gt 2) { "OmlCli.Qa.$($parts[1])" }
     elseif ($folder -eq '' -or $folder -eq 'Dashboard') { 'OmlCli' }
     else { "OmlCli.$folder" }
   $actual = [regex]::Match([IO.File]::ReadAllText($_.FullName), '(?m)^namespace\s+([\w.]+)\s*;').Groups[1].Value
