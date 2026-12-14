@@ -44,7 +44,7 @@ Ask in plain words: *"Add a Customer entity with a list screen"*, *"Make Save va
 | Read | `oml inspect`, `oml describe`, `oml find` | Learns what the module holds before changing it. |
 | Change | `oml spec check`, `oml apply` | Writes a change spec and applies it to a **new staged file**. Your module stays as it is. |
 | Look | `oml browser page` | After you install and publish to DEV, the agent opens the screen, takes a screenshot and checks it. Before the publish there is no visual check: the agent reports "pending visual check". |
-| Report | `oml review`, `oml show-change` | Shows what changed and its risks, as Markdown or a page with flow diagrams. |
+| Report | `oml review`, `oml dashboard --change <file.md>` | `review` shows what changed and its risks, as Markdown or HTML. The dashboard walkthrough shows an agent's change with call stacks and flow diagrams. |
 | Install | `oml install` | Only after you say yes. |
 
 ### Look at the running app (what a manual tester does)
@@ -62,7 +62,7 @@ After a task, the agent offers `oml test scenarios <source.oml> <staged.oml>`. I
 Agents cannot see what was saved. `oml test data module` builds a small dev-only module that works through your module's **wrapper actions** (Create, Get, Update, Delete of an entity; the developer or the agent adds a missing one, as usual). It has no table of its own, so deleting it later leaves nothing in the database. Then the agent can `create` test data, `update` it, `check` what was saved and `cleanup` exactly what it created, like a BDD test. It calls that API only through oml. Ask your team before publishing it to DEV.
 
 ### Mocks for Castlemock (or any mock server)
-`oml mock --all` writes a JSON response for every consumed API and persona, plus a checklist of which request value selects which answer. Mocks are **chained**: the CustomerId one API returns is the one the next API is asked about. Give real dev test data with `--personas personas.json`.
+`oml map mock --all` writes a JSON response for every consumed API and persona, plus a checklist of which request value selects which answer. Mocks are **chained**: the CustomerId one API returns is the one the next API is asked about. Give real dev test data with `--personas personas.json`.
 
 ### Understanding a big application
 `oml map build falcon --in <folder>` reads every app of a project once. Then ask:
@@ -91,8 +91,8 @@ The agent saves decisions, your answers and traps with `oml memory`, so the next
 - **One task at a time.** Ask for the review at the end and read it.
 - **Answer the agent's questions.** It asks before anything risky; it does not guess.
 - **Find a command fast:** `oml --help` (by area), `oml <command> --help`, `oml doc --search "<words>"`.
-- **Use the dashboard if you prefer a browser:** `oml dashboard` (reads only; buttons show the command to run).
-- **Small models work well** (Haiku and similar) because the guards and the memory reminder do the remembering. Check the result with the commands below.
+- **Use the dashboard if you prefer a browser:** `oml dashboard` (reports are read only; buttons show the command to run; the Settings page saves project settings).
+- **Check the result yourself** with the commands below, whichever model the agent uses.
 
 ---
 
@@ -105,8 +105,8 @@ oml answers in JSON, for agents. Add `--human` to any command for a readable vie
 | Which oml runs, and which version? | `oml version` and `where.exe oml` (the first path wins; remove older copies from PATH) |
 | Is my machine set up? | `oml doctor --text` |
 | Are the guards and the memory reminder installed here? | `oml hooks status` (run `oml hooks install` again after moving oml) |
-| Was the agent slow, or oml? | `oml log summary --hours 12 --pretty`: per session, `omlSeconds` (oml working) and `betweenCommandsSeconds` (the agent thinking, or you away), and the slowest commands |
-| Which commands fail again and again? | `oml log summary --pretty` (`topFailures` per command) |
+| Was the agent slow, or oml? | `oml learn usage --hours 12 --pretty`: per session, `omlSeconds` (oml working) and `betweenCommandsSeconds` (the agent thinking, or you away), and the slowest commands |
+| Which commands fail again and again? | `oml learn usage --pretty` (`topFailures` per command) |
 | What has the agent remembered? | `oml memory list` (newest first), `oml memory recall "<words>"` |
 | Is the memory store healthy? | `oml memory doctor --module <file.oml>` (also checks that the elements it names still exist) |
 | What changed in the staged module? | `oml review <source.oml> <staged.oml> --md review.md` |
