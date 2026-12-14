@@ -19,19 +19,21 @@ partial class Builder
     static readonly string[] SystemEventNames =
         ["OnApplicationReady", "OnApplicationResume", "OnSessionStart", "OnBeginWebRequest"];
 
-    public void LogicExtensions(Spec spec)
+    public void LogicExtensions(
+        List<ModuleVariableSpec>? clientVariables, List<ModuleVariableSpec>? sessionVariables, JsonElement? onException,
+        string? globalExceptionHandler, Dictionary<string, string>? systemEvents)
     {
-        ModuleVariables(spec.ClientVariables, true);
-        ModuleVariables(spec.SessionVariables, false);
-        foreach (var (handler, i) in OnExceptions(spec.OnException).Select((h, i) => (h, i)))
+        ModuleVariables(clientVariables, true);
+        ModuleVariables(sessionVariables, false);
+        foreach (var (handler, i) in OnExceptions(onException).Select((h, i) => (h, i)))
             Try(
-                spec.OnException?.ValueKind == JsonValueKind.Array ? $"onException[{i}]" : "onException",
+                onException?.ValueKind == JsonValueKind.Array ? $"onException[{i}]" : "onException",
                 () =>
                     ExceptionAction(
                         handler
                             ?? throw new ModelError(
                                 "an onException entry must be an object { name, flow, locals, nodes }")));
-        if (spec.GlobalExceptionHandler is { } name) Try("globalExceptionHandler", () =>
+        if (globalExceptionHandler is { } name) Try("globalExceptionHandler", () =>
         {
             if (WebUi.IsTraditional(m) || m.Kind.ToString() == "Service")
                 throw new ModelError("globalExceptionHandler requires a Reactive or Mobile module");
@@ -51,7 +53,7 @@ partial class Builder
             // The handler is nested in a UI flow, so assign the resolved object directly.
             Reflect.Property(m, "GlobalExceptionHandler", true)!.SetValue(m, found);
         });
-        foreach (var (key, destination) in spec.SystemEvents ?? new()) Try("systemEvents." + key, () =>
+        foreach (var (key, destination) in systemEvents ?? new()) Try("systemEvents." + key, () =>
         {
             var property = SystemEventNames
                 .SingleOrDefault(n => n.Equals(key, StringComparison.OrdinalIgnoreCase))
