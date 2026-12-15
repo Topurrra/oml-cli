@@ -86,10 +86,10 @@ Common errors and warnings. Look one up with `oml doc warning <id or title words
 | `DisconnectedDestination` | Unexpected Link | Traditional link to a screen that is not a Frequent Destination. | Harmless; tell the user. |
 | `ExposedRestApiWithoutAuthentication` | (oml) No authentication | New exposed API, open to all. | Set `authentication` (`"none"` if a gateway protects it) or `internalAccessOnly`. |
 | `RestAuthenticationNotImplemented` | (oml) OnAuthentication empty | It refuses every call. | Give `onAuthentication` a flow. |
-| `Entity_SuggestPartialUpdateBehavior`, `Entity_SuggestPartialUpdateBehavior_Many`, `Entity_SuggestPartialUpdateBehavior_Text` | Update Behavior | Suggests updating changed attributes only. | `"updateBehavior": "changedAttributes"` on the entity (new or existing; Studio shows "Changed Attributes"; an edit uses `Optimized`). Changing an existing entity needs no yes (rule 5 covers only identifier, auto number and multi-tenant), but a record built from scratch then updates nothing. |
-| `ImplicitSelfUserProvider` | Performance Warning | Module is not a User Provider and has no User Provider other than (Current eSpace). | `"module": { "userProvider": "Users" }`; the module must already reference `Users` (add the reference first). Or `"isUserProvider": true` if this module is the provider. |
-| `PublicServerAction` | (oml) Public server action | Server action made public (rule 7). | Kept if `apply.allowPublic` is on. Else remove `public` and apply again, or `oml config set apply.allowPublic on`. |
-| `UniqueIndexOnExistingEntity` | (oml) Unique index | Unique index on an existing entity. | Tell the user: publish fails if production has duplicate values. Ask them to check before publishing. |
+| `Entity_SuggestPartialUpdateBehavior`, `Entity_SuggestPartialUpdateBehavior_Many`, `Entity_SuggestPartialUpdateBehavior_Text` | Update Behavior | Update changed attributes only. | `"updateBehavior": "changedAttributes"` (new or existing). |
+| `ImplicitSelfUserProvider` | Performance Warning | No User Provider set. | `"module": { "userProvider": "Users" }` (reference `Users` first). |
+| `PublicServerAction` | (oml) Public server action | Server action made public (rule 7). | Kept if `apply.allowPublic` is on; else remove `public` and apply again. |
+| `UniqueIndexOnExistingEntity` | (oml) Unique index | Unique index on an existing entity. | Tell the user: publish fails on production duplicates. |
 | `ARR_MissingRef`, `ARR_MissingElem`, `ARR_IncompatibleRef`, `ARR_NoSigRef` | (no title) | Producer changed, removed or not published. | Tell the user; after a yes, `oml references`. |
 
 ## Environment: stop and tell the user
