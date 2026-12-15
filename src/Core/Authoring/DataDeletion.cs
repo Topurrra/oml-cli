@@ -1,4 +1,5 @@
 using System.Text.Json;
+using OmlCli.Core.Inspection;
 using OutSystems.Model;
 using OutSystems.Model.Data;
 using OutSystems.Model.Types;
@@ -47,7 +48,12 @@ partial class Builder
         return string.Join("/", parts);
     }
 
-    internal static List<string> DataUsages(IObjectSignature target)
+    internal static List<string> DataUsages(IObjectSignature target) => DataSites(target, false).Keys.ToList();
+
+    // Every site that uses the entity, attribute or structure: path (as DataPath gives it) -> kind of the element
+    // there. The same walk as the delete check (DataUsages). forUses: an entity's own entity-action calls and SQL
+    // nodes count too (oml find --uses); the delete check leaves them out for an entity, which is never deleted.
+    internal static SortedDictionary<string, string> DataSites(IObjectSignature target, bool forUses)
     {
         var owned = new HashSet<IObjectSignature>();
         void Own(IObjectSignature o)
@@ -58,24 +64,30 @@ partial class Builder
         Own(target);
         var pending = new Queue<object>(owned.Cast<object>());
         var seen = new HashSet<object>();
-        var usages = new SortedSet<string>(StringComparer.Ordinal);
+        var usages = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Site(IObjectSignature o)
+        {
+            // A use: the assignment, argument or property that holds the parsed expression, as Service Studio lists it.
+            if (forUses && ElementPaths.Kind(o) == "ParsedExpression" && o.Parent is { } holder) o = holder;
+            usages.TryAdd(DataPath(o), Describe.Shown(o));
+        }
         // Whole-row queries can depend on a column without referencing its attribute object (SELECT *).
-        if (target is IAttributeSignature && target.Parent is IEntitySignature entity)
+        if ((target is IAttributeSignature ? target.Parent : forUses ? target : null) is IEntitySignature entity)
         {
             foreach (var action in Elements(Reflect.Get(entity, "EntityActions")))
                 foreach (var call in Elements(Reflect.Get(action, "Referers")).OfType<IObjectSignature>())
                     if (!call.WasDeleted && ReferenceEquals(Reflect.Get(call, "Action"), action))
-                        usages.Add(DataPath(call));
+                        Site(call);
             foreach (var referer in Elements(Reflect.Get(entity, "Referers")).OfType<IObjectSignature>())
             {
                 if (referer.WasDeleted) continue;
                 if (ReferenceEquals(Reflect.Get(referer, "EntityOrStructure"), entity)
                     || ReferenceEquals(Reflect.Get(referer, "Source"), entity))
-                    usages.Add(DataPath(referer));
+                    Site(referer);
                 for (var owner = referer; owner is not null && owner is not IESpace; owner = owner.Parent)
                     if (owner.GetType().GetInterfaces().Any(i => i.Name == "ISQLNode"))
                     {
-                        usages.Add(DataPath(owner));
+                        Site(owner);
                         break;
                     }
             }
@@ -105,9 +117,9 @@ partial class Builder
                     pending.Enqueue(referer);
                     continue;
                 }
-                usages.Add(DataPath(o));
+                Site(o);
             }
         }
-        return usages.ToList();
+        return usages;
     }
 }

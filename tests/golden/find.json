@@ -8,6 +8,7 @@
       "exit": 0,
       "stdout": [
         "oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)\r\n",
+        "oml find <Entity|Entity.Attribute|Structure> <module.oml> --uses  (every site in the module that uses it: assignments, entity action calls, arguments, variables, sources, expressions; oml map uses runs it)\r\n",
         "oml find <module.oml>... [--in <folder|file.oml>]... --text \"<words>\" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)\r\n"
       ],
       "stderr": []
@@ -19,6 +20,7 @@
       "stdout": [],
       "stderr": [
         "oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)\r\n",
+        "oml find <Entity|Entity.Attribute|Structure> <module.oml> --uses  (every site in the module that uses it: assignments, entity action calls, arguments, variables, sources, expressions; oml map uses runs it)\r\n",
         "oml find <module.oml>... [--in <folder|file.oml>]... --text \"<words>\" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)\r\n"
       ]
     },
