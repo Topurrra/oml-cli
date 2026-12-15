@@ -292,6 +292,9 @@ public class MapQueryTests
             var json = map.Run("uses", element).Json!;
             Assert.False((bool)json["tracked"]!);
             Assert.Contains("getReferrers", json["note"]!.ToString());
+            // The map's only input is a package here, so the module's .oml file cannot be walked: the reason says so.
+            Assert.False(string.IsNullOrWhiteSpace(json["reason"]?.ToString()));
+            Assert.Null(json["usedIn"]);
             Assert.NotNull(json["calledBy"]);
             Assert.Null(json["hint"]);
         }

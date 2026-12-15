@@ -325,11 +325,26 @@ static partial class MapCommand
         return null;
     }
 
-    // Additive: tracked false and a note, only for the kinds the map does not track inside flows.
+    // Additive, only for the kinds the map does not track inside flows. The sites come from the defining module's own
+    // file (SitesInModules): usedIn lists them, tracked is true and source is "module". When that cannot run, tracked
+    // is false with a reason and the note.
     static void AddUntracked(Map map, JsonObject body, string? module, string name)
     {
         if (UntrackedKind(map, module, name) is not { } kind) return;
+        var (rows, reason) = SitesInModules(map, module, name, kind);
+        if (rows is not null)
+        {
+            body["usedIn"] = new JsonArray(rows.ToArray());
+            body["tracked"] = true;
+            body["source"] = "module";
+            // Other modules that use a public element are in referencedBy; their own sites are not walked.
+            if (body["referencedBy"] is JsonArray { Count: > 0 })
+                body["scope"] =
+                    "usedIn covers the module that defines it only; the modules in referencedBy use it too, and their sites are not listed.";
+            return;
+        }
         body["tracked"] = false;
+        body["reason"] = reason;
         body["note"] =
             $"The map does not record uses of a(n) {kind} inside the action flows of a module (assignments, arguments, local variables), so an empty or short answer does not mean it is unused. Use Service Studio's getReferrers with the module open, or oml find <module.oml> {name} --text for uses inside the module.";
     }

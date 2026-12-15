@@ -49,6 +49,7 @@ public static partial class Cli
     {
         if (args.Count < 2) return null;
         if (args.Contains("--text")) return FindText(args);
+        if (args.Contains("--uses")) return FindUses(args);
         if (args[1].StartsWith("--", StringComparison.Ordinal)) return null;   // the name comes first
         // A module where the name goes: never searched as a name (it would find nothing and look like an empty module).
         if (args[1].EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
