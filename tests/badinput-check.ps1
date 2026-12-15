@@ -279,7 +279,7 @@ try {
     @(@('map', 'uses', 'X', '--in', 'modules'), 'Its options: --project\.'), @(@('map', 'uses', 'X', '--app', 'Foo'), 'Its options: --project\.'),
     @(@('map', 'uses', 'X', '--forc'), 'Its options: --project\.'), @(@('map', 'data', 'E', '--htm', 'x.html'), 'Its options: --project\.'),
     @(@('map', 'uses', 'X', '--module', 'Y'), 'for oml map brief only'),
-    @(@('find', 'Foo', '--top', '5'), 'Unknown option --top for oml find here: it goes with another form\..+--text'), @(@('find', 'Foo', '--limit', '5'), 'Its options: --in\.'),
+    @(@('find', 'Foo', '--top', '5'), 'Unknown option --top for oml find here: it goes with another form\..+--text'), @(@('find', 'Foo', '--limit', '5'), 'Its options: --in, --uses\.'),
     @(@('find', 'Foo', '--in'), '--in for oml find needs a value after it'),
     @(@('describe', 'Foo', '--module', $m), ('oml describe takes the module as its first argument, not --module: oml describe ' + [regex]::Escape(($m -replace '\\', '\\')) + ' Foo')),
     @(@('tree', 'Foo', '--module', $m), 'oml tree takes the module as its first argument')

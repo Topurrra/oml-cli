@@ -12,7 +12,7 @@ $dir = Join-Path $Tmp ('public-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $dir -Force | Out-Null
 function Require($condition, $message) { if (-not $condition) { throw "public: $message" } }
 function P($name) { Join-Path $dir $name }
-$hint = 'Kept if `apply.allowPublic` is on. Else remove `public` and apply again, or `oml config set apply.allowPublic on`.'
+$hint = 'Kept if `apply.allowPublic` is on; else remove `public` and apply again.'
 
 & $Oml new (P 'blank.oml') --name Pub --kind CrossDevice | Out-Null
 & $Oml new (P 'svc-blank.oml') --name PubSvc --kind Service | Out-Null
