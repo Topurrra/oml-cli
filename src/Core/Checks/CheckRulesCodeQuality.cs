@@ -272,6 +272,66 @@ static partial class CheckRules
                         s.Add("chained-aggregates", b, $"{Name(b)} filters on the result of {hit.Groups[1].Value}.");
                 }
         });
+        s.Try("aggregate-unused-attributes", () => AggregateSelection(s));
+    }
+
+    // The attributes of a source that an aggregate selects itself: the visible ones of AttributesInPreview (the data tab of
+    // the aggregate), read by enumeration. Not by Count, Any() or ToList(): the collection's Count and CopyTo hold every
+    // attribute of the entity, selected or not (which is what Service Studio's getDataExposure then reports). An aggregate
+    // that oml builds selects none; that is the default.
+    static void AggregateSelection(Scope s)
+    {
+        if (s.Traditional) return;
+        foreach (var screen in s.All.Where(IsScreenOrBlock))
+        {
+            var parts = s.ScreenParts[screen];
+            foreach (var aggregate in parts.OfType<IAggregate>())
+            {
+                if (aggregate.AsDatabaseAggregate is not { } db) continue;
+                var selected =
+                    db.Sources.Select(src => (
+                        Source: Model.NameOf(src) ?? "",
+                        Attributes: src.AttributesInPreview.Select(a => Model.NameOf(a) ?? "").Where(n => n.Length > 0)
+                            .ToList()))
+                    .Where(x => x.Attributes.Count > 0).ToList();
+                if (selected.Count == 0) continue;
+                var name = Name(aggregate);
+                var read = new HashSet<string>(StringComparer.Ordinal);
+                var wholeRecord = false;
+                var sources = db.Sources.Select(src => Model.NameOf(src) ?? "").ToHashSet(StringComparer.Ordinal);
+                var use = new Regex(@"(?<![\w.])" + Regex.Escape(name) + @"\b((?:\s*\.\s*\w+)*)", RegexOptions.CultureInvariant);
+                foreach (var expression in parts.OfType<IExpression>())
+                {
+                    if (IsUnder(expression, aggregate)) continue;
+                    foreach (Match hit in use.Matches(Text(expression)))
+                    {
+                        var path = hit.Groups[1].Value.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                        if (path.Length == 0) continue;
+                        var last = path[^1];
+                        if (last is "Current" || sources.Contains(last)) wholeRecord = true;
+                        else read.Add(last);
+                    }
+                }
+                // A record passed on as a whole may read any attribute: nothing can be said about it.
+                if (wholeRecord) continue;
+                foreach (var (source, attributes) in selected)
+                {
+                    var unused = attributes.Where(a => !read.Contains(a)).ToList();
+                    if (unused.Count > 0)
+                        s.Add(
+                            "aggregate-unused-attributes",
+                            aggregate,
+                            $"{name} selects {attributes.Count} attributes of {source} and {Name(screen)} reads {attributes.Count - unused.Count} of them. Not read: {string.Join(", ", unused)}.");
+                }
+            }
+        }
+    }
+
+    static bool IsUnder(IObjectSignature o, IObjectSignature ancestor)
+    {
+        for (var p = o.Parent; p is not null; p = p.Parent)
+            if (ReferenceEquals(p, ancestor)) return true;
+        return false;
     }
 
     // UI and files.
