@@ -24,6 +24,17 @@ oml was updated. Do not change any module in this session.
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
 
+## 2.9.1
+
+- Note: oml 2.9.1: `oml map uses <Entity|Entity.Attribute|Structure>` lists every site inside the defining module
+  (`usedIn`: assignments, entity actions, arguments, variables, sources); `tracked: false` means the answer is
+  incomplete, never "unused". `oml find <Entity> <module.oml> --uses` gives the same for one file.
+- Note: oml 2.9.1: publish, references and pull need a person to click Approve on Service Studio's 'oml-cli' dialog the
+  first time; oml says so before it waits. Tell the user before running them.
+- Note: oml 2.9.1: a secret site property's default is never printed (`[redacted]`); specs take `"secret": true` and
+  `"module": {"userProvider": "Users"}`.
+- Note: oml 2.9.1: `--select` takes `{key:path}` projections, e.g. `screens[*].{name,ids:actions[*].id}`.
+
 ## 2.9.0
 
 - Note: oml 2.9.0: warm workers now run on the dotnet tool install and on a fresh install too (model commands take

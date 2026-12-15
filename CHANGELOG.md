@@ -2,6 +2,34 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.9.1
+
+Fixes from a live end-to-end run on Service Studio 11.55.101, and oml answers as well as Service Studio's own MCP.
+
+- **Every use of an entity, attribute or structure:** `oml map uses` and `map impact` list every site inside the
+  defining module (`usedIn`: assignments, entity action calls, arguments, record variables, aggregate and SQL sources),
+  as Service Studio's `getReferrers` does, but offline, with no approval and no open module (43 of 43 sites in a live
+  comparison; about 0.3 s warm). `oml find <Entity> <module.oml> --uses` runs it on one file. Where the walk cannot run,
+  the answer says `tracked: false` with the reason, never an empty list that reads as "unused".
+- **Publish waits are explained:** publish, references and pull say at once that Service Studio shows an Approve dialog
+  for oml-cli; a refusal says to click Approve and run again; `oml doctor` shows `publishApproval`.
+- **Publish never loses a file:** the open copy is no longer written over a file that holds changes the server lacks,
+  publish refuses when Service Studio's session save is the file itself, and "concurrent publication" says to pull the
+  latest, apply again and publish.
+- **Service Studio 11.55.101 (MCP contract 3):** `oml studio` reports `mcpContract` and warns above the tested contract;
+  secret site property defaults are never printed or stored (`[redacted]` in inspect, review, query, search and the read
+  store), specs take `"secret": true` and warn when a secret property has a default; the update canary also watches the
+  MCP types the add-on reads.
+- **Specs:** `"module": {"userProvider": "Users"}` sets the User Provider (clears the "Performance Warning"); unnamed
+  flow nodes such as several Assigns no longer clash in `oml spec check`; entity settings apply to existing entities
+  (the hint said "by hand").
+- **Smaller fixes:** apply's next step shows the exact `oml install <staged> <target>`; the author question only shows
+  in `--human` output; `--select` takes `{key:path}` projections (`screens[*].{name,ids:actions[*].id}`); `oml skill`
+  says it is the old name of `oml project refresh`; the Debug build passes its analyzers again.
+- **New optional check rule** `aggregate-unused-attributes` (`--all-rules`): a screen aggregate that selects attributes
+  the screen never reads.
+- **Skill:** which Service Studio MCP tool to call beside oml, and when oml is the better choice.
+
 ## 2.9.0
 
 Faster on every install, smaller, and cleaner inside: warm workers on the dotnet tool, leaner built-in engines, a new
