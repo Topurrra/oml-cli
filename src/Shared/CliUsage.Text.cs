@@ -24,7 +24,7 @@ static partial class CliUsage
         oml inspect --header --diff <a.oml> <b.oml>   (which header fields differ)
         oml describe <module.oml> <Element>... [--depth N] [--in <folder|file.oml>]... [--history] [--css|--js|--sql [--out <file>]]
         oml find <Name|Pat*> [module.oml]... [--in <folder|file.oml>]...  (which module has it; none given: the project's; callers: oml map uses)
-        oml find <Entity|Entity.Attribute|Structure> <module.oml> --uses  (every site in the module that uses it: assignments, entity action calls, arguments, variables, sources, expressions; oml map uses runs it)
+        oml find <Entity|Entity.Attribute|Structure> <module.oml> --uses  (every site in the module that uses it)
         oml find <module.oml>... [--in <folder|file.oml>]... --text "<words>" [--top N]  (elements ranked by name, description, expressions, SQL, labels; several modules in one ranking)
         oml query <module.oml> "<ModelQL>" [--limit N] [--max-chars N] [--live] | --fields <Type>   (read-only model questions: "Root { Entities { Name } }"; Studio may be closed)
         oml tree <module.oml> <ElementName> [--depth N]   (object tree of one action, screen, entity, ...; at most 250 parts)
