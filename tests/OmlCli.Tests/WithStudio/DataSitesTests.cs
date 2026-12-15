@@ -28,6 +28,13 @@ public sealed class DataSitesTests(StudioFixture studio) : StudioTest(studio)
     public void An_entity_attribute_and_structure_list_their_assignments_saves_and_variables()
     {
         var (blank, dir, failures) = Start();
+        Body(blank, dir, failures);
+    }
+
+    // Model types load only after Start() has skipped a machine without Service Studio.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void Body(string blank, string dir, List<string> failures)
+    {
         var spec = Path.Combine(dir, "sites-spec.json");
         File.WriteAllText(spec, Spec);
         var built = Path.Combine(dir, "sites.oml");

@@ -38,9 +38,12 @@ try {
     [IO.File]::WriteAllLines((Join-Path $baseLocal 'oml-cli\selftest-passed.txt'), [string[]]@($build))
     $run = Invoke-Doctor @()
     $report = $run.Text | ConvertFrom-Json
-    Assert ($report.checks.Count -eq 7) "expected 7 checks, got $($report.checks.Count)"
-    $expected = 'serviceStudio,dotnet,model,selfTest,studioMcp,browser,path'
-    Assert ((@($report.checks | ForEach-Object { $_.name }) -join ',') -eq $expected) 'check names or order differ'
+    # studioApproval follows studioMcp only when Service Studio's MCP server answers on this machine.
+    $mcpOk = @($report.checks | Where-Object { $_.name -eq 'studioMcp' -and $_.status -eq 'ok' }).Count -gt 0
+    $expected = if ($mcpOk) { 'serviceStudio,dotnet,model,selfTest,studioMcp,studioApproval,browser,path' } else { 'serviceStudio,dotnet,model,selfTest,studioMcp,browser,path' }
+    $checkCount = $expected.Split(',').Count
+    Assert ($report.checks.Count -eq $checkCount) "expected $checkCount checks, got $($report.checks.Count)"
+    Assert ((@($report.checks | ForEach-Object { $_.name }) -join ',') -eq $expected) "check names or order differ: $(@($report.checks | ForEach-Object { $_.name }) -join ',')"
     foreach ($check in $report.checks) {
         Assert ($check.status -in 'ok','warn','fail','skip') "$($check.name) has status '$($check.status)'"
         Assert ([bool]$check.detail) "$($check.name) has no detail"
@@ -109,7 +112,7 @@ try {
 
     # 2. --text: one line per check, fix lines indented under them.
     $lines = @((Invoke-Doctor @('--text')).Text -split "\r?\n" | Where-Object { $_.Trim() })
-    Assert (@($lines | Where-Object { $_ -match '^\[' }).Count -eq 7) '--text does not print one line per check'
+    Assert (@($lines | Where-Object { $_ -match '^\[' }).Count -eq $checkCount) '--text does not print one line per check'
     Assert (@($lines | Where-Object { $_ -notmatch '^\[' -and $_ -notmatch '^ {7}\S' }).Count -eq 0) '--text printed a line that is neither a check nor an indented fix'
     Write-Host 'ok   doctor --text lines'
 

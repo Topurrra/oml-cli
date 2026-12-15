@@ -309,8 +309,10 @@ try {
     Require ((@($o1Config.Json.profile) -join ' ') -match 'oml test scenarios' -and (@($o1Config.Json.profile) -join ' ') -match 'oml test data' -and (@($o1Config.Json.profile) -join ' ') -match 'Not run:') 'the profile names what is off'
     Require ((Run $o1 @('config', 'set', 'ui.rtl', 'on')).Exit -eq 0) 'a write into a file with old keys'
     $oldText = Get-Content (Join-Path $o1 '.oml\oml-config.json') -Raw
+    # The file is stamped with the oml that wrote it: the version this build carries.
+    $builtVersion = [regex]::Match((Get-Content -Raw (Join-Path (Split-Path $PSScriptRoot) 'src/Directory.Build.props')), '<Version>([\d.]+)</Version>').Groups[1].Value
     $w = ($oldText -replace '(?m)^\s*//.*$', '') | ConvertFrom-Json
-    Require ($w.testing.browser -eq 'agent' -and $w.testing.uiPreview -eq $false -and $w.testing.scenarios -eq $false -and $w.testing.data -eq $false -and $w.testing.beforeInstall -eq $false -and $w.testing.ask -eq $false -and $w.testing.devUrl -eq 'https://dev.example.com/Orders' -and $w.omlVersion -eq '2.8.0') "the next write saves the mapped values under testing: $oldText"
+    Require ($w.testing.browser -eq 'agent' -and $w.testing.uiPreview -eq $false -and $w.testing.scenarios -eq $false -and $w.testing.data -eq $false -and $w.testing.beforeInstall -eq $false -and $w.testing.ask -eq $false -and $w.testing.devUrl -eq 'https://dev.example.com/Orders' -and $w.omlVersion -eq $builtVersion) "the next write saves the mapped values under testing: $oldText"
     Require ($w.browser -isnot [string] -and $null -eq $w.app -and $null -eq $w.checks.browser -and $null -eq $w.checks.testScenarios -and $null -eq $w.ask.testing -and $null -eq $w.ask.devUrl -and $null -eq $w.checks.checkDiff) 'the next write saves only the new keys'
     # checks.browser=false is off, and wins over browser=agent; the older checks.qa too.
     $o2 = Fresh 'oldoff'; Set-Content (Join-Path $o2 '.oml\oml-config.json') '{ "checks": { "browser": false }, "browser": "agent" }' -Encoding utf8NoBOM

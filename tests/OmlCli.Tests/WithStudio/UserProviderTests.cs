@@ -15,6 +15,13 @@ public sealed class UserProviderTests(StudioFixture studio) : StudioTest(studio)
     public void User_provider_is_set_from_a_reference_and_refused_without_one()
     {
         var (blank, dir, failures) = Start();
+        Body(blank, dir, failures);
+    }
+
+    // Model types load only after Start() has skipped a machine without Service Studio.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void Body(string blank, string dir, List<string> failures)
+    {
         var producerPath = Path.Combine(dir, "users.oml");
         using (var module = Model.Services().CreateESpace(SegmentationKind.CrossDevice, "Users", "", false, Model.Services().NewKey()))
             Model.Save(module, producerPath);

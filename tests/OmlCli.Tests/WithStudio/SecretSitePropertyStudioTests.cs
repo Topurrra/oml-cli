@@ -17,6 +17,13 @@ public sealed class SecretSitePropertyStudioTests(StudioFixture studio) : Studio
     public void Secret_default_is_masked_everywhere_oml_prints_or_stores_it()
     {
         var (blank, dir, failures) = Start();
+        Body(blank, dir, failures);
+    }
+
+    // Model types load only after Start() has skipped a machine without Service Studio.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    void Body(string blank, string dir, List<string> failures)
+    {
         var spec = Path.Combine(dir, "secret.json");
         var output = Path.Combine(dir, "secret.oml");
         File.WriteAllText(spec, """

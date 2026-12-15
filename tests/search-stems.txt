@@ -34,7 +34,7 @@ chart: chart, charts
 check: check, checked, checks
 class: class, classes
 clear: clear, clears
-click: click, clicking
+click: click, clicked, clicking
 client: client, clients
 color: color, colors
 column: column, columns
@@ -162,7 +162,7 @@ problem: problem, problems
 process: process, processes
 property: properties, property
 protect: protect, protected, protects
-publish: publish, published, publishing
+publish: publish, published
 query: queries, query
 rais: raise, raises
 reach: reach, reachable
@@ -217,7 +217,7 @@ stat: state, states
 stay: stay, stays
 step: step, steps
 stop: stop, stops
-stor: store, stored
+stor: store, stored, stores
 structur: structure, structures
 styl: style, styles, styling
 support: support, supported, supports
