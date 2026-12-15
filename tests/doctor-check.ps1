@@ -64,8 +64,8 @@ try {
         @{ schema = 1; serviceStudio = '11.55.99.1'; installed = $null; checkedAt = '2026-12-01 10:00'; off = @('layoutFlows'); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
         $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
         $w = Get-Check $r 'studioCanary'
-        Assert ($r.checks.Count -eq 8 -and $w.status -eq 'warn' -and $w.detail -match 'layoutFlows' -and $w.fix -match 'oml studio status') "canary record with a tool off: $($r.checks | ConvertTo-Json -Compress)"
-        Assert ((@($r.checks | ForEach-Object { $_.name }) -join ',') -eq 'serviceStudio,dotnet,model,selfTest,studioMcp,studioCanary,browser,path') 'the canary line comes after the MCP line'
+        Assert ($r.checks.Count -eq $checkCount + 1 -and $w.status -eq 'warn' -and $w.detail -match 'layoutFlows' -and $w.fix -match 'oml studio status') "canary record with a tool off: $($r.checks | ConvertTo-Json -Compress)"
+        Assert ((@($r.checks | ForEach-Object { $_.name }) -join ',') -eq ($expected -replace 'studioMcp(,studioApproval)?', '$0,studioCanary')) 'the canary line comes after the MCP line'
         @{ schema = 1; serviceStudio = '11.55.99.1'; installed = '1.0.0.1'; checkedAt = '2026-12-01 10:00'; off = @(); missing = @() } | ConvertTo-Json | Set-Content -LiteralPath $canaryFile
         $r = (Invoke-Doctor @()).Text | ConvertFrom-Json
         $installedHere = (Get-Check $r 'serviceStudio').detail
