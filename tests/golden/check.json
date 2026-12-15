@@ -99,7 +99,7 @@
       "args": ["check", "--init-rules", "--out", "{out}/oml-rules.json"],
       "exit": 0,
       "stdout": [
-        "{\"written\":\"<JOB>\\\\out\\\\oml-rules.json\",\"rules\":90}\r\n"
+        "{\"written\":\"<JOB>\\\\out\\\\oml-rules.json\",\"rules\":91}\r\n"
       ],
       "stderr": []
     }

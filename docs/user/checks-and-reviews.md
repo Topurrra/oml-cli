@@ -38,7 +38,7 @@ Both say plainly what they cannot do: they do not find logic bugs, and 0 finding
 | Release notes for testers | `oml review before.oml after.oml --notes notes.md` |
 | A packet for a second reviewer agent | `oml review before.oml after.oml --prepare <folder>`, then `--import findings.json` |
 
-oml has 90 rules, all listed in the file `--init-rules` writes. Some are off by default: `--all-rules` turns them on.
+oml has 91 rules, all listed in the file `--init-rules` writes. Some are off by default: `--all-rules` turns them on.
 
 ## If it fails
 

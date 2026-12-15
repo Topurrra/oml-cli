@@ -432,6 +432,11 @@ static class CheckCatalog
             "Keep only the attributes the offline screens use, and store the rest on the server.",
                 "Non-optimized local storage",
                 Options: new() { ["maxAttributes"] = 20 }),
+        // oml's own: a selection of attributes in a screen aggregate that the screen does not read. Code Quality has no
+        // pattern for it, so aiMentorName is empty.
+        new("aggregate-unused-attributes", Perf, "medium", "Screen aggregate with a selection of attributes the screen does not use",
+            "A screen aggregate of a Reactive or Mobile module has its own selection of attributes (not the default), and the screen reads fewer attributes than the selection holds. The aggregate returns every selected attribute, used or not.",
+            "Remove the attributes the screen does not use from the aggregate, or clear the selection (the default).", ""),
     ];
 }
 

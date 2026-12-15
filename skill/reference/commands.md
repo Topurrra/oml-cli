@@ -1166,6 +1166,7 @@ oml's own rules from `oml doc best-practices`, for structure with a clear yes or
 | `image-without-size` (off) | Performance | low | An Image widget with no width or no height (an attribute or the `style` text); an image with a style class is left out. | Set both. |
 | `positive-tabindex` (off) | Maintainability | low | A widget attribute `tabindex` above 0. | Use widget order. |
 | `js-dom-change` (off) | Maintainability | low | A JavaScript node that changes classes, styles, attributes or child elements (`classList`, `.style.x =`, `innerHTML =`, `appendChild`, `addClass` and the like). | Style Classes, widget properties. |
+| `aggregate-unused-attributes` (off) | Performance | medium | Reactive or Mobile: a screen aggregate whose source has its own selection of attributes (the default is none), where the screen reads fewer of them than are selected (a record passed on as a whole reads any, so such an aggregate is left out). The message names the attributes not read. | Remove them from the aggregate, or clear the selection. |
 
 Not built: `InvalidAttribute_EntRefWithoutIdx` (Service Studio adds an index to every reference attribute and a spec cannot remove it, so nothing proves the rule), JavaScript that uses internal APIs (no list of internal names to test against), two loops or `List[i]` over one query result (needs data flow).
 
