@@ -29,6 +29,8 @@
   "headline.none.single": "Nothing in the map uses it",
   "headline.none.several": "Nothing in the map uses these elements",
   "headline.apps": "This change reaches {0} applications",
+  "headline.timers.one": "This change reaches {0} timer",
+  "headline.timers.many": "This change reaches {0} timers",
   "headline.flows.one": "This change reaches {0} flow in {1}",
   "headline.flows.many": "This change reaches {0} flows in {1}",
   "headline.refsOnly": "Other modules refer to the changed code, but no flow uses it",

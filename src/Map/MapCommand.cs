@@ -262,7 +262,12 @@ static partial class MapCommand
                 if (!modules.TryGetValue(name, out var have) || have["external"]?.GetValue<bool>() == true
                     || own && owner.TryGetValue(name, out var o) && ReferenceEquals(o.Doc, doc)) modules[name] = m;
             }
-            map.Edges.AddRange(doc["edges"]!.AsArray().OfType<JsonObject>().Where(e => edges.Add(e.ToJsonString())));
+            foreach (var edge in doc["edges"]!.AsArray().OfType<JsonObject>())
+            {
+                // Only the chosen copy can describe a module's dependencies. Keep edges with no matching facts.
+                if (owner.TryGetValue(S(edge["from"]), out var source) && !ReferenceEquals(source.Doc, doc)) continue;
+                if (edges.Add(edge.ToJsonString())) map.Edges.Add(edge);
+            }
             foreach (var f in doc["facts"]!.AsArray().OfType<JsonObject>())
             {
                 var won = owner[S(f["name"])];

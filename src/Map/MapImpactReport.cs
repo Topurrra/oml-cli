@@ -94,12 +94,12 @@ static partial class MapCommand
         if (target is null)
         {
             report["next"] =
-                new JsonArray(ReportNext(map, changed, versions, project).Select(n => (JsonNode)JsonValue.Create(n)!)
+                new JsonArray(ReportNext(report, changed, versions, project).Select(n => (JsonNode)JsonValue.Create(n)!)
                     .ToArray());
             TerminalOutput.PrintNode(report);
             return 0;
         }
-        return WriteImpactPage(map, report, target, changed, versions, project);
+        return WriteImpactPage(report, target, changed, versions, project);
     }
 
     static string CheckImpactTarget(string html, bool force)
@@ -134,7 +134,7 @@ static partial class MapCommand
         report["stale"] = ImpactText.T("stale", ImpactText.Date(builtAt), ageText, ImpactText.List(parts), map.Project);
     }
 
-    static int WriteImpactPage(Map map, JsonObject report, string target, List<Changed> changed, List<string> versions,
+    static int WriteImpactPage(JsonObject report, string target, List<Changed> changed, List<string> versions,
         string? project)
     {
         try { File.WriteAllText(target, RenderImpactPage(report)); }
@@ -156,7 +156,7 @@ static partial class MapCommand
             ["stale"] = report["stale"]?.DeepClone(),
             ["next"] = new JsonArray(
                 new[] { $"Open {Here(target)} in a browser, or send the file: it needs nothing else" }
-                .Concat(ReportNext(map, changed, versions, project).Where(n => !n.Contains("--html")))
+                .Concat(ReportNext(report, changed, versions, project).Where(n => !n.Contains("--html")))
                     .Select(n => (JsonNode)JsonValue.Create(n)!).ToArray()),
         });
         return 0;
@@ -260,18 +260,16 @@ static partial class MapCommand
         return docs;
     }
 
-    static IEnumerable<string> ReportNext(Map map, List<Changed> changed, List<string> versions, string? project)
+    static IEnumerable<string> ReportNext(JsonObject report, List<Changed> changed, List<string> versions, string? project)
     {
         var p = project is null ? "" : " --project " + project;
         var names = string.Join(" ", changed.Where(c => c.Change == "named").Select(c => Quote(c.Text)));
         if (names.Length > 0) yield return $"oml map impact {names} --html impact.html{p}";
         if (changed.FirstOrDefault() is { } first)
             yield return $"oml map uses {Quote(first.Module is null ? first.Name : first.Module + "." + first.Name)}{p}";
-        if (versions.Count == 0)
-            foreach (var m in changed.Select(c => c.Module
-                ?? Definitions(map, null, c.Name).Select(d => S(d["module"])).FirstOrDefault()).OfType<string>()
-                .Distinct(StringComparer.OrdinalIgnoreCase).Take(1))
-                yield return $"oml studio versions {Quote(m)} > {m}-versions.json  (then add --versions {m}-versions.json for who published what)";
+        if (versions.Count == 0
+            && Each(report["changed"]).Select(c => S(c["module"])).FirstOrDefault(m => m.Length > 0) is { } m)
+            yield return $"oml studio versions {Quote(m)} > {m}-versions.json  (then add --versions {m}-versions.json for who published what)";
     }
 
     sealed class Hit

@@ -2,7 +2,7 @@
 # actions, and a core module that calls the wrappers, saves the result in an entity and launches a process on it), then
 # check every query: overview, uses, impact, data, api with its chain through the wrappers, the project remembered by
 # the folder, reuse of unchanged files, stale and removed files, and the errors. Throws on the first failure.
-param([string]$Oml, [string]$Tmp)
+param([string]$Oml, [string]$Tmp, [switch]$CachedOnly)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Fixtures = $Tmp
@@ -17,6 +17,7 @@ try {
   $in = Join-Path $Tmp 'in'; New-Item -ItemType Directory $in | Out-Null
   $work = Join-Path $Tmp 'project'; New-Item -ItemType Directory $work | Out-Null
 
+  if (-not $CachedOnly) {
   # Fixtures: CrmIS (REST CrmApi, wrappers GetClientInfo and GetCredits) and CrmCore (references CrmIS).
   & $Oml new (Join-Path $Tmp 'is-blank.oml') --name CrmIS --kind CrossDevice | Out-Null
   $r = Json apply (Join-Path $Tmp 'is-blank.oml') (Join-Path $PSScriptRoot 'map-is.json') (Join-Path $in 'CrmIS.oml')
@@ -235,19 +236,140 @@ try {
   Require ((@($call.args.PSObject.Properties.Name) -join ',') -ceq 'Days,City,ApiKey') "stored args are not in input order: $(@($call.args.PSObject.Properties.Name) -join ',')"
   Write-Host 'ok   map build: the same module gives the same sources, brief and api on every build (methods by name, args in input order)'
 
+  }
+
   # 8. map brief on a map written for it (no Service Studio): Shop (Core) exposes orders.Get, has a timer, writes Order,
   # reads Product that nothing writes, writes AuditLog that nothing reads, reads the static Country; Web (EndUser) calls
   # Shop.ListOrders from a screen, consumes Pay.Charge, and has its own Notify action like Shop.
   $env:LOCALAPPDATA = Join-Path $Tmp 'la-brief'   # also no Service Studio add-on state (oml-cli\studio) below it
   $bw = Join-Path $Tmp 'brief'; New-Item -ItemType Directory -Force (Join-Path (Maps) 'shop\sources'), $bw | Out-Null
-  function Doc($file, $module, $layer, $kind, $fact) {
+  function Doc($file, $module, $layer, $kind, $fact, $project = 'shop') {
     Set-Content $file 'not a module' -NoNewline
     $fi = Get-Item $file
     @{ schema = '5'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks; edges = @()
        modules = @(@{ name = $module; application = 'Shop App'; external = $false; layer = $layer; kind = $kind; counts = @{ entities = @($fact.entities).Count } })
-       facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path (Maps) "shop\sources\$module.json")
+       facts = @($fact) } | ConvertTo-Json -Depth 30 -Compress | Set-Content (Join-Path (Maps) "$project\sources\$module.json")
   }
   function Flow($path, $kind, $calls = @(), $reads = @(), $public = $null) { @{ path = $path; kind = $kind; public = $public; inputs = @(); outputs = @(); calls = @($calls); reads = @($reads); assigns = @() } }
+
+  # Web schedules a public action in Sales. A local action with the same name calls Web's own LogIt.
+  $tw = Join-Path $Tmp 'timers'
+  New-Item -ItemType Directory -Force (Join-Path (Maps) 'timers\sources'), $tw | Out-Null
+  Doc (Join-Path $tw 'Sales-Export.oml') 'Sales' 'Core' 'Service' @{
+    name = 'Sales'; application = 'Shop App'; entities = @()
+    timers = @(@{ name = 'Nightly'; action = 'SaveOrder' })
+    flows = @(
+      (Flow 'SaveOrder' 'ServerAction' @(@{ type = 'action'; module = 'Sales'; target = 'AuditOrder' }) @() $true),
+      (Flow 'AuditOrder' 'ServerAction' @(@{ type = 'action'; module = 'Sales'; target = 'LogIt' })),
+      (Flow 'LogIt' 'ServerAction'))
+  } 'timers'
+  Doc (Join-Path $tw 'Web.oml') 'Web' 'EndUser' 'Reactive' @{
+    name = 'Web'; application = 'Shop App'; entities = @()
+    timers = @(@{ name = 'Nightly'; action = 'SaveOrder'; actionModule = 'Sales'; schedule = 'daily' })
+    flows = @(
+      (Flow 'SaveOrder' 'ServerAction' @(@{ type = 'action'; module = 'Web'; target = 'LogIt' })),
+      (Flow 'LogIt' 'ServerAction'))
+  } 'timers'
+  @{ project = 'timers'; inputs = @($tw); apps = @(); files = 2 } | ConvertTo-Json | Set-Content (Join-Path (Maps) 'timers\project.json')
+  Push-Location $tw
+  try {
+    $web = Json map brief --module Web --project timers
+    Require (@($web.next) -contains 'oml flow Sales-Export.oml SaveOrder' -and @($web.next) -notcontains 'oml flow Web.oml SaveOrder') "timer flow target: $($web.next)"
+    Require (@($web.entryPoints.timers) -contains 'Web.Nightly -> Sales.SaveOrder (daily)') "timer target: $($web.entryPoints.timers)"
+    $sales = Json map brief --module Sales --project timers
+    Require (@($sales.entryPoints.timers) -contains 'Sales.Nightly -> SaveOrder' -and @($sales.next) -contains 'oml flow Sales-Export.oml SaveOrder') 'a timer without actionModule runs its own module action'
+    $timer = (Json map uses Web.Nightly --project timers).definedIn[0]
+    Require ($timer.module -eq 'Web' -and $timer.actionModule -eq 'Sales') 'timer owner and action owner'
+    Require (@($sales.notice.unusedPublic) -contains 'Sales.SaveOrder') 'a timer is an entry point, not a flow caller'
+    foreach ($target in 'Sales.SaveOrder', 'sales.logit', 'SaveOrder') {
+      $hit = Json map impact $target --project timers
+      $external = @($hit.timers | Where-Object module -eq 'Web')
+      Require (@($hit.timers).Count -eq 2 -and $external.Count -eq 1 -and $external[0].timer -eq 'Nightly' -and $external[0].actionModule -eq 'Sales' -and $external[0].runs -eq 'SaveOrder') "timer impact of $target : $($hit | ConvertTo-Json -Compress -Depth 5)"
+      Require (@($hit.timers | Where-Object module -eq 'Sales').timer -eq 'Nightly') "missing local timer for $target"
+    }
+    foreach ($target in 'Web.SaveOrder', 'Web.LogIt') {
+      $miss = Json map impact $target --project timers
+      Require ($LASTEXITCODE -eq 0 -and -not $miss.timers) "timer followed the wrong action for $target"
+    }
+    # Web.SaveOrder is one step away. The timer actually runs Sales.SaveOrder, two steps away.
+    $report = Json map impact Sales.LogIt Web.LogIt --project timers
+    $test = @($report.tests | Where-Object id -eq 'timer:Web/Nightly')
+    Require ($test.Count -eq 1 -and $test[0].ring -eq 'near' -and $test[0].why -like '*Sales.SaveOrder*') 'timer test follows the producer'
+    Require ($report.throughOthers -like '*Web/SaveOrder*') 'Web.SaveOrder still needs separate coverage'
+    $both = Json map impact Sales.LogIt Sales.SaveOrder --project timers
+    Require (@($both.tests | Where-Object { $_.kind -eq 'timer' -and $_.ring -eq 'direct' }).Count -eq 2) 'direct changes take priority for both timers named Nightly'
+    Set-Content 'changed.txt' 'Sales.SaveOrder'
+    $direct = Json map impact --change changed.txt --project timers
+    Require ($direct.counts.flows -eq 0 -and $direct.counts.modules -eq 2 -and $direct.counts.timers -eq 2) 'timer-only report includes the scheduling module'
+    Require ($direct.reach.level -ne 'none' -and $direct.headline -like '*2 timers*') 'direct timers count as impact'
+  } finally { Pop-Location }
+  Write-Host 'ok   map: local and referenced timers, direct and indirect impact, same names and flow-only unusedPublic'
+
+  # A newer Web drops GetBalance. Keep the older package's other modules and edges without facts.
+  $dupes = Join-Path (Maps) 'dupes'
+  New-Item -ItemType Directory -Force (Join-Path $dupes 'sources') | Out-Null
+  Set-Content (Join-Path $dupes 'project.json') '{}'
+  function Write-MapCopy($name, $age, $facts, $edges) {
+    $file = Join-Path $dupes $name
+    Set-Content $file 'cached input'
+    [IO.File]::SetLastWriteTimeUtc($file, [datetime]::UtcNow.AddDays(-$age))
+    $fi = Get-Item $file
+    @{ schema = '5'; file = $fi.FullName; size = $fi.Length; mtime = $fi.LastWriteTimeUtc.Ticks
+       modules = @($facts | ForEach-Object { @{ name = $_.name; external = $false } })
+       facts = $facts; edges = $edges } | ConvertTo-Json -Depth 10 -Compress | Set-Content (Join-Path $dupes "sources\$age.json")
+  }
+  $oldFacts = @(@{ name = 'Web'; flows = @() }, @{ name = 'Mobile'; flows = @() })
+  $oldEdges = foreach ($consumer in 'wEB', 'Mobile', 'Legacy') {
+    @{ from = $consumer; to = 'Customers'; elements = @(@{ name = 'GetBalance' }) }
+  }
+  Write-MapCopy 'App.oap' 2 $oldFacts $oldEdges
+  foreach ($newFile in 'A-Web.oml', 'Z-Web.oml') {
+    Write-MapCopy $newFile 1 @(@{ name = 'Web'; flows = @((Flow 'Current' 'ServerAction')) }) @(
+      @{ from = 'Web'; to = 'Customers'; elements = @(@{ name = 'GetName' }) })
+    foreach ($verb in 'uses', 'impact') {
+      $removed = Json map $verb Customers.GetBalance --project dupes
+      Require ($LASTEXITCODE -eq 0 -and ($removed.referencedBy -join ',') -eq 'Legacy,Mobile') "$verb ($newFile) GetBalance: $($removed.referencedBy)"
+      $kept = Json map $verb Customers.GetName --project dupes
+      Require ($LASTEXITCODE -eq 0 -and ($kept.referencedBy -join ',') -eq 'Web') "$verb ($newFile) GetName: $($kept.referencedBy)"
+    }
+  }
+  Write-Host 'ok   map: edges follow the newest module in either input order, including mixed packages and edge-only sources'
+
+  # A module consumes two APIs that both have GetCount. It also has its own action of that name.
+  New-Item -ItemType Directory -Force (Join-Path (Maps) 'apilookup\sources') | Out-Null
+  @{ project = 'apilookup'; inputs = @($bw); apps = @(); files = 1 } | ConvertTo-Json | Set-Content (Join-Path (Maps) 'apilookup\project.json')
+  Doc (Join-Path $bw 'Catalog.oml') 'Catalog' 'Core' 'Service' @{
+    name = 'Catalog'; application = 'Shop App'; entities = @(); structures = @(); processes = @(); timers = @()
+    restConsumed = @(
+      @{ name = 'Inventory'; methods = @(@{ name = 'GetCount'; verb = 'GET'; url = '/stock' }) },
+      @{ name = 'Invoices'; methods = @(@{ name = 'GetCount'; verb = 'GET'; url = '/invoices' }) })
+    flows = @(
+      (Flow 'GetCount' 'ServerAction'),
+      (Flow 'ReadStock' 'ServerAction' @(@{ type = 'rest'; module = 'Catalog'; api = 'Inventory'; target = 'GetCount' })),
+      (Flow 'ReadInvoices' 'ServerAction' @(@{ type = 'rest'; module = 'Catalog'; api = 'Invoices'; target = 'GetCount' })))
+  } 'apilookup'
+  $u = Json map uses inventory.GetCount --project apilookup
+  Require ($u.definedIn.Count -eq 1 -and $u.definedIn[0].api -eq 'Inventory' -and $u.definedIn[0].url -eq '/stock') "API-qualified definitions: $($u.definedIn | ConvertTo-Json -Compress)"
+  Require ($u.calledBy.Count -eq 1 -and $u.calledBy[0].flow -eq 'Catalog/ReadStock') 'only the caller of Inventory.GetCount'
+  foreach ($target in 'GetCount', 'Catalog.GetCount') {
+    $u = Json map uses $target --project apilookup
+    $apis = @($u.definedIn | Where-Object kind -eq 'REST method' | ForEach-Object api | Sort-Object)
+    Require (($apis -join ',') -eq 'Inventory,Invoices' -and @($u.definedIn | Where-Object kind -eq 'ServerAction').Count -eq 1) "missing definition for $target"
+  }
+  $u = Json map uses Catalog.ReadStock --project apilookup
+  Require ($u.definedIn.Count -eq 1 -and $u.definedIn[0].kind -eq 'ServerAction') 'module-local action lookup'
+  # Two modules consume Inventory.GetCount. Neither owns the method exclusively.
+  Doc (Join-Path $bw 'Shipping.oml') 'Shipping' 'Core' 'Service' @{
+    name = 'Shipping'; application = 'Shop App'; entities = @(); flows = @()
+    restConsumed = @(@{ name = 'Inventory'; methods = @(@{ name = 'GetCount'; verb = 'GET'; url = '/stock' }) })
+  } 'apilookup'
+  @{ project = 'apilookup'; inputs = @($bw); apps = @(); files = 2 } | ConvertTo-Json | Set-Content (Join-Path (Maps) 'apilookup\project.json')
+  $changes = Join-Path $Tmp 'api-changes.txt'
+  Set-Content $changes 'Inventory.GetCount'
+  $report = Json map impact --change $changes --project apilookup
+  Require ($report.counts.modules -eq 2 -and -not $report.changed[0].module -and -not ($report.next -like 'oml studio versions *')) 'do not choose an arbitrary consumer for version history'
+  Write-Host 'ok   map uses: API qualification separates same-named REST methods and local actions'
+
   Doc (Join-Path $bw 'Shop.oml') 'Shop' 'Core' 'Service' @{ name = 'Shop'; application = 'Shop App'; structures = @(); restConsumed = @(); processes = @()
     entities = @(@{ name = 'Order' }, @{ name = 'Product' }, @{ name = 'AuditLog' }, @{ name = 'Country'; static = $true })
     restExposed = @(@{ name = 'orders'; methods = @(@{ name = 'Get'; verb = 'GET'; url = '/orders/{Id}' }) })
@@ -329,6 +451,7 @@ try {
     $s = Json studio uses Shop.Idle2 --kind ServerAction --project shop
     $e = $s.elements[0]
     Require ($e.verdict -eq 'inUse' -and @(($e.usedIn | Where-Object module -eq 'Web').flows) -contains 'timer WebNightly (runs it)') "a timer of another module runs the action: $($s | ConvertTo-Json -Compress -Depth 8)"
+    if (-not $CachedOnly) {
     # A real timer that runs an action: the timer facts hold it (startedBy) and the timer is no use outside the flows as well. A
     # referer under a timer is left out only when that timer's Action is this action (compared on the model; an Action that
     # cannot be read, or another one, keeps the referer as an outside "reference" so a use is never lost).
@@ -351,6 +474,7 @@ try {
       $e = $s.elements[0]
       Require ($e.map -eq 'answered' -and @($e.usedIn).Count -eq 1 -and $e.usedIn[0].calls -eq 1 -and @($e.usedIn[0].flows).Count -eq 1 -and $e.usedIn[0].flows[0] -eq 'timer Nightly (runs it)') "a timer's action, studio uses: the timer once, no outside use: $($s | ConvertTo-Json -Compress -Depth 8)"
     } finally { Pop-Location }
+    }
     # A property that names an action (otherUses, type reference) is marked outside: oml studio uses counts only those as outside the flows.
     $u = Json map uses Shop.Hook --project shop
     Require (@($u.calledBy | Where-Object { $_.flow -eq 'Web/MainFlow/Home' -and $_.outside -eq $true -and $_.use -eq 'reference: Web/MainFlow/Home names it (OnReady)' }).Count -eq 1) "uses of an action a property names: $($u | ConvertTo-Json -Compress -Depth 6)"

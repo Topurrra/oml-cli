@@ -22,10 +22,16 @@ static partial class MapCommand
     static List<JsonObject> Definitions(Map map, string? module, string name)
     {
         var found = new List<JsonObject>();
-        foreach (var f in map.Facts.Where(f => module is null || Is(S(f["name"]), module)
-            || Each(f["restConsumed"]).Any(a => Is(S(a["name"]), module))))
+        foreach (var f in map.Facts)
         {
             var m = S(f["name"]);
+            var apis = Each(f["restConsumed"]);
+            // A qualifier can name a consumed API instead of the module that consumes it.
+            if (module is not null && !Is(m, module))
+            {
+                AddMethods(m, apis.Where(a => Is(S(a["name"]), module)));
+                continue;
+            }
             foreach (var e in Each(f["entities"]).Where(e => Is(S(e["name"]), name)))
                 found.Add(new JsonObject
                 {
@@ -44,17 +50,13 @@ static partial class MapCommand
             foreach (var p in Each(f["processes"]).Where(p => Is(S(p["name"]), name)))
                 found.Add(new JsonObject { ["kind"] = "Process", ["module"] = m });
             foreach (var t in Each(f["timers"]).Where(t => Is(S(t["name"]), name)))
-                found.Add(new JsonObject { ["kind"] = "Timer", ["module"] = m, ["action"] = S(t["action"]) });
-            foreach (var a in Each(f["restConsumed"]))
-                foreach (var meth in Each(a["methods"]).Where(x => Is(S(x["name"]), name)))
-                    found.Add(new JsonObject
-                    {
-                        ["kind"] = "REST method",
-                        ["module"] = m,
-                        ["api"] = S(a["name"]),
-                        ["verb"] = S(meth["verb"]),
-                        ["url"] = S(meth["url"])
-                    });
+            {
+                var row = new JsonObject { ["kind"] = "Timer", ["module"] = m, ["action"] = S(t["action"]) };
+                var producer = TimerActionModule(m, t);
+                if (!Is(m, producer)) row["actionModule"] = producer;
+                found.Add(row);
+            }
+            AddMethods(m, apis);
             foreach (var flow in map.Flows.Where(x => Is(x.Module, m) && Is(x.Path, name)))
                 found.Add(new JsonObject
                 {
@@ -64,6 +66,20 @@ static partial class MapCommand
                 });
         }
         return found;
+
+        void AddMethods(string owner, IEnumerable<JsonObject> apis)
+        {
+            foreach (var a in apis)
+                foreach (var meth in Each(a["methods"]).Where(x => Is(S(x["name"]), name)))
+                    found.Add(new JsonObject
+                    {
+                        ["kind"] = "REST method",
+                        ["module"] = owner,
+                        ["api"] = S(a["name"]),
+                        ["verb"] = S(meth["verb"]),
+                        ["url"] = S(meth["url"])
+                    });
+        }
     }
 
     static int Uses(Map map, string text) => Print(map, UsesBody(map, text));
@@ -103,13 +119,10 @@ static partial class MapCommand
                 answer["producerCopy"] =
                     new JsonObject { ["file"] = S(source["file"]), ["version"] = version, ["pulledInto"] = folder };
             }
-            // The timers of every module: one may run a referenced action (actionModule; a map without it: the timer's
-            // own module's).
             var timers = map.Facts
                 .SelectMany(f => Each(f["timers"])
                     .Where(t => Is(S(t["action"]), name)
-                        && (module is null
-                            || Is(S(t["actionModule"]) is { Length: > 0 } owner ? owner : S(f["name"]), module)))
+                        && (module is null || Is(TimerActionModule(S(f["name"]), t), module)))
                     .Select(t => (JsonNode)new JsonObject { ["timer"] = S(t["name"]), ["module"] = S(f["name"]) }))
                 .ToArray();
             if (timers.Length > 0) answer["startedBy"] = new JsonArray(timers);
@@ -207,6 +220,13 @@ static partial class MapCommand
         return body;
     }
 
+    // Older maps omit actionModule. The timer belongs to the scheduling module even when its action does not.
+    static string TimerActionModule(string timerModule, JsonObject timer) =>
+        S(timer["actionModule"]) is { Length: > 0 } owner ? owner : timerModule;
+
+    static bool TimerRuns(string producer, string action, string? module, string name, string? partsOf) =>
+        partsOf is null && Is(action, name) && (module is null || Is(producer, module));
+
     // Everything that runs the element, up through callers (flows calling flows), processes launched on what it writes,
     // and what starts those flows (timers, process activities, launches). Depth 5.
     // The trace behind impact: every flow that runs the element (depth 1: it calls, reads or writes it; parts: also the
@@ -258,14 +278,22 @@ static partial class MapCommand
                     && affected.TryAdd(flow.Id, (flow, item.depth + 1, item.via)))
                     queue.Enqueue((flow.Module, flow.Path, item.depth + 1, flow.Id, true));
         }
-        // What starts the affected flows: timers on them, process activities that call them.
+        // A timer can run the changed action directly or start a flow that reaches it.
         var starters = new List<JsonObject>();
         foreach (var f in map.Facts)
-            foreach (var t in Each(f["timers"])
-                .Where(t => affected.Values.Any(a => Is(a.flow.Module, S(f["name"]))
-                    && Is(a.flow.Path, S(t["action"])))))
-                starters.Add(
-                    new JsonObject { ["timer"] = S(t["name"]), ["module"] = S(f["name"]), ["runs"] = S(t["action"]) });
+        {
+            var scheduler = S(f["name"]);
+            foreach (var t in Each(f["timers"]))
+            {
+                var producer = TimerActionModule(scheduler, t);
+                var action = S(t["action"]);
+                if (!TimerRuns(producer, action, module, name, partsOf)
+                    && !affected.ContainsKey(producer + "/" + action)) continue;
+                var starter = new JsonObject { ["timer"] = S(t["name"]), ["module"] = scheduler, ["runs"] = action };
+                if (!Is(scheduler, producer)) starter["actionModule"] = producer;
+                starters.Add(starter);
+            }
+        }
         return new Trace(affected, launched, starters);
     }
 
@@ -302,7 +330,7 @@ static partial class MapCommand
                 .Select(e => S(e["from"])).Distinct(StringComparer.OrdinalIgnoreCase)
                     .Order(StringComparer.OrdinalIgnoreCase).Select(m => (JsonNode)JsonValue.Create(m)!).ToArray()),
         };
-        if (affected.Count == 0 && launched.Count == 0)
+        if (affected.Count == 0 && launched.Count == 0 && starters.Count == 0)
             body["hint"] =
             $"No flow in the map calls, reads or writes '{text}'. Screens and blocks that only show it (a screen aggregate, a type) are not traced.";
         AddUntracked(map, body, module, name);

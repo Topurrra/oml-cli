@@ -60,7 +60,9 @@ try {
   Require (@($r.rings.near | ForEach-Object flow) -contains 'ShopCore/LoadCredits') "near ring: $($r.rings | ConvertTo-Json -Compress -Depth 6)"
   Require (@($r.rings.further | ForEach-Object flow) -contains 'ShopCore/SyncCredits') 'further ring: SyncCredits'
   Require ($r.reach.level -eq 'wide' -and $r.reach.text -like '*timer*' -and $r.verdict -like 'Wide change, high risk. *' -and @($r.reach.reasons).Count -ge 2) "reach: $($r.reach | ConvertTo-Json -Compress)"
-  Require ($null -eq $r.lang -and $r.story[0] -like 'This report is about 2 elements: *' -and $r.story[0] -notmatch 'from \d+ elements') "story opens plainly: $($r.story[0])"
+  Require ($r.changed[0].module -eq 'CrmIS' -and $r.changed[0].application -eq 'Crm') 'a consumed API method belongs to the consuming module'
+  Require (@($r.next) -like 'oml studio versions CrmIS *') 'version lookup needs the consuming module, not the API name'
+  Require ($null -eq $r.lang -and $r.story[0] -eq 'This report is about 2 changed elements in 2 applications: Crm and Shop.') "story opens plainly: $($r.story[0])"
   $tests = @($r.tests | ForEach-Object what)
   Require (($tests -like 'Open the screen MainFlow/Checkout and run OnPay*') -and ($tests -like 'Run the timer NightlyCredits once*') -and ($tests -like 'Call ShopApi.Credits (GET /credits)*') -and ($tests -like '*ApproveOrder starts*')) "tests: $($tests -join ' | ')"
   Require (@($r.applications | ForEach-Object application) -contains 'Shop' -and @($r.applications | ForEach-Object application) -contains 'Crm') 'applications'
@@ -72,7 +74,7 @@ try {
   # what the list leaves out, and the dates near the title.
   Require (@($r.tests | Where-Object { -not $_.id }).Count -eq 0 -and @($r.tests | ForEach-Object id) -contains 'api:ShopCore/ShopApi/Credits') "test ids: $(@($r.tests | ForEach-Object id) -join ', ')"
   Require (@($r.prepare).Count -ge 3 -and $r.prepare[0] -like 'Use a test environment*' -and ($r.prepare -like '*REST line*') -and ($r.prepare -like '*Service Center*')) "prepare: $($r.prepare -join ' | ')"
-  Require ($r.limits -like 'This list leaves out*' -and $r.dates -like 'Report date: *' -and $r.title -eq 'Impact of a change to 2 elements') "limits, dates, title: $($r.limits) | $($r.dates) | $($r.title)"
+  Require ($r.limits -like 'This list leaves out*' -and $r.dates -like 'Report date: *' -and $r.title -eq 'Impact of a change to 2 elements in Crm and Shop') "limits, dates, title: $($r.limits) | $($r.dates) | $($r.title)"
   Require ($r.versionsHow -like '*--versions*' -and $r.story -notmatch 'one step away') "versionsHow, no ring counts in the story: $($r.versionsHow)"
   Write-Host 'ok   map impact with two elements: rings, reach, applications, tests, story'
 

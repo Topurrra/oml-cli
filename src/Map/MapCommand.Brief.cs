@@ -182,8 +182,20 @@ static partial class MapCommand
                     if (flow is not null) next.Add($"oml flow {FileOf(map, m)} {Quote(path)}");
                 }
         }
-        var timers = facts.SelectMany(f => Each(f["timers"]).Select(t => (module: S(f["name"]), t))).ToList();
-        foreach (var (m, t) in timers) next.Add($"oml flow {FileOf(map, m)} {Quote(S(t["action"]))}");
+        var timers = new List<string>();
+        foreach (var f in facts)
+        {
+            var scheduler = S(f["name"]);
+            foreach (var t in Each(f["timers"]))
+            {
+                var producer = TimerActionModule(scheduler, t);
+                var action = S(t["action"]);
+                var target = Is(scheduler, producer) ? action : producer + "." + action;
+                var schedule = S(t["schedule"]) is { Length: > 0 } s ? $" ({s})" : "";
+                timers.Add($"{scheduler}.{S(t["name"])} -> {target}{schedule}");
+                next.Add($"oml flow {FileOf(map, producer)} {Quote(action)}");
+            }
+        }
         var processes = facts.SelectMany(f => Each(f["processes"]).Select(p => $"{S(f["name"])}.{S(p["name"])}" +
             (p["launchOn"] is JsonObject on ? $" (launched on {S(on["entity"])} {S(on["event"])})"
                 : " (launched by a Launch call)"))).ToList();
@@ -206,10 +218,7 @@ static partial class MapCommand
 
         var entry = new JsonObject();
         if (rest.Count > 0) entry["restExposed"] = All(rest);
-        if (timers.Count > 0)
-            entry["timers"] =
-            All(timers.Select(x => $"{x.module}.{S(x.t["name"])} -> {S(x.t["action"])}"
-                + (S(x.t["schedule"]) is { Length: > 0 } s ? $" ({s})" : "")));
+        if (timers.Count > 0) entry["timers"] = All(timers);
         if (processes.Count > 0) entry["processes"] = All(processes);
         if (ui.Count > 0) entry["ui"] = All(ui);
         if (calledPublic.Count > 0) entry["publicActions"] = All(calledPublic);

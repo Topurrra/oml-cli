@@ -68,6 +68,13 @@ static partial class MapCommand
         {
             var defs = Definitions(map, c.Module, c.Name);
             var module = c.Module ?? (defs.Count > 0 ? S(defs[0]["module"]) : null);
+            // An API qualifier can match several consumers. Suggest a versions command only for a known owner.
+            if (c.Module is not null && defs.Count > 0 && !defs.Any(d => Is(S(d["module"]), c.Module)))
+            {
+                var consumers = defs.Select(d => S(d["module"])).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                changedModules.UnionWith(consumers);
+                module = consumers.Count == 1 ? consumers.Single() : null;
+            }
             var trace = TraceImpact(map, c.Module, c.Name, c.Text, c.PartsOf);
             var kind = c.Kind is { } given ? KindText(given)
                 : defs.Count > 0 ? KindText(Plain(S(defs[0]["kind"])))
@@ -82,7 +89,8 @@ static partial class MapCommand
                     references[r] = what = new(StringComparer.OrdinalIgnoreCase);
                 what.Add(c.Text);
             }
-            var found = defs.Count > 0 || trace.Affected.Count > 0 || trace.Launched.Count > 0 || refs.Count > 0;
+            var found = defs.Count > 0 || trace.Affected.Count > 0 || trace.Launched.Count > 0
+                || trace.Starters.Count > 0 || refs.Count > 0;
             if (!found && c.Change != "added") notFound.Add(c.Text);
             var row = new JsonObject
             {
@@ -116,13 +124,10 @@ static partial class MapCommand
                         });
             foreach (var t in trace.Starters)
                 if (!timers.Any(x => Is(S(x["timer"]), S(t["timer"])) && Is(S(x["module"]), S(t["module"]))))
-                    timers.Add(new JsonObject
-                    {
-                        ["timer"] = S(t["timer"]),
-                        ["module"] = S(t["module"]),
-                        ["application"] = App(S(t["module"])),
-                        ["runs"] = S(t["runs"])
-                    });
+                {
+                    t["application"] = App(S(t["module"]));
+                    timers.Add(t);
+                }
         }
 
         JsonNode Item(Hit h)
@@ -152,17 +157,16 @@ static partial class MapCommand
         // Applications: where the change is and where the flows that run it are, the closest ring first.
         void CollectApplications()
         {
-            appNames = ordered.Select(h => App(h.Flow.Module)).Concat(changedModules.Select(App))
-                .Concat(references.Keys.Select(App))
-                .Concat(launched.Select(l => S(l["application"]))).Concat(timers.Select(t => S(t["application"])))
+            var involved = ordered.Select(h => h.Flow.Module).Concat(changedModules).Concat(references.Keys)
+                .Concat(launched.Select(l => S(l["module"]))).Concat(timers.Select(t => S(t["module"])))
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            allModules = involved.Count;
+            appNames = involved.Select(App).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             var changedApps = changedModules.Select(App).ToHashSet(StringComparer.OrdinalIgnoreCase);
             applications = appNames.Select(a =>
             {
                 var mine = ordered.Where(h => Is(App(h.Flow.Module), a)).ToList();
-                var modules = mine.Select(h => h.Flow.Module).Concat(changedModules.Where(m => Is(App(m), a)))
-                    .Concat(references.Keys.Where(m => Is(App(m), a)))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
+                var modules = involved.Where(m => Is(App(m), a)).Order(StringComparer.OrdinalIgnoreCase);
                 var o = new JsonObject
                 {
                     ["application"] = a,
@@ -176,8 +180,6 @@ static partial class MapCommand
                     changedHere: changedApps.Contains(a), node: o);
             }).OrderByDescending(x => x.changedHere).ThenBy(x => x.closest).ThenBy(x => S(x.node["application"]),
                 StringComparer.OrdinalIgnoreCase).Select(x => (JsonNode)x.node).ToList();
-            allModules = ordered.Select(h => h.Flow.Module).Concat(changedModules).Concat(references.Keys)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count();
         }
 
         // Each test has an id (kind:module/name), so a tick is kept by line.
@@ -202,12 +204,20 @@ static partial class MapCommand
             TestsForFlows();
             foreach (var t in timers)
             {
-                var hit = ordered.FirstOrDefault(h => Is(h.Flow.Module, S(t["module"]))
-                    && Is(h.Flow.Path, S(t["runs"])));
+                var scheduler = S(t["module"]);
+                var producer = TimerActionModule(scheduler, t);
+                var action = S(t["runs"]);
+                hits.TryGetValue(producer + "/" + action, out var hit);
                 if (hit is not null) covered.Add(hit.Flow.Id);
-                Test("timer:" + S(t["module"]) + "/" + S(t["timer"]), T("test.timer", S(t["timer"])),
-                    T("test.timer.why", S(t["runs"])), "timer", hit is null ? "direct" : Ring(hit.Depth),
-                    S(t["module"]));
+                var target = Is(producer, scheduler) ? action : producer + "." + action;
+                var name = S(t["timer"]);
+                var label = timers.Any(x => !Is(S(x["module"]), scheduler) && Is(S(x["timer"]), name))
+                    ? scheduler + "." + name : name;
+                // A report may name both the scheduled action and another action it calls.
+                var ring = hit is null || changed.Any(c => TimerRuns(producer, action, c.Module, c.Name, c.PartsOf))
+                    ? "direct" : Ring(hit.Depth);
+                Test("timer:" + scheduler + "/" + name, T("test.timer", label), T("test.timer.why", target),
+                    "timer", ring, scheduler);
             }
             foreach (var l in launched)
                 Test("launch:" + S(l["module"]) + "/" + S(l["process"]),
@@ -282,7 +292,8 @@ static partial class MapCommand
             if (timers.Count > 0) reasons.Add(N("reason.timers", timers.Count));
             if (launched.Count > 0) reasons.Add(N("reason.processes", launched.Count));
             if (apiTests > 0) reasons.Add(N("reason.api", apiTests));
-            if (ordered.Count == 0 && launched.Count == 0) { level = references.Count > 0 ? "small" : "none"; }
+            if (ordered.Count == 0 && launched.Count == 0 && timers.Count == 0)
+                level = references.Count > 0 ? "small" : "none";
             else if (reasons.Count > 0) level = "wide";
             else if (ordered.Count >= 5 || allModules > 1)
             {
@@ -327,7 +338,7 @@ static partial class MapCommand
                     Listing(launched.Select(l => T("process.item", S(l["process"]), S(l["entity"]))))));
             if (references.Count > 0) story.Add(N("story.refs", references.Count, Listing(references.Keys)));
             if (notFound.Count > 0) story.Add(N("story.notFound", notFound.Count, Listing(notFound)));
-            if (ordered.Count == 0 && launched.Count == 0 && notFound.Count < named.Count)
+            if (ordered.Count == 0 && launched.Count == 0 && timers.Count == 0 && notFound.Count < named.Count)
                 story.Add(T("story.noFlow"));
             story.Add(N("story.tests", tests.Count));
         }
@@ -372,7 +383,7 @@ static partial class MapCommand
             var headline = level == "none" ? T(named.Count == 1 ? "headline.none.single" : "headline.none.several")
                 : reachedApps.Count > 1 ? T("headline.apps", reachedApps.Count)
                 : ordered.Count > 0 ? N("headline.flows", ordered.Count, reachedApps.FirstOrDefault() ?? T("unknown"))
-                : T("headline.refsOnly");
+                : timers.Count > 0 ? N("headline.timers", timers.Count) : T("headline.refsOnly");
             var (dCount, nCount, fCount) =
                 (ordered.Count(h => h.Depth <= 1), ordered.Count(h => h.Depth == 2), ordered.Count(h => h.Depth >= 3));
             var now = DateTimeOffset.Now;

@@ -307,7 +307,8 @@ const timers = D.timers || [], processes = D.processes || [];
 if (timers.length || processes.length) {
   add(h('h3', { text: t('page.auto') }));
   add(h('ul', {},
-    timers.map(x => h('li', {}, tx('page.timerItem', strong(x.timer), x.runs), where(x))),
+    timers.map(x => h('li', {}, tx('page.timerItem', strong(x.timer),
+      x.actionModule ? x.actionModule + '.' + x.runs : x.runs), where(x))),
     processes.map(x => h('li', {}, tx('page.processItem', strong(x.process), x.entity), where(x)))));
 }
 const refs = D.references || [];
