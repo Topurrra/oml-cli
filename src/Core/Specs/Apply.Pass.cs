@@ -153,8 +153,7 @@ static partial class Apply
             var staticEntities = StaticEntities.Create(m, spec.StaticEntities, created, existing, problems);
             AddDataModel(staticEntities);
 
-            // Phase 2: logic. Entity CRUD actions (CreateOrder, GetOrder, ...) exist only after a save and reopen
-            // (skill §8.2), so the data model is saved to a scratch file and reloaded before any flow is built.
+            // Service Studio creates the entity CRUD actions on reload. Reopen a scratch copy before building flows.
             if (HasLogic())
             {
                 var dataErrors = Subtract(Model.Errors(m, "validate data"), baseline);

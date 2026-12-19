@@ -1,9 +1,8 @@
 # Where to change what
 
-[Back to the map](README.md). Find the row for your change, touch those files, run those tests. The test names are
-regress units (`pwsh -NoProfile -File tests/regress.ps1 -Only <unit>`) unless marked otherwise.
-`tests/affected.ps1 -Run` picks units from [tests/affected-map.json](../../tests/affected-map.json) for you; this table
-is the human version, and the map is the authority.
+[Maintainer guide](README.md)
+
+Find the relevant files and tests below. Run a named unit with `pwsh -NoProfile -File tests/regress.ps1 -Only <unit>`. To select tests from changed paths, use `tests/affected.ps1 -Run` and [the mapping](../../tests/affected-map.json).
 
 Every change also runs the units in the map's `always` list: `affected-map-check`, `structure-check`, `doc-check`,
 `prompts-check`, `doc-read-check`, `spec-check`, `skills-check`, `format-check`, `golden-check`, `unit-tests`.

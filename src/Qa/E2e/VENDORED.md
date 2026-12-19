@@ -1,7 +1,6 @@
 # Vendored: e2e's in-page reader
 
-Source: `e2e` (Apache-2.0, NOTICE "TesterArmy, Inc.", https://e2e.com), commit `8cec56d3c341c9e7c2323606caa35cea537de9c1`,
-the checkout in `C:\Users\user\Desktop\ForOmlCli\e2e`.
+Source: `e2e` (Apache-2.0, NOTICE "TesterArmy, Inc.", https://e2e.com), commit `8cec56d3c341c9e7c2323606caa35cea537de9c1`.
 
 ## What was taken, as is
 

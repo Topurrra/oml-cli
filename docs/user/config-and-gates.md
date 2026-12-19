@@ -2,19 +2,19 @@
 
 [Back to the guide](README.md)
 
-See and change what oml does in a project, what needs your yes, and what is always refused.
+Check which commands your project allows, what an agent can do automatically and which actions need your approval.
 
-## The common case
+## Inspect settings and preview a preset
 
 ```powershell
 oml config show --human
-oml config set ui.targets desktop
-oml config preset careful
+oml config presets
+oml config preset careful --dry-run
 ```
 
 - Settings live in `.oml/oml-config.json` of the project. Each project has its own. `oml config show` lists every setting with its value, where the value comes from (`default` or `project`), its choices and what it does.
 - `oml config set <key> <value>` changes one setting and checks it. The dashboard has the same list under Settings, saving each change at once.
-- `oml config preset <name>` sets a whole work style. `--dry-run` lists the changes first. `oml config presets` lists them.
+- `oml config preset <name>` sets several related settings. `--dry-run` lists the changes first. `oml config presets` lists them.
 
 | Preset | Meaning |
 |---|---|
@@ -38,7 +38,7 @@ oml config preset careful
 
 `oml config example` prints every setting with a comment.
 
-## What needs your yes
+## Actions that need approval
 
 Agents are told to ask first for each of these. The `autoApprove.*` settings answer yes in advance:
 
@@ -70,11 +70,11 @@ No setting changes these. See [Change a module](change-a-module.md#what-oml-refu
 - Changing OutSystems' own applications.
 - A gated command in `oml mcp` or `oml code` without a person's approval.
 
-## If it fails
+## Troubleshooting
 
 - "would loosen a safety setting": run that `oml config set` yourself in a terminal.
 - A command says it is turned off: its `commands.*` setting is off. Ask whoever set it, or turn it on yourself.
 - The setting you want does not exist: `oml config show` lists the real keys.
 - More: [Troubleshooting](troubleshooting.md).
 
-Next: [Troubleshooting](troubleshooting.md).
+Continue with [Troubleshooting](troubleshooting.md).

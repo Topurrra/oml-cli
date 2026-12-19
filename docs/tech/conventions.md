@@ -1,7 +1,8 @@
 # Conventions
 
-[Back to the map](README.md). What the code follows after the C# cleanup, and what a reviewer should expect. Items
-marked "enforced" fail a check; the rest are review rules.
+[Maintainer guide](README.md)
+
+Use these rules when writing and reviewing code. Items marked **enforced** have automated checks.
 
 ## Build and analyzers
 

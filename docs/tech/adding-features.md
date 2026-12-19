@@ -1,7 +1,8 @@
 # Playbooks
 
-[Back to the map](README.md). Each playbook lists the steps in order, then the check that proves it. Paths are from the
-repository root. Run checks in a clone outside the repository ([testing-and-debugging.md](testing-and-debugging.md)).
+[Maintainer guide](README.md)
+
+Choose the procedure for your change and run its regression checks. Paths start at the repository root. See [testing and debugging](testing-and-debugging.md) for isolated test runs.
 
 ## Add a launcher command (no Service Studio)
 

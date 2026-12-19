@@ -229,7 +229,7 @@ export const cookbook = [
   ] },
   { group: 'Diagnostics', items: [
     ['oml learn usage', 'Show which commands agents use and where they fail. The log is on unless usage.log is off.'],
-    ['oml learn usage --hours 12', 'Was the agent slow, or oml? Per session: seconds oml ran commands, and seconds between them.'],
+    ['oml learn usage --hours 12', 'Compare elapsed time, summed command durations and idle gaps in each session.'],
     ['oml learn report --md learned.md', 'Where agents lose turns: failures that repeat, retries and what fixed them, searches that found nothing. Changes nothing.'],
     ['oml learn propose', 'Proposals with evidence: trap records and a draft company skill per command. Nothing is applied.'],
     ['oml afk plan', 'At the end of a session: gather what it touched and what oml check, validate, the map, memory and saved browser results say, ranked into .afk/<date>/. Changes no module.'],

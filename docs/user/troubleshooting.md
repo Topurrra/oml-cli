@@ -2,7 +2,7 @@
 
 [Back to the guide](README.md)
 
-Start with `oml doctor --text`. It checks the setup and says the fix for each problem.
+Run `oml doctor --text` first. For an installation or PATH problem, use `oml doctor --install --text`. Check the exit code and follow the relevant fix below.
 
 ## Exit codes
 
@@ -45,6 +45,5 @@ Most errors carry a `next` or `hint` field with the fix.
 
 - `oml <command> --help` shows the usage of one command, and `oml help --all` shows all of them.
 - `oml doc --search "<words>"` searches oml's own help and the OutSystems rules.
-- `oml learn usage --hours 12` shows, per session, how long oml worked and how long it waited between commands, so you can tell whether the agent or oml was slow.
+- Use `oml learn usage --hours 12` to check recent sessions. Compare elapsed time, command work and idle gaps in [Saving tokens](saving-tokens.md#find-repeated-or-slow-commands).
 - [Config and gates](config-and-gates.md) explains refusals that come from settings.
-- Engineers: [docs/tech](../tech/testing-and-debugging.md).

@@ -2,16 +2,13 @@
 
 [Back to the guide](README.md)
 
-Use oml without remembering flags: a local web page, and a menu in the terminal.
+Choose the dashboard to explore a project in your browser or the terminal menu to run a command and see its flags.
 
-## The common case
+## The dashboard
 
 ```powershell
 oml dashboard
-oml menu
 ```
-
-## The dashboard
 
 `oml dashboard` opens a web page in your browser. It listens on `127.0.0.1` only, with a random key, so only your PC can reach it. It does not install, publish or approve anything.
 
@@ -36,7 +33,7 @@ oml dashboard --change changes\walkthrough.md
 
 ## The menu
 
-`oml menu` opens a keyboard menu in the terminal: Up and Down to move, Enter to run, Esc to go back. Before it runs a task it prints the exact `oml` command, so you learn the commands as you go. `oml menu explorer` is for browsing a module's structure. Agents never use the menu.
+Run `oml menu` in a terminal. Use Up and Down to move, Enter to run a task and Esc to go back. The menu shows the exact command before it runs, so you can use it later in a script.
 
 ## Explorer right-click entries
 
@@ -48,10 +45,10 @@ oml menu explorer --remove
 
 Adds right-click entries for the current Windows user: fonts to WOFF2, image tools, actions for `.oml` files (OpenAPI, dashboard) and an architecture report for folders. No admin rights. This changes your Windows shell settings, so it runs only when you ask.
 
-## If it fails
+## Troubleshooting
 
 - The page does not open: run `oml dashboard --no-open` and open the printed address yourself.
 - Settings do not save: pick a project first. Settings are saved in a project's own `.oml/oml-config.json`.
 - A command you want is a gated one (install, publish, pull): the dashboard shows the command and you run it yourself. See [Config and gates](config-and-gates.md).
 
-Next: [Config and gates](config-and-gates.md).
+Continue with [Config and gates](config-and-gates.md).

@@ -2,12 +2,12 @@
 
 [Back to the guide](README.md)
 
-Read documents as Markdown, and search OutSystems rules, oml's own help, your notes and the OutSystems 11 docs. All of it runs on your PC.
+Search the guidance installed with oml or extract text from a requirements document. Local searches and conversion work offline. Downloading the optional OutSystems library requires a connection.
 
-## The common case
+## Read a document or find a rule
 
 ```powershell
-oml doc read specs\Requirements.pdf
+oml doc read changes\Requirements.pdf
 oml doc --search "aggregate filter performance"
 ```
 
@@ -16,11 +16,11 @@ oml doc --search "aggregate filter performance"
 
 A sheet that is almost empty but has a very large used range (over 250,000 cells) is refused with code `resourceLimit`. Open it in Excel, delete the empty rows and columns that stretch the range, save, and read it again.
 
-## What you see
+## Read the result
 
 `read` prints JSON with the file name, the format, the size and the Markdown. Add `--human` to see only the text. `--search` prints a ranked list with a `snippet` and an `open` hint for each hit.
 
-## More
+## Other searches
 
 | Need | Command |
 |---|---|
@@ -42,10 +42,10 @@ oml doc --search "wake timer" --library
 
 `oml create` has a library step too. Pass `--no-library` to skip it, and run `oml doc library fetch` later.
 
-## If it fails
+## Troubleshooting
 
 - `unsupported input`: oml cannot read that file type. Convert it, or open it by hand.
 - `--search --library` finds nothing: run `oml doc library fetch` first.
 - More: [Troubleshooting](troubleshooting.md).
 
-Next: [Saving tokens](saving-tokens.md).
+Continue with [Saving tokens](saving-tokens.md).

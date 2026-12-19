@@ -2,11 +2,11 @@
 
 [Back to the guide](README.md)
 
-Plan a feature in writing first, then build it, with every step checked against your real modules. GitHub Spec Kit (`specify`) runs the plan. oml's Spec Kit extension adds the OutSystems knowledge.
+Use GitHub Spec Kit (`specify`) to plan a feature. The oml extension checks the plan against your modules so you can catch missing references before implementation.
 
-Spec Kit works in four stages, each a slash command in your agent: `/speckit.specify` writes the feature spec, `/speckit.plan` designs it, `/speckit.tasks` lists the tasks, `/speckit.implement` does them. Spec Kit cannot read or safely edit `.oml` files. The oml extension hooks into those stages for that.
+Run `/speckit.specify` to describe the feature, `/speckit.plan` to design it, `/speckit.tasks` to break it into tasks and `/speckit.implement` to execute them. The extension uses oml to read and change modules during this workflow.
 
-## The common case
+## Set up Spec Kit
 
 New project, with `specify` installed:
 
@@ -24,16 +24,16 @@ specify extension list
 
 Replace `claude` with your agent (`copilot`, `gemini`, `qwen`, `codex` and others). `oml create` skips the Spec Kit step cleanly when `specify` is not installed. `oml create --ask` asks about it.
 
-## What you see
+## Read the result
 
 `specify extension list` shows five oml commands and five hooks, all enabled. During a feature run, the hooks write files under `specs/<feature>/oml/`.
 
 | When | Hook | Required | What it does |
 |---|---|---|---|
-| Before plan | `speckit.oml.ground` | Yes | Reads the real modules and writes `oml/context.md`, so the plan uses real module, entity and action names. |
+| Before plan | `speckit.oml.ground` | Yes | Reads the original modules and writes `oml/context.md`, so the plan uses real module, entity and action names. |
 | After plan | `speckit.oml.plan-check` | No | Checks the plan against your modules and the [production rules](../../skill/rules.md). Writes `oml/plan-check.md` and flags destructive renames and deletes before any code. |
 | After tasks | `speckit.oml.tasks` | No | Tags each task `[oml apply]`, `[by hand in Service Studio]` or `[not oml]`. |
-| Before implement | `speckit.oml.implement` | No | Writes one oml change file (JSON) per task, applies it to a staged copy, and stops for your yes on risky changes. |
+| Before implement | `speckit.oml.implement` | No | Writes one oml change file (JSON) per task, applies it to a staged copy, and stops for your approval on risky changes. |
 | After implement | `speckit.oml.verify` | Yes | Runs `oml check --diff`, `oml review` and `oml map impact` on the staged result and writes `oml/verify.md`. |
 
 An **oml change file** is the JSON spec that `oml apply` reads. Spec Kit already uses the word "spec" for `spec.md`, so the JSON files have another name.
@@ -51,10 +51,10 @@ You ask for an optional `Notes` attribute on `Order`, a `GetOrderNotes` action, 
 
 You read `verify.md`, then decide on `oml install`.
 
-## If it fails
+## Troubleshooting
 
 - `specify` not found: install Spec Kit's `specify-cli`, then run the two commands under "Existing project".
 - The hooks do not run: `specify extension list` must show the oml extension enabled.
 - The manifest and the commands: [speckit/README.md](../../speckit/README.md).
 
-Next: [Config and gates](config-and-gates.md).
+Continue with [Config and gates](config-and-gates.md).

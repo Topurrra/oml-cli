@@ -1,7 +1,8 @@
 # Architecture in depth
 
-[Back to the map](README.md). The one-page version, with the folder map and the path of one command, is
-[docs/ARCHITECTURE.md](../ARCHITECTURE.md). Read that first.
+[Maintainer guide](README.md)
+
+Read the [assembly and folder map](../ARCHITECTURE.md) first. This page explains how commands cross process and assembly boundaries and where each check runs.
 
 ## 1. Two load contexts in one process
 
@@ -73,7 +74,7 @@ does. `structure-check` fails with `file:line: Layer.Type` on a `using` or quali
 | `src/Shared/OmlCli.Shared.csproj` | `InternalsVisibleTo` for `oml`, `OmlCli.Core` and the unit tests. Embeds `platform-apps.json` and `warnings.md`. |
 | `src/Core/OmlCli.Core.csproj` | References Shared and OmlSearch, and Service Studio's DLLs with `Private=false`. Embeds the three page templates. |
 | `src/OmlDoc`, `OmlSearch*`, `OmlMemory*` | oml's document parser, search and memory libraries. Under the shared build settings: same analyzers, same warnings as errors, same format check. |
-| `src/OmlCodeMode` | oml's code-mode library, outside those settings (see [fork-and-release.md](fork-and-release.md)). Targets net11.0 as well when the SDK is 11. |
+| `src/OmlCodeMode` | Code Mode policy, guest execution and logs. Uses the shared build settings and also targets .NET 11 when available. |
 | `studio/src/ServiceStudioBridge.csproj` and `Hook/` | The add-on and the hook. Version comes from `src/Directory.Build.props`. |
 | `tests/OmlCli.Tests` | xUnit v3 on Microsoft.Testing.Platform. |
 | `tests/AssetsTests`, `CodeHostTests`, `ShotTests`, `studio/tests/*` | Small console projects that regress units build and run. `CodeHostTests` and `ShotTests` compile product files in with `Compile Include`; that is allowed for a test project, never for the product. |
@@ -197,3 +198,14 @@ The page is [src/Dashboard/web/](../../src/Dashboard/web): plain JavaScript ES m
 `oml.exe`. [web/readme.md](../../src/Dashboard/web/readme.md) describes it: `main.js` (shell), `nav.js` (the sidebar, the only
 place that sets it), `pages/<id>.js` (one file per page, registered in `pages/index.js`), `core/` (shared widgets),
 `data/cookbook.js`. How to add a page: [adding-features.md](adding-features.md#add-a-dashboard-page).
+
+## Engine boundaries and regression checks
+
+| Operation | Boundary to preserve | How to check |
+|---|---|---|
+| Document conversion | Cancellation propagates separately from parse errors. Default conversions keep the existing output. | `doc-read-check.ps1` and the engine tests for pre-cancelled operations and quoted CSV |
+| Search | Terms matching the same document share field lengths. Accumulate scores in the existing order so ties remain stable. | Compare top results and scores at different limits. Run `search-check.ps1` on a fixture module. |
+| Memory packing | Count headings, scope labels, citations, reasons and traps against the estimate. Merge citations only for identical claims with the same source and evidence. | `memory-check.ps1` and boundary tests with different limits, negation and superseded records |
+| Code Mode | Flush pending log entries at checkpoints and close. A clean close after a checkpoint needs no second disk sync. | Reopen the log after a final checkpoint and after a trailing entry in each durability mode. |
+
+The focused tests live in [EngineRegressionTests.cs](../../tests/OmlCli.Tests/Engines/EngineRegressionTests.cs). Run them as part of `dotnet test tests/OmlCli.Tests -c Release`. See [the test guide](testing-and-debugging.md) for machine prerequisites.

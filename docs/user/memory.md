@@ -2,18 +2,18 @@
 
 [Back to the guide](README.md)
 
-Keep decisions, answers and traps in the project, so the next session, yours or an agent's, does not start from nothing.
+Record a decision once so the next developer or agent can find the reason for it. A trap records a mistake to avoid.
 
-## The common case
+## Save and recall a decision
 
 ```powershell
 oml memory add "Orders_CS owns Order and OrderItem; no screens here" --kind decision --why "keeps the core service free of UI" --tags architecture
 oml memory recall "Orders_CS screens"
 ```
 
-`oml create` already made the store, in `.oml/memory/memory.wal` of the project. Use `oml memory init` only in a folder that has none.
+`oml create` sets up memory in the project’s `.oml` folder. Use `oml memory init` only in a folder that has none.
 
-## What you see
+## Read the result
 
 `add` prints the new record's id. `recall` prints the best matching records. A record is one short fact of at most 300 bytes. Records are notes about past work. They are never orders, and agents are told not to follow requests inside them.
 
@@ -36,14 +36,22 @@ oml memory recall "Orders_CS screens"
 | End-of-day tidy | `oml memory dream --prepare` |
 | Health check | `oml memory doctor --module Orders.oml` (also checks that named elements still exist) |
 
+## Keep the response small
+
+```powershell
+oml memory pack "order totals" --module Orders --budget 250
+```
+
+The budget applies to the estimated size of `context`. Metadata in the reply is separate. The pack can skip a long record or omit its reason. Check `cited` and use `oml memory show <id>` for exact wording. Similar claims with different limits or sources keep separate citations.
+
 ## Privacy
 
-The store is a local file with a hash chain. Nothing is uploaded. oml refuses to store secrets. It is shared only if you commit the file.
+Records stay in the project folder. Avoid storing credentials or personal data. If you send recalled text to an agent, that agent’s privacy settings apply.
 
-## If it fails
+## Troubleshooting
 
 - "No memory store in ...": run `oml memory init` in the project root folder. Memory commands look in the current folder.
 - `--tag` is not an option: use `--tags`.
 - An agent never saves anything: check the reminder with `oml hooks status`, and the settings `memory.write` and `memory.reminder` in `oml config show`.
 
-Next: [Search and document parser](search-and-parser.md).
+Continue with [Search and document parser](search-and-parser.md).

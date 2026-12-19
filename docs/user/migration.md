@@ -2,9 +2,9 @@
 
 [Back to the guide](README.md)
 
-Prepare the move of a Traditional Web module to Reactive. oml cannot run Service Studio's converter. It copies logic and data definitions, references what must stay in the old module, translates screens, blocks and emails as far as it can, and leaves you a worklist for the rest.
+Plan a move from Traditional Web to Reactive. oml copies supported logic and data definitions, translates supported UI elements and lists what needs manual work. Review that list before estimating the migration.
 
-## The common case
+## Prepare a migration plan
 
 ```powershell
 oml migrate plan modules\Orders.oml --name OrdersApp --in modules --template Starter.oml --out migrate\OrdersApp
@@ -16,7 +16,7 @@ oml migrate check modules\Orders.oml OrdersApp.oml
 - `status` compares the two modules by name: done, still to do, only in the new one, duplicates.
 - `check` asks whether the new module is a correct copy: it validates, copied actions keep their inputs and outputs, no screen lets in someone the old one did not, and it counts the `TODO migrate` stubs left. Exit 1 means a check failed.
 
-## What you see
+## Read the result
 
 `plan` prints `next`, a list of commands in order, plus notes and a count by status. It writes:
 
@@ -40,11 +40,11 @@ Apply them in order with the usual [stage, check, install loop](change-a-module.
 
 The full mapping, with every widget and logic rule, is in [traditional-to-reactive.md](../../skill/reference/traditional-to-reactive.md).
 
-## If it fails
+## Troubleshooting
 
 - `unresolved` producers in the plan: pass their folder with `--in`, or add them in Service Studio's Manage Dependencies.
 - `check` fails on a TODO stub: finish that element from `4-screens.md`, then run `check` again.
 - Migration is a gated command. If it is refused as turned off, see [Config and gates](config-and-gates.md).
 - More: [Troubleshooting](troubleshooting.md).
 
-Next: [The running app and tests](running-app-and-tests.md).
+Continue with [The running app and tests](running-app-and-tests.md).

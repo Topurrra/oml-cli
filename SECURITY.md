@@ -1,6 +1,6 @@
 # Security
 
-This page says what leaves your PC when you run oml, command by command. It was written from the code, not from memory. If you find a case it misses, that is a bug in oml or in this page: please report it.
+Check which commands send data outside your PC, what they send and which settings control them. Please report any undocumented transfer.
 
 ## In short
 

@@ -1,7 +1,8 @@
 # Testing, measuring and debugging
 
-[Back to the map](README.md). Test names are regress units unless marked otherwise. Build first:
-`dotnet build src/OmlCli.csproj -c Release`.
+[Maintainer guide](README.md)
+
+Build with `dotnet build src/OmlCli.csproj -c Release`. Unless noted otherwise, each test name below is a unit you can select in `tests/regress.ps1`.
 
 ## The test layers
 
@@ -13,7 +14,7 @@
 | Regress units | `tests/*-check.ps1`, `tests/*.json` fixtures | Behavior of commands on real modules, the dashboard, MCP, warm workers, the studio mocks, the pages in a headless browser. About 140 units. | `tests/regress.ps1` |
 | Studio add-on | [studio/tests/](../../studio/tests) | The hook and add-on in a fake `ServiceStudio` process (`smoke.ps1`), the flow layout against `positions.txt`, the installed Service Studio's assemblies (`servicestudio-check.ps1`). | `pwsh -NoProfile -File studio/tests/smoke.ps1` |
 | Structure | [tests/structure-check.ps1](../../tests/structure-check.ps1) | Assembly references, no file compiled twice, namespace = folder, a Core command runs through `ICoreEntry`. | unit `structure-check` |
-| Format | [tests/format-check.ps1](../../tests/format-check.ps1) | `dotnet format whitespace` and `style` on `oml-cli.slnx`, without `src/OmlCodeMode/`. | unit `format-check` |
+| Format | [tests/format-check.ps1](../../tests/format-check.ps1) | `dotnet format whitespace` and `style` on `oml-cli.slnx`. | unit `format-check` |
 | Map | [tests/affected-map-check.ps1](../../tests/affected-map-check.ps1) | Every tracked file has a rule, every unit named exists, no dead rule. | unit `affected-map-check` |
 
 ## Fast checks before a commit
@@ -25,6 +26,28 @@ pwsh -NoProfile -File scripts/ci-check.ps1
 [scripts/ci-check.ps1](../../scripts/ci-check.ps1) runs, in order: build the launcher, build the studio bridge,
 `dotnet test tests/OmlCli.Tests`, `studio/tests/smoke.ps1`, `format-check`, `structure-check`, `affected-map-check`. It
 does not run `golden-check`: run that yourself when output could change.
+
+### Check cached maps without opening Service Studio
+
+With a built launcher, run these checks from the repository root. Replace the executable path if you are testing a release.
+
+```powershell
+$oml = (Resolve-Path .\src\bin\Release\net10.0\oml.exe).Path
+pwsh -NoProfile -File tests/map-check.ps1 -Oml $oml -Tmp $env:TEMP -CachedOnly
+pwsh -NoProfile -File tests/impact-check.ps1 -Oml $oml -Tmp $env:TEMP
+```
+
+The cached fixtures cover cross-module timers, duplicate inputs, REST method names and the resulting test recommendations. Run `map-check.ps1` again without `-CachedOnly` on a machine with Service Studio 11 to verify module extraction and rebuilds.
+
+### Check Code Mode without Service Studio
+
+Use Python 3.9 or newer and a launcher with the matching `codemode` folder. This checks waiting, cancellation, Unicode logs and result storage on the C# and Python hosts.
+
+```powershell
+pwsh -NoProfile -File tests/code-check.ps1 -Oml $oml -Tmp $env:TEMP -RuntimeOnly
+```
+
+The full `code-check.ps1` suite also runs these checks before creating a test module.
 
 ## Run the regress suite
 
@@ -130,7 +153,7 @@ Never compare against a number from another day or another load. Run both builds
 | `timings-check` cannot find a `Before(...)` body | A wrapped signature the script's regex does not match | Keep the regexes tolerant of whitespace inside signatures |
 | `structure-check` fails on a namespace | A file's namespace is not its folder | Fix the file; `src/` root files and `src/Dashboard/` are the only exceptions |
 | `affected-map-check`: a file matches no rule | New file or folder | Add a rule to the map |
-| `format-check` fails | Whitespace or style | `dotnet format whitespace oml-cli.slnx --exclude src/OmlCodeMode/`, then `style`. Run it on the solution: `src/OmlCli.csproj` does not compile `Core` or `Shared` |
+| `format-check` fails | Whitespace or style | `dotnet format whitespace oml-cli.slnx`, then `style`. Run it on the solution: `src/OmlCli.csproj` does not compile `Core` or `Shared` |
 | A change does not show in a command | A warm worker from the old build is still running | `oml warm stop`, rebuild in Release |
 | `doc-check` fails on a size | A skill file or the usage text grew past its token budget | Shorten it; budgets are at the top of `tests/doc-check.ps1` |
 | A dashboard check cannot find Edge or Chrome | No browser | The screenshot part is skipped with a message; the rest runs |

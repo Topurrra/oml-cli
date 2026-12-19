@@ -1,49 +1,40 @@
 # oml user guide
 
-oml reads, changes, checks and migrates OutSystems 11 modules from the command line. This guide is for people who use it. How oml is built is in [docs/tech](../tech/README.md).
+Use `oml` with OutSystems 11 to inspect modules, trace dependencies, check proposed changes and test a running application. You can work from PowerShell, the [dashboard or terminal menu](dashboard-and-menu.md), or your coding agent.
 
 ## Start here
 
-1. [Install oml](install.md) and run `oml doctor`.
-2. [Make a project and run it the first time](getting-started.md).
-3. [Read a module](read-a-module.md).
-4. [Change it safely](change-a-module.md): stage, check, apply, install with your approval.
+1. [Install oml](install.md) and check the setup with `oml doctor --install --text`.
+2. [Create a project](getting-started.md) from an exported `.oml` module, an `.oap` package or a folder.
+3. [Read a module](read-a-module.md) to find the elements you need.
+4. [Stage a change](change-a-module.md). Review and validate the new file before installing it.
 
-Prefer clicking to typing? Run `oml dashboard` or `oml menu` ([dashboard and menu](dashboard-and-menu.md)).
+A **module** is one `.oml` file. A **staged copy** is the proposed version in `staged/`. Installing replaces the target file on disk. Publishing updates the environment.
 
-Two terms you will see everywhere:
+## Choose a task
 
-- **Module**: one `.oml` file, a single OutSystems module.
-- **Staged copy**: a new `.oml` file in `staged/` that holds a change. Your real module stays as it was until you install the staged copy.
-
-## The pages, in the order you need them
-
-| Page | What it is for |
+| I want to… | Guide |
 |---|---|
-| [Install](install.md) | Get oml on your PC and check that it works. |
-| [Getting started](getting-started.md) | Create a project, bring in modules, do the first read. |
-| [Read a module](read-a-module.md) | See what a module holds without opening Service Studio. |
-| [Change a module](change-a-module.md) | Stage a change, review it, install it with a backup. |
-| [Checks and reviews](checks-and-reviews.md) | Find rule problems, and see what a change did. |
-| [Service Studio](service-studio.md) | Download modules, publish, refresh references, read the whole environment. |
-| [Migration](migration.md) | Move a Traditional Web module to Reactive. |
-| [The running app and tests](running-app-and-tests.md) | Look at the live app, drive it like a tester, plan tests, mock APIs. |
-| [Architecture](architecture.md) | See modules, layers and dependencies, compare with an earlier run, find who is affected by a change. |
-| [Agents, MCP and code mode](mcp-vs-cli.md) | Choose how an AI agent talks to oml. |
-| [Code mode](code-mode.md) | Run many oml calls in one Python program. |
-| [Project memory](memory.md) | Keep decisions and traps between sessions. |
-| [Search and document parser](search-and-parser.md) | Read documents and search the OutSystems docs offline. |
-| [Saving tokens](saving-tokens.md) | Keep agent costs low. |
-| [Spec-driven development](spec-kit-sdd.md) | Use GitHub Spec Kit with oml. |
-| [Dashboard and menu](dashboard-and-menu.md) | The web page and the terminal menu. |
-| [Config and gates](config-and-gates.md) | Settings, what needs your yes, what is always refused. |
-| [Troubleshooting](troubleshooting.md) | Exit codes and fixes for the common failures. |
+| Find new issues, compare versions or prepare release notes | [Checks and reviews](checks-and-reviews.md) |
+| See which modules call an action and who may need to retest | [Architecture and impact](architecture.md) |
+| Download modules, check versions or publish changes | [Service Studio](service-studio.md) |
+| Move Traditional Web screens and logic to Reactive | [Migration](migration.md) |
+| Inspect a deployed app or replay browser tests | [Running apps and tests](running-app-and-tests.md) |
+| Search local guidance or extract text from a document | [Search and documents](search-and-parser.md) |
+| Set permissions and decide which steps need approval | [Configuration and approvals](config-and-gates.md) |
+| Resolve a failed command or setup warning | [Troubleshooting](troubleshooting.md) |
 
-## More
+## Work with an agent
 
-- Every command and option: `oml --help`, `oml <command> --help`, or [commands.md](../../skill/reference/commands.md).
-- Every key of a change spec: [spec.md](../../skill/reference/spec.md).
-- The production rules: [rules.md](../../skill/rules.md).
-- Working with AI agents, in one page: [INSTRUCTION.md](../INSTRUCTION.md).
-- One table of every feature: [oml-full.md](../oml-full.md).
-- What leaves your PC: [SECURITY.md](../../SECURITY.md).
+| I want to… | Guide |
+|---|---|
+| Set up my editor, MCP server or hooks | [Agent setup](mcp-vs-cli.md) |
+| Run several commands in one Python program | [Code Mode](code-mode.md) |
+| Share decisions and known issues across sessions | [Project memory](memory.md) |
+| Return just the information an agent needs | [Saving tokens](saving-tokens.md) |
+| Check a written plan against the project | [GitHub Spec Kit](spec-kit-sdd.md) |
+| Give an agent its first task | [Agent instructions](../INSTRUCTION.md) |
+
+## Reference
+
+Run `oml --help` or `oml <command> --help`. For details, see the [command reference](../../skill/reference/commands.md), [spec keys](../../skill/reference/spec.md), [production rules](../../skill/rules.md), [feature list](../oml-full.md) and [privacy guide](../../SECURITY.md).

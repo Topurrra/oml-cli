@@ -1,8 +1,8 @@
 # Working with AI agents and oml
 
-oml lets any AI agent (Claude Code, Codex, Cursor, Copilot, Gemini and others) build, check and test OutSystems 11 apps safely. The agent runs `oml`; you decide what changes and what ships.
+Use an agent to investigate, edit and test an OutSystems 11 project. Give it a clear scope, review the staged file and decide when to install or publish.
 
-> **The one rule to remember:** agents never change your real module or an environment by themselves. They work on a staged copy and ask you before `install` or `publish`. If you allow install without asking (`autoApprove.install`), they change the module directly, after a backup, and only with no new errors.
+> Check `oml config show` first. Default settings stage edits and require approval for sensitive operations. With `autoApprove.install` enabled, an agent may update the original module after a backup and validation.
 
 ---
 
@@ -105,7 +105,7 @@ oml answers in JSON, for agents. Add `--human` to any command for a readable vie
 | Which oml runs, and which version? | `oml version` and `where.exe oml` (the first path wins; remove older copies from PATH) |
 | Is my machine set up? | `oml doctor --text` |
 | Are the guards and the memory reminder installed here? | `oml hooks status` (run `oml hooks install` again after moving oml) |
-| Was the agent slow, or oml? | `oml learn usage --hours 12 --pretty`: per session, `omlSeconds` (oml working) and `betweenCommandsSeconds` (the agent thinking, or you away), and the slowest commands |
+| How much time did commands take? | Run `oml learn usage --hours 12 --pretty` to compare elapsed time, summed command durations and gaps when no command was running. |
 | Which commands fail again and again? | `oml learn usage --pretty` (`topFailures` per command) |
 | What has the agent remembered? | `oml memory list` (newest first), `oml memory recall "<words>"` |
 | Is the memory store healthy? | `oml memory doctor --module <file.oml>` (also checks that the elements it names still exist) |

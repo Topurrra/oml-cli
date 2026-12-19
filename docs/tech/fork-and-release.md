@@ -1,6 +1,8 @@
 # The libraries, local state and releases
 
-[Back to the map](README.md).
+[Maintainer guide](README.md)
+
+Check the project dependencies, local files and release contents before handing the repository to another team.
 
 ## Keep local state out of git
 
@@ -14,25 +16,22 @@ in `src/`.
 
 ## The libraries
 
-oml's document parser, search, memory and code mode are parts of oml, each in its own project under `src/`.
+The four engines live under `src/`. Each builds from this checkout. Keep OutSystems-specific behavior in the host or the appropriate adapter. Port a change with a regression test and verify compatibility with existing project data. Do not introduce a dependency on another checkout.
 
 | Folder | What it does | Under the shared build settings? |
 |---|---|---|
 | `src/OmlDoc/` | The document parser: Word, Excel, PowerPoint, PDF and more to Markdown. Used by `oml doc`. | Yes |
 | `src/OmlSearch/`, `src/OmlSearch.Adapters.OutSystems/` | Search: memory-mapped segments, ranked and semantic search, and the OutSystems domain pack. Used by `oml doc` and `find`. | Yes |
 | `src/OmlMemory/`, `src/OmlMemory.Adapters.OutSystems/` | Memory: the record store, its search index, the entity graph. Used by `oml memory`. | Yes |
-| `src/OmlCodeMode/` | Code mode: the C# host of `oml code` (policy, approvals, execution log). Its Python guest is in `codemode/`, including `engine/sandbox_runner*.py`. | No |
+| `src/OmlCodeMode/` | Code mode: the C# host of `oml code` (policy, approvals, execution log). Its Python guest is in `codemode/`, including `engine/sandbox_runner*.py`. | Yes |
 
-"Shared build settings" means [Directory.Build.props](../../Directory.Build.props): analyzers at `Recommended`,
-warnings as errors, `.editorconfig`, and `format-check`. `OmlCodeMode` is excluded from all of that: the props file
-skips it by project name, it keeps its own `Directory.Build.props` section in `src/Directory.Build.props`, and
-`format-check` passes `--exclude src/OmlCodeMode/`. Its project also adds the `net11.0` target only when the SDK is 11
-(an SDK 10 machine fails restore otherwise); keep that condition.
+All four libraries follow [Directory.Build.props](../../Directory.Build.props), [the editor settings](../../.editorconfig)
+and [the formatting check](../../tests/format-check.ps1). Some projects also target .NET 11 when an appropriate SDK is available.
+Keep the SDK conditions so a .NET 10 build can restore the solution.
 
-When you change one of these libraries:
+### Changing a library
 
-1. Build with 0 warnings. For the three libraries under the shared settings, fix what the analyzers report. Do not turn
-   a rule off for a whole library; `.editorconfig` has per-file entries with a reason, and new ones need a reason too.
+1. Build with zero warnings. Fix analyzer findings in the implementation. Document any file-specific exception in `.editorconfig`.
 2. Keep the Python guest files and the C# host of code mode in step: `tests/CodeHostTests` compares the C# policy table
    with the Python runtime's `policy.py`.
 3. Run `pwsh -NoProfile -File tests/affected.ps1 -Run`, `tests/golden-check.ps1` and `dotnet test tests/OmlCli.Tests`.
@@ -90,3 +89,10 @@ Builds `dist/oml.<version>.nupkg` and an offline test bundle `dist/oml-<version>
 `licenses/` and notices beside the tool. A team can host the `.nupkg` on an internal feed and install it with
 `dotnet tool install --global oml --add-source <source>`. Without that property the normal build and release are
 unchanged. [tools/README-install.md](../../tools/README-install.md) is the install note.
+
+## Before transferring ownership
+
+- Build and test a fresh clone on a supported Windows machine. Confirm the build succeeds without the previous maintainer’s local files.
+- Check the owner list, repository links, release credentials and package destinations. Verify that the receiving team can reproduce a release.
+- Inspect the ZIP for private modules, local caches, session logs and credentials. Keep license texts and third-party notices with their components.
+- Follow the [installation guide](../user/install.md) on a clean account. Inspect a copy of a test module and validate a staged change before using a team project.

@@ -1,6 +1,8 @@
 # Traps
 
-[Back to the map](README.md). Each one has cost someone time. The check that catches it, when there is one, is named.
+[Maintainer guide](README.md)
+
+Check these failure modes when changing model access, builds or command routing. Each entry names a regression test where one exists.
 
 ## Code and build
 

@@ -389,9 +389,8 @@ static partial class FlowLayout
         return 0;
     }
 
-    // An End that several paths reach, placed two or more columns or three or more rows from one of them, draws a long
-    // line across the flow; the owner's pick: "we can use more than 1 End node if needed". Each far path gets its own
-    // End (the near ones keep the old End; when all are far, the nearest does). Only plain logic-flow Ends without a
+    // A shared End can draw a connector across the flow. Give distant paths their own End and let nearby paths
+    // share the original. If all paths are distant, keep the nearest one attached. Only plain logic-flow Ends without a
     // description are split; a link that cannot be moved leaves that End shared. Whole-flow layout only (new flows,
     // tidyFlows): an edit keeps the developer's Ends.
     static int SplitEnds(IObjectSignature owner, List<(IFlowNode end, List<IFlowNode> far)> far)

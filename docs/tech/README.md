@@ -1,8 +1,17 @@
 # Maintainer docs
 
-For developers and AI agents who change oml-cli. Users read [docs/user/README.md](../user/README.md) instead.
+Use this guide to build, change and test oml-cli. For command examples, see the [user guide](../user/README.md).
 
-Start with [ARCHITECTURE.md](../ARCHITECTURE.md) (one page), then the page for your task.
+## Start here
+
+For the `optimization` branch, start with the [progress checklist and test commands](optimization.md). It covers the completed fixes, the next context budget checks and the remaining Windows validation.
+
+1. Trace one command in the [architecture overview](../ARCHITECTURE.md).
+2. Use [Where to change what](where-to-change.md) to find its handler, dependencies and tests.
+3. Check [conventions](conventions.md) and [approval boundaries](safety-and-gates.md) before editing.
+4. Run the [affected tests](testing-and-debugging.md) and check the [release checklist](fork-and-release.md) before distribution.
+
+## Reference
 
 | Page | Read it when you need to |
 |---|---|
@@ -28,9 +37,7 @@ Start with [ARCHITECTURE.md](../ARCHITECTURE.md) (one page), then the page for y
 
 ## Rules that checks enforce
 
-Break one and a named check fails. Each line says which.
-
-1. The build has 0 warnings and warnings are errors (`Directory.Build.props`). `OmlCodeMode` is the exception.
+1. The build has 0 warnings and warnings are errors (`Directory.Build.props`).
 2. A file's namespace is its folder, except `src/` root files and `src/Dashboard/` (`structure-check`).
 3. The launcher references Shared, not Core. Core references Shared, not the launcher. Shared references neither, and no
    Service Studio assembly (`structure-check`).
@@ -39,6 +46,9 @@ Break one and a named check fails. Each line says which.
 6. CLI output (stdout, stderr, JSON keys and order, exit codes) is recorded in `tests/golden/` and compared byte for
    byte (`golden-check`). The same commands under other cultures must print the same (`culture-check`).
 7. Every tracked file is covered by a rule in `tests/affected-map.json` (`affected-map-check`).
-8. `dotnet format whitespace` and `dotnet format style` find nothing to change on `oml-cli.slnx`, without
-   `src/OmlCodeMode/` (`format-check`).
+8. `dotnet format whitespace` and `dotnet format style` find nothing to change on `oml-cli.slnx` (`format-check`).
 9. Every command in the table has a usage line, and the reverse (`oml commands --check`, unit `commands-check`).
+
+## Proposals
+
+The [agent harness research](agent-harness/research.md), [W0–W7 implementation plan](agent-harness/implementation-plan.md) and [workflow examples](agent-harness/workflows.md) distinguish current behavior from proposed changes. They are not release instructions.

@@ -2,21 +2,28 @@
 
 [Back to the guide](README.md)
 
-Download modules from your environment, publish a change, refresh references, and read the whole environment. These commands work through Service Studio, so Service Studio 11 must run for most of them.
+Use your signed-in Service Studio session to download modules, inspect dependencies and publish approved changes. For a local export, you can [read the module](read-a-module.md) with Studio closed.
 
-## The common case: download everything once
+## Download application files
+
+Close any open Service Studio windows, then start Studio through oml.
 
 ```powershell
-oml studio setup
+oml studio start
+```
+
+Sign in to the intended environment. Run `oml studio` to confirm the session before downloading files.
+
+```powershell
 oml studio pull --all --out modules
 ```
 
-- `oml studio setup` adds a Start-menu shortcut named "Service Studio (oml)". It starts Service Studio with oml's add-on loaded. Run it once. `oml studio setup --remove` removes it. You can also run `oml studio start` instead of the shortcut. Close Service Studio first, and sign in to your environment after it starts.
+- For a reusable Start menu shortcut, run `oml studio setup` once. Remove the shortcut with `oml studio setup --remove`.
 - `oml studio pull --all` saves every application of the environment to `modules\<App>\<Module>.oml`, plus extensions as `<App>\<Extension>.xif`. A manifest lets the next run download only what changed. OutSystems' own applications are left out of `--all` unless you name them.
 
 Other options: `oml studio pull --app Orders --out modules` for one application, and `oml studio pull <Module> --out file.oml` for one module. `--version N|published|latest` picks a version.
 
-## What you see
+## Read the result
 
 `oml studio` says whether Service Studio is ready and which modules are open. `oml studio status` says which oml add-on tools work with your Service Studio build, and exits 1 when some are off.
 
@@ -27,7 +34,7 @@ Other options: `oml studio pull --app Orders --out modules` for one application,
 | Which applications and modules exist? | `oml studio apps`, `oml studio modules --app Orders` |
 | Which versions does a module have? | `oml studio versions Orders_CS` |
 | Who uses this module or element? | `oml studio consumers Orders_CS --element Order` |
-| Who uses an element, and is it safe to delete? | `oml studio uses Order` |
+| Where is this element used? | `oml studio uses Order` |
 | Where is a public element? | `oml studio search "CalculateTotal"` |
 | What does an application depend on? | `oml studio deps Orders` |
 | What was published lately, by whom? | `oml studio changes --since 2026-12-01` |
@@ -54,7 +61,7 @@ oml references Orders_CS
 
 These commands change an environment or a module, so they need your clear yes. From an agent, they go through the gated step of [oml mcp or code mode](mcp-vs-cli.md), where you approve each call. An agent cannot open a file in a new Service Studio on its own. You can allow that for a time with `oml studio permit --until <time> --environment <host>` in your own terminal (24 hours at most).
 
-## If it fails
+## Troubleshooting
 
 - "oml studio does not answer": Service Studio is not running with oml's add-on. Close it, run `oml studio start` (or use the shortcut), sign in, then run `oml studio`.
 - A warning that Service Studio changed build: run `oml studio status` once after starting it, so oml learns which tools work.
@@ -63,4 +70,4 @@ These commands change an environment or a module, so they need your clear yes. F
 - An OutSystems system application: read only, so publish and references refuse it.
 - More: [Troubleshooting](troubleshooting.md).
 
-Next: [Migration](migration.md).
+Continue with [Migration](migration.md).

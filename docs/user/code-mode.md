@@ -2,13 +2,13 @@
 
 [Back to the guide](README.md)
 
-Run one small Python program that calls oml many times, in parallel, and gives back only the answer. One step instead of dozens of tool calls.
+Use a short Python program to check several modules and return just the summaries. This keeps individual command responses out of the agent’s conversation.
 
 ## You need
 
 Python 3.9 or newer. `oml code doctor` checks this and the rest of the setup.
 
-## The common case
+## Check two modules together
 
 Write the program with your editor, for example as `.codemode-work\check_all.py`:
 
@@ -25,9 +25,21 @@ Run it:
 oml code run --json -f .codemode-work\check_all.py
 ```
 
-## What you see
+## Read the result
 
-JSON with `status` (`completed`), an `executionId`, the program's printed lines in `logs`, and `stats` (tool calls and milliseconds).
+Check `status` first. A completed run returns `result`, the printed lines in `logs`, and `stats` with tool calls and elapsed time. Use the `executionId` to check a run again.
+
+```powershell
+oml code wait <id> --timeout 10 --json
+oml code wait <id> --until-done --json
+oml code get <id> --select result.detail --full --json
+```
+
+The first command waits up to ten seconds. If the status is still `running` (exit 6), you can wait again. The second waits until the run stops or pauses for approval. The third reads a field named `detail` from a saved result.
+
+- `resultTruncated` means the output is a preview. Use `get --full` or select a smaller field if the result was saved.
+- `resultOmitted` means the result exceeded `max_value_bytes`. Only the live response can include the value. Later lookups of `result` and its fields return `NotFound`. Return fewer fields or aggregate the data in the program.
+- A saved JSON `null` has no `resultOmitted` notice. You can still select it.
 
 ## What a program can call
 
@@ -43,20 +55,20 @@ Use forward slashes in paths inside programs.
 
 ## Approving a gated call
 
-When a program calls `oml.gated`, the run stops with exit code 3 and an `executionId`. You look at it and decide, in your own terminal:
+Exit code 3 means the run is waiting for approval. Inspect the pending operation in your terminal.
 
 ```powershell
 oml code get --json <executionId>
-oml code approve <executionId>
-oml code reject <executionId>
 ```
+
+Choose **one** action. Run `oml code approve <executionId>` to continue or `oml code reject <executionId>` to stop.
 
 Approval is for a person at a terminal. An agent cannot approve its own call, unless you turn off `code.requireTerminal` yourself (see [Config and gates](config-and-gates.md)). Every run is recorded in an execution log under `.oml`. The dashboard lists programs waiting for you on its home page.
 
-## If it fails
+## Troubleshooting
 
 - `python` not found: install Python 3.9 or newer. On Windows use the `py` launcher. `oml code doctor` says what it found.
-- Exit 3: a gated call waits for you. Use `oml code get` and `oml code approve`.
+- Exit 3: a gated call waits for you. Inspect the call and approve or reject it.
 - Other servers (such as a task board) can be added in `.oml/codemode.json`. That file can only tighten the policy, never loosen it.
 
-Next: [Agents, MCP and code mode](mcp-vs-cli.md) for when to use it, or [Saving tokens](saving-tokens.md).
+Continue with [Agents, MCP and code mode](mcp-vs-cli.md) for when to use it, or [Saving tokens](saving-tokens.md).

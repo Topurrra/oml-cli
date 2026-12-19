@@ -1,107 +1,84 @@
 # oml
 
-**OutSystems 11 from the command line, built for AI agents.**
+Work with OutSystems 11 modules from PowerShell, your editor or an AI agent. Inspect a module, trace its callers, review a proposed change and validate a staged copy before replacing a file.
 
-`oml` reads, changes, checks and reviews OutSystems 11 modules through the typed Model API of your installed Service Studio, and moves Traditional Web modules to Reactive (`oml migrate`). It never edits OML XML. Inside Service Studio (`oml studio`), it downloads every application of an environment with one command and reads versions and consumers across it, with Studio's own sign-in. You use it yourself, or give its skill to any AI agent.
-
-Website: [topurrra.github.io/oml-cli](https://topurrra.github.io/oml-cli/) · [Releases](https://github.com/Topurrra/oml-cli/releases) · [User Guide](docs/user/README.md) · [Tech Docs](docs/tech/README.md) · [Everything oml does](docs/oml-full.md) · [Benchmarks](docs/BENCHMARKS.md) · [Changelog](CHANGELOG.md)
+[Download a release](https://github.com/Topurrra/oml-cli/releases) · [User guide](docs/user/README.md) · [Maintainer guide](docs/tech/README.md) · [Changelog](CHANGELOG.md) · [Website](https://topurrra.github.io/oml-cli/)
 
 ## Why oml
 
-Agents that change OutSystems modules need to be cheap, fast and safe. Compared with Service Studio's own MCP server and the official O11 skill (as of November 2026):
-
-| | OutSystems MCP | oml |
-|---|---|---|
-| Works on | Modules open in Service Studio (newer builds can find and open them) | Module files: many modules, many agents, Studio may be closed for reading and checks |
-| A change | Goes into a working copy that Studio's Compare-and-Merge shows. No production rules | Goes into a staged copy. Production rules are enforced, you review it, then it is installed with a backup |
-| Token use | A 70 KB skill to read first, then one call per read or C# change | A 3.3k-token skill, compact JSON, short `describe` answers, and `oml code`: one program runs many calls and returns only the answer |
-| Parallel agents | One edit session per module: a second agent waits | Each agent has its own file; one command merges the results |
-| Checks and review | Studio's TrueChange messages and Compare-and-Merge | 36 Code Quality-like rules on by default (55 more you can turn on, `--all-rules`), a plain-words review of two versions, architecture maps |
-| Whole environment | One module at a time, opened in Studio | `oml studio pull --all`: every module (`.oml`) and extension (`.xif`) of every application, one folder per application, only what changed on the next run; consumers and versions across the environment |
-| OutSystems' own apps | Studio's own rules | Read only: oml refuses to change, or publish System Components, Users, OutSystems UI, Charts and the rest, using Service Studio's own checks |
-| Running app | Not included | Opens screens in a browser and reports what users see, at every width |
-| More | Any Model API change through C# code | Traditional Web to Reactive migration, project memory, offline OutSystems docs search, test data, mocks |
-
-oml uses Service Studio's MCP server too: for pull, publish, Refresh All and live queries; the ones that change something after you confirm. Its own part inside Service Studio (`oml studio start`) adds the reads across the environment and the bulk download.
-
-## Benchmarks
-
-Same task, same module, same model:
-
-| Task | OutSystems MCP | oml |
-|---|---|---|
-| Learn a project (5 modules), Haiku 5.5 | 177k tokens, 191 s | **103k tokens, 95 s** |
-| Small: entity, CRUD actions, list screen | 611k input tokens, 185 s | **207k input tokens, 56 s** |
-| 24 UI components, 1 agent | $0.94, 58 turns | **$0.55, 37 turns** |
-| 24 UI components, 8 agents | 20/24 built, $3.16 | **24/24 built, $1.17** |
-| OUI wizard, 11 blocks, with `oml code` | $1.51, 13.0M tokens, 45 inputs wrong | **$0.76, 6.1M tokens, all inputs right** |
-
-Details and how to re-run them: [BENCHMARKS.md](docs/BENCHMARKS.md).
+| Task | Where to start |
+|---|---|
+| Understand a module without opening it in Studio | [List its elements and follow an action](docs/user/read-a-module.md) |
+| Plan a change across applications | [Trace dependencies and export an impact report](docs/user/architecture.md) |
+| Review a change with developers and QA | [Compare two versions, check rules and prepare test notes](docs/user/checks-and-reviews.md) |
+| Work on an environment | [Download modules, check versions and refresh references](docs/user/service-studio.md) |
+| Repeat a browser test | [Record and replay a test against a running app](docs/user/running-app-and-tests.md) |
+| Move from Traditional Web to Reactive | [Plan the migration and review manual work](docs/user/migration.md) |
 
 ## Install
 
-You need Windows, Service Studio 11 and the .NET 10 runtime (Service Studio 11.55.94 and later install it). Publish and Refresh All need Service Studio 11.55.91+ with its MCP server started (**Edit > MCP Server > Start MCP server**).
+Use Windows x64 with Service Studio 11 and the .NET 10 runtime. Extract the [release ZIP](https://github.com/Topurrra/oml-cli/releases), add its `bin` directory to your user `PATH` and open a new PowerShell window.
 
-- **Release:** download `oml-<version>-win-x64.zip` from [Releases](https://github.com/Topurrra/oml-cli/releases), unzip it and add `bin` to PATH. What's on main and not released yet comes with the next release; until then, build from source.
-- **From source:**
+```powershell
+oml version
+oml doctor --install --text
+```
 
-  ```powershell
-  dotnet build -c Release src/OmlCli.csproj
-  $env:PATH = "$PWD\src\bin\Release\net10.0;$env:PATH"
-  ```
-
-Then run `oml doctor`: it checks your setup and says what to fix. `oml code` also needs Python 3.9+. For the environment reads and the bulk download, start Service Studio with `oml studio start` (or `oml studio setup` once, for a "Service Studio (oml)" Start-menu shortcut) and sign in; `oml studio` says when it is ready.
+[Installation](docs/user/install.md) covers prerequisites and troubleshooting. To build from source, follow [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Quick start
 
+Replace the example path with an exported module. These commands create a project, show the elements owned by the module and check it for common issues.
+
 ```powershell
-oml create orders --in C:\Exports\Orders.oml   # a project folder: modules, skill, settings, docs
-cd orders
-oml inspect modules\Orders.oml --own --only entities,actions,screens
-oml apply modules\Orders.oml specs\change.json staged\Orders.oml
-oml review modules\Orders.oml staged\Orders.oml --out review.html
-oml install staged\Orders.oml modules\Orders.oml
+oml create orders --in C:\Exports\Orders.oml
+Set-Location orders
+oml inspect modules\Orders.oml --own --only entities,actions,screens --human
+oml check modules\Orders.oml --human
 ```
 
-A minimal `specs\change.json`:
+Omit `--human` for JSON. Run `oml dashboard` for the local web interface or `oml menu` for an interactive terminal.
+
+### Review a first change
+
+For a module that does not already contain `ReviewNote`, save this example as `changes\note.json`.
 
 ```json
-{ "entities": [ { "name": "ReviewNote", "attributes": [ { "name": "Text", "length": 250, "mandatory": true } ] } ] }
+{
+  "entities": [{
+    "name": "ReviewNote",
+    "attributes": [{ "name": "Text", "type": "Text", "length": 250, "mandatory": true }]
+  }]
+}
 ```
 
-`apply` never changes the source file. `install` replaces it only when the staged file has zero validation errors, and keeps a backup. With `oml config set autoApprove.install on`, `apply` without the staged path does both in one step: a backup, then the module itself, only when the change adds no errors. No module files yet? With Service Studio started by `oml studio start`, `oml studio pull --all --out modules` (or `--app <Name>`) downloads every application's modules (`.oml`) and extensions (`.xif`) into `modules\<App>\` (OutSystems' own applications are left out unless you name them); a second run downloads only what changed. Or open one module in Service Studio and run `oml pull`.
+Run each command after the previous step succeeds.
 
-Answers are compact JSON, for agents; add `--human` for the terminal view. Not a terminal person? Type `oml menu` for a menu that shows each command it runs, or `oml dashboard` for a local web page.
+```powershell
+oml spec check changes\note.json --module modules\Orders.oml
+oml apply modules\Orders.oml changes\note.json staged\Orders.oml
+oml validate staged\Orders.oml --warnings
+oml review modules\Orders.oml staged\Orders.oml --out review.html
+```
+
+Open `review.html` and check the new entity, validation messages and any affected consumers. The original file is still in `modules`. Follow [Change a module safely](docs/user/change-a-module.md) when you are ready to install the staged copy. Publishing to an environment is a separate step.
 
 ## Use with AI agents
 
-Put the `skill/` folder in your project (`oml create` does it). It works with Claude Code, GitHub Copilot, Cursor, Codex, Gemini CLI and any agent that reads `AGENTS.md`. The default load is about 3.3k tokens; the rest is read only when a task needs it.
+`oml create` prepares the project instructions and skills. Start your agent in the project folder. Give it the module, expected result, elements it can reuse and anything it must leave untouched.
 
-The agent works in a loop: read the module, copy a recipe into a spec, `apply` to a staged file, `validate`, fix and repeat. It asks you before anything that touches a real module or environment.
+> In Orders.oml, find the action that saves an order. List the checks before the first write, identify callers and suggest regression cases. Leave all files unchanged.
 
-For many calls, the agent writes one program instead of many tool calls:
-
-```python
-# oml code run --json -f check.py
-mods = ["Orders.oml", "Orders_CS.oml", "Customers_CS.oml"]
-found = parallel([("oml.read", {"args": ["check", m]}) for m in mods])
-[helpers.oml.out(r)["summary"] for r in found]
-```
-
-Reads and staged writes run at once. Install, publish, references and pull calls pause until a person approves. Give a good task four things: the module file, what to change, which elements of other modules to use (`Module.Element`), and what the agent may not do.
-
-Setup per harness, task examples and the agent hooks: [oml-full.md](docs/oml-full.md#ai-agents). Using GitHub Spec Kit? See [Spec-Driven Development with GitHub Spec Kit](docs/user/spec-kit-sdd.md).
+- [CLI, MCP and hooks](docs/user/mcp-vs-cli.md) covers Copilot, Claude Code, Cursor, Codex and other clients.
+- [Code Mode](docs/user/code-mode.md) runs several calls in one Python program and returns a smaller result. It requires Python 3.9 or later.
+- [Project memory](docs/user/memory.md) keeps decisions and known issues available between sessions.
+- [Spec Kit](docs/user/spec-kit-sdd.md) connects planned work to module checks.
 
 ## Safety
 
-Agents must assume everything in a module is already in production. `apply` always refuses to:
+Review [project settings](docs/user/config-and-gates.md) before granting approvals. The default workflow stages edits. `install` replaces a local file and keeps a backup. Projects can opt into automatic approvals.
 
-- delete an existing entity or attribute, change an attribute's data type, or rename an attribute;
-- make an entity again (deleted and created with the same name) or copy one from another module: both make a new, empty table.
-
-It prints the manual step instead, for you to do in Service Studio. `apply` saves only after your yes (`needsApproval`, then `--user-approved`): a delete of any other existing element, a shorter length, fewer decimals, a new mandatory setting or identifier, and SQL that changes data (`DELETE`, `UPDATE`, `DROP`, ...). Renames and public signature changes save; the report lists what breaks for the modules that use them. Install, publish and deploy ask a person first. All 11 rules: [skill/rules.md](skill/rules.md).
-
-OutSystems' own applications (System Components, Service Center, Users, LifeTime, OutSystems UI, Charts, Templates and the rest) are read only. oml recognises them with Service Studio's own checks, even with Studio closed, and refuses to change, install over, or publish them; a change you need goes into a copy in your own application. Independent Modules is yours.
+`apply` refuses operations that can discard existing data, such as deleting an entity, renaming an attribute or changing its data type. Some changes, including shortening a field, require explicit approval. Review the [production rules](skill/rules.md) and [what leaves your PC](SECURITY.md). Platform applications are read-only.
 
 ## What it covers
 
@@ -120,31 +97,21 @@ OutSystems' own applications (System Components, Service Center, Users, LifeTime
 | For people | `menu`, `dashboard`, `menu explorer`, `dashboard --change` |
 | Packages and assets | `app`, `extension`, `font`, `image` |
 
-Newer in short:
-
-- `oml check --by-rule` groups findings by rule, with each rule's title and fix. `oml map impact <element>... --html report.html` writes one offline page for people: the verdict, what to test, who is affected.
-- `oml browser run` finds elements like a manual tester: `role:button[name="Save"]`, `label:`, `testid:`, `frame:#pay >> ...` (iframes of any origin), `has:(...)`, `or:(...)`. It has soft checks, screenshot compare, a `trace.md` and JUnit output. An `act` step is done once by the agent (`oml browser do`, or `oml browser recorder` in your own browser), recorded in `.oml/browser-cache/` and replayed with no model; `oml browser cache` lists the recordings.
-- `oml agents` writes the specialist agent files (data, logic, ui, review) for each harness. `oml upskill collect` counts the costly patterns in what you typed to your coding agents, on this PC only. `oml afk` plans, keeps and reports the end of a session in `.afk/<date>/`. `oml watch` downloads what changed in the environment, reviews each changed module and writes a report in `.oml/watch`.
-
-What leaves your PC, command by command: [SECURITY.md](SECURITY.md).
-
-Every feature and use case in short: [oml-full.md](docs/oml-full.md). Every command with its options: [commands.md](skill/reference/commands.md). Every spec key: [spec.md](skill/reference/spec.md).
+This project targets OutSystems 11. Debugging, SOAP and ODC are outside its scope.
 
 ## Documentation
 
-- **Using oml ([`docs/user/`](docs/user/README.md)):** how to use the CLI, task by task: [install](docs/user/install.md), [getting started](docs/user/getting-started.md), [read a module](docs/user/read-a-module.md), [change a module safely](docs/user/change-a-module.md), [checks and reviews](docs/user/checks-and-reviews.md), [Service Studio](docs/user/service-studio.md), [migration](docs/user/migration.md), [the running app and tests](docs/user/running-app-and-tests.md), [architecture](docs/user/architecture.md), [agents, MCP and code mode](docs/user/mcp-vs-cli.md), [dashboard and menu](docs/user/dashboard-and-menu.md), [config and gates](docs/user/config-and-gates.md) and [troubleshooting](docs/user/troubleshooting.md).
-- **Maintaining oml ([`docs/tech/`](docs/tech/README.md)):** for developers and agents who change oml-cli: the one-page [ARCHITECTURE.md](docs/ARCHITECTURE.md), [architecture in depth](docs/tech/architecture.md), [where to change what](docs/tech/where-to-change.md), [playbooks](docs/tech/adding-features.md), [safety and gates](docs/tech/safety-and-gates.md), [testing and debugging](docs/tech/testing-and-debugging.md), [libraries and releases](docs/tech/fork-and-release.md), [conventions](docs/tech/conventions.md) and [traps](docs/tech/traps.md).
+- [User guide](docs/user/README.md) · [Feature list](docs/oml-full.md) · [Command reference](skill/reference/commands.md) · [Change spec](skill/reference/spec.md)
+- [Maintainer guide](docs/tech/README.md) · [Code map](docs/ARCHITECTURE.md) · [Build and tests](CONTRIBUTING.md)
 
-Not supported: debugging, SOAP, and ODC (use OutSystems' ODC MCP server for ODC).
+## Benchmarks
+
+The [benchmark report](docs/BENCHMARKS.md) records tasks, models, token counts, timings and reproduction steps. Results depend on the task, model and project.
 
 ## Coming in 3.0.0
 
-In progress, and released only when it beats 2.8.0 on quality, tokens and time on every model:
-
-- **Changes as code.** An agent reads a module as code and changes it in place, instead of writing JSON specs.
-- **Everything in that form**, Traditional Web screens and BPT processes included.
-- **Faster changes**, with the rules snapshot kept per module version instead of rebuilt on every apply.
+The 3.0 roadmap includes source-style editing, Traditional Web and BPT support in that representation, and reuse of rule snapshots across changes. The examples above use the current JSON spec workflow.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `oml` uses your installed Service Studio assemblies and does not ship them; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Not affiliated with OutSystems. Code map: [ARCHITECTURE.md](docs/ARCHITECTURE.md). Build, tests and releases: [CONTRIBUTING.md](CONTRIBUTING.md).
+[MIT](LICENSE). The distribution uses your local Service Studio assemblies and does not bundle them. See [third-party notices](THIRD-PARTY-NOTICES.md). This project is independent of OutSystems.

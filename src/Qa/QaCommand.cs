@@ -10,19 +10,7 @@ using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Qa;
 
-// `oml browser` (formerly `oml browser`, still accepted): the agent's browser and computer use for a running OutSystems
-// web app, in a browser of its own (see IQaEngine). browser page <url> what is on the screen, compactly: actions,
-// inputs, tables, messages, layout, calls, errors, a11y;
-//                              --snapshot <file.json> also saves a record of it for browser diff
-//   browser run <script>       run a browser script: open, click, fill, select, press, wait, screenshot, expect
-//   browser record <url>       open a window, record what a person does in it, write a browser script
-//   browser look <url> <el>    one element: widget path, box, computed values, the winning CSS rules (BrowserTools)
-//   browser sweep <url>        the page at each supported width: overflow and its cause, layout, widgets per width
-// browser try <url> --css .. a preview of planned UI injected into the running page (golden rule 1); nothing is saved
-// browser diff <a> <b|url> what changed between two snapshots, as text browser start | stop keep one browser open
-// between runs (QaSession): no cold start, logins stay;
-//                              --attach: a new tab in the user's own Chrome (CdpEngine.Attach)
-//   browser raw <Method> [..]  any DevTools method on the session's page (CdpEngine.RawRefusal says what is refused)
+// Browser commands use a dedicated session by default. Attaching to an existing Chrome session opens a new tab.
 static partial class QaCommand
 {
     public static int Run(string[] args)

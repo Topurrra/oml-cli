@@ -84,8 +84,7 @@ static partial class FlowLayout
                     dir = Dir.Down; from = -1;
                     continue;
                 }
-                // The other branch returns into a loop: go on down; but a short plain path to an End or Raise runs
-                // right along the If's row (the owner's pick: a loop body's exit path laid along the For Each's row).
+                // Keep short exits on the If row so the loop body can continue down the page.
                 if (isIf[i]) dir = ExitRow(i, outs[0].to) ? Dir.Right : Dir.Down;
                 from = i;
                 i = outs[0].to;

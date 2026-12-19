@@ -1,6 +1,6 @@
 # Everything oml does
 
-A short tour of every feature, grouped by job. Each command has more options: `oml <command> --help`, or [commands.md](../skill/reference/commands.md). Every spec key: [spec.md](../skill/reference/spec.md).
+Find a task below, then run `oml <command> --help` for options. The [user guide](user/README.md) has step-by-step examples. See the [command reference](../skill/reference/commands.md) and [spec keys](../skill/reference/spec.md) for details.
 
 **Contents:** [I want to...](#i-want-to) · [Start a project](#start-a-project) · [Read a module](#read-a-module) · [Change a module](#change-a-module) · [Check and review](#check-and-review) · [Service Studio](#service-studio) · [Migrate to Reactive](#migrate-traditional-web-to-reactive) · [Running app](#look-at-the-running-app) · [Tests, data and mocks](#tests-test-data-and-mocks) · [Whole applications](#whole-applications) · [AI agents](#ai-agents) · [For people](#for-people) · [Packages and assets](#packages-and-assets) · [Setup](#setup-and-diagnostics) · [Safety](#safety) · [Not supported](#not-supported)
 

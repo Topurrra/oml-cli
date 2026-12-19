@@ -1,7 +1,6 @@
 # Architecture
 
-One page for a new maintainer: the assemblies, one line per folder, and the path of one command from `oml.exe` to its
-output. The maintainer docs start at [docs/tech/README.md](tech/README.md).
+Follow a command from `oml.exe` to its output. Use the folder map below to find the code owner, then check the [maintainer guide](tech/README.md) for changes and tests.
 
 ## The assemblies
 
@@ -17,7 +16,7 @@ Service Studio's own assemblies run in a second context, `ServiceStudioContext`
 | `OmlDoc` | [src/OmlDoc](../src/OmlDoc) | The document parser: documents to Markdown (`oml doc read`, document search). |
 | `OmlSearch`, `OmlSearch.Adapters.OutSystems` | [src/OmlSearch](../src/OmlSearch), [src/OmlSearch.Adapters.OutSystems](../src/OmlSearch.Adapters.OutSystems) | The search engine and its OutSystems domain pack. |
 | `OmlMemory`, `OmlMemory.Adapters.OutSystems` | [src/OmlMemory](../src/OmlMemory), [src/OmlMemory.Adapters.OutSystems](../src/OmlMemory.Adapters.OutSystems) | The memory engine and its OutSystems adapter. Used by the launcher only. |
-| `OmlCodeMode` | [src/OmlCodeMode](../src/OmlCodeMode) | Code mode: the C# host of `oml code` (policy, approvals, execution log). Outside the shared build settings and `format-check`; see [fork-and-release.md](tech/fork-and-release.md). Python programs run in the guest under [codemode/](../codemode). |
+| `OmlCodeMode` | [src/OmlCodeMode](../src/OmlCodeMode) | Code mode: the C# host of `oml code` (policy, approvals, execution log). Python programs run in the guest under [codemode/](../codemode). |
 | `ServiceStudioBridge`, `ServiceStudioBridge.Hook` | [studio/src](../studio/src), [studio/src/Hook](../studio/src/Hook) | oml's add-on inside Service Studio. The hook (netstandard2.0, named by `DOTNET_STARTUP_HOOKS`) loads the add-on (net10.0) into Service Studio only. The add-on references no Service Studio assembly; it finds everything by name at call time. oml never loads either one. |
 
 The launcher never names a Core type. `Program.EntryOf` reads `[assembly: CoreEntry]` from the loaded `OmlCli.Core`

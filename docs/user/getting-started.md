@@ -2,7 +2,7 @@
 
 [Back to the guide](README.md)
 
-Make a project folder, bring your modules into it and do a first read. About ten minutes.
+Create a project from an exported module and inspect it without editing the export. The examples use PowerShell and an application called Orders.
 
 ## 1. Create the project
 
@@ -10,18 +10,18 @@ Go to the folder where you keep your work and run:
 
 ```powershell
 oml create orders --in C:\Exports\Orders.oml
-cd orders
+Set-Location orders
 ```
 
 `--in` takes a folder, an `.oap` package or an `.oml` file. You can repeat it. Leave it out if you will download the modules later (see [Service Studio](service-studio.md)). To be asked for each value instead of typing flags, run `oml create --ask`.
 
-## What you see
+### Check the new folders
 
 oml prints JSON that lists each setup step as `done` or `skipped`, and the folders it made:
 
 | Folder or file | What it holds |
 |---|---|
-| `modules/` | Your `.oap` and `.oml` files, as saved. Never edited by hand. |
+| `modules/` | Your `.oap` and `.oml` files, as saved. Keep these as your originals. |
 | `staged/` | Staged copies of changes. |
 | `changes/` | Change specs (JSON) and change walkthroughs. |
 | `browser/` | Browser test scripts and saved replays. |
@@ -38,7 +38,7 @@ Useful options: `--author "<name>"` (the name Service Studio shows on changes), 
 oml doctor --text
 ```
 
-Fix what it flags. [Troubleshooting](troubleshooting.md) lists the common ones.
+Resolve setup warnings before inspecting a module. See [Troubleshooting](troubleshooting.md) for common fixes.
 
 ## 3. Read your first module
 
@@ -50,7 +50,7 @@ See [Read a module](read-a-module.md) for the rest.
 
 ## 4. Work with an AI agent (optional)
 
-Start your coding agent (Claude Code, Codex, Cursor, Copilot, Gemini CLI and others) in the project folder. It reads `AGENTS.md`, or `CLAUDE.md` for Claude Code, and follows the oml rules.
+Start your coding agent (Claude Code, Codex, Cursor, Copilot, Gemini CLI and others) in the project folder. Check that your agent loads the project instructions from `AGENTS.md` or `CLAUDE.md`.
 
 Ready-made prompts are in the `prompts` folder of the oml install, and on the dashboard under Agents, then Ready prompts:
 
@@ -60,7 +60,7 @@ Ready-made prompts are in the `prompts` folder of the oml install, and on the da
 
 Give a task with four parts: the module file, what to build or change, which existing elements to reuse (`Module.Element`), and what not to touch. More in [INSTRUCTION.md](../INSTRUCTION.md).
 
-## 5. Prefer clicking
+## 5. Optional graphical and terminal interfaces
 
 ```powershell
 oml dashboard
@@ -69,10 +69,10 @@ oml menu
 
 See [Dashboard and menu](dashboard-and-menu.md).
 
-## If it fails
+## Troubleshooting
 
 - `oml create` says a step was skipped: the `fix` field of that step is the command to run.
 - The folder exists and has files: `oml create` never writes into it. Pick another name or `--dir`. To bring an old project up to date with this oml, run `oml project refresh` inside it (`--dry-run` lists the changes first).
 - Anything else: [Troubleshooting](troubleshooting.md).
 
-Next: [Read a module](read-a-module.md).
+Continue with [Read a module](read-a-module.md).

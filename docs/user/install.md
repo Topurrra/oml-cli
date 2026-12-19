@@ -2,14 +2,14 @@
 
 [Back to the guide](README.md)
 
-Install oml and check that your PC is ready.
+Install oml on Windows and check that it can find Service Studio. Choose the ZIP for a manual install or the .NET tool if your team maintains a package feed.
 
 ## You need
 
 - Windows x64.
 - Service Studio 11. oml uses its model files, so it must be installed on the same PC.
-- The .NET 10 runtime. Service Studio 11.55.94 and later install it.
-- Python 3.9 or newer, only for [code mode](code-mode.md).
+- The .NET 10 runtime. Use `oml doctor --install --text` to check what is available.
+- Python 3.9 or newer if you plan to use [Code Mode](code-mode.md).
 
 ## Install from the release zip
 
@@ -35,7 +35,7 @@ dotnet tool update --global oml --add-source <folder-or-feed>
 
 The second line upgrades.
 
-**Repeated commands are fast with either install.** Commands that read modules run in warm background workers and take about 0.1 s after the first one or two, which pay Service Studio's 2 to 5 s start. If they stay slow, `oml warm` says why no worker runs and what to do.
+The first read may take a few seconds. If subsequent reads are also slow, run `oml warm` to check worker availability.
 
 ## Check a fresh install
 
@@ -45,14 +45,14 @@ oml doctor --install --text
 
 This checks .NET, whether the `oml` on your PATH is the one you mean, Service Studio, the Service Studio add-on, Python, and whether `oml mcp` starts. It changes nothing. Each problem line says the one fix.
 
-## What you see
+## Read the result
 
-Lines start with `[ok]` or `[warn]`. A warning about Service Studio's MCP server is normal until you start that server: you only need it for `publish` and `references` (see [Service Studio](service-studio.md)).
+Read the `[warn]` lines first. A warning about Studio’s MCP server does not block local reads. See [Service Studio](service-studio.md) before using live commands.
 
-## If it fails
+## Troubleshooting
 
-- `oml` is not recognized: the `bin` folder is not on PATH, or you did not open a new window. `oml doctor` prints the exact `$env:PATH` line for the current session.
+- If PowerShell cannot find `oml`, open a new window and run `where.exe oml`. Check that the extracted `bin` folder is on your user `PATH`.
 - Two copies of oml: `where.exe oml` lists them. The first one wins. `oml doctor --install` warns when the one on PATH is not the one you ran.
 - More fixes: [Troubleshooting](troubleshooting.md).
 
-Next: [Getting started](getting-started.md).
+Continue with [Getting started](getting-started.md).

@@ -1,7 +1,8 @@
 # Safety, gates and crashes
 
-[Back to the map](README.md). oml is built so that an agent cannot corrupt a production module, leak a secret or hang
-Service Studio. These are the mechanisms. Change one only with its check at hand.
+[Maintainer guide](README.md)
+
+Trace each operation from its configuration check to the code that performs it. When changing an approval, file access or process boundary, run the corresponding checks on every affected route.
 
 ## Config gates: `ProjectConfig.Concern`
 

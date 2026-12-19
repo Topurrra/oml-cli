@@ -2,11 +2,9 @@
 
 [Back to the guide](README.md)
 
-Agents pay for what they read and for each round trip. These habits cut both. A **token** is the unit an AI model is billed in; a few letters make one.
+Ask for the smallest result that answers your question. Use a selector for a few fields, a file for a full report or Code Mode for several related calls.
 
-## The common case
-
-Ask for the smallest answer that does the job:
+## Narrow the answer before returning it
 
 ```powershell
 oml inspect modules\Orders.oml --own --only entities,actions
@@ -19,8 +17,16 @@ oml find X modules\Orders.oml --select "matches[*].{name,path}"
 | Dumping a whole module | `inspect --own --only entities,actions` | Skips other modules' elements and sections you did not ask for. |
 | Reading 50 elements | `describe M.oml <Element>` | One element, a few lines. |
 | A big JSON answer | `--select <fields>` or `--out <file>` | Keeps only the fields you name, or writes the whole answer to a file and prints a summary. |
-| Re-reading project facts | `oml context <Module> --task "<words>" --budget N` | Facts about a module, cut to a token budget. The module must be in the project map. |
+| Re-reading project facts | `oml context <Module> --task "<words>" --budget N` | Facts about a module, cut to a token budget. Refresh the map to include current dependencies. |
 | Searching by reading files | `oml find M.oml --text "<words>"` | Ranks elements instead of loading them. |
+
+For a direct call that only needs the context text, select it by name.
+
+```powershell
+oml context Orders --budget 300 --json --select context
+```
+
+Omit `--select context` when you need the list of omitted records or the budget estimate.
 
 ## Fewer calls
 
@@ -36,18 +42,22 @@ Twenty reads are twenty round trips. Use [code mode](code-mode.md): one Python p
 
 An `act` step is done by an agent once, then recorded and replayed with no model. See [The running app and tests](running-app-and-tests.md).
 
-## See where tokens go
+## Find repeated or slow commands
 
 ```powershell
 oml learn usage --hours 12
 oml upskill collect
 ```
 
-`learn usage` shows, per command, how often it ran, how often it failed, and its median time. `upskill collect` reads what you typed to your coding agents on this project and counts costly habits. Both run on your PC and only when you ask. The usage log stays local. `oml config set usage.log off` turns it off.
+`learn usage` shows command counts, failures and median durations. With `--hours`, each session shows elapsed time, total command work and gaps. Two 10-second calls that start a second apart take 11 seconds of elapsed time and account for 20 seconds of work.
 
-## If it fails
+For MCP calls, the log counts the UTF-8 bytes in the text your client receives, including any saved-file summary. `--select` can reduce that size. Help requests stay in usage reports and do not count as successful retries.
+
+`upskill collect` reviews your local agent prompts for costly patterns. Neither report measures billable tokens. Turn off usage logging with `oml config set usage.log off`.
+
+## Troubleshooting
 
 - `--select` returns nothing: the path does not match. Run the command without `--select` first, then pick fields. `oml help --all` shows the syntax.
-- `oml context` says the module is not in the map: build it with `oml map build` (see [Architecture](architecture.md)).
+- `oml context` says the module is not in the map: build it with `oml map build orders --in modules` (see [Architecture](architecture.md)).
 
-Next: [Code mode](code-mode.md).
+Continue with [Code mode](code-mode.md).

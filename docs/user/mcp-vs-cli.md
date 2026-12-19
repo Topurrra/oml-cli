@@ -2,22 +2,32 @@
 
 [Back to the guide](README.md)
 
-Choose how an AI agent talks to oml: the command line, an MCP server, or code mode. All three run the same commands and the same safety rules.
+Use the CLI for individual commands, MCP for an agent that calls tools, or Code Mode to filter and combine several answers.
 
 **MCP** (Model Context Protocol) is a standard way for an agent to call tools. A **tool** is a named call the agent can make.
 
-## The common case
+## Set up an agent in a new project
 
 Most agents just run `oml` in a shell. Set that up once:
 
 ```powershell
 oml create orders --in C:\Exports\Orders.oml
+Set-Location orders
 oml hooks install
+oml hooks status
 ```
 
 `oml create` writes `AGENTS.md` and `CLAUDE.md`, which tell agents to use oml and follow the rules. `oml hooks install` adds optional guards (see below). Then start your agent in the project folder.
 
-## Pick a way
+## Try a read-only task in VS Code
+
+Open the project folder in VS Code and start a Copilot agent session. Ask it to do the following.
+
+> Use oml to inspect modules\Orders.oml. List the server actions that belong to Orders and show the inputs of SaveOrder if it exists. Leave the module unchanged.
+
+Check the commands or MCP calls in the session. If the agent cannot run a command, enable its terminal tools or set up the MCP server.
+
+## Choose how to call oml
 
 | Way | Use it when | How |
 |---|---|---|
@@ -38,7 +48,7 @@ To add oml to an agent's MCP list, `oml doctor --install` prints the exact entry
 
 ## Which agents get the guards
 
-`oml hooks install` adds guards that cost no tokens: no reading huge references whole, no editing `.oml` files by hand, no calling the test-data API around oml, and a one-time reminder to save memory at the end of a session that changed something.
+Hooks run locally. Depending on your agent, they can block direct edits to `.oml` files, limit unnecessary reference reads and remind you to save project decisions.
 
 | Agent | Guards |
 |---|---|
@@ -46,7 +56,7 @@ To add oml to an agent's MCP list, `oml doctor --install` prints the exact entry
 | GitHub Copilot (VS Code, the app, the CLI) | Yes. If they seem off, turn on agent hooks in Copilot's settings. |
 | Codex | Yes, after you trust the project in Codex |
 | Gemini CLI | Yes |
-| Copilot cloud agent on github.com, Windsurf, Cline, Kiro | No guard. The agent still follows `AGENTS.md`. |
+| Copilot cloud agent on github.com, Windsurf, Cline, Kiro | Check that the client loads `AGENTS.md`. These hooks do not run there. |
 
 `oml hooks status` shows what is installed. Run `oml hooks install` again after you move oml.
 
@@ -54,15 +64,15 @@ To add oml to an agent's MCP list, `oml doctor --install` prints the exact entry
 
 `oml agents install --agent claude` writes a review agent file for your tool. The agent that does the work loads the OutSystems rules it needs with `oml doc oml-data`, `oml-logic` or `oml-ui`. Files you edited stay.
 
-## What agents never do on their own
+## Check approval settings
 
-They work on staged copies, and they ask before `install`, `publish`, `references` and deletes. [Config and gates](config-and-gates.md) says how to change that for yourself. More for agents and for you: [INSTRUCTION.md](../INSTRUCTION.md).
+The default instructions use staged copies and require approval for sensitive operations. Check [configuration and approvals](config-and-gates.md) for project overrides.
 
-## If it fails
+## Troubleshooting
 
 - The agent cannot find `oml`: put its folder on PATH for the agent's shell, or call it by full path.
 - An MCP tool says a command "is not a command of oml mcp": it is a person-only command, or it needs another tool. The message says which.
 - A gated call hangs: it is waiting for approval (see [Code mode](code-mode.md)).
 - More: [Troubleshooting](troubleshooting.md).
 
-Next: [Code mode](code-mode.md).
+Continue with [Code mode](code-mode.md).

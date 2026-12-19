@@ -1,7 +1,6 @@
 # Contributing
 
-Maintainer docs: [docs/tech/README.md](docs/tech/README.md). The code map (assemblies, folders, the path of a command):
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Start with the [code map](docs/ARCHITECTURE.md). Use the [maintainer guide](docs/tech/README.md) to find the files and tests for your change.
 
 ## Build
 
