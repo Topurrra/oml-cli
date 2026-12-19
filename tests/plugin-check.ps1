@@ -171,6 +171,9 @@ Require ((Test-Path $zip) -and (Test-Path $nupkg)) 'pack-test.ps1 wrote no zip o
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 function Entries([string]$path) { $z = [IO.Compression.ZipFile]::OpenRead($path); try { @($z.Entries | ForEach-Object { $_.FullName }) } finally { $z.Dispose() } }
 $entries = Entries $zip
+foreach ($guide in 'README.md', 'SECURITY.md', 'docs/user/README.md', 'docs/user/install.md', 'docs/dashboard.png', 'docs/oml-full.md') {
+  Require ($entries -contains "oml/$guide") "the offline guide lacks $guide"
+}
 foreach ($e in 'oml/oml.exe', 'oml/oml.dll', 'oml/skill/SKILL.md', 'oml/skill/AGENTS.md', 'oml/codemode/oml_code.py', 'oml/codemode/LICENSE', 'oml/studio/ServiceStudioBridge.dll', 'oml/potion-base-8M.omlv', 'oml/models/NOTICE.md',
   'oml/licenses/', 'oml/THIRD-PARTY-NOTICES.md', 'oml/prompts/FirstPrompt.md', 'plugin/oml/plugin.json', 'plugin/oml/.claude-plugin/plugin.json', 'plugin/oml/mcp.json', 'plugin/oml/.mcp.json',
   'plugin/.claude-plugin/marketplace.json', 'install.ps1', 'README-install.md') {

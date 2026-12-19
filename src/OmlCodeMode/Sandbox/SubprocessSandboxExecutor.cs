@@ -69,7 +69,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
         IHostGateway gateway,
         CancellationToken ct = default)
     {
-        var logs = new StringBuilder();
+        var logs = gateway.CaptureLogs ? new StringBuilder() : null;
 
         while (true)
         {
@@ -79,7 +79,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                 return new SandboxRunResult(
                     false,
                     null,
-                    logs.ToString(),
+                    logs?.ToString() ?? "",
                     new ExecutionError("SandboxCrashed", "Sandbox closed stdout before sending 'done'."));
             }
 
@@ -97,7 +97,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                 case "log":
                 {
                     var text = root.TryGetProperty("text", out var tp) ? tp.GetString() ?? "" : "";
-                    logs.Append(text);
+                    logs?.Append(text);
                     gateway.Log(text);
                     break;
                 }
@@ -182,7 +182,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                     if (ok)
                     {
                         var resJson = root.TryGetProperty("result", out var rp) ? rp.GetRawText() : "null";
-                        return new SandboxRunResult(true, resJson, logs.ToString(), ReportJson: report);
+                        return new SandboxRunResult(true, resJson, logs?.ToString() ?? "", ReportJson: report);
                     }
 
                     ExecutionError err;
@@ -199,14 +199,14 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
                         err = new ExecutionError("Error", "Sandbox reported failure.");
                     }
 
-                    return new SandboxRunResult(false, null, logs.ToString(), err, ReportJson: report);
+                    return new SandboxRunResult(false, null, logs?.ToString() ?? "", err, ReportJson: report);
                 }
 
                 default:
                     return new SandboxRunResult(
                         false,
                         null,
-                        logs.ToString(),
+                        logs?.ToString() ?? "",
                         new ExecutionError("ProtocolError", $"Unknown sandbox op '{op}'."));
             }
         }
@@ -241,7 +241,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     /// <summary>
@@ -259,7 +259,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     private static void WriteHelpers(Utf8JsonWriter w, IReadOnlyList<GuestHelper> helpers)
@@ -314,7 +314,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     private static string BuildReplyOkJson(int id, string rawJson)
@@ -333,7 +333,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     private static string BuildReplyError(int id, string type, string message, string? hint)
@@ -352,7 +352,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     private static string BuildSearchReply(int id, IReadOnlyList<ToolDescriptor> tools)
@@ -377,7 +377,7 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 
     private static string BuildDescribeReply(int id, ToolDescriptor t)
@@ -398,6 +398,6 @@ public sealed class SubprocessSandboxExecutor : ISandboxExecutor
             w.WriteEndObject();
         }
 
-        return Encoding.UTF8.GetString(ms.ToArray());
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, checked((int)ms.Length));
     }
 }

@@ -128,6 +128,32 @@ function Test-CodeRuntime([string]$ParentFolder) {
       Assert ($saved.Exit -eq 0 -and $saved.Json.PSObject.Properties['value'] -and $null -eq $saved.Json.value -and !$saved.Json.resultOmitted) "$engine saved null: $($saved.Out)"
       Write-Host "ok   code: $engine Unicode logs, saved and omitted results, and JSON null"
     }
+
+    # A preview must not expand a 12 x 12 x 12 result into 1,728 type descriptions.
+    $tree = @'
+x = "a" * 80
+for i in range(3):
+    x = {"k"+str(j): x for j in range(12)}
+return x
+'@
+    foreach ($engine in 'csharp', 'python') {
+      $script:PythonHost = $engine -eq 'python'
+      Set-Content -LiteralPath $own -Encoding utf8NoBOM -Value '{"limits":{"max_value_bytes":1000000,"max_result_chars":500}}'
+      $r = Invoke-Code @('run', '--json', '-') $tree
+      $id = $r.Json.executionId
+      $shape = $r.Json.resultShape
+      Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $shape.k0.k0 -eq 'dict[12 keys]' -and $shape.'...' -eq '+4 keys' -and $r.Out.Length -lt 4000) "$engine result shape"
+      $part = Invoke-Code @('get', $id, '--select', 'result.k0', '--json')
+      Assert ($part.Exit -eq 0 -and $part.Json.valueShape.k0.k0 -eq 'str[80]' -and $part.Json.valueShape.k0.'...' -eq '+4 keys') "$engine subtree shape"
+      $leaf = Invoke-Code @('get', $id, '--select', 'result.k9.k9.k9', '--json')
+      Assert ($leaf.Exit -eq 0 -and $leaf.Json.value -ceq ('a' * 80)) "$engine saved leaf outside preview"
+      $full = Invoke-Code @('get', $id, '--full', '--json')
+      Assert ($full.Exit -eq 0 -and $full.Json.result.k9.k9.k9 -ceq ('a' * 80) -and !$full.Json.resultShape) "$engine full result"
+      Set-Content -LiteralPath $own -Encoding utf8NoBOM -Value '{"limits":{"max_value_bytes":1000000,"max_result_chars":0}}'
+      $all = Invoke-Code @('get', $id, '--json')
+      Assert ($all.Exit -eq 0 -and $all.Out -ceq $full.Out) "$engine unlimited result"
+      Write-Host "ok   code: $engine compact previews, subtree, saved leaf, full and unlimited output"
+    }
   } finally { $script:PythonHost = $false }
 }
 

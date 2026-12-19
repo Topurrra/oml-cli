@@ -274,7 +274,7 @@ public static partial class Cli
         var (code, stdout, stderr) = ConsoleCapture.Run(() => GuardStep(step, command ?? RunStepCommand));
         watch.Stop();
         if (select is not null) (code, stdout) = SelectPath.Apply(select, code, stdout);
-        if (saveTo is not null) (code, stdout) = OutFile.Finish(saveTo, code, stdout);
+        if (saveTo is not null) (code, stdout) = OutFile.Finish(saveTo, code, stdout, select);
         if (command is null)
             UsageLog.Record(
                 logged,

@@ -2,9 +2,11 @@ using System.Text;
 using OmlCodeMode.Records;
 using OmlDoc;
 using OmlMemory.Compression;
+using OmlMemory.Engine;
 using OmlMemory.Models;
 using OmlSearch.Index;
 using OmlSearch.Models;
+using OmlSearch.Semantic;
 
 namespace OmlCli.Tests.Engines;
 
@@ -31,6 +33,40 @@ public class EngineRegressionTests
         Assert.Contains("F#2 SaveOrder must allow at most 18", packed.Context);
         Assert.Contains("F#3 SaveOrder must not allow", packed.Context);
         Assert.Contains("F#4 ", packed.Context);
+    }
+
+    [Fact]
+    public void Diversity_remembers_earlier_picks_and_breaks_ties_in_input_order()
+    {
+        var input = Recall(Hit(Fact(1, "amber copper")), Hit(Fact(2, "amber copper red")),
+            Hit(Fact(3, "bronze gold")), Hit(Fact(4, "amber silver")), Hit(Fact(5, "amber copper")),
+            Hit(Fact(6, "amber iron")));
+        var packed = MemoryContextCompressor.Pack(input);
+        Assert.Equal(new[] { 1, 5, 3, 4, 6, 2 }, packed.CitedSeqs);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Scoped_recall_includes_global_records_and_reflects_writes(bool indexed)
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new MemoryOptions();
+            if (indexed) options = options with { SearchOptions = new SearchOptions { Embedder = new TiedEmbedder() } };
+            using var engine = OmlMemoryEngine.Init(folder.FullName, options);
+            var global = engine.Add("Shipment timing policy").Record;
+            engine.Add("Shipment warehouse", scope: "Billing");
+            Assert.Equal(global.Seq, Assert.Single(engine.Recall("shipment", "Orders").Hits).Record.Seq);
+            var local = engine.Add("Shipment queue", scope: "Orders", kind: MemoryKinds.Decision).Record;
+            var result = engine.Recall("shipment", "Orders", MemoryKinds.Decision);
+            Assert.Equal(2, result.TotalSearched);
+            Assert.Equal(local.Seq, Assert.Single(result.Hits).Record.Seq);
+            engine.Retract(local.Seq, "Queue retired");
+            Assert.Equal(global.Seq, Assert.Single(engine.Recall("shipment", "Orders").Hits).Record.Seq);
+        }
+        finally { folder.Delete(recursive: true); }
     }
 
     [Fact]
@@ -127,6 +163,38 @@ public class EngineRegressionTests
             Assert.Equal("last", entries[^1].Text);
         }
         finally { folder.Delete(recursive: true); }
+    }
+
+    sealed class TiedEmbedder : ITextEmbedder
+    {
+        public string ModelId => "tied";
+        public int Dimensions => 16;
+        public void Dispose() { }
+        public void Embed(ReadOnlySpan<char> text, Span<float> destination) => destination.Fill(0.25f);
+        public void EmbedBatch(IReadOnlyList<string> texts, float[] destinationFlat, int maxDegreeOfParallelism)
+            => destinationFlat.AsSpan().Fill(0.25f);
+    }
+
+    [Fact]
+    public void Filtered_linear_fusion_keeps_semantic_only_hits_and_resolves_ties()
+    {
+        var docs = new[] { "b", "a", "d", "c" }.Select(id => new SearchDocument
+        {
+            Id = id,
+            Title = id is "a" or "b" ? "Shipment queue" : "Order history"
+        }).ToArray();
+        using var index = SegmentSearchIndex.Build(docs, new SearchOptions
+        {
+            Hybrid = true,
+            Fusion = HybridFusion.Linear,
+            Embedder = new TiedEmbedder()
+        });
+        var filter = new SearchScope { IdFilter = id => id != "d" };
+        var hits = index.Search("shipment", filter, 10).Hits;
+        Assert.Equal(new[] { "a", "b", "c" }, hits.Select(h => h.Document.Id));
+        Assert.Equal(hits[0].Score, hits[1].Score);
+        Assert.Equal(new[] { "a", "b", "c" },
+            index.Search("unmatched", filter, 10).Hits.Select(h => h.Document.Id));
     }
 
     [Fact]

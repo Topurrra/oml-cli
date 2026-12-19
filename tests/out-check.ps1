@@ -76,6 +76,21 @@ try {
   Write-Host 'ok   out: a launcher command (spec check), the parent folder made, --out=<file>'
 
   # 3. --out with --select: the selected part is written.
+  $doc = Invoke-Oml @('doc', '--search', 'entity', '--select', 'hits', '--out', 'doc.json')
+  Require ($doc.Exit -eq 0 -and $doc.Json.length -gt 0) "save hits: $($doc.Out)"
+  $hits = Read-Saved $doc.Json.savedTo | ConvertFrom-Json -NoEnumerate
+  $seen = @{}
+  foreach ($next in $doc.Json.next) {
+    Require ($next -match "^oml doc --search entity --select '([^']+)'$") "unexpected next: $next"
+    $path = $Matches[1]
+    $again = Invoke-Oml @('doc', '--search', 'entity', '--select', $path)
+    Require ($again.Exit -eq 0) "$next -> $($again.Out)"
+    $seen[$path] = $again.Json
+  }
+  Require ($seen['hits.length'] -eq $hits.Count) 'next should count the saved hits'
+  Require ($seen['hits[0]'].title -ceq $hits[0].title) 'next should return the first saved hit'
+  Require ($seen['hits[*].{kind,title,open}'].Count -eq $hits.Count) 'next should project the saved hits'
+
   $r = Invoke-Oml @('inspect', 'S.oml', '--only', 'entities', '--own', '--select', 'entities[*].name', '--out', 'sel.json')
   Require ($r.Exit -eq 0 -and $r.Json.kind -eq 'array' -and $r.Json.length -eq 3) "--select --out: $($r.Out)"
   Require ((Read-Saved (Join-Path $work 'sel.json')).Trim() -ceq '["Customer","Order","OrderLine"]') "--select --out file: $(Read-Saved (Join-Path $work 'sel.json'))"
@@ -187,6 +202,17 @@ try {
   Require ($a.Body.output.kind -eq 'object' -and @($a.Body.output.keys) -contains 'entities' -and $a.Body.output.next[0] -match '^oml inspect S\.oml --own --select ') "auto-save summary: $($a.Raw)"
   Require ((Read-Saved $a.Body.output.savedTo).Trim() -ceq $plain.Out.Trim() -and $a.Raw.Length -lt $plain.Out.Length) 'auto-save: the file is not the plain output, or the summary is not shorter'
   $a = Ask 'read' @('inspect', 'S.oml', '--own', '--select', 'entities')
+  foreach ($suffix in @(@('--select', ''), @('--select', '   '), @('--select='), @('--select=   '))) {
+    $line = @('doc', '--search', 'entity', '--top', '20') + $suffix
+    $cli = Invoke-Oml $line
+    Require ($cli.Exit -eq 2 -and $cli.Json.error -match 'needs a path') "blank CLI selector: $($cli.Out)"
+    $bad = Ask 'read' $line
+    Require ($bad.IsError -and $bad.Body.output.error -match 'needs a path' -and $bad.Raw.Length -lt 1024) "blank MCP selector: $($bad.Raw)"
+  }
+  $missing = Ask 'read' @('doc', '--search', 'entity', '--select', '{bad:noSuchKey}')
+  Require ($missing.Body.exit -eq 2 -and $missing.Body.output.error -match 'no key') "missing alias: $($missing.Raw)"
+  $sparse = Ask 'read' @('doc', '--search', 'entity', '--select', 'hits[*].{kind,optional:noSuchKey}')
+  Require ($sparse.Body.exit -eq 0 -and $sparse.Body.output[0].kind -and !$sparse.Body.output[0].optional) "sparse aliases: $($sparse.Raw)"
   Require ($null -eq @($a.Body.output)[0].savedTo -and @($a.Body.output).Count -eq 3) "a call with --select is whole: $($a.Raw)"
   $a = Ask 'read' @('inspect', 'NoSuchFile.oml')
   Require ($null -ne $a.Body.output.error -and $null -eq $a.Body.output.savedTo) "an error is never saved: $($a.Raw)"

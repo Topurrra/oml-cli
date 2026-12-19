@@ -91,7 +91,7 @@ internal static class OutFile
 
     // What a command printed (or --select kept), saved: (exit code, text for stdout). An error answer is printed whole
     // and is never written; a command that failed before printing JSON keeps its message and exit code; text is exit 2.
-    public static (int Code, string Text) Finish(OutRequest request, int code, string stdout)
+    public static (int Code, string Text) Finish(OutRequest request, int code, string stdout, string? select)
     {
         var text = stdout.Trim();
         if (code != 0 && (text.Length == 0 || text[0] is not ('{' or '['))) return (code, stdout);
@@ -109,7 +109,7 @@ internal static class OutFile
                     "--out works on commands that print JSON, and this one printed text. Run it without --out, or read the text as it is."));
         }
         if (root is JsonObject { } o && o["error"] is not null) return (code, text);
-        try { return (code, Save(request.Path, request.Force, text, root, request.Command, null)); }
+        try { return (code, Save(request.Path, request.Force, text, root, request.Command, null, select)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException)
         { return (2, Error($"--out: cannot write {request.Path}: {e.Message}")); }
@@ -117,7 +117,8 @@ internal static class OutFile
 
     // Writes text (UTF-8, no BOM, a closing new line) and returns the summary JSON. why: only for an answer oml saved
     // on its own.
-    public static string Save(string path, bool force, string text, JsonNode? root, string[] command, string? why)
+    public static string Save(string path, bool force, string text, JsonNode? root, string[] command, string? why,
+        string? select = null)
     {
         if (Path.GetDirectoryName(path) is { Length: > 0 } dir) Directory.CreateDirectory(dir);
         var content = text + Environment.NewLine;
@@ -128,12 +129,12 @@ internal static class OutFile
             var bytes = new UTF8Encoding(false).GetBytes(content);
             stream.Write(bytes, 0, bytes.Length);
         }
-        return JsonOutput.Write(Summary(path, Encoding.UTF8.GetByteCount(content), root, command, why));
+        return JsonOutput.Write(Summary(path, Encoding.UTF8.GetByteCount(content), root, command, why, select));
     }
 
     static string Error(string message) => JsonOutput.Serialize(new { error = message });
 
-    static JsonObject Summary(string path, int bytes, JsonNode? root, string[] command, string? why)
+    static JsonObject Summary(string path, int bytes, JsonNode? root, string[] command, string? why, string? select)
     {
         var summary = new JsonObject { ["savedTo"] = path, ["bytes"] = bytes };
         var keys = new List<string>();
@@ -165,7 +166,7 @@ internal static class OutFile
                     keys.AddRange(item.Select(p => p.Key));
                     paths.Add($"[*].{Pick(item)}");
                 }
-                paths.Add("[0]");
+                if (a.Count > 0) paths.Add("[0]");
                 paths.Add("length");
                 break;
             case JsonValue v:
@@ -179,6 +180,14 @@ internal static class OutFile
             summary["keys"] = new JsonArray(keys.Select(k => (JsonNode?)JsonValue.Create(k)).ToArray());
         if (why is not null) summary["why"] = why;
         var line = "oml " + string.Join(' ', command.Select(Quote));
+        if (select?.Trim() is { } prefix && prefix != ".")
+        {
+            if (prefix.IndexOfAny(['\'', '\r', '\n']) >= 0) paths.Clear();
+            else if (SelectPath.HasProjection(prefix)) paths = [prefix];
+            else
+                for (var i = 0; i < paths.Count; i++)
+                    paths[i] = prefix + (paths[i].StartsWith('[') ? "" : ".") + paths[i];
+        }
         summary["next"] =
             new JsonArray(paths.Select(p => (JsonNode?)JsonValue.Create($"{line} --select '{p}'")).ToArray());
         return summary;

@@ -2,6 +2,28 @@
 
 Keep a Changelog style: one section per release, newest first.
 
+## 2.10.0
+
+### Fixed
+
+- MCP usage records now count the final response bytes and exit code and respect the target project's logging
+  preference. Concurrent writes and rotation are serialized. Help requests no longer count as learning attempts,
+  and overlapping commands no longer inflate session time.
+- Dependency maps resolve timer targets, duplicate module exports and REST methods with the same name in different APIs.
+- Code Mode respects waits and cancellation, keeps Unicode log characters intact and distinguishes a saved null
+  from a result that was too large to store.
+- Empty and whitespace-only `--select` paths now fail. Saved selections include working follow-up commands.
+- A clean Windows package build finds the Service Studio startup hook. ZIPs include the linked user guides,
+  and packaged builds map local source paths to a common prefix.
+
+### Changed
+
+- `oml context` keeps all guidance when it fits. The omission line groups consecutive record IDs while the
+  JSON `leftOut` list keeps each ID. Memory packs account for headings and whole records within the budget.
+- Code Mode previews show fewer nested keys. Use `oml code get <id> --full` for a saved result.
+- Large maps reuse caller lookups within each query. Context reads share one map snapshot. JSON selection,
+  scoped recall, memory packing and hybrid search use less temporary memory.
+
 ## 2.9.1
 
 Fixes from a live end-to-end run on Service Studio 11.55.101, and oml answers as well as Service Studio's own MCP.

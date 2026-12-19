@@ -34,7 +34,8 @@
     <!-- oml's part inside Service Studio (studio\, `oml studio start`): built with oml, never loaded by it. Its files go
          to studio\ next to oml.exe (StudioAddinFiles below), where `oml studio start` takes them from. -->
     <ProjectReference Include="..\studio\src\ServiceStudioBridge.csproj" ReferenceOutputAssembly="false" Private="false" />
-    <ProjectReference Include="..\studio\src\Hook\ServiceStudioBridge.Hook.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" />
+    <!-- Keep the portable startup hook in the same output folder for normal builds and win-x64 publishes. -->
+    <ProjectReference Include="..\studio\src\Hook\ServiceStudioBridge.Hook.csproj" ReferenceOutputAssembly="false" Private="false" SkipGetTargetFrameworkProperties="true" GlobalPropertiesToRemove="RuntimeIdentifier" />
   </ItemGroup>
   <!-- tools/pack-test.ps1 only (dotnet pack -p:PackTestTool=true): oml as a .NET global tool for a test on another PC. Without that
        property none of this exists, so the build, the publish and the release are unchanged. A tool installs the publish output

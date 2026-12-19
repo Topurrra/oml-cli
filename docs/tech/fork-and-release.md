@@ -45,7 +45,8 @@ Build releases locally on Windows with PowerShell 7, Service Studio 11 and the .
 
 1. Raise `<Version>` in [src/Directory.Build.props](../../src/Directory.Build.props). It is the one version for the
    launcher, Core, the studio add-on and the Spec Kit extension (`speckit/extension.yml` must match;
-   `speckit-check` fails otherwise).
+   `speckit-check` fails otherwise). Add a matching section to
+   [PromptAfterUpdate.md](../../prompts/PromptAfterUpdate.md) and run `prompts-check`.
 2. Add a `## <version>` section to [CHANGELOG.md](../../CHANGELOG.md). `release.ps1` refuses without it and uses it as the
    release notes.
 3. Commit, on a branch, with a clean tree. `origin` must be configured: the script checks local and remote tags.
@@ -75,8 +76,15 @@ Build releases locally on Windows with PowerShell 7, Service Studio 11 and the .
    in tests. Push and publish only when the owner says so, every time.
 8. If publishing stops partway, check the local tag, the remote tag and the GitHub release before you try again.
 
-`release.ps1` lists the docs it copies into the zip (`docs/oml-full.md`, `docs/BENCHMARKS.md`, `docs/INSTRUCTION.md`).
-Renaming or moving one breaks the release.
+Both ZIP builders use [copy-guides.ps1](../../tools/copy-guides.ps1). Add new public guides to its list.
+It keeps the offline links under `docs/user/`, preserves the original top-level filenames and points source-only
+links at the release tag. When transferring ownership, update that repository URL along with the download links.
+
+Test packaging from a fresh checkout before a regular build can leave a copy of the Studio startup hook behind.
+Run `pwsh -NoProfile -File tools/pack-test.ps1`. After building the launcher, run
+`pwsh -NoProfile -File tests/plugin-check.ps1 -Oml (Resolve-Path src/bin/Release/net10.0/oml.exe).Path -Tmp $env:TEMP -Pack`
+to exercise a dry run, a repeated installation into a scratch folder and the offline .NET tool.
+Check the binaries and symbols for local checkout paths. Both package builds use the same source path prefix.
 
 ## The test package (.NET global tool)
 

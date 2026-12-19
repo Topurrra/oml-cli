@@ -40,15 +40,13 @@ public sealed partial class OmlMemoryEngine
         EnsureScopeHydrated(scope);
 
         var scopedAllLive = new List<MemoryRecord>();
-        var scopedMap = new Dictionary<int, MemoryRecord>();
-        var scopedKindFiltered = new List<MemoryRecord>();
+        var scopedKindFiltered = kind is null ? scopedAllLive : new List<MemoryRecord>();
 
         foreach (var rec in EnumerateLiveInScopeAndGlobal(scope))
         {
             if (!IsLiveAt(rec, at)) continue;
             scopedAllLive.Add(rec);
-            scopedMap[rec.Seq] = rec;
-            if (kind is null || string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase))
+            if (kind is not null && string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase))
             {
                 scopedKindFiltered.Add(rec);
             }
@@ -67,13 +65,23 @@ public sealed partial class OmlMemoryEngine
 
         var candidateTop = Math.Min(Math.Max(top * 6, 30), 120);
         var searchOpts = BuildSearchOptions(_options);
+        // Direct lexical scoring returns records. Only index and graph hits need a sequence lookup.
+        var direct = searchOpts.Embedder is null && searchOpts.DomainPack.Concepts.Count == 0;
+        var useGraph = _options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames);
+        var scopedMap = new Dictionary<int, MemoryRecord>();
+        if (!direct || useGraph)
+        {
+            scopedMap.EnsureCapacity(scopedAllLive.Count);
+            foreach (var rec in scopedAllLive) scopedMap[rec.Seq] = rec;
+        }
+
         var maxSeq = Math.Max(1, _nextExpectedSeq - 1);
 
         // Candidates are classes (not value tuples) and sorted by our own code: on a cold ReadyToRun process this
         // avoids JIT-compiling List/LINQ/sort instantiations over value tuples, which cost more than the work.
         List<OverrideCandidate> scored;
         bool lexicalWeak;
-        if (searchOpts.Embedder is null && searchOpts.DomainPack.Concepts.Count == 0)
+        if (direct)
         {
             var (rawScored, rawWeak) = ScoreScopedDirect(query, scopedKindFiltered, candidateTop, searchOpts);
             lexicalWeak = rawWeak;
@@ -122,7 +130,7 @@ public sealed partial class OmlMemoryEngine
         }
 
         var graphActivated = false;
-        if (_options.EnableGraphRecall && MemoryGraphIndex.HasAnyMatchingEntity(query, _knownEntityNames))
+        if (useGraph)
         {
             var scopedGraph = new MemoryGraphIndex();
             foreach (var rec in scopedAllLive)

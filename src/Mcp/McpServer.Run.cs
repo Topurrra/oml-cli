@@ -135,9 +135,9 @@ internal static partial class McpServer
         if (path is not null)
             (newCode, text) = output is null ? SelectPath.Apply(path, code, "")
                 : plainText is not null ? SelectPath.Apply(path, code, plainText)
-                : SelectPath.Apply(path, code, output.ToJsonString());
+                : SelectPath.ApplyParsed(path, code, output);
         else (newCode, text) = (code, output is null ? "" : plainText ?? JsonOutput.Write(output));
-        if (request is not null) (newCode, text) = OutFile.Finish(request, newCode, text);
+        if (request is not null) (newCode, text) = OutFile.Finish(request, newCode, text, path);
         envelope["exit"] = newCode;
         envelope["output"] = JsonNode.Parse(text, null, Deep);
         return envelope;

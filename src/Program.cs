@@ -63,7 +63,7 @@ public static class Program
         finally { Console.SetOut(real); }
         var (selectedCode, text) =
             path is null ? (code, collected.ToString()) : SelectPath.Apply(path, code, collected.ToString());
-        if (request is not null) (selectedCode, text) = OutFile.Finish(request, selectedCode, text);
+        if (request is not null) (selectedCode, text) = OutFile.Finish(request, selectedCode, text, path);
         Console.WriteLine(text);
         return selectedCode;
     }

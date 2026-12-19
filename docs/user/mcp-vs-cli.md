@@ -44,6 +44,10 @@ The three `oml mcp` tools:
 
 Three tools keep the agent's context small. Calling a command with the wrong tool returns a message that names the right one.
 
+Use `--select` with a path such as `hits[0].title`. Omit the option to request the whole answer. An empty path is an error.
+
+For example, `oml doc --search entity --select hits --out doc.json` saves the hits array. The summary's `next` commands repeat the search. Use `hits.length` to count the results or `hits[0]` to read the first one. Open the saved file if you need the original results after the documentation changes.
+
 To add oml to an agent's MCP list, `oml doctor --install` prints the exact entry for GitHub Copilot and for Claude Code. For GitHub Copilot and Claude Code there is also `oml plugin export --out <dir>`, which writes oml as a plugin with the skill and read-only helper agents.
 
 ## Which agents get the guards

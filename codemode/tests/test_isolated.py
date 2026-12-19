@@ -23,6 +23,7 @@ import time
 import unittest
 from pathlib import Path
 from typing import Any, List
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -1079,12 +1080,20 @@ many = describe(["demo.list_notes", "demo.read_note", "demo.nope"])
 
         # (c) spawn_detached creates missing parent directories for its log file.
         nested_log = self.home / "fresh_dir" / "sub" / "worker.log"
-        pid = procutil.spawn_detached([sys.executable, "-c", "print('ok')"], str(nested_log))
-        self.assertIsInstance(pid, int)
-        deadline = time.monotonic() + 3.0
-        while (not nested_log.exists() or procutil.pid_alive(pid)) and time.monotonic() < deadline:
-            time.sleep(0.02)
-        self.assertTrue(nested_log.is_file())
+        # The detached API returns only a pid. Keep the real handle so the test can reap its child.
+        popen = subprocess.Popen
+        children = []
+
+        def start(*args: Any, **kwargs: Any) -> subprocess.Popen:
+            child = popen(*args, **kwargs)
+            children.append(child)
+            return child
+
+        with patch.object(subprocess, "Popen", start):
+            pid = procutil.spawn_detached([sys.executable, "-c", "print('ok')"], str(nested_log))
+        self.assertEqual(children[0].pid, pid)
+        self.assertEqual(children[0].wait(timeout=10), 0)
+        self.assertEqual(nested_log.read_text(encoding="utf-8").strip(), "ok")
 
     def test_P28_sandbox_check_mode_never_executes_program(self):
         from codemode_runtime.executor import RUNNER_SOURCE, SubprocessExecutor

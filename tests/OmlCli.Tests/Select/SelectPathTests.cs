@@ -32,6 +32,25 @@ public class SelectPathTests
     static string Whole() => Doc.ToJsonString();
 
     [Theory]
+    [InlineData("rows[?on=true][-1].name")]
+    [InlineData("rows[?on=true][-2].name")]
+    [InlineData("rows[?on=true][-3]")]
+    [InlineData("rows[?on=false][0]")]
+    [InlineData("rows[*].{text:name,nested:{value:name},ids:items[*].id}")]
+    [InlineData("rows[*].missing")]
+    [InlineData("rows[*].{bad:}")]
+    public void Parsed_selection_matches_text_and_preserves_the_input(string path)
+    {
+        const string json = """
+            {"rows":[{"on":true,"name":"雪 \"\\&","items":[{"id":1}]},{"on":true,"name":null,"items":[]}]}
+            """;
+        var envelope = new JsonObject { ["output"] = JsonNode.Parse(json) };
+        var before = envelope.ToJsonString();
+        Assert.Equal(SelectPath.Apply(path, 0, json), SelectPath.ApplyParsed(path, 0, envelope["output"]));
+        Assert.Equal(before, envelope.ToJsonString());
+    }
+
+    [Theory]
     [InlineData("name", "\"App\"")]
     [InlineData(".name", "\"App\"")]
     [InlineData("count", "3")]
@@ -60,6 +79,8 @@ public class SelectPathTests
     [Theory]
     [InlineData("screens[3]", "[3] is out of range|3 items|0..2")]
     [InlineData("screens[-4]", "out of range|-1..-3")]
+    [InlineData("screens[?kind=web][-3]", "out of range|2 items|-1..-2")]
+    [InlineData("screens[?kind=web][-2147483648]", "out of range|2 items")]
     [InlineData("empty[0]", "the array is empty")]
     [InlineData("name[0]", "needs an array|a string")]
     [InlineData("screens[x]", "'[x]' is not an index")]

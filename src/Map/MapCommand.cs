@@ -11,7 +11,9 @@ namespace OmlCli.Map;
 // from .oml/map.json in the current folder (written by map build), else the only map there is.
 static partial class MapCommand
 {
-    public static int Run(string[] args)
+    public static int Run(string[] args) => Run(args, null);
+
+    internal static int Run(string[] args, Action<Snapshot>? onLoad)
     {
         return CommandRunner.Run(() =>
         {
@@ -31,7 +33,7 @@ static partial class MapCommand
             {
                 "list" => List(),
                 "overview" => Overview(Load(project)),
-                "brief" => words.Count == 0 ? Brief(Load(project), module)
+                "brief" => words.Count == 0 ? Brief(Load(project, onLoad), module)
                     : throw new CommandException("Usage: oml map brief [--module <Name>] [--project <name>]", 2),
                 "uses" => Uses(Load(project), One(words, "uses <element>")),
                 "data" => Data(Load(project), One(words, "data <Entity>")),
@@ -131,6 +133,7 @@ static partial class MapCommand
         public List<JsonObject> Facts = [];              // MapBuild facts, one per module
         public List<JsonObject> Edges = [];
         public List<FlowRef> Flows = [];
+        public ILookup<string, (FlowRef flow, JsonObject call)>? ExactCallers;
         public List<FlowRef> Uses = []; // otherUses: the screens, blocks and module elements that use an action outside
         // the flows
         public List<string> Stale = [];
@@ -143,7 +146,9 @@ static partial class MapCommand
         // file's record its facts come from
     }
 
-    static Map Load(string? project)
+    internal sealed record Snapshot(string Project, JsonObject Info, IEnumerable<JsonObject> Sources);
+
+    static Map Load(string? project, Action<Snapshot>? onLoad = null)
     {
         var (name, folder) = ResolveMapFolder(project);
         var map = new Map
@@ -154,9 +159,17 @@ static partial class MapCommand
         var modules = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
         // Ordered by the input's path, not by the source file's name (a hash of that path): every answer then lists
         // modules in the same order on every machine and folder.
-        var docs = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json")
-            .Select(f => JsonNode.Parse(File.ReadAllText(f))!.AsObject())
+        var files = Directory.EnumerateFiles(Path.Combine(folder, "sources"), "*.json");
+        // Context reads edges in source filename order, while brief ranks inputs by the original module path.
+        var sources = onLoad is null ? null : new SortedDictionary<string, JsonObject>(StringComparer.Ordinal);
+        var docs = files.Select(f =>
+            {
+                var doc = JsonNode.Parse(File.ReadAllText(f))!.AsObject();
+                sources?.Add(f, doc);
+                return doc;
+            })
             .OrderBy(d => d["file"]?.GetValue<string>() ?? "", StringComparer.OrdinalIgnoreCase).ToList();
+        if (sources is not null) onLoad!(new Snapshot(name, map.Info, sources.Values));
         var (owner, application) = PickFactOwners(docs);
         AddSources(map, docs, owner, modules);
         foreach (var (moduleName, m) in modules)

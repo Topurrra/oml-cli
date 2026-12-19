@@ -304,12 +304,15 @@ public static partial class MemoryContextCompressor
         }
 
         var picked = new bool[mergedGroups.Count];
-        var selectedIndices = new List<int>(mergedGroups.Count) { 0 };
+        var maxSimilarity = new double[mergedGroups.Count];
+        var lastPicked = 0;
         picked[0] = true;
         entries.Add(new PackedEntry(hits[mergedGroups[0].PrimaryIdx].Record, mergedGroups[0].SeqGroup.ToArray()));
 
-        while (selectedIndices.Count < mergedGroups.Count)
+        while (entries.Count < mergedGroups.Count)
         {
+            // Earlier picks already contributed to each remaining candidate's maximum.
+            var lastTerms = hitTerms[mergedGroups[lastPicked].PrimaryIdx];
             var bestIdx = -1;
             var bestMmr = double.NegativeInfinity;
 
@@ -318,15 +321,10 @@ public static partial class MemoryContextCompressor
                 if (picked[c]) continue;
                 var idx = mergedGroups[c].PrimaryIdx;
                 var rel = hits[idx].Score / maxScore;
-                var maxSim = 0.0;
-                foreach (var s in selectedIndices)
-                {
-                    var sIdx = mergedGroups[s].PrimaryIdx;
-                    var sim = Jaccard(hitTerms[idx], hitTerms[sIdx]);
-                    if (sim > maxSim) maxSim = sim;
-                }
+                var sim = Jaccard(hitTerms[idx], lastTerms);
+                if (sim > maxSimilarity[c]) maxSimilarity[c] = sim;
 
-                var mmr = options.MmrLambda * rel - (1.0 - options.MmrLambda) * maxSim;
+                var mmr = options.MmrLambda * rel - (1.0 - options.MmrLambda) * maxSimilarity[c];
                 if (mmr > bestMmr)
                 {
                     bestMmr = mmr;
@@ -336,7 +334,7 @@ public static partial class MemoryContextCompressor
 
             if (bestIdx < 0) break;
             picked[bestIdx] = true;
-            selectedIndices.Add(bestIdx);
+            lastPicked = bestIdx;
             var g = mergedGroups[bestIdx];
             entries.Add(new PackedEntry(hits[g.PrimaryIdx].Record, g.SeqGroup.ToArray()));
         }
@@ -412,7 +410,9 @@ public static partial class MemoryContextCompressor
     internal static double Jaccard(HashSet<string> a, HashSet<string> b)
     {
         if (a.Count == 0 || b.Count == 0) return 0.0;
-        var intersection = a.Count(b.Contains);
+        var intersection = 0;
+        foreach (var term in a)
+            if (b.Contains(term)) intersection++;
         var union = a.Count + b.Count - intersection;
         return union > 0 ? intersection / (double)union : 0.0;
     }

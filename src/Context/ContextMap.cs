@@ -17,31 +17,39 @@ static class ContextMap
     static string Root => Locations.Maps;
 
     // The map of this folder's project, or null (no map, or one that cannot be read).
-    internal static Facts? Read(string folder, string? named = null)
+    static MapCommand.Snapshot? Open(string folder, string? named)
+    {
+        var project = named?.ToLowerInvariant();
+        var here = Path.Combine(folder, ".oml", "map.json");
+        if (project is not null) { }
+        else if (File.Exists(here))
+            project = JsonNode.Parse(File.ReadAllText(here))?["project"]?.GetValue<string>();
+        else if (Directory.Exists(Root)
+            && Directory.GetDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json")))
+            .ToList() is { Count: 1 } only)
+            project = Path.GetFileName(only[0]);
+        if (project is null) return null;
+        var map = Path.Combine(Root, project);
+        if (!File.Exists(Path.Combine(map, "project.json"))) return null;
+        var info = JsonNode.Parse(File.ReadAllText(Path.Combine(map, "project.json")));
+        var sources = Path.Combine(map, "sources");
+        if (!Directory.Exists(sources)) return null;
+        var docs = Directory.EnumerateFiles(sources, "*.json").Order(StringComparer.Ordinal)
+            .Select(file => JsonNode.Parse(File.ReadAllText(file))).OfType<JsonObject>();
+        return new MapCommand.Snapshot(project, info?.AsObject() ?? [], docs);
+    }
+
+    internal static Facts? Read(string folder, string? named = null, MapCommand.Snapshot? snapshot = null)
     {
         try
         {
-            var project = named?.ToLowerInvariant();
-            var here = Path.Combine(folder, ".oml", "map.json");
-            if (project is not null) { }
-            else if (File.Exists(here))
-                project = JsonNode.Parse(File.ReadAllText(here))?["project"]?.GetValue<string>();
-            else if (Directory.Exists(Root)
-                && Directory.GetDirectories(Root).Where(d => File.Exists(Path.Combine(d, "project.json")))
-                .ToList() is { Count: 1 } only)
-                project = Path.GetFileName(only[0]);
-            if (project is null) return null;
-            var map = Path.Combine(Root, project);
-            if (!File.Exists(Path.Combine(map, "project.json"))) return null;
-            var info = JsonNode.Parse(File.ReadAllText(Path.Combine(map, "project.json")));
+            snapshot ??= Open(folder, named);
+            if (snapshot is null) return null;
             var modules = new Dictionary<string, (string Layer, string Kind)>(StringComparer.OrdinalIgnoreCase);
             var references = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             var external = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var sources = Path.Combine(map, "sources");
-            if (!Directory.Exists(sources)) return null;
-            foreach (var file in Directory.EnumerateFiles(sources, "*.json").Order(StringComparer.Ordinal))
+            foreach (var doc in snapshot.Sources)
             {
-                if (JsonNode.Parse(File.ReadAllText(file)) is not JsonObject doc) continue;
                 var own = (doc["facts"] as JsonArray)?.OfType<JsonObject>().Select(f => f["name"]?.GetValue<string>())
                     .Where(n => !string.IsNullOrEmpty(n)).ToList() ?? [];
                 // A module is the project's own when some input holds its facts; another input only names it as
@@ -65,7 +73,8 @@ static class ContextMap
             external.ExceptWith(modules.Keys);
             var inProject = modules.OrderBy(m => m.Key, StringComparer.OrdinalIgnoreCase)
                 .Select(m => (m.Key, m.Value.Layer, m.Value.Kind)).ToList();
-            return new Facts(project, info?["builtAt"]?.GetValue<string>() ?? "", inProject, references, external);
+            return new Facts(snapshot.Project, snapshot.Info["builtAt"]?.GetValue<string>() ?? "", inProject,
+                references, external);
         }
         catch (Exception e)
             when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException
@@ -89,22 +98,25 @@ static class ContextMap
     }
 
     // oml map brief --module <name> read as data: the object, or the problem (no map, no such module) in words.
-    internal static (JsonObject? Brief, string? Problem) Brief(string folder, string module, string? project)
+    internal static (JsonObject? Brief, string? Problem, Facts? Map) Brief(string folder, string module, string? project)
     {
         var args = new List<string> { "brief", "--module", module };
         if (project is not null) { args.Add("--project"); args.Add(project); }
-        var (code, stdout, _) = ConsoleCapture.Run(() => MapCommand.Run(args.ToArray()), error: false, folder: folder);
+        MapCommand.Snapshot? snapshot = null;
+        var (code, stdout, _) = ConsoleCapture.Run(() => MapCommand.Run(args.ToArray(), s => snapshot = s),
+            error: false, folder: folder);
+        var map = Read(folder, project, snapshot);
         try
         {
             if (JsonNode.Parse(stdout) is not JsonObject json)
-                return (null, "oml map brief gave no answer");
+                return (null, "oml map brief gave no answer", map);
             if (code != 0 || json["error"] is not null)
-                return (null, (json["error"]?.GetValue<string>() ?? "oml map brief failed").Trim());
-            return (json, null);
+                return (null, (json["error"]?.GetValue<string>() ?? "oml map brief failed").Trim(), map);
+            return (json, null, map);
         }
         catch (JsonException)
         {
-            return (null, "oml map brief gave no JSON");
+            return (null, "oml map brief gave no JSON", map);
         }
     }
 }

@@ -17,6 +17,9 @@ public interface IHostGateway
     ToolDescriptor? DescribeTool(string target);
     void Log(string message);
 
+    /// <summary>Include logs in the subprocess result. A host that collects every Log callback can opt out.</summary>
+    bool CaptureLogs => true;
+
     /// <summary>Host-injected helper modules the guest loads as <c>helpers.&lt;name&gt;</c> (read-only data; none by
     /// default).</summary>
     IReadOnlyList<GuestHelper> Helpers => [];

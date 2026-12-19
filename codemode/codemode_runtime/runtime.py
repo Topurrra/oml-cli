@@ -697,7 +697,7 @@ class Runtime:
         if truncated:
             out["valueTruncated"] = True
             out["valueChars"] = total
-            out["valueShape"] = shape_of(value)
+            out["valueShape"] = shape_of(value, depth=2, keys=8)
             out["hint"] = "Cut to the output budget. " + (
                 _RETURN_LESS if omitted else "Select a smaller part (the shape shows what is inside), or pass --full."
             )
@@ -961,7 +961,7 @@ class Runtime:
                 if truncated:
                     payload["resultTruncated"] = True
                     payload["resultChars"] = total
-                    payload["resultShape"] = shape_of(result)
+                    payload["resultShape"] = shape_of(result, depth=2, keys=8)
                     payload["hint"] = "The result was cut to %d chars. %s" % (max(0, budget), _RETURN_LESS) if omitted else (
                         "The result was cut to %d chars; the whole value is kept. Read a part of it with: %s    "
                         "Next time return less: filter, slice or aggregate in the program."

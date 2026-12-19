@@ -38,6 +38,7 @@ oml code get <id> --select result.detail --full --json
 The first command waits up to ten seconds. If the status is still `running` (exit 6), you can wait again. The second waits until the run stops or pauses for approval. The third reads a field named `detail` from a saved result.
 
 - `resultTruncated` means the output is a preview. Use `get --full` or select a smaller field if the result was saved.
+- Preview shapes sample up to eight keys per object and two levels of detail. A field missing from the preview may still be in the saved result.
 - `resultOmitted` means the result exceeded `max_value_bytes`. Only the live response can include the value. Later lookups of `result` and its fields return `NotFound`. Return fewer fields or aggregate the data in the program.
 - A saved JSON `null` has no `resultOmitted` notice. You can still select it.
 

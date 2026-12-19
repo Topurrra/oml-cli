@@ -33,13 +33,17 @@ internal static class SelectPath
             var a = args[i];
             if (a == Option)
             {
-                if (i + 1 >= args.Length)
-                    throw new SelectError(
-                        $"--select needs a path after it, for example --select screens[*].name. Syntax: {Syntax}");
-                path = args[++i];
+                path = i + 1 < args.Length ? args[++i] : null;
             }
             else if (a.StartsWith(Option + "=", StringComparison.Ordinal)) path = a[(Option.Length + 1)..];
-            else rest.Add(a);
+            else
+            {
+                rest.Add(a);
+                continue;
+            }
+            if (string.IsNullOrWhiteSpace(path))
+                throw new SelectError(
+                    $"--select needs a path after it, for example --select screens[*].name. Syntax: {Syntax}");
         }
         return [.. rest];
     }
@@ -81,15 +85,24 @@ internal static class SelectPath
                     "--select works on commands that print JSON, and this one printed text. Run it without --select, or read the text as it is."));
         }
         if (root is JsonObject { } o && o["error"] is not null) return (code, text);
+        return ApplyParsed(path, code, root);
+    }
+
+    // CLI and MCP have already checked for command errors before selecting a JSON result.
+    internal static (int Code, string Text) ApplyParsed(string path, int code, JsonNode? root)
+    {
         try { return (code, Write(Evaluate(root, path))); }
         catch (SelectError e) { return (2, Error(e.Message)); }
     }
 
     static string Error(string message) => JsonOutput.Serialize(new { error = message });
     static string Write(JsonNode? node) =>
-        node is null ? "null" : JsonOutput.Write(node.Parent is null ? node : node.DeepClone());
+        node is null ? "null" : JsonOutput.Write(node);
 
     enum Kind { Name, Index, All, Filter, Pick }
+
+    // After a projection a suffix may run on each item instead of on the saved array.
+    internal static bool HasProjection(string path) => Parse(path).Any(s => s.Kind is Kind.All or Kind.Filter);
 
     sealed record Segment(
         Kind Kind,
@@ -100,7 +113,9 @@ internal static class SelectPath
         string[]? Field = null,
         bool Negate = false,
         string Value = "",
-        string?[]? Subs = null);
+        Alias?[]? Subs = null);
+
+    sealed record Alias(string Path, List<Segment> Segments);
 
     static List<Segment> Parse(string path)
     {
@@ -234,12 +249,12 @@ internal static class SelectPath
     {
         var start = i++;
         var names = new List<string>();
-        var subs = new List<string?>();
+        var subs = new List<Alias?>();
         while (true)
         {
             while (i < s.Length && s[i] == ' ') i++;
             if (i >= s.Length) throw Bad(s, start, "'{' is never closed");
-            string? sub = null;
+            Alias? sub = null;
             if (s[i] == '"')
             {
                 names.Add(Quoted(s, ref i));
@@ -268,7 +283,7 @@ internal static class SelectPath
 
     // The path after ':' in a pick entry, up to the ',' or '}' that ends the entry (brackets, braces and quotes nest).
     // i is at ':' and ends at the ',' or '}'. The path is parsed here so bad syntax is reported before anything runs.
-    static string SubPath(string s, ref int i)
+    static Alias SubPath(string s, ref int i)
     {
         var colon = i++;
         var from = i;
@@ -289,21 +304,24 @@ internal static class SelectPath
         }
         var sub = s[from..i].Trim();
         if (sub.Length == 0) throw Bad(s, colon, "expected a path after ':' (as in {name:items[*].id})");
-        _ = Parse(sub);
-        return sub;
+        return new Alias(sub, Parse(sub));
     }
 
     // The value the path selects in a parsed output. A projection keeps its items in Items (Fresh: just made by [*] or
     // a filter).
     sealed record State(JsonNode? Node, List<JsonNode?>? Items, bool Fresh);
 
-    public static JsonNode? Evaluate(JsonNode? root, string path)
+    public static JsonNode? Evaluate(JsonNode? root, string path) => Evaluate(root, path, Parse(path));
+
+    static JsonNode? Evaluate(JsonNode? root, string path, List<Segment> segments)
     {
-        var segments = Parse(path);
         var state = new State(root, null, false);
         foreach (var seg in segments) state = Step(state, seg, path);
-        return state.Items is null ? state.Node : new JsonArray(state.Items.Select(n => n?.DeepClone()).ToArray());
+        return state.Items is null ? state.Node : new JsonArray(state.Items.Select(ForParent).ToArray());
     }
+
+    // Input nodes still belong to the command output. New picks can be attached directly.
+    static JsonNode? ForParent(JsonNode? node) => node?.Parent is null ? node : node.DeepClone();
 
     static State Step(State state, Segment seg, string path)
     {
@@ -327,10 +345,7 @@ internal static class SelectPath
                 // array.
                 case Kind.All when !(list.Count > 0 && list.All(n => n is JsonArray)): return state;
                 case Kind.Index:
-                    return new State(
-                        IndexOf(new JsonArray(list.Select(n => n?.DeepClone()).ToArray()), seg.Index, before),
-                        null,
-                        false);
+                    return new State(IndexOf(list, seg.Index, before), null, false);
                 case Kind.Filter: return new State(null, Matching(list, seg, before), true);
                 case Kind.Name when seg.Name == "length"
                     && !list.Any(n => n is JsonObject o && o.ContainsKey("length")):
@@ -441,8 +456,7 @@ internal static class SelectPath
                         // {key:path}: the path runs on this object; in a list an item that lacks it leaves the key out.
                         try
                         {
-                            var value = Evaluate(o, sub);
-                            picked[name] = value is null ? null : value.Parent is null ? value : value.DeepClone();
+                            picked[name] = ForParent(Evaluate(o, sub.Path, sub.Segments));
                         }
                         catch (SelectError) when (lenient) { }
                     }
@@ -505,9 +519,9 @@ internal static class SelectPath
         return all.Count == 0 ? "none (an empty object)" : string.Join(", ", all);
     }
 
-    static bool Out(JsonArray a, int i) => i >= 0 ? i >= a.Count : -i > a.Count;
+    static bool Out(IList<JsonNode?> a, int i) => i >= a.Count || i < -a.Count;
 
-    static JsonNode? IndexOf(JsonArray a, int i, string before)
+    static JsonNode? IndexOf(IList<JsonNode?> a, int i, string before)
     {
         if (Out(a, i))
         {

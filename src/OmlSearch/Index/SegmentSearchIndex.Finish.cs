@@ -258,10 +258,19 @@ public sealed partial class SegmentSearchIndex
 
         var addSemantic = _options.Fusion == HybridFusion.Linear;
         var items = new List<FuseItem>(lexical.Count + (addSemantic ? semHits.Count : 0));
-        var inLex = new HashSet<int>(lexical.Count);
+        // The semantic window is bounded even when the filter admits thousands of lexical hits.
+        HashSet<int>? semanticOnly = null;
+        if (addSemantic && semHits.Count > 0 && lexical.Count > 0)
+        {
+            semanticOnly = new HashSet<int>(semHits.Count);
+            foreach (var hit in semHits) semanticOnly.Add(hit.DocId);
+            foreach (var c in lexical)
+            {
+                if (semanticOnly.Remove(c.DocId) && semanticOnly.Count == 0) break;
+            }
+        }
         foreach (var c in lexical)
         {
-            inLex.Add(c.DocId);
             items.Add(new FuseItem(c.DocId, c.Tier, c.Score, CosineForDoc(span, c.DocId, qVec, qScale)));
         }
 
@@ -269,7 +278,7 @@ public sealed partial class SegmentSearchIndex
         {
             foreach (var (docId, cos) in semHits)
             {
-                if (inLex.Contains(docId)) continue;
+                if (semanticOnly is not null && !semanticOnly.Contains(docId)) continue;
                 items.Add(new FuseItem(
                     docId, exactMap is not null && exactMap.TryGetValue(docId, out var ex) ? ex.Tier : 0, 0.0, cos));
             }
@@ -281,8 +290,10 @@ public sealed partial class SegmentSearchIndex
         }
 
         var fusedDocs = HybridFuser.ByScore(_options, items, lexical.Count);
-        var fused = new List<CandidateDoc>(fusedDocs.Count);
-        foreach (var f in fusedDocs) fused.Add(new CandidateDoc((int)f.Key, f.Tier, f.Score));
-        return fused;
+        // This list belongs to the local query. The lexical scores have already been consumed.
+        lexical.Clear();
+        if (lexical.Capacity < fusedDocs.Count) lexical.Capacity = fusedDocs.Count;
+        foreach (var f in fusedDocs) lexical.Add(new CandidateDoc((int)f.Key, f.Tier, f.Score));
+        return lexical;
     }
 }

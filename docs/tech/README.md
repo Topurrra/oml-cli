@@ -4,7 +4,7 @@ Use this guide to build, change and test oml-cli. For command examples, see the 
 
 ## Start here
 
-For the `optimization` branch, start with the [progress checklist and test commands](optimization.md). It covers the completed fixes, the next context budget checks and the remaining Windows validation.
+For the `optimization` branch, start with the [progress checklist and test commands](optimization.md). It covers the measured changes, Windows validation and remaining release steps.
 
 1. Trace one command in the [architecture overview](../ARCHITECTURE.md).
 2. Use [Where to change what](where-to-change.md) to find its handler, dependencies and tests.

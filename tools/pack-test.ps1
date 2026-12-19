@@ -41,7 +41,7 @@ try {
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
     $ss = Join-Path $env:ProgramFiles 'OutSystems\Service Studio 11\Service Studio'
-    $buildArgs = @('-c', 'Release', "-p:SS=$ss", "-p:Version=$Version")
+    $buildArgs = @('-c', 'Release', "-p:SS=$ss", "-p:Version=$Version", "-p:PathMap=$root=/_/oml-cli")
 
     # The same publish as release.ps1: ReadyToRun, framework-dependent, with an apphost (oml.exe).
     Invoke-Checked dotnet (@('publish', 'src/OmlCli.csproj') + $buildArgs + @('-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin, '--nologo', '-v', 'q'))
@@ -52,7 +52,8 @@ try {
     # oml finds skill/, codemode/, prompts/ beside oml.exe or above it: here they sit next to it, so the folder is the whole install.
     New-Item -ItemType Directory -Force -Path (Join-Path $bin 'models') | Out-Null
     Copy-Item -LiteralPath (Join-Path $root 'models/NOTICE.md') -Destination (Join-Path $bin 'models')
-    foreach ($item in @('skill', 'README.md', 'docs/oml-full.md', 'docs/BENCHMARKS.md', 'docs/INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
+    & (Join-Path $PSScriptRoot 'copy-guides.ps1') -Destination $bin -Version $Version
+    foreach ($item in @('skill', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
         Copy-Item -LiteralPath (Join-Path $root $item) -Destination $bin -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $root 'docs/oml-config.example.jsonc') -Destination $bin

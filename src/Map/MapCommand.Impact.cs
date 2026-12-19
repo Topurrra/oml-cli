@@ -12,12 +12,33 @@ static partial class MapCommand
     // that path. A plain name matches by name; exact (the name of one module-level flow, as brief and impact ask)
     // leaves out the calls to screen actions, whose names repeat across screens. The holders of uses outside the flows
     // (screens, blocks) are callers too.
-    static List<(FlowRef flow, JsonObject call)> CallersOf(Map map, string? module, string name, bool exact = false) =>
-        map.Flows.Concat(map.Uses)
-            .SelectMany(f => Each(f.Flow["calls"])
-                .Where(c => (module is null || Is(S(c["module"]), module) || Is(S(c["api"]), module))
-            && (name.Contains('/') ? Is(S(c["path"]), name) : Is(S(c["target"]), name)
-                && !(exact && S(c["path"]).Length > 0))).Select(c => (f, c))).ToList();
+    static List<(FlowRef flow, JsonObject call)> CallersOf(Map map, string? module, string name, bool exact = false)
+    {
+        // Only repeated exact lookups (public actions and impact traversal) need an index.
+        // Keep the initial name search broad, including screen actions with that name.
+        var byPath = name.Contains('/');
+        var candidates = exact
+            ? (map.ExactCallers ??= Calls(map).ToLookup(c =>
+                S(c.call["path"]) is { Length: > 0 } path ? path : S(c.call["target"]),
+                StringComparer.OrdinalIgnoreCase))[name]
+            : Calls(map);
+        var result = new List<(FlowRef, JsonObject)>();
+        foreach (var (flow, call) in candidates)
+        {
+            if (module is not null && !Is(S(call["module"]), module) && !Is(S(call["api"]), module)) continue;
+            if (byPath ? Is(S(call["path"]), name)
+                : Is(S(call["target"]), name) && !(exact && S(call["path"]).Length > 0))
+                result.Add((flow, call));
+        }
+        return result;
+    }
+
+    static IEnumerable<(FlowRef flow, JsonObject call)> Calls(Map map)
+    {
+        foreach (var flow in map.Flows.Concat(map.Uses))
+            foreach (var call in Each(flow.Flow["calls"]))
+                yield return (flow, call);
+    }
 
     static List<JsonObject> Definitions(Map map, string? module, string name)
     {

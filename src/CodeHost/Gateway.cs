@@ -379,6 +379,7 @@ internal sealed partial class Gateway : ISandboxExecutor
 
         public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns = null, int limit = 20) => [];
         public ToolDescriptor? DescribeTool(string target) => null;
+        public bool CaptureLogs => false;
         public void Log(string message) => owner.logs.Append(message);
     }
 

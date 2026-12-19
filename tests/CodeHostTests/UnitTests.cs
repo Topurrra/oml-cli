@@ -2,6 +2,8 @@
 // The comparison of the ported subcommands against the Python host runs on real projects: tests/code/compare-*.ps1.
 using System.Text.Json.Nodes;
 using OmlCli.CodeHost;
+using OmlCodeMode.Models;
+using OmlCodeMode.Sandbox;
 
 internal static class UnitTests
 {
@@ -27,9 +29,50 @@ internal static class UnitTests
         Merge();
         Locator();
         Truncation();
+        ProtocolLogs();
         Console.WriteLine($"unit tests: {_n} checks, {Failures.Count} failed");
         foreach (var f in Failures) Console.WriteLine("FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;
+    }
+
+    class LogSink : IHostGateway
+    {
+        public string Text { get; private set; } = "";
+        public void Log(string message) => Text += message;
+        public string ExecutionId => "test";
+        public int PassNumber => 1;
+        public Task<string> CallToolAsync(string toolPath, string argsJson, CancellationToken ct = default) =>
+            Task.FromResult("[1,null]");
+        public Task<BatchCallOutcome[]> CallBatchAsync(IReadOnlyList<(string ToolPath, string ArgsJson)> calls,
+            CancellationToken ct = default) => throw new NotSupportedException();
+        public IReadOnlyList<ToolDescriptor> SearchTools(string query, string? ns, int limit) => [];
+        public ToolDescriptor? DescribeTool(string target) => null;
+    }
+
+    sealed class CallbackOnly : LogSink, IHostGateway
+    {
+        public bool CaptureLogs => false;
+    }
+
+    static void ProtocolLogs()
+    {
+        const string input = """
+            {"op":"log","text":"Ω"}
+            {"op":"call","id":1,"tool":"sample"}
+            {"op":"log","text":"😀"}
+
+            """;
+        foreach (var done in new[] { "", """{"op":"done","result":null}""" })
+            foreach (var sink in new LogSink[] { new LogSink(), new CallbackOnly() })
+            {
+                using var reader = new StringReader(input + done);
+                using var writer = new StringWriter();
+                var result = SubprocessSandboxExecutor.RunProtocolLoopAsync(reader, writer, sink).GetAwaiter().GetResult();
+                Check(result.Completed == (done.Length > 0), "protocol completion");
+                Same(sink.Text, "Ω😀", "log callbacks");
+                Same(result.Logs, sink is CallbackOnly ? "" : sink.Text, "subprocess result logs");
+                Same(writer.ToString().Trim(), """{"id":1,"ok":true,"result":[1,null]}""", "protocol reply");
+            }
     }
 
     static void Truncation()

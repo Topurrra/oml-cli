@@ -24,6 +24,14 @@ oml was updated. Do not change any module in this session.
    - in your own memory too, if your tool keeps one.
 4. Tell me in five lines or fewer what is new and when you will use it.
 
+## 2.10.0
+
+- Note: oml 2.10.0: omit `--select` for the whole answer. Blank paths fail. When saving a selection with
+  `--out`, use the summary's `next` commands to repeat the query for a smaller part.
+- Note: oml 2.10.0: `oml context` can group omitted IDs as `#8..#6`. Read `leftOut` for individual IDs.
+- Note: oml 2.10.0: Code Mode previews show only part of the structure. For a saved result, use
+  `oml code get <id> --select result.<field>` or `--full`. If the result was omitted, rerun with a smaller return value.
+
 ## 2.9.1
 
 - Note: oml 2.9.1: `oml map uses <Entity|Entity.Attribute|Structure>` lists every site inside the defining module

@@ -36,6 +36,24 @@ try {
     $env:LOCALAPPDATA = $main
     Write-Host 'ok   context: no map and no memory still answers and says so'
 
+    # A short record takes less space than its recovery instructions.
+    $exact = Join-Path $Tmp 'exact'
+    New-Item -ItemType Directory $exact | Out-Null
+    Set-TestConfig $exact
+    Push-Location $exact
+    try {
+      Require ((Run memory init --force).Exit -eq 0) 'exact fit memory init'
+      Require ((Run memory add x --kind fact --module B).Exit -eq 0) 'exact fit record'
+      $full = (Run context B).Json
+      Require ($full.context -match 'oml map build' -and $full.context -match 'F#0 x') "full context: $full"
+      $below = Run context B --budget ($full.tokens - 1)
+      Require ($below.Exit -eq 0 -and $below.Json.tokens -lt $full.tokens -and $below.Json.context -match 'LEFT OUT') "one below: $($below.Text)"
+      foreach ($limit in $full.tokens, ($full.tokens + 1)) {
+        $fit = Run context B --budget $limit
+        Require ($fit.Exit -eq 0 -and $fit.Json.context -ceq $full.context -and !$fit.Json.leftOut) "budget $limit lost guidance: $($fit.Text)"
+      }
+    } finally { Pop-Location }
+
     # 2. A map, no memory.
     $b = Run map build ctx --in $in
     Require ($b.Exit -eq 0 -and $b.Json.read -eq 2) "map build: $($b.Text)"
@@ -44,6 +62,24 @@ try {
     $r = Run context Nope
     Require ($r.Exit -eq 0 -and $r.Json.context -match 'module not in it' -and $r.Json.context -match "No module named 'Nope'") "a module the map lacks: $($r.Text)"
     Write-Host 'ok   context: computed facts from the map (module file or name), a module the map lacks is said'
+
+    # A request sees the latest owner for brief and all recorded references in the context.
+    $sources = Join-Path $main 'oml-cli/maps/ctx/sources'
+    $extra = Join-Path $sources 'extra.json'
+    try {
+      foreach ($target in 'LibraryA', 'LibraryB') {
+        $copy = @{
+          schema = '5'; file = 'copy.oml'; mtime = [long]::MaxValue
+          modules = @(@{ name = 'CtxOne'; layer = 'NewLayer' }, @{ name = $target; external = $true })
+          facts = @(@{ name = 'CtxOne'; flows = @() })
+          edges = @(@{ from = 'CtxOne'; to = $target }, @{ from = 'CtxOne'; to = 'CtxTwo' })
+        }
+        $copy | ConvertTo-Json -Depth 10 | Set-Content $extra
+        $r = Run context CtxOne --project ctx
+        Require ($r.Json.context -match 'NewLayer' -and $r.Json.context -match "references CtxTwo; external .*\b$target\b") "updated map: $($r.Text)"
+        if ($target -eq 'LibraryB') { Require ($r.Json.context -notmatch 'LibraryA') 'stale references from a prior request' }
+      }
+    } finally { Remove-Item -LiteralPath $extra -ErrorAction SilentlyContinue }
 
     # 3. A map and a memory store: remembered records, traps first, ids kept.
     Require ((Run memory init).Exit -eq 0) 'memory init'
@@ -64,7 +100,14 @@ try {
     Require ($r.Exit -eq 0 -and $r.Json.tokens -le 120 -and $ctx -match 'LEFT OUT \(budget 120\)' -and ($ctx -split "`n" | Where-Object { $_ -match '^LEFT OUT' }).Count -eq 1) "budget 120: $($r.Text)"
     $shown = [regex]::Matches($ctx, '(?m)^- [A-Z]#(\d+) ') | ForEach-Object { $_.Groups[1].Value }
     $leftLine = ($ctx -split "`n" | Where-Object { $_ -match '^LEFT OUT' })
-    foreach ($id in (0..11 | Where-Object { $_ -ne 3 })) { Require (($shown -contains "$id") -or ($leftLine -match "#$id\b")) "record #$id is neither shown nor named in LEFT OUT: $ctx" }
+    $omitted = @($r.Json.leftOut | Where-Object { $_ -match '^#' })
+    $expanded = foreach ($range in [regex]::Matches($leftLine, '#(\d+)(?:\.\.#(\d+))?')) {
+      if ($range.Groups[2].Success) {
+        [int]$range.Groups[1].Value..[int]$range.Groups[2].Value | ForEach-Object { "#$_" }
+      } else { $range.Value }
+    }
+    Require ($leftLine -match '#11\.\.#4' -and ($expanded -join ' ') -eq ($omitted -join ' ')) "ranges must preserve gaps and order: $($r.Text)"
+    foreach ($id in (0..11 | Where-Object { $_ -ne 3 })) { Require (($shown -contains "$id") -xor ($omitted -contains "#$id")) "record #$id must be shown or omitted exactly once: $ctx" }
     Require ($leftLine -match 'oml memory show <id>') "LEFT OUT names the command to get the records: $leftLine"
     $big = Run context CtxOne --budget 2000
     Require ($big.Json.context -notmatch 'LEFT OUT' -and $big.Json.context -match 'F#11 ') "a large budget leaves nothing out: $($big.Text)"

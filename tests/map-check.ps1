@@ -252,6 +252,35 @@ try {
   }
   function Flow($path, $kind, $calls = @(), $reads = @(), $public = $null) { @{ path = $path; kind = $kind; public = $public; inputs = @(); outputs = @(); calls = @($calls); reads = @($reads); assigns = @() } }
 
+  # A cycle across modules, duplicate calls, a property reference and same-named screen actions.
+  $cw = Join-Path $Tmp 'callers'
+  New-Item -ItemType Directory -Force (Join-Path (Maps) 'callers\sources'), $cw | Out-Null
+  Doc (Join-Path $cw 'Core.oml') 'Core' 'Core' 'Service' @{
+    name = 'Core'; application = 'Shop App'; entities = @()
+    flows = @(
+      (Flow 'Root' 'ServerAction'),
+      (Flow 'Run' 'ServerAction' @(@{ type = 'action'; module = 'Core'; target = 'Root' },
+          @{ type = 'action'; module = 'Web'; target = 'Call' }) @() $true))
+  } 'callers'
+  Doc (Join-Path $cw 'Web.oml') 'Web' 'EndUser' 'Reactive' @{
+    name = 'Web'; application = 'Shop App'; entities = @()
+    otherUses = @(@{ path = 'Home'; kind = 'Screen'; calls = @(@{ type = 'reference'; module = 'CORE'; target = 'run' }) })
+    flows = @(
+      (Flow 'Call' 'ServerAction' @(@{ type = 'action'; module = 'core'; target = 'RUN' },
+          @{ type = 'function'; module = 'Core'; target = 'Run' })),
+      (Flow 'WrongModule' 'ServerAction' @(@{ type = 'action'; module = 'Web'; target = 'Run' })),
+      (Flow 'WrongPath' 'ClientAction' @(@{ type = 'action'; module = 'Core'; target = 'Run'; path = 'UI/Home/Run' })),
+      (Flow 'UI/Home/Run' 'ClientAction' @(@{ type = 'rest'; module = 'Web'; api = 'CORE'; target = 'run' })),
+      (Flow 'Button' 'ClientAction' @(@{ type = 'action'; module = 'Web'; target = 'Run'; path = 'ui/home/run' })))
+  } 'callers'
+  @{ project = 'callers'; inputs = @($cw); apps = @(); files = 2 } | ConvertTo-Json | Set-Content (Join-Path (Maps) 'callers\project.json')
+  $br = Json map brief --project callers
+  Require (@($br.entryPoints.publicActions) -contains 'Core.Run <- 3 call(s) from Web') "duplicate calls and property: $($br.entryPoints.publicActions)"
+  $impact = Json map impact Core.Root --project callers
+  Require (($impact.affected.flow -join ',') -eq 'Core/Run,Web/Call,Web/Home,Web/UI/Home/Run,Web/Button') "cycle and path resolution: $($impact.affected.flow)"
+  Require (($impact.affected.depth -join ',') -eq '1,2,2,2,3') "depth through callers: $($impact.affected.depth)"
+  Write-Host 'ok   map callers: cycles, repeated calls, properties, module and API qualification, screen paths'
+
   # Web schedules a public action in Sales. A local action with the same name calls Web's own LogIt.
   $tw = Join-Path $Tmp 'timers'
   New-Item -ItemType Directory -Force (Join-Path (Maps) 'timers\sources'), $tw | Out-Null

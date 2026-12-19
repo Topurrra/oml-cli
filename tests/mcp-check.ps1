@@ -76,6 +76,10 @@ function Test-CatalogUsage {
     $refused = Ask 12 read @('memory', 'add', 'refused')
     $unknown = Ask 13 unknown @('commands')
     Require ($refused.result.isError -and $unknown.error.code -eq -32602) 'mcp usage: wrong tool and unknown tool'
+    $private = New-TestFolder $dir 'private'
+    Set-TestConfig $private @{ 'usage.log' = $false }
+    $reply = Ask 14 write @('memory', 'init', '--dir', $private, '--force')
+    Require ((Body $reply).exit -eq 0) 'mcp usage: respect the target project opt-out while the server logs'
     Set-TestConfig $dir @{ 'usage.log' = $false }
     foreach ($cmd in 'doctor', 'commands') {
       $reply = Ask ($seen.Count + 1) read @($cmd, '--help')
@@ -144,6 +148,8 @@ $names = @($list.result.tools | ForEach-Object name)
 Require (($names -join ',') -eq 'read,write,gated') "tools: $($names -join ',')"
 foreach ($t in $list.result.tools) {
   Require ($t.inputSchema.properties.args.type -eq 'array' -and @($t.inputSchema.required) -contains 'args') "$($t.name): no args schema"
+  $help = $t.inputSchema.properties.args.description
+  Require ($help.Length -le 300 -and $help -match '--select' -and $help -match '--out .*write' -and $help.Contains('.oml/out')) "$($t.name): check args size and recovery guidance"
 }
 Require ($list.result.tools[0].description -match '\binspect\b' -and $list.result.tools[1].description -match '\bapply\b' -and $list.result.tools[2].description -match '\binstall\b') 'tool descriptions do not name their commands'
 Write-Host 'ok   mcp: tools/list read, write, gated'

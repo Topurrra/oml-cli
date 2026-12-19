@@ -27,7 +27,8 @@ static class ContextCommand
     // One line of the answer: the section it belongs to ("" for none), a short label (what LEFT OUT names), its text.
     internal sealed record Line(string Section, string Label, string Text);
 
-    internal static int Tokens(string text) => (text.Length + 3) / 4;
+    internal static int Tokens(string text) => Tokens(text.Length);
+    static int Tokens(int length) => (length + 3) / 4;
 
     public static int Run(string[] args)
     {
@@ -112,8 +113,7 @@ static class ContextCommand
         ProjectConfig.Concern c)
     {
         var lines = new List<Line>();
-        var (brief, problem) = ContextMap.Brief(folder, module, project);
-        var map = ContextMap.Read(folder, project);
+        var (brief, problem, map) = ContextMap.Brief(folder, module, project);
         var name = module;
         if (brief is not null)
         {
@@ -268,9 +268,8 @@ static class ContextCommand
                 $"- {memory.State.Bad} record(s) failed the hash check and are not shown: oml memory doctor");
     }
 
-    internal static string Compose(string header, List<Line> kept, string? leftOut)
+    static void AppendLines(StringBuilder sb, List<Line> kept, string? leftOut)
     {
-        var sb = new StringBuilder(header);
         string? section = null;
         foreach (var l in kept)
         {
@@ -282,7 +281,6 @@ static class ContextCommand
             sb.Append('\n').Append(l.Text);
         }
         if (leftOut is not null) sb.Append('\n').Append(leftOut);
-        return sb.ToString();
     }
 
     // The LEFT OUT line: what the budget left out (computed labels; record ids) and the commands that give it.
@@ -295,12 +293,38 @@ static class ContextCommand
             .ToList();
         var parts = new List<string>();
         if (computed.Count > 0) parts.Add("facts " + string.Join(", ", computed));
-        if (records.Count > 0) parts.Add("records " + string.Join(" ", records));
+        if (records.Count > 0) parts.Add(RecordRanges(records));
         if (other.Count > 0) parts.Add(string.Join(", ", other));
         var get = new List<string>();
         if (records.Count > 0) get.Add("oml memory show <id>");
         if (computed.Count > 0) get.Add(whole);
         return $"LEFT OUT (budget {budget}): {string.Join("; ", parts)}. Get it: {string.Join("; ", get)}";
+    }
+
+    // Keep the ranking order. Only runs of three or more save space as a range.
+    static string RecordRanges(List<string> records)
+    {
+        static long Id(string label) => long.Parse(label.AsSpan(1), CultureInfo.InvariantCulture);
+
+        var text = new StringBuilder("records");
+        for (var start = 0; start < records.Count; start++)
+        {
+            text.Append(' ').Append(records[start]);
+            if (start + 2 >= records.Count) continue;
+            var previous = Id(records[start + 1]);
+            var step = previous - Id(records[start]);
+            if (step is not (1 or -1)) continue;
+            var end = start + 1;
+            while (end + 1 < records.Count && Id(records[end + 1]) - previous == step)
+            {
+                previous += step;
+                end++;
+            }
+            if (end == start + 1) continue;
+            text.Append("..").Append(records[end]);
+            start = end;
+        }
+        return text.ToString();
     }
 
     // What a line is worth when the budget is short (lower goes in first): what the module is and what it references,
@@ -321,16 +345,32 @@ static class ContextCommand
     internal static (string Text, List<Line> Left) Fit(string header, List<Line> lines, int budget, Func<List<Line>,
         string> leftOut)
     {
-        var keptIndex = new HashSet<int>();
-        List<Line> Of(IEnumerable<int> indexes) => indexes.Order().Select(i => lines[i]).ToList();
+        // A partial answer with recovery instructions can exceed the complete answer.
+        var text = new StringBuilder(header);
+        AppendLines(text, lines, null);
+        if (Tokens(text.Length) <= budget) return (text.ToString(), []);
+
+        var keep = new bool[lines.Count];
+        var kept = new List<Line>();
+        var left = new List<Line>();
+        void Render()
+        {
+            kept.Clear();
+            left.Clear();
+            for (var i = 0; i < lines.Count; i++)
+                (keep[i] ? kept : left).Add(lines[i]);
+            text.Clear().Append(header);
+            AppendLines(text, kept, left.Count > 0 ? leftOut(left) : null);
+        }
+
         foreach (var i in Enumerable.Range(0, lines.Count).OrderBy(i => Rank(lines[i])))
         {
-            var trial = keptIndex.Append(i).ToList();
-            var rest = Of(Enumerable.Range(0, lines.Count).Where(x => !trial.Contains(x)));
-            if (Tokens(Compose(header, Of(trial), rest.Count > 0 ? leftOut(rest) : null)) <= budget) keptIndex.Add(i);
+            keep[i] = true;
+            Render();
+            if (Tokens(text.Length) > budget) keep[i] = false;
         }
-        var left = Of(Enumerable.Range(0, lines.Count).Where(x => !keptIndex.Contains(x)));
-        return (Compose(header, Of(keptIndex), left.Count > 0 ? leftOut(left) : null), left);
+        Render();
+        return (text.ToString(), left);
     }
 
     // The project line (session start, oml context --session)
@@ -380,7 +420,7 @@ static class ContextCommand
             var parts = new List<string>();
             if (l.Any(x => x.Label == "modules")) parts.Add("modules");
             if (refs.Count > 0) parts.Add("references of " + string.Join(", ", refs));
-            if (records.Count > 0) parts.Add("records " + string.Join(" ", records));
+            if (records.Count > 0) parts.Add(RecordRanges(records));
             return $"LEFT OUT (budget {budget}): {string.Join("; ", parts)}. Get it: oml context <Module>; oml map brief; oml memory traps";
         });
         return new ProjectLine(text, left.Select(l => l.Label).ToArray(),

@@ -44,6 +44,8 @@ oml memory pack "order totals" --module Orders --budget 250
 
 The budget applies to the estimated size of `context`. Metadata in the reply is separate. The pack can skip a long record or omit its reason. Check `cited` and use `oml memory show <id>` for exact wording. Similar claims with different limits or sources keep separate citations.
 
+In `oml context`, the `LEFT OUT` line can group consecutive records. For example, `#8..#6` means records 8, 7 and 6. The JSON field `leftOut` lists each omitted ID separately.
+
 ## Privacy
 
 Records stay in the project folder. Avoid storing credentials or personal data. If you send recalled text to an agent, that agent’s privacy settings apply.

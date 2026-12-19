@@ -168,7 +168,9 @@ internal static partial class McpServer
                     ["items"] = new JsonObject { ["type"] = "string" },
                     ["minItems"] = 1,
                     ["description"] =
-                        "The oml command line as a list, for example [\"inspect\", \"App.oml\", \"--own\"]. Add \"--select\", \"<path>\" to get only part of the JSON answer: a.b [n] [*] [?field=value] {a,b} keys length, for example [\"inspect\", \"App.oml\", \"--select\", \"blocks[?public!=true].name\"]. \"--out\", \"<file>\" (write tool) saves the whole answer to a file and returns a short summary; an answer over 32 KB (mcp.maxAnswerKb) is saved the same way under .oml/out, whole.",
+                        "oml arguments, e.g. [\"inspect\",\"App.oml\",\"--select\",\"blocks[?public!=true].name\"]. "
+                        + "Paths: a.b [n] [*] [?field=value] {a,b} keys length. --out <file> (write) saves full JSON "
+                        + "and returns a summary. Over 32 KB (mcp.maxAnswerKb), find the full reply in .oml/out.",
                 },
             },
             ["required"] = new JsonArray("args"),

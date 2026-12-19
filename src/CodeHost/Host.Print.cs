@@ -86,7 +86,7 @@ internal sealed partial class Host
             {
                 payload["resultTruncated"] = true;
                 payload["resultChars"] = total;
-                payload["resultShape"] = PyJson.ShapeOf(result);
+                payload["resultShape"] = PyJson.ShapeOf(result, depth: 2, keys: 8);
                 payload["hint"] = omitted
                     ? $"The result was cut to {Math.Max(0, budget)} chars. {ReturnLess}"
                     : $"The result was cut to {Math.Max(0, budget)} chars; the whole value is kept. Read a part of it with: {Cmd("get", view.Id, "--select", "result.KEY")}    Next time return less: filter, slice or aggregate in the program.";
@@ -306,7 +306,7 @@ internal sealed partial class Host
         {
             output["valueTruncated"] = true;
             output["valueChars"] = total;
-            output["valueShape"] = PyJson.ShapeOf(value);
+            output["valueShape"] = PyJson.ShapeOf(value, depth: 2, keys: 8);
             output["hint"] = "Cut to the output budget. "
                 + (omitted is not null ? ReturnLess : "Select a smaller part (the shape shows what is inside), or pass --full.");
         }

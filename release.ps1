@@ -80,7 +80,7 @@ try {
     $bin = Join-Path $stage 'bin'
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
 
-    $buildArgs = @('-c', 'Release', "-p:SS=$ss", "-p:Version=$Version")
+    $buildArgs = @('-c', 'Release', "-p:SS=$ss", "-p:Version=$Version", "-p:PathMap=$PSScriptRoot=/_/oml-cli")
     # The full suite (about 12 minutes) runs after each commit, not here: a release needs its pass recorded for this exact
     # commit (tests/regress.ps1 writes the record only for a clean tree). -FullSuite runs it here instead.
     $head = (& git rev-parse HEAD)
@@ -126,7 +126,8 @@ try {
     if ((Get-FileHash -LiteralPath (Join-Path $bin 'potion-base-8M.omlv') -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'models/potion-base-8M.omlv') -Algorithm SHA256).Hash) {
         throw 'bin/potion-base-8M.omlv is not models/potion-base-8M.omlv.'
     }
-    foreach ($item in @('skill', 'README.md', 'docs/oml-full.md', 'docs/BENCHMARKS.md', 'docs/INSTRUCTION.md', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
+    & (Join-Path $PSScriptRoot 'tools/copy-guides.ps1') -Destination $stage -Version $Version
+    foreach ($item in @('skill', 'THIRD-PARTY-NOTICES.md', 'licenses', 'CHANGELOG.md', 'prompts', 'speckit')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $item) -Destination $stage -Recurse
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'docs/oml-config.example.jsonc') -Destination $stage

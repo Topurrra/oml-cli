@@ -65,11 +65,11 @@ internal static partial class McpServer
                 var log = false;
                 try
                 {
-                    var config = ProjectConfig.Load(ProjectConfig.StartedIn);
-                    log = config.On("usage.log");
+                    var concern = ProjectConfig.ConcernOf(args, ProjectConfig.StartedIn);
+                    log = concern.AllOn("usage.log");
                     var envelope = Envelope(command.Exit, command.Stdout, command.Stderr);
                     if (select is not null || saveTo is not null) envelope = Reduced(envelope, select, saveTo);
-                    else if (!OutFile.Has(args)) envelope = SavedWhole(envelope, asked, config);
+                    else if (!OutFile.Has(args)) envelope = SavedWhole(envelope, asked, concern.First);
                     exit = envelope["exit"]!.GetValue<int>();
                     text = ResultText(envelope);
                 }

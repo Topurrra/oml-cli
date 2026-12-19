@@ -106,22 +106,22 @@ foreach ($target in @('RuleServiceAction','RuleServiceAction/Input','RuleService
 # The project's autoApprove.deletes and autoApprove.dataDeletion (.oml/oml-config.json where oml runs): saved without the flag.
 if ($Part -eq 0) {
   $project = Join-Path $Tmp 'project'
-  New-Item -ItemType Directory -Force (Join-Path $project '.oml') | Out-Null
+  New-Item -ItemType Directory -Force $project | Out-Null
   $spec = Join-Path $Tmp 'rules-auto.json'
   @{edits=@(@{op='delete';element='RuleError'})} | ConvertTo-Json -Depth 10 | Set-Content $spec
   Push-Location $project
   try {
-    Set-Content -Encoding utf8 (Join-Path $project '.oml\oml-config.json') '{ "autoApprove": { "deletes": true } }'
+    Set-TestConfig $project @{ 'autoApprove.deletes' = $true }
     $a = Run $source $spec (Join-Path $Tmp 'rules-auto-delete.oml')
     Require ($a.Exit -eq 0 -and $a.Json.saved -and $a.Json.approved[0].by -eq 'autoApprove.deletes') "autoApprove.deletes: $($a.Text)"
     @{edits=@(@{op='set';element='RuleEntity/Value';properties=@{Length=12}})} | ConvertTo-Json -Depth 10 | Set-Content $spec
     $a = Run $source $spec (Join-Path $Tmp 'rules-auto-data-off.oml')
     Require ($a.Exit -eq 1 -and @($a.Json.needsApproval).Count -eq 1 -and $a.Json.needsApproval[0].kind -eq 'data') "autoApprove.deletes must not cover a data change: $($a.Text)"
-    Set-Content -Encoding utf8 (Join-Path $project '.oml\oml-config.json') '{ "autoApprove": { "dataDeletion": true } }'
+    Set-TestConfig $project @{ 'autoApprove.dataDeletion' = $true }
     $a = Run $source $spec (Join-Path $Tmp 'rules-auto-data.oml')
     Require ($a.Exit -eq 0 -and $a.Json.saved -and $a.Json.approved[0].by -eq 'autoApprove.dataDeletion') "autoApprove.dataDeletion: $($a.Text)"
     @{edits=@(@{op='delete';element='RuleEntity'})} | ConvertTo-Json -Depth 10 | Set-Content $spec
-    Set-Content -Encoding utf8 (Join-Path $project '.oml\oml-config.json') '{ "autoApprove": { "deletes": true, "dataDeletion": true } }'
+    Set-TestConfig $project @{ 'autoApprove.deletes' = $true; 'autoApprove.dataDeletion' = $true }
     $a = Run $source $spec (Join-Path $Tmp 'rules-auto-entity.oml')
     Require ($a.Exit -eq 1 -and -not $a.Json.saved -and ($a.Json.problems -join ' ') -match '\(rule 2\)') "autoApprove must never delete an entity: $($a.Text)"
   } finally { Pop-Location }
