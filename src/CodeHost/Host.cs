@@ -46,7 +46,7 @@ namespace OmlCli.CodeHost;
 //
 // Everything else stays on the Python host (oml_code.py): serve, daemon (retired: code.daemon has no effect, the Python
 // host is always told it is off), demo, bench, agent (Host.Misc.cs); run with --interactive, --detach, --check, --reuse
-// or --daemon; executions while a listed one says running (the Python host settles it); "last" for a named agent; a
+// or --daemon; wait and executions for running records (the Python host settles them); "last" for a named agent; a
 // config with a connector other than mcp-stdio, an executor command, compact_results or anything this host does not
 // know; and get, approve, reject, cancel, wait and verify of an execution the Python host recorded (show reads both).
 // The hidden option --host python (CodeMode.Run) sends every command there. TryRun returns null for all of those.

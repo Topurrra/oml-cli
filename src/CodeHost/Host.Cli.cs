@@ -15,8 +15,7 @@ internal sealed partial class Host
         public List<(string Kind, string Text)> Args = [];
         public string? ArgsJson, ArgsFile;
         public List<string> Select = [];
-        public bool Full, Stale, SameTool, AllRemaining, UntilDone;
-        public double Timeout = 60, Every = 30;
+        public bool Full, Stale, SameTool, AllRemaining;
         public int Limit = 20;
     }
 
@@ -25,6 +24,8 @@ internal sealed partial class Host
     {
         var o = new Options();
         var positional = new List<string>();
+        var untilDone = false;
+        double? timeout = null, every = null;
         for (var i = 0; i < args.Length; i++)
         {
             var a = args[i];
@@ -60,9 +61,12 @@ internal sealed partial class Host
                 case "--stale": o.Stale = true; break;
                 case "--same-tool": o.SameTool = true; break;
                 case "--all-remaining": o.AllRemaining = true; break;
-                case "--until-done": o.UntilDone = true; break;
-                case "--timeout": o.Timeout = double.Parse(Value(), CultureInfo.InvariantCulture); break;
-                case "--every": o.Every = double.Parse(Value(), CultureInfo.InvariantCulture); break;
+                case "--until-done":
+                    if (inline is not null) return null;
+                    untilDone = true;
+                    break;
+                case "--timeout": timeout = double.Parse(Value(), NumberStyles.Float, CultureInfo.InvariantCulture); break;
+                case "--every": every = double.Parse(Value(), NumberStyles.Float, CultureInfo.InvariantCulture); break;
                 case "--limit": o.Limit = int.Parse(Value(), CultureInfo.InvariantCulture); break;
                 case "-": positional.Add(a); break;
                 default:
@@ -111,6 +115,7 @@ internal sealed partial class Host
         else if (o.Command == "executions") { if (rest.Count != 0) return null; }
         else { if (rest.Count != 1) return null; o.Id = rest[0]; }
         if (o.SameTool && o.AllRemaining) return null;
+        if (untilDone && (timeout is not null || every <= 0)) return null;
         return o;
     }
 
@@ -164,7 +169,7 @@ internal sealed partial class Host
                 {
                     "run" => host.Run(o, cancel.Token),
                     "get" => host.Get(id!, o),
-                    "wait" => host.Get(id!, o),
+                    "wait" => host.Wait(id!, o),
                     "approve" => host.Approve(id!, o, cancel.Token),
                     "reject" => host.Reject(id!, o, "reject"),
                     "show" => host.Show(id!, o),

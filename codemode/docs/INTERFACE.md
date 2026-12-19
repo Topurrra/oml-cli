@@ -1,9 +1,7 @@
 # Interface reference
 
-What a caller can rely on: the commands, the JSON that comes back, the exit
-codes, and the `execute` MCP tool. Things listed here are stable: they are
-added to, not renamed or removed. Everything is exercised by
-[`tests/e2e.py`](../tests/e2e.py).
+This page describes the Python runtime’s commands, JSON fields, exit codes and `execute` tool.
+For the oml integration, see [Code Mode](../../docs/user/code-mode.md) and [the host tests](../../tests/code-check.ps1).
 
 ## The outcome of an execution
 
@@ -22,9 +20,9 @@ Every surface returns the same object.
 | `status` | always | `completed`, `paused`, `error`, `rejected` or `running`. |
 | `executionId` | always, once an execution exists | Its id. Sortable by start time. |
 | `result` | completed | The value of the program's last top-level expression, or of the last expression of the `if`, `with` or `try` branch that ran when the program ends with one, or the value of a top-level `return`. |
-| `resultTruncated`, `resultChars`, `resultShape` | completed, result over `max_result_chars` | `result` is then a text preview. The shape shows what is inside; `--select` reads a part. |
+| `resultTruncated`, `resultChars`, `resultShape` | completed, result over `max_result_chars` | `result` is a text preview. The shape shows what is inside. Check `resultOmitted` before requesting more. |
 | `resultIsRepr` | completed | The result was not JSON; `result` is its `repr`. |
-| `resultOmitted` | completed | The result was too large to keep in the log. |
+| `resultOmitted` | completed, result over `max_value_bytes` | Only the live response can include the value. Later reads return `result: null` with this notice. Selecting `result` or its fields then returns `NotFound` (exit 5). A saved null has no notice and remains selectable. |
 | `warnings` | any | A list of texts: a null result from a value at the end of a loop, of a `finally` block or of a `try` body that has an `else`; state that did not fit; a policy that changed before an approval; a call cut off by the program's time limit; a program that called no tool although its session `state` was not empty; a value given with `--arg` that was compared, tested or used as a number (see `--arg`). |
 | `verification` | completed | `none`, `replay-ok` or `replay-failed`. |
 | `pending` | paused | The calls waiting for approval: `seq`, `tool`, `args` (cut to 2000 characters, then `argsTruncated`), `rule`. |
@@ -70,7 +68,7 @@ to read meanwhile.
 | `PolicyDenied` | The policy denied the call, or a person refused it. Final. |
 | `UnknownTool` | No such namespace or tool. The message and the `hint` suggest close names. |
 | `ConnectorUnavailable` | A server could not be started or reached, or the OpenAPI document of an API could not be used. |
-| `ValueTooLarge` | Arguments or a result over `max_value_bytes`. A result is saved; the message says where. Also an answer of an HTTP API over 16 MB, which is not read to its end. |
+| `ValueTooLarge` | Tool arguments or a tool response exceeded `max_value_bytes`. The message identifies the saved response. HTTP API responses over 16 MB are stopped before the end. |
 | `CallLimitExceeded` | More than `max_calls` tool calls. |
 | `BadArguments` | From the `commands` and `openapi` connectors: the arguments do not fit the tool. Nothing ran and nothing was sent. |
 | `CommandNotFound`, `CommandFailedToStart` | From the `commands` connector, before anything ran. |
@@ -110,7 +108,7 @@ stdout, a usage error included.
 | Command | What it does |
 |---|---|
 | `run [CODE \| -f FILE \| -]` | Run a program. Options below. |
-| `get ID` | The current outcome. `--full`: do not cut the result. `--select PATH`: one part; repeat it, or write `a,b`, for several. |
+| `get ID` | Read the current outcome. Use `--full` for the whole saved result or `--select PATH` for one field. Repeat the flag or use `a,b` for several fields. |
 | `wait ID [--timeout S \| --until-done [--every S]]` | Wait for a running execution, then its outcome. Exit 6 if still running after `--timeout` (default 60); the `hint` names the time that ran out. `--until-done` has no time limit: it writes one progress line to stderr every `--every` seconds (default 30) and the outcome once on stdout. It cannot be combined with `--timeout`. Ctrl-C stops the wait and leaves the execution running. `--select PATH`: one part, as for `get`. |
 | `cancel ID` | Stop a running execution; reject a paused one. |
 | `approve ID` | Approve the pending calls and continue. Needs a terminal on stdin: a pipe, a file and the null device are refused with `TerminalRequired`. `--stale`, `--by NAME`. `--same-tool` also approves, in advance, later calls of this execution to the tools approved now; `--all-remaining` every later call the policy asks about. Either is refused with `StateError` where `approval.standing` does not allow it. |

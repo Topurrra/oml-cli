@@ -181,14 +181,24 @@ internal static class PyJson
     {
         var cap = (int)Math.Clamp(budget, 0, int.MaxValue);
         if (text.Length <= cap) return (text, 0);
-        var dropped = text.Length - cap;
-        if (keepBoth)
+        var total = text.AsSpan().ContainsAnyInRange('\ud800', '\udbff') ? PyLen(text) : text.Length;
+        if (total <= cap) return (text, 0);
+
+        int Utf16Offset(int codePoints)
         {
-            var head = cap / 4;
-            var tail = cap - head;
-            return (text[..head] + Marker(dropped) + (tail > 0 ? text[^tail..] : ""), dropped);
+            if (total == text.Length) return codePoints;
+            if (codePoints == total) return text.Length;
+            var index = 0;
+            for (var i = 0; i < codePoints; i++)
+                index += char.IsSurrogatePair(text, index) ? 2 : 1;
+            return index;
         }
-        return (text[..cap] + Marker(dropped), dropped);
+
+        var dropped = total - cap;
+        var head = keepBoth ? cap / 4 : cap;
+        var start = text.AsSpan(0, Utf16Offset(head));
+        var end = text.AsSpan(Utf16Offset(head + dropped));
+        return (string.Concat(start, Marker(dropped), end), dropped);
     }
 
     // budget_result(): (shown, truncated, total chars) for a result. Under the budget the value is untouched.

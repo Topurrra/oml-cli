@@ -11,6 +11,13 @@ internal sealed partial class Host
 {
     int Get(string id, Options o) => Print(Record.Open(Home, id), o);
 
+    int? Wait(string id, Options o)
+    {
+        var record = Record.Open(Home, id);
+        // The Python host owns polling, heartbeats and recovery when the worker dies (runtime.py _settled).
+        return record.Status == "running" ? NotHandled : Print(record, o);
+    }
+
     int Approve(string id, Options o, CancellationToken ct)
     {
         if (RequireTerminal && !StdinIsTerminal())

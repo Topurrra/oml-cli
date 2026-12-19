@@ -225,6 +225,7 @@ def _handle_op(
             args=req.get("args"),
             reuse=req.get("reuse"),
             args_text=req.get("args_text"),
+            select=req.get("select"),
         )
     if op == "check":
         return runtime.check(str(req.get("code", "")))

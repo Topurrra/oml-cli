@@ -1,4 +1,6 @@
-# codemode-runtime
+# Code Mode Python runtime
+
+For the `oml code` command and project examples, see [Code Mode for oml users](../docs/user/code-mode.md). This page describes the underlying Python runtime.
 
 **Give any agent one tool — `execute(code)` — instead of dozens of schemas and round trips.**
 
@@ -185,11 +187,8 @@ Exit codes: `0` completed · `1` failed/rejected · `2` usage/config error · `3
 | Document | Purpose |
 |---|---|
 | [`docs/ADOPTING.md`](docs/ADOPTING.md) | Project setup, policy rules, long-running programs, helpers, OpenAPI |
+| [oml host](../src/OmlCodeMode/README.md) | C# host, policy, isolation and test commands |
 | [`docs/INTERFACE.md`](docs/INTERFACE.md) | CLI commands, JSON fields, exit codes, and `execute` tool contract |
-| [`docs/SERVER_AUTHORS.md`](docs/SERVER_AUTHORS.md) | Writing MCP tools that work cleanly in code mode |
-| [`docs/DESIGN.md`](docs/DESIGN.md) | Architecture, principles, and design trade-offs |
-| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Test coverage, platforms, and what is intentionally out of scope |
-| [`AGENTS.md`](AGENTS.md) | Contributor rules, module map, and test commands |
 
 Run the full verification suite (demo + unit + isolated + end-to-end CLI + mutation check):
 

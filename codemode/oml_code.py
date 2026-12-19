@@ -635,7 +635,7 @@ def _patch_daemon():
             threading.Thread(target=watch, daemon=True).start()
         try:
             return rt.execute(str(req.get("code", "")), session=str(req.get("session", "default")), args=req.get("args"),
-                              reuse=req.get("reuse"), args_text=req.get("args_text"), cancel_event=cancel)
+                              reuse=req.get("reuse"), args_text=req.get("args_text"), cancel_event=cancel, select=req.get("select"))
         finally:
             done.set()
 

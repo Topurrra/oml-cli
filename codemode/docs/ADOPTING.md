@@ -253,9 +253,9 @@ obtained elsewhere, in a header.
 | `call_timeouts` | none | Per tool: `{"ci.build": 1800, "ci.*": 300}`. The first pattern that matches wins. |
 | `startup_timeout_s` | 20 | Starting the sandbox, or a server. |
 | `max_calls` | 200 | Tool calls per program. |
-| `max_value_bytes` | 1000000 | One argument object or one tool result. A larger result fails the call and is saved under `.codemode/blobs/`. |
-| `max_result_chars` | 24000 | The result returned to the caller. Past it you get a preview, the shape, and a way to read a part. |
-| `max_log_chars` | 8000 | Printed output returned to the caller. |
+| `max_value_bytes` | 1000000 | Bounds tool arguments, tool results and the program result saved in the execution log. An oversized tool result fails the call and goes to `.codemode/blobs/`. An oversized program result can still be returned live with `resultOmitted`. |
+| `max_result_chars` | 24000 | Display limit for the program result. A larger value gets a preview and shape. Use `get --full` only for saved values. |
+| `max_log_chars` | 8000 | Printed output in Unicode code points. A cut keeps the beginning and end and reports how many characters were dropped. |
 | `max_state_bytes` | 1000000 | One session's `state`. |
 | `catalog_cache_s` | 300 | How long a server's tool list is used from disk. `0` turns the cache off. |
 | `max_guidance_chars` | 4000 | The project's own `guidance` text. Past it the text is cut and says so. |
@@ -342,8 +342,7 @@ control. Declare those commands and they are tools:
   limit is stopped with the processes it started, and the result says so.
 
 When a command needs logic around it (parse the output, compare with a
-baseline), write a small MCP server. [`SERVER_AUTHORS.md`](SERVER_AUTHORS.md)
-says what makes its tools good to program against.
+baseline), write a small MCP server. Give each tool a clear input schema and return structured results.
 
 ## An HTTP API with no MCP server
 
@@ -673,9 +672,7 @@ where programs go, and which folder an agent must leave alone.
 
 ## Platforms
 
-Tested on Windows 11 and on Linux. macOS shares the POSIX code path with
-Linux and was not run; [`VERIFICATION.md`](VERIFICATION.md) says exactly
-what was run where.
+The Python runtime was tested on Windows 11 and Linux. macOS uses the POSIX path but was not tested. The oml CLI targets Windows.
 
 - **Paths.** Use forward slashes in programs and in the config, on Windows
   too. Hints print forward slashes for the same reason: they survive every

@@ -1,6 +1,4 @@
-// `CodeHostTests.exe --unit`: unit tests of the pure parts of oml code's C# host that need no oml.exe: the config translator
-// (old Python-format config to the engine's format, the merge of an engine-format project file, the old-key warnings) and the
-// Python locator (py -3, python, python3 in that order, and the PythonNotFound answer). Exit 1 when a case fails.
+// CodeHostTests.exe --unit checks config translation, Python discovery and text budgets without oml.exe.
 // The comparison of the ported subcommands against the Python host runs on real projects: tests/code/compare-*.ps1.
 using System.Text.Json.Nodes;
 using OmlCli.CodeHost;
@@ -28,9 +26,32 @@ internal static class UnitTests
         Warnings();
         Merge();
         Locator();
+        Truncation();
         Console.WriteLine($"unit tests: {_n} checks, {Failures.Count} failed");
         foreach (var f in Failures) Console.WriteLine("FAIL " + f);
         return Failures.Count == 0 ? 0 : 1;
+    }
+
+    static void Truncation()
+    {
+        static void Case(string input, long budget, bool both, string expected, int dropped)
+        {
+            var actual = PyJson.TruncateText(input, budget, both);
+            Check(actual.Dropped == dropped, $"dropped count at {budget}: got {actual.Dropped}, expected {dropped}");
+            Same(actual.Text, expected, $"preview at {budget}");
+            var saved = PyJson.Dumps(new JsonObject { ["logs"] = actual.Text });
+            Same((string?)PyJson.Parse(saved)!["logs"], expected, $"saved logs at {budget}");
+        }
+
+        const string emoji = "\U0001F600";
+        var shortLog = string.Concat(Enumerable.Repeat(emoji, 40));
+        Case(shortLog, 60, true, shortLog, 0);
+        Case($"A{emoji}B", 3, true, $"A{emoji}B", 0);
+        Case($"A{emoji}abc{emoji}12345", 8, true, $"A{emoji}\n[... 3 chars dropped ...]\n{emoji}12345", 3);
+        Case($"A{emoji}BC", 2, false, $"A{emoji}\n[... 2 chars dropped ...]\n", 2);
+        Case($"A{emoji}", 1, true, $"\n[... 1 chars dropped ...]\n{emoji}", 1);
+        Case(emoji, 0, true, "\n[... 1 chars dropped ...]\n", 1);
+        Case("0123456789", 4, true, "0\n[... 6 chars dropped ...]\n789", 6);
     }
 
     static JsonObject Old() => Obj("""

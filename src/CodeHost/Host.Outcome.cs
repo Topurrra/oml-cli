@@ -56,8 +56,8 @@ internal sealed partial class Host
         if (outcome.Status == ExecutionStatus.Paused) AppendPaused(record, gateway, stats);
         else if (outcome.Status == ExecutionStatus.Completed && gateway.DoneFrame is { } done)
         {
-            var (result, fits) = AppendCompleted(record, gateway, done, stats);
-            return Print(record, o, fits ? null : result, stats);
+            var liveResult = AppendCompleted(record, gateway, done, stats);
+            return Print(record, o, liveResult, stats);
         }
         else AppendFailed(record, gateway, outcome, stats);
         return Print(record, o, null, stats);
@@ -74,9 +74,8 @@ internal sealed partial class Host
                 ["stats"] = stats.DeepClone()
             });
 
-    // The session state the program left, its result and warnings go into the record; Fits says whether the result is
-    // kept there.
-    (JsonNode? Result, bool Fits) AppendCompleted(Record record, Gateway gateway, JsonObject done, JsonObject stats)
+    // Return the live value only if the log cannot supply it.
+    JsonNode? AppendCompleted(Record record, Gateway gateway, JsonObject done, JsonObject stats)
     {
         var start = record.Start;
         var stateIn = start["state_in"] as JsonObject ?? new JsonObject();
@@ -121,7 +120,7 @@ internal sealed partial class Host
             ["stats"] = stats.DeepClone(),
             ["warnings"] = new JsonArray(warnings.Select(w => (JsonNode?)w).ToArray()),
         });
-        return (result, fits);
+        return fits ? null : result;
     }
 
     void AppendFailed(Record record, Gateway gateway, ExecutionOutcome outcome, JsonObject stats)

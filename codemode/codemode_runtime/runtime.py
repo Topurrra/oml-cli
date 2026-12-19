@@ -30,12 +30,14 @@ from .errors import BusyError, CodemodeError, ConfigError, NotFoundError, StateE
 from .executor import SubprocessExecutor
 from .helpers import describe_helpers, load_helpers
 from .jsonutil import byte_len, canonical, lookup, sha256_hex
+from .procutil import pid_alive
 from .records import ExecutionStore, ExecutionView, format_ts, parse_ts
 from .sessions import SessionStore, SnippetStore, check_session_name
 from .textio import read_text
 from .truncate import budget_result, columnarize, shape_of, truncate_text
 
 _ARGS_PREVIEW_CHARS = 2000
+_RETURN_LESS = "Filter, slice or aggregate in the program to return a smaller result."
 # How long an execution may sit recorded with no process holding its lock
 # before it counts as never started. Starting a worker takes well under this.
 _START_GRACE_S = 20.0
@@ -270,10 +272,11 @@ class Runtime:
         args: Optional[Dict[str, Any]] = None,
         reuse: Optional[str] = None,
         args_text: Optional[Dict[str, str]] = None,
+        select: Any = None,
     ) -> Dict[str, Any]:
         exec_id = self.start(code, session, args=args, reuse=reuse, args_text=args_text)
         with self.store.lock(exec_id):
-            return self._run_pass(exec_id, approver, cancel_event)
+            return self._run_pass(exec_id, approver, cancel_event, select=select)
 
     def start(
         self,
@@ -557,6 +560,9 @@ class Runtime:
         view = self.store.view(exec_id)
         if view.status != "running" or self.store.holder(exec_id) is not None:
             return view
+        # A native oml run records its pid in pass_start without taking the Python worker lock.
+        if str(view.start.get("host", "")).startswith("OmlCodeMode ") and pid_alive(view.pass_pid):
+            return view
         started = parse_ts(view.start.get("ts")) or 0.0
         if not view.passes and not worker_gone and time.time() - started < _START_GRACE_S:
             return view  # recorded a moment ago; its process has not taken the lock yet
@@ -613,17 +619,23 @@ class Runtime:
             return self._select_one(view, paths[0], full, live_result)
         values: Dict[str, Any] = {}
         cut: Dict[str, Any] = {}
+        omitted = None
         for one_path in paths:
             one = self._select_one(view, one_path, full, live_result)
             if "select" not in one:
                 return one  # there is no result; the outcome says why
             values[one_path] = one["value"]
+            omitted = omitted or one.get("resultOmitted")
             if one.get("valueTruncated"):
                 cut[one_path] = one.get("valueChars")
         out: Dict[str, Any] = {"status": view.status, "executionId": view.id, "select": paths, "values": values}
+        if omitted:
+            out["resultOmitted"] = omitted
         if cut:
             out["valuesTruncated"] = cut
-            out["hint"] = "Cut to the output budget: %s. Select a smaller part of each, or pass --full." % ", ".join(sorted(cut))
+            out["hint"] = "Cut to the output budget: %s. %s" % (
+                ", ".join(sorted(cut)), _RETURN_LESS if omitted else "Select a smaller part of each, or pass --full."
+            )
         return out
 
     def _select_one(self, view: ExecutionView, path: str, full: bool = False, live_result: Any = None) -> Dict[str, Any]:
@@ -648,6 +660,9 @@ class Runtime:
         payload = self._payload(view, full=True, live_result=live_result)
         if view.status != "completed" and root == "result":
             return self._payload(view)  # there is no result; the outcome says why
+        omitted = payload.get("resultOmitted") if root == "result" else None
+        if omitted and live_result is None:
+            raise NotFoundError("Cannot read %r from execution %s. %s" % (path, view.id, omitted), hint=_RETURN_LESS)
         document = dict(payload)
         document["variables"] = end.get("vars") or {}
         document["args"] = view.start.get("args") or {}
@@ -668,6 +683,8 @@ class Runtime:
                 hint="Available%s: %s" % ((" under %s" % root) if root in document else "", ", ".join(keys[:40]) or "(nothing)"),
             )
         out: Dict[str, Any] = {"status": view.status, "executionId": view.id, "select": path}
+        if omitted:
+            out["resultOmitted"] = omitted
         if full:
             out["value"] = value
             return out
@@ -681,7 +698,9 @@ class Runtime:
             out["valueTruncated"] = True
             out["valueChars"] = total
             out["valueShape"] = shape_of(value)
-            out["hint"] = "Cut to the output budget. Select a smaller part (the shape shows what is inside), or pass --full."
+            out["hint"] = "Cut to the output budget. " + (
+                _RETURN_LESS if omitted else "Select a smaller part (the shape shows what is inside), or pass --full."
+            )
         return out
 
     def verify(self, ref: str) -> Dict[str, Any]:
@@ -780,7 +799,7 @@ class Runtime:
             cancel_event=cancel_event,
         )
 
-    def _run_pass(self, exec_id: str, approver: Optional[Approver], cancel_event: Any) -> Dict[str, Any]:
+    def _run_pass(self, exec_id: str, approver: Optional[Approver], cancel_event: Any, select: Any = None) -> Dict[str, Any]:
         """Caller holds the execution lock."""
         view = self.store.view(exec_id)
         start = view.start
@@ -818,7 +837,7 @@ class Runtime:
             finally:
                 finished.set()
                 self.store.clear_cancel(exec_id)
-            extras: Dict[str, Any] = {}
+            live_result = None
             if outcome.status == "paused":
                 view.apply(self.store.append(exec_id, {
                     "type": "pass_end",
@@ -859,7 +878,7 @@ class Runtime:
                     "warnings": warnings + outcome.notes,
                 }))
                 if not fits:
-                    extras["live_result"] = outcome.result
+                    live_result = outcome.result
             else:
                 view.apply(self.store.append(exec_id, {"type": "pass_end", "pass": runner.pass_no, "status": "error"}))
                 view.apply(self.store.append(exec_id, {
@@ -876,7 +895,9 @@ class Runtime:
                 }))
         # Housekeeping, at most once every few hours per data directory.
         self.store.auto_prune(float(self.config.retention["max_age_days"]) * 86400.0, int(self.config.retention["max_executions"]))
-        return self._payload(view, outcome=outcome, **extras)
+        if select:
+            return self.select(view, select, live_result=live_result)
+        return self._payload(view, outcome=outcome, live_result=live_result)
 
     def _state_delta(self, session: str, before: Dict[str, Any], after: Dict[str, Any]) -> Any:
         """What this execution changed in ``state``, cut down to the size
@@ -922,11 +943,13 @@ class Runtime:
         end = view.end or {}
         budget = int(self.limits["max_result_chars"])
         if view.status == "completed":
-            result = live_result if end.get("result_omitted") and live_result is not None else end.get("result")
-            if end.get("result_omitted") and live_result is None:
-                payload["result"] = None
-                payload["resultOmitted"] = "the result was %d chars, too large to keep in the log" % end.get("result_chars", 0)
-            elif full:
+            omitted = end.get("result_omitted")
+            result = live_result if omitted else end.get("result")
+            if omitted:
+                payload["resultOmitted"] = (
+                    "The result (%d chars) exceeded limits.max_value_bytes and was not saved in the log." % end.get("result_chars", 0)
+                )
+            if result is None or full:
                 payload["result"] = result
             else:
                 if self.config.compact_results:
@@ -939,7 +962,7 @@ class Runtime:
                     payload["resultTruncated"] = True
                     payload["resultChars"] = total
                     payload["resultShape"] = shape_of(result)
-                    payload["hint"] = (
+                    payload["hint"] = "The result was cut to %d chars. %s" % (max(0, budget), _RETURN_LESS) if omitted else (
                         "The result was cut to %d chars; the whole value is kept. Read a part of it with: %s    "
                         "Next time return less: filter, slice or aggregate in the program."
                         % (max(0, budget), self._fetch_command(view.id, "result.KEY"))

@@ -291,16 +291,18 @@ def _print_selected(payload: Dict[str, Any], as_json: bool) -> int:
     as it is, anything else as JSON. Nothing else needs to parse the output."""
     if as_json or "select" not in payload:
         return _finish(payload, as_json)
+    if payload.get("resultOmitted"):
+        sys.stderr.write("note: %s\n" % (payload["resultOmitted"] + " " + payload.get("hint", "")).rstrip())
     if "values" in payload:  # several paths: each under its own name
         for name, one in payload["values"].items():
             _out("%s:" % name)
             _out(one if isinstance(one, str) else json.dumps(one, ensure_ascii=True))
-        if payload.get("valuesTruncated"):
+        if payload.get("valuesTruncated") and not payload.get("resultOmitted"):
             sys.stderr.write("note: cut to the output budget: %s; select a smaller part or pass --full\n" % ", ".join(sorted(payload["valuesTruncated"])))
         return STATUS_EXIT.get(payload.get("status", ""), EXIT_FAILED)
     value = payload.get("value")
     _out(value if isinstance(value, str) else json.dumps(value, ensure_ascii=True))
-    if payload.get("valueTruncated"):
+    if payload.get("valueTruncated") and not payload.get("resultOmitted"):
         sys.stderr.write("note: cut to the output budget (%s chars in all); select a smaller part or pass --full\n" % payload.get("valueChars"))
     return STATUS_EXIT.get(payload.get("status", ""), EXIT_FAILED)
 
@@ -420,13 +422,12 @@ def cmd_run(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:
     if getattr(args, "daemon", False) and not args.interactive:
         payload = _via_daemon(runtime, {
             "op": "run", "code": code, "session": args.session,
-            "args": values, "reuse": args.reuse, "args_text": typed_text,
+            "args": values, "reuse": args.reuse, "args_text": typed_text, "select": args.select,
         })
     if payload is None:
-        payload = runtime.execute(code, args.session, approver=approver, args=values, reuse=args.reuse, args_text=typed_text)
-    if args.select and payload.get("executionId"):
-        return _print_selected(runtime.get(payload["executionId"], select=args.select), as_json)
-    return _finish(payload, as_json)
+        payload = runtime.execute(code, args.session, approver=approver, args=values, reuse=args.reuse,
+                                  args_text=typed_text, select=args.select)
+    return _print_selected(payload, as_json)
 
 
 def cmd_get(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:

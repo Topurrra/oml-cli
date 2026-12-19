@@ -6,7 +6,8 @@
 # .oml/codemode.json (rules added, the limits and approval keys win, a bad file refused), prompt and instructions, and the runtime's own unit
 # cases, and the python programs of prompts/*.md run against a small project (they must return what the prompt promises). The oml calls go to this oml's `oml mcp`, as the default config says. No Service Studio window, nothing is
 # published, installed or pulled: the gated calls are only paused and rejected. Skips the Python part with a message when no Python 3.9+ is found.
-param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'))
+# -RuntimeOnly runs the host checks that need Python but no Service Studio assemblies.
+param([string]$Oml = (Join-Path $PSScriptRoot '..\src\bin\Release\net10.0\oml.exe'), [string]$Tmp = (Join-Path $PSScriptRoot '..\tmp'), [switch]$RuntimeOnly)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $repo = Split-Path $PSScriptRoot -Parent
@@ -17,9 +18,9 @@ $savedPath = $env:PATH
 $noPythonPath = (New-Item -ItemType Directory -Force -Path (Join-Path $work 'no-python-path')).FullName
 function Assert($Condition, $Message) { if (!$Condition) { throw "code: $Message" } }
 
-# Runs oml with stdin as a pipe (closed at once, or given $InputText); returns exit code, stdout and stderr.
-$PythonHost = $false   # true: Invoke-Code adds the hidden option --host python (every command goes to the Python host)
-function Invoke-Code([string[]]$Arguments, [string]$InputText = $null) {
+# Start-Code leaves the process running for concurrent checks. Invoke-Code collects its exit code and both streams.
+$PythonHost = $false   # true: Start-Code adds the hidden option --host python
+function Start-Code([string[]]$Arguments, [string]$InputText = $null) {
   $info = [Diagnostics.ProcessStartInfo]::new($Oml)
   foreach ($a in @('code') + $(if ($script:PythonHost) { @('--host', 'python') } else { @() }) + $Arguments) { $info.ArgumentList.Add($a) }
   $info.RedirectStandardOutput = $true; $info.RedirectStandardError = $true; $info.RedirectStandardInput = $true
@@ -27,12 +28,107 @@ function Invoke-Code([string[]]$Arguments, [string]$InputText = $null) {
   $process = [Diagnostics.Process]::Start($info)
   if ($InputText) { $process.StandardInput.Write($InputText) }
   $process.StandardInput.Close()
+  return $process
+}
+function Invoke-Code([string[]]$Arguments, [string]$InputText = $null) {
+  $process = Start-Code $Arguments $InputText
   $out = $process.StandardOutput.ReadToEndAsync(); $err = $process.StandardError.ReadToEndAsync()
   if (-not $process.WaitForExit(240000)) { try { $process.Kill($true) } catch { }; throw "code: oml code $($Arguments -join ' ') did not end in 240 s" }
   $process.WaitForExit()
   $json = $null
   try { $json = $out.Result | ConvertFrom-Json -Depth 30 } catch { }
   return [pscustomobject]@{ Exit = $process.ExitCode; Out = $out.Result; Err = $err.Result; Json = $json }
+}
+
+function Test-CodeRuntime([string]$ParentFolder) {
+  $work = New-TestFolder $ParentFolder 'runtime'
+  Set-TestConfig $work
+  $own = Join-Path $work '.oml\codemode.json'
+  Set-Content -LiteralPath $own -Value '{}' -Encoding utf8NoBOM
+  try {
+    # A native run has a pass pid but no Python worker lock. Neither reader may mark it interrupted.
+    $runner = Start-Code @('run', '--json', '-') 'while True: pass'
+    $waiter = $null
+    try {
+      $records = Join-Path $work '.oml/codemode/executions'
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      do {
+        Start-Sleep -Milliseconds 50
+        $file = Get-ChildItem -LiteralPath $records -Filter 'ex_*.jsonl' -ErrorAction SilentlyContinue | Select-Object -First 1
+        $started = $file -and (Select-String -LiteralPath $file.FullName -Pattern 'pass_start' -Quiet)
+      } until ($started -or $runner.HasExited -or $timer.Elapsed.TotalSeconds -gt 15)
+      Assert ($started -and !$runner.HasExited) 'native run did not start'
+      $id = $file.BaseName
+      foreach ($script:PythonHost in @($true, $false)) {
+        $r = Invoke-Code @('wait', $id, '--timeout', '0', '--select', 'result', '--json')
+        Assert ($r.Exit -eq 6 -and $r.Json.status -eq 'running' -and $r.Json.progress) "wait timeout: $($r.Exit) $($r.Out) $($r.Err)"
+      }
+      $waiter = Start-Code @('wait', $id, '--until-done', '--every', '0.1', '--json')
+      $beat = $waiter.StandardError.ReadLineAsync()
+      Assert ($beat.Wait(15000) -and $beat.Result -match '^waiting:' -and !$waiter.HasExited) 'wait did not report progress on stderr'
+      $r = Invoke-Code @('cancel', $id, '--json')
+      Assert ($r.Json.error.type -eq 'Cancelled') "cancel: $($r.Out) $($r.Err)"
+      Assert ($waiter.WaitForExit(15000) -and $runner.WaitForExit(15000)) 'wait or run did not exit after cancellation'
+      $answer = $waiter.StandardOutput.ReadToEnd() | ConvertFrom-Json
+      Assert ($waiter.ExitCode -eq 1 -and $answer.error.type -eq 'Cancelled') 'wait lost the cancellation'
+    } finally {
+      foreach ($p in @($waiter, $runner)) {
+        if (!$p) { continue }
+        if (!$p.HasExited) { $p.Kill($true) }
+        $p.Dispose()
+      }
+      $script:PythonHost = $false
+    }
+
+    $done = Invoke-Code @('run', '--json', '42')
+    foreach ($script:PythonHost in @($true, $false)) {
+      $r = Invoke-Code @('wait', $done.Json.executionId, '--until-done', '--json', '--select', 'result')
+      Assert ($r.Exit -eq 0 -and $r.Json.status -eq 'completed' -and $r.Json.value -eq 42) "wait completed: $($r.Out) $($r.Err)"
+      $r = Invoke-Code @('wait', $done.Json.executionId, '--until-done', '--every', '0', '--json')
+      Assert ($r.Exit -eq 2) 'wait accepted an invalid heartbeat'
+      $r = Invoke-Code @('wait', $done.Json.executionId, '--until-done', '--timeout', '1', '--json')
+      Assert ($r.Exit -eq 2) 'wait accepted incompatible limits'
+    }
+    Set-Content -LiteralPath $own -Encoding utf8NoBOM -Value '{"limits":{"max_value_bytes":8192,"max_result_chars":500,"max_log_chars":60}}'
+    $emoji = [char]::ConvertFromUtf32(0x1F600)
+    foreach ($engine in 'csharp', 'python') {
+      $script:PythonHost = $engine -eq 'python'
+      foreach ($count in 40, 80) {
+        $r = Invoke-Code @('run', '--json', '-') "print(chr(128512)*$count)"
+        Assert ($r.Exit -eq 0) "$engine print $count emoji: $($r.Out) $($r.Err)"
+        $saved = Invoke-Code @('get', $r.Json.executionId, '--json')
+        $expected = if ($count -eq 40) { $emoji * 40 + "`n" } else { $emoji * 15 + "`n[... 21 chars dropped ...]`n" + $emoji * 44 + "`n" }
+        foreach ($reply in $r, $saved) {
+          Assert ($reply.Exit -eq 0 -and $reply.Json.logs -ceq $expected) "$engine live or saved log ($count emoji): $($reply.Out)"
+        }
+      }
+
+      # The canonical JSON wrapper {"detail":""} adds 13 bytes. Test the last saved byte and the first omitted one.
+      $r = Invoke-Code @('run', '--json', '-') 'return {"detail":"x"*8179}'
+      Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and !$r.Json.resultOmitted) "$engine preview at 8192 bytes: $($r.Out)"
+      $saved = Invoke-Code @('get', $r.Json.executionId, '--select', 'result.detail', '--full', '--json')
+      Assert ($saved.Exit -eq 0 -and $saved.Json.value -ceq ('x' * 8179)) "$engine full value at 8192 bytes"
+
+      $r = Invoke-Code @('run', '--json', '-') 'return {"detail":"x"*8180}'
+      $id = $r.Json.executionId
+      Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $r.Json.resultOmitted -and $r.Json.hint -notmatch 'whole value is kept|code get') "$engine omitted preview: $($r.Out)"
+      $saved = Invoke-Code @('get', $id, '--full', '--json')
+      Assert ($saved.Exit -eq 0 -and $saved.Json.resultOmitted -and $null -eq $saved.Json.result) "$engine omitted get: $($saved.Out)"
+      foreach ($path in 'result', 'result.detail') {
+        $missing = Invoke-Code @('get', $id, '--select', $path, '--json')
+        Assert ($missing.Exit -eq 5 -and $missing.Json.error.type -eq 'NotFound' -and $missing.Json.error.message -match 'max_value_bytes') "$engine omitted $path lookup: $($missing.Out)"
+      }
+
+      $r = Invoke-Code @('run', '--select', 'result.count', '--json', '-') 'return {"count":42,"detail":"x"*10000}'
+      Assert ($r.Exit -eq 0 -and $r.Json.value -eq 42 -and $r.Json.resultOmitted) "$engine live selection: $($r.Out)"
+
+      $r = Invoke-Code @('run', '--json', '-') 'return None'
+      Assert ($r.Exit -eq 0 -and !$r.Json.resultOmitted) "$engine null result: $($r.Out)"
+      $saved = Invoke-Code @('get', $r.Json.executionId, '--select', 'result', '--json')
+      Assert ($saved.Exit -eq 0 -and $saved.Json.PSObject.Properties['value'] -and $null -eq $saved.Json.value -and !$saved.Json.resultOmitted) "$engine saved null: $($saved.Out)"
+      Write-Host "ok   code: $engine Unicode logs, saved and omitted results, and JSON null"
+    }
+  } finally { $script:PythonHost = $false }
 }
 
 try {
@@ -52,6 +148,9 @@ try {
     } catch { }
   }
   if (-not $python) { Write-Host 'skip code: no Python 3.9 or newer (py -3, python, python3); only the missing-Python message was checked'; return }
+
+  Test-CodeRuntime $work
+  if ($RuntimeOnly) { return }
 
   New-Item -ItemType Directory -Force (Join-Path $work '.oml\code') | Out-Null
   & $Oml new (Join-Path $work 'M.oml') --kind CrossDevice --name M | Out-Null

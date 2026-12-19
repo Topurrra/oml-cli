@@ -384,17 +384,7 @@ internal sealed partial class Gateway : ISandboxExecutor
 
     void Finish()
     {
-        var text = logs.ToString();
-        var budget = (long)host.Limit("max_log_chars");
-        // BoundedLog: a quarter from the start, the rest from the end, with a count of what fell out between.
-        if (text.Length > budget)
-        {
-            var head = (int)(budget / 4);
-            var tail = (int)(budget - head);
-            LogsDropped = text.Length - budget;
-            Logs = text[..head] + $"\n[... {LogsDropped} chars dropped ...]\n" + (tail > 0 ? text[^tail..] : "");
-        }
-        else Logs = text;
+        (Logs, LogsDropped) = PyJson.TruncateText(logs.ToString(), (long)host.Limit("max_log_chars"), keepBoth: true);
         Stats["toolCalls"] = toolCalls;
         Stats["replayed"] = replayed;
         Stats["toolResultBytes"] = resultBytes;

@@ -24,10 +24,12 @@ internal sealed partial class Host
         else
         {
             Out(PyJson.IsString(payload["value"], out var s) ? s : PyJson.Dumps(payload["value"]));
-            if (payload["valueTruncated"] is not null)
+            if (payload["valueTruncated"] is not null && payload["resultOmitted"] is null)
                 Err(
                     $"note: cut to the output budget ({payload["valueChars"]?.ToJsonString()} chars in all); select a smaller part or pass --full");
         }
+        if (!o.Json && payload.ContainsKey("select") && PyJson.Str(payload["resultOmitted"]) is { } omitted)
+            Err("note: " + omitted + (PyJson.Str(payload["hint"]) is { } hint ? " " + hint : ""));
         return (PyJson.Str(payload["status"]) ?? "") switch { "completed" or "running" => 0, "paused" => 3, _ => 1 };
     }
 
@@ -65,18 +67,17 @@ internal sealed partial class Host
         return payload;
     }
 
+    const string ReturnLess = "Filter, slice or aggregate in the program to return a smaller result.";
+
     void AddCompleted(JsonObject payload, Record view, JsonObject end, bool full, JsonNode? liveResult)
     {
         var budget = (long)Limit("max_result_chars");
         var omitted = end["result_omitted"] is JsonValue ro && ro.TryGetValue<bool>(out var om) && om;
-        var result = omitted && liveResult is not null ? liveResult : end["result"]?.DeepClone();
-        if (omitted && liveResult is null)
-        {
-            payload["result"] = null;
+        var result = omitted ? liveResult : end["result"]?.DeepClone();
+        if (omitted)
             payload["resultOmitted"] =
-                $"the result was {end["result_chars"]?.ToJsonString() ?? "0"} chars, too large to keep in the log";
-        }
-        else if (full || budget == 0) payload["result"] = result;
+                $"The result ({end["result_chars"]?.ToJsonString() ?? "0"} chars) exceeded limits.max_value_bytes and was not saved in the log.";
+        if (result is null || full || budget == 0) payload["result"] = result;
         else
         {
             var (shown, cut, total) = PyJson.BudgetResult(result, budget < 0 ? 0 : budget);
@@ -86,8 +87,9 @@ internal sealed partial class Host
                 payload["resultTruncated"] = true;
                 payload["resultChars"] = total;
                 payload["resultShape"] = PyJson.ShapeOf(result);
-                payload["hint"] =
-                    $"The result was cut to {Math.Max(0, budget)} chars; the whole value is kept. Read a part of it with: {Cmd("get", view.Id, "--select", "result.KEY")}    Next time return less: filter, slice or aggregate in the program.";
+                payload["hint"] = omitted
+                    ? $"The result was cut to {Math.Max(0, budget)} chars. {ReturnLess}"
+                    : $"The result was cut to {Math.Max(0, budget)} chars; the whole value is kept. Read a part of it with: {Cmd("get", view.Id, "--select", "result.KEY")}    Next time return less: filter, slice or aggregate in the program.";
             }
         }
         if (end["result_repr"] is JsonValue rr && rr.TryGetValue<bool>(out var isRepr) && isRepr)
@@ -206,23 +208,26 @@ internal sealed partial class Host
         if (paths.Count == 0)
             throw new HostError(
                 "UsageError", "--select needs a path", "For example result.count, variables.NAME or logs.", 2);
+        var document = SelectionDocument(view, liveResult);
         if (select.Count == 1 && select[0].Contains(',') && view.Status != "running")
         {
             try
             {
-                var one = SelectOne(view, select[0].Trim(), full, liveResult);
+                var one = SelectOne(view, select[0].Trim(), full, document);
                 if (one.ContainsKey("select")) return one;
             }
             // no such path as a whole: the comma separates several paths
             catch (HostError e) when (e.Type == "NotFound") { }
         }
-        if (paths.Count == 1) return SelectOne(view, paths[0], full, liveResult);
+        if (paths.Count == 1) return SelectOne(view, paths[0], full, document);
         var values = new JsonObject();
         var cut = new JsonObject();
+        string? omitted = null;
         foreach (var path in paths)
         {
-            var one = SelectOne(view, path, full, liveResult);
+            var one = SelectOne(view, path, full, document);
             if (!one.ContainsKey("select")) return one;
+            omitted ??= PyJson.Str(one["resultOmitted"]);
             values[path] = one["value"]?.DeepClone();
             if (one["valueTruncated"] is not null) cut[path] = one["valueChars"]?.DeepClone();
         }
@@ -233,33 +238,21 @@ internal sealed partial class Host
             ["select"] = new JsonArray(paths.Select(p => (JsonNode?)p).ToArray()),
             ["values"] = values
         };
+        if (omitted is not null) output["resultOmitted"] = omitted;
         if (cut.Count > 0)
         {
             output["valuesTruncated"] = cut;
-            output["hint"] =
-                "Cut to the output budget: " + string.Join(
-                    ", ",
-                    cut.Select(p => p.Key).Order(StringComparer.Ordinal))
-                        + ". Select a smaller part of each, or pass --full.";
+            var names = string.Join(", ", cut.Select(p => p.Key).Order(StringComparer.Ordinal));
+            output["hint"] = $"Cut to the output budget: {names}. "
+                + (omitted is not null ? ReturnLess : "Select a smaller part of each, or pass --full.");
         }
         return output;
     }
 
-    JsonObject SelectOne(Record view, string path, bool full, JsonNode? liveResult)
+    JsonObject SelectionDocument(Record view, JsonNode? liveResult)
     {
-        var end = view.End ?? new JsonObject();
-        var root = path.Split('.')[0];
-        if (view.Status == "running" && root is "result" or "variables")
-        {
-            var outcome = Payload(view);
-            var mine =
-                $"It is still running, so it has no {root} yet: it exists when the program ends{(root == "variables" ? " (and only if it fails)" : "")}. Wait for that with: {Cmd("wait", view.Id, "--until-done")}    Meanwhile read what it has printed with: {Cmd("get", view.Id, "--select", "logs")} (print() in the program shows what you need), or where it is with the part \"progress\".";
-            outcome["hint"] = mine + (PyJson.Str(outcome["hint"]) is { } h ? " " + h : "");
-            return outcome;
-        }
         var document = Payload(view, full: true, liveResult);
-        if (view.Status != "completed" && root == "result") return Payload(view);
-        document["variables"] = end["vars"]?.DeepClone() ?? new JsonObject();
+        document["variables"] = view.End?["vars"]?.DeepClone() ?? new JsonObject();
         document["args"] = view.Start["args"]?.DeepClone() ?? new JsonObject();
         document["code"] = view.Start["code"]?.DeepClone() ?? "";
         document["calls"] =
@@ -273,6 +266,24 @@ internal sealed partial class Host
                         ["state"] = c["state"]?.DeepClone()
                     }).ToArray());
         if (view.Status == "running") document["logs"] = string.Concat(view.LiveLogs);
+        return document;
+    }
+
+    JsonObject SelectOne(Record view, string path, bool full, JsonObject document)
+    {
+        var root = path.Split('.')[0];
+        if (view.Status == "running" && root is "result" or "variables")
+        {
+            var outcome = Payload(view);
+            var mine =
+                $"It is still running, so it has no {root} yet: it exists when the program ends{(root == "variables" ? " (and only if it fails)" : "")}. Wait for that with: {Cmd("wait", view.Id, "--until-done")}    Meanwhile read what it has printed with: {Cmd("get", view.Id, "--select", "logs")} (print() in the program shows what you need), or where it is with the part \"progress\".";
+            outcome["hint"] = mine + (PyJson.Str(outcome["hint"]) is { } h ? " " + h : "");
+            return outcome;
+        }
+        if (view.Status != "completed" && root == "result") return Payload(view);
+        var omitted = root == "result" ? PyJson.Str(document["resultOmitted"]) : null;
+        if (omitted is not null && document["result"] is null)
+            throw new HostError("NotFound", $"Cannot read '{path}' from execution {view.Id}. {omitted}", ReturnLess, 5);
         if (!PyJson.Lookup(document, path, out var value))
         {
             var inside = document.ContainsKey(root) ? document[root] : document;
@@ -285,6 +296,7 @@ internal sealed partial class Host
                 5);
         }
         var output = new JsonObject { ["status"] = view.Status, ["executionId"] = view.Id, ["select"] = path };
+        if (omitted is not null) output["resultOmitted"] = omitted;
         if (full) { output["value"] = value?.DeepClone(); return output; }
         var budget = (long)Limit("max_result_chars");
         if (budget == 0) { output["value"] = value?.DeepClone(); return output; }
@@ -295,8 +307,8 @@ internal sealed partial class Host
             output["valueTruncated"] = true;
             output["valueChars"] = total;
             output["valueShape"] = PyJson.ShapeOf(value);
-            output["hint"] =
-                "Cut to the output budget. Select a smaller part (the shape shows what is inside), or pass --full.";
+            output["hint"] = "Cut to the output budget. "
+                + (omitted is not null ? ReturnLess : "Select a smaller part (the shape shows what is inside), or pass --full.");
         }
         return output;
     }

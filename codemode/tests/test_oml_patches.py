@@ -329,6 +329,49 @@ class RuntimeNow(unittest.TestCase):
         self.assertEqual(len(out["result"]), 3_000_000)
         self.assertNotIn("resultTruncated", out)
 
+    def test_retention_uses_canonical_bytes_independently_of_display_budget(self):
+        rt = self.rt(limits={"max_result_chars": 0, "max_value_bytes": 8192})
+        # Six ASCII bytes per escaped character, plus the two JSON quotes.
+        code = r"'\u00e9' * 1365"
+        kept = rt.execute(code)
+        self.assertNotIn("resultOmitted", kept)
+        self.assertEqual(rt.get(kept["executionId"], full=True)["result"], "\u00e9" * 1365)
+        live = rt.execute(code + " + 'x'")
+        self.assertEqual(live["result"], "\u00e9" * 1365 + "x")
+        self.assertNotIn("resultTruncated", live)
+        self.assertIn("8193", live["resultOmitted"])
+        ref = live["executionId"]
+        for later in (rt.wait(ref), rt.get(ref, full=True)):
+            self.assertIsNone(later["result"])
+            self.assertEqual(later["resultOmitted"], live["resultOmitted"])
+        for path in ("result", "result.detail", "status,result"):
+            with self.assertRaisesRegex(errors.NotFoundError, "max_value_bytes"):
+                rt.get(ref, select=path, full=True)
+        self.assertEqual(rt.get(ref, select="status")["value"], "completed")
+        null = rt.execute("None")
+        self.assertNotIn("resultOmitted", null)
+        self.assertIsNone(rt.get(null["executionId"], select="result")["value"])
+
+    def test_omitted_result_can_be_selected_only_during_the_run(self):
+        rt = self.rt(limits={"max_result_chars": 500, "max_value_bytes": 8192})
+        code = "{'detail': 'x' * 10000, 'count': 2}"
+        live = rt.execute(code)
+        self.assertTrue(live["resultTruncated"])
+        self.assertIn("max_value_bytes", live["resultOmitted"])
+        self.assertNotIn("whole value is kept", live["hint"])
+        self.assertNotIn("--select", live["hint"])
+        selected = rt.execute(code, select="result.count")
+        self.assertEqual(selected["value"], 2)
+        self.assertEqual(selected["resultOmitted"], live["resultOmitted"])
+        req = {"op": "run", "code": code, "select": ["result.detail,result.count"]}
+        many = daemon._handle_op(rt, req, threading.Event(), 0.0)
+        self.assertEqual(many["values"]["result.count"], 2)
+        self.assertIn("result.detail", many["valuesTruncated"])
+        self.assertEqual(many["resultOmitted"], live["resultOmitted"])
+        self.assertNotIn("--full", many["hint"])
+        with self.assertRaisesRegex(errors.NotFoundError, "max_value_bytes"):
+            rt.get(many["executionId"], select="result.count")
+
     def test_compact_results_is_off_unless_asked_and_lossless_when_asked(self):
         code = "[{'name': 'n%d' % i, 'kind': 'k'} for i in range(5)]"
         plain = self.rt().execute(code)
