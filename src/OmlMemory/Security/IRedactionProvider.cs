@@ -13,8 +13,7 @@ public interface IRedactionProvider
 }
 
 /// <summary>
-/// What a write does when the redactor finds a secret in it. The default stays fail-closed; Redact is the opt-in
-/// Hindsight-style "Memory Defense" alternative that keeps the memory and replaces only the secret spans.
+/// Reject a write containing secrets by default. Redact replaces detected spans before validation.
 /// </summary>
 public enum SecretMode
 {

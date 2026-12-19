@@ -448,25 +448,32 @@ public sealed partial class SegmentSearchIndex
             return field == 0 ? _tfT[_inBlockPos] : field == 1 ? _tfK[_inBlockPos] : _tfB[_inBlockPos];
         }
 
-        public double ScoreCurrentDoc(SearchOptions opts, double avgT, double avgK, double avgB)
+        public readonly record struct FieldNorms(double Title, double Keys, double Body);
+
+        public FieldNorms Norms(SearchOptions opts, double avgT, double avgK, double avgB)
+        {
+            var offset = _docMetaBase + CurrentDocId * 24 + 12;
+            var lengths = Span[offset..];
+            return new FieldNorms(
+                1.0 - opts.TitleB + opts.TitleB * BinaryPrimitives.ReadInt32LittleEndian(lengths) / avgT,
+                1.0 - opts.KeysB + opts.KeysB * BinaryPrimitives.ReadInt32LittleEndian(lengths[4..]) / avgK,
+                1.0 - opts.BodyB + opts.BodyB * BinaryPrimitives.ReadInt32LittleEndian(lengths[8..]) / avgB);
+        }
+
+        public double ScoreCurrentDoc(SearchOptions opts, double avgT, double avgK, double avgB) =>
+            ScoreCurrentDoc(opts, Norms(opts, avgT, avgK, avgB));
+
+        public double ScoreCurrentDoc(SearchOptions opts, in FieldNorms norms)
         {
             EnsureTf();
-            var docId = CurrentDocId;
-            var lenOff = _docMetaBase + docId * 24 + 12;
-            var s = Span;
-            var lenT = BinaryPrimitives.ReadInt32LittleEndian(s[lenOff..]);
-            var lenK = BinaryPrimitives.ReadInt32LittleEndian(s[(lenOff + 4)..]);
-            var lenB = BinaryPrimitives.ReadInt32LittleEndian(s[(lenOff + 8)..]);
-
             double x = 0;
             var t = _tfT[_inBlockPos];
             var k = _tfK[_inBlockPos];
             var b = _tfB[_inBlockPos];
 
-            if (t > 0) x += opts.TitleWeight * t / (1.0 - opts.TitleB + opts.TitleB * lenT / avgT);
-            if (k > 0) x += opts.KeysWeight * k / (1.0 - opts.KeysB + opts.KeysB * lenK / avgK);
-            if (b > 0) x += opts.BodyWeight * b / (1.0 - opts.BodyB + opts.BodyB * lenB / avgB);
-
+            if (t > 0) x += opts.TitleWeight * t / norms.Title;
+            if (k > 0) x += opts.KeysWeight * k / norms.Keys;
+            if (b > 0) x += opts.BodyWeight * b / norms.Body;
             return _wq * _idf * x / (opts.K1 + x);
         }
 

@@ -3,6 +3,9 @@ namespace OmlDoc;
 /// Options controlling extraction fidelity and rendering output.
 public sealed record ConvertOptions
 {
+    /// Cancel long conversions between stages, pages, blocks and CSV chunks.
+    public CancellationToken Cancel { get; init; }
+
     public static readonly ConvertOptions Default = new();
 
     /// Compatibility preset matching Firecrawl anydoc 0.2.5 snapshot output.

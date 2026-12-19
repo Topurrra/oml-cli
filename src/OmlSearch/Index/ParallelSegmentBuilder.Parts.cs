@@ -427,7 +427,6 @@ public static partial class ParallelSegmentBuilder
 
         var sigBytes = string.IsNullOrEmpty(signatureKey) ? [] : Encoding.UTF8.GetBytes(signatureKey);
 
-        // Optional Phase 2 quantized Int8 document embeddings (parallelized across CPU cores).
         byte[] vectorDataBytes = [];
         byte[] vectorModelBytes = [];
         var vectorDim = 0;

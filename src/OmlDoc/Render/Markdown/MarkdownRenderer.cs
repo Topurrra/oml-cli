@@ -317,7 +317,7 @@ public static class MarkdownRenderer
         int chunkSize = (blocks.Count + chunkCount - 1) / chunkCount;
         var chunks = new StringBuilder[chunkCount];
 
-        Parallel.For(0, chunkCount, c =>
+        Parallel.For(0, chunkCount, new ParallelOptions { CancellationToken = rc.Options.Cancel }, c =>
         {
             ParallelContext.Depth++;
             try
@@ -356,6 +356,7 @@ public static class MarkdownRenderer
         bool any = false;
         for (int i = start; i < end; i++)
         {
+            rc.Options.Cancel.ThrowIfCancellationRequested();
             int saveLen = outSb.Length;
             if (any) outSb.Append("\n\n");
             int contentStart = outSb.Length;

@@ -194,8 +194,7 @@ public sealed partial class OmlMemoryEngine
                         cleanMerged));
                 }
 
-                // Pages-lite (Phase 5): with ScopeSummaries, one canonical summary record per scope with enough live
-                // material, superseding the scope's previous summary, inside the same locked transaction.
+                // Keep replacement summaries in the same transaction as their source records.
                 var summariesWritten = options.ScopeSummaries && !options.DryRun ? WriteScopeSummaries(options, now)
                     : 0;
 
@@ -227,7 +226,7 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Pages-lite (Phase 5): writes one canonical summary record per scope that holds at least
+    /// Writes one canonical summary record per scope that holds at least
     /// <see cref="ConsolidationOptions.SummaryMinRecords"/> live records, superseding the scope's previous summary.
     /// The digest is deterministic and extractive: newest live record first, one trimmed sentence each, duplicates
     /// dropped, capped by lines and characters. Each summary carries its source seqs as evidence and is current as
@@ -321,7 +320,7 @@ public sealed partial class OmlMemoryEngine
     }
 
     /// <summary>
-    /// Pages-lite (Phase 5): the canonical summary record of each scope that has one, newest first, with its
+    /// Returns the canonical summary record of each scope that has one, newest first, with its
     /// staleness flag. A null scope lists every page (and loads the whole store when it was snapshot-lazy).
     /// </summary>
     public IReadOnlyList<MemoryPage> Pages(string? scope = null)

@@ -52,8 +52,7 @@ public sealed class LogEntry
 internal sealed partial class CoreJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// Tamper-evident SHA-256 hash-chained JSONL execution log stored under executions/&lt;executionId&gt;.jsonl.
-/// Holds an open buffered write stream for high throughput and flushes cleanly at pass boundaries / Dispose.
+/// Appends hash-linked JSON lines to one execution log. Checkpoints sync all pending entries to disk.
 /// </summary>
 public sealed class ExecutionLog : IDisposable
 {
@@ -68,6 +67,7 @@ public sealed class ExecutionLog : IDisposable
     private string _prevHash;
     private int _nextIndex;
     private bool _disposed;
+    private bool _pendingFlush;
 
     private ExecutionLog(string executionId, string filePath, string prevHash, int nextIndex, LogDurability durability)
     {
@@ -138,14 +138,15 @@ public sealed class ExecutionLog : IDisposable
         entry.Hash = ComputeHash(entry);
         _prevHash = entry.Hash;
 
-        // One UTF-8 serialization straight to the stream: no intermediate string, the same bytes and hash.
         var bytes = JsonSerializer.SerializeToUtf8Bytes(entry, CoreJsonContext.Default.LogEntry);
+        _pendingFlush = true;
         _stream.Write(bytes);
         _stream.WriteByte((byte)'\n');
 
         if (_durability == LogDurability.FsyncEveryEntry || IsCheckpointKind(entry.Kind))
         {
             _stream.Flush(flushToDisk: true);
+            _pendingFlush = false;
         }
 
         return entry;
@@ -157,7 +158,8 @@ public sealed class ExecutionLog : IDisposable
         _disposed = true;
         try
         {
-            _stream.Flush(flushToDisk: true);
+            // A terminal checkpoint usually synced the last entry already.
+            if (_pendingFlush) _stream.Flush(flushToDisk: true);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException) { } // Dispose must not throw
 

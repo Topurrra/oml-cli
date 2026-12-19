@@ -38,10 +38,10 @@ internal static class FormatDispatcher
         {
             case Format.Csv:
                 existingZip?.Dispose();
-                return CsvParser.Parse(bytes);
+                return CsvParser.Parse(bytes, cancel: options?.Cancel ?? default);
             case Format.Tsv:
                 existingZip?.Dispose();
-                return CsvParser.Parse(bytes, '\t');
+                return CsvParser.Parse(bytes, '\t', options?.Cancel ?? default);
             case Format.Html:
                 existingZip?.Dispose();
                 return HtmlFormatParser.Parse(bytes, options);

@@ -3,7 +3,7 @@
 A persistent memory store for notes about past work: a hash-chained write-ahead log (`memory.wal`), a snapshot and an
 entity graph as caches, and a search index (OmlSearch) kept in step with the records.
 
-What it does: add and retract records, recall by question (lexical, optionally hybrid with an embedder), scoped recall,
+The store supports adding and retracting records, recall by question (lexical, optionally hybrid with an embedder), scoped recall,
 contradiction and near-duplicate detection when a record is added, supersede overrides, consolidation, context
 compression, an entity graph, secret redaction, and import of the older 850-byte log (`memory.log`).
 
@@ -23,3 +23,7 @@ folder under `memory/search` is derived data and is rebuilt when it cannot be re
 
 Tested through `tests/memory-check.ps1`, `tests/evolve-check.ps1`, `tests/hooks-check.ps1`, and the record-level bench
 `oml memory --bench`.
+
+## Packing records
+
+`MemoryContextCompressor` ranks hits by relevance and diversity. Similarity alone cannot merge citations. Different sources, reasons, validity periods, numeric limits or negations can change the meaning of a record. The estimator counts each complete line and heading, including the trap section. The JSON envelope is outside the estimate.

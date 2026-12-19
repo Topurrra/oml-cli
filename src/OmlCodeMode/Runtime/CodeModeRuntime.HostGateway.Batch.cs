@@ -27,7 +27,7 @@ public sealed partial class CodeModeRuntime : IDisposable
             var slots = new BatchSlot[n];
             var pendingAsks = new List<PendingCall>();
 
-            // Phase 1: Deterministic seq assignment, replay check, budget check, policy evaluation & reuse check
+            // Assign sequence numbers before parallel dispatch so replay observes the original request order.
             for (var i = 0; i < n; i++)
             {
                 var seq = _nextSeq++;
@@ -213,7 +213,6 @@ public sealed partial class CodeModeRuntime : IDisposable
 
         private async Task DispatchLiveBatchAsync(BatchSlot[] slots, CancellationToken ct)
         {
-            // Phase 2: Bounded parallel dispatch for live calls
             var concurrency = Math.Max(1, _opts.MaxParallelCalls);
             using var gate = new SemaphoreSlim(concurrency, concurrency);
             var liveTasks = new List<Task>(slots.Length);

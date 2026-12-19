@@ -8,10 +8,8 @@ using OmlSearch.Text;
 namespace OmlMemory.Compression;
 
 /// <summary>
-/// Zero-hallucination, deterministic 3-layer memory context compressor:
-/// (1) MMR redundancy deduplication with multi-ID citation merging,
-/// (2) Entity/number/constraint-verified telegraphic &amp; ultra-dense compression,
-/// (3) Scope-grouped Fact-Graph Notation (FGN) packed under a strict token budget.
+/// Packs complete records into an estimated token budget. Similarity affects ranking,
+/// but only identical claims with matching provenance may share a citation.
 /// </summary>
 public static partial class MemoryContextCompressor
 {
@@ -46,179 +44,81 @@ public static partial class MemoryContextCompressor
     public static PackedMemoryContext Pack(MemoryRecallResult recall, PackOptions? options = null)
     {
         options ??= new PackOptions();
-        var maxTokens = Math.Max(32, options.MaxTokens);
-        var rawTokens = EstimateRawJsonTokens(recall);
+        var raw = EstimateRawJsonTokens(recall);
+        var hits = recall.Hits.Where(h => !h.Stale).ToArray();
+        var replaced = hits.Select(h => h.Record).Concat(recall.Traps)
+            .Where(r => r.Supersedes >= 0).Select(r => r.Supersedes).ToHashSet();
+        bool Live(MemoryRecord r) => r.Kind != MemoryKinds.Retract && !replaced.Contains(r.Seq);
+        var (ranked, duplicates) = SelectAndDeduplicate(hits.Where(h => Live(h.Record)).ToArray(), options);
 
-        if (recall.Hits.Count == 0 && recall.Traps.Count == 0)
+        var groups = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        var traps = new List<string>();
+        var included = new List<MemoryRecord>();
+        var cited = new List<int>();
+        var remaining = options.MaxTokens;
+        if (remaining < EstimateTokens(CompactHeader))
+            return new PackedMemoryContext("", 0, 0, 0, raw, 0, 1, 1, []);
+
+        remaining -= EstimateTokens(CompactHeader);
+        // Each heading and record starts on a new line. The estimator charges no tokens for a newline,
+        // so charging complete lines here costs exactly the same as estimating the final rendering.
+        bool Fits(string line, string? heading)
         {
-            var emptyTokens = EstimateTokens(CompactHeader);
-            return new PackedMemoryContext(
-                CompactHeader,
-                0,
-                0,
-                0,
-                rawTokens,
-                emptyTokens,
-                rawTokens > 0 ? Math.Round(Math.Max(0.0, 1.0 - (emptyTokens / (double)rawTokens)), 4) : 0.0,
-                1.0,
-                []);
+            var cost = EstimateTokens(line) + (heading is null ? 0 : EstimateTokens(heading));
+            if (cost > remaining) return false;
+            remaining -= cost;
+            return true;
         }
 
-        var (selectedHits, dedupCount) = SelectAndDeduplicate(recall.Hits, options);
-
-        var trapBudget = options.IncludeTraps && recall.Traps.Count > 0 ? Math.Min(2, recall.Traps.Count) : 0;
-        var packedTraps = new List<(MemoryRecord Trap, string Text, int Tokens)>(trapBudget);
-        for (var i = 0; i < trapBudget; i++)
+        const string trapHeading = "!TRAP";
+        if (options.IncludeTraps)
         {
-            var t = recall.Traps[i];
-            var ct = CompressText(t.Text, options.Level);
-            var missingTrapEnts = MissingEntitiesSuffix(t, ct);
-            var line = $"T#{t.Seq} {(t.Scope.Length > 0 ? "@" + t.Scope + " " : "")}{ct}{missingTrapEnts}";
-            packedTraps.Add((t, line, EstimateTokens(line)));
-        }
-
-        // Reserve space for header and up to trapBudget traps (when budget accommodates)
-        var headerTokens = EstimateTokens(CompactHeader);
-        var reservedForTraps = 0;
-        var chosenTraps = new List<(MemoryRecord Trap, string Text, int Tokens)>();
-        if (packedTraps.Count > 0)
-        {
-            var trapHdr = EstimateTokens("!TRAP");
-            if (headerTokens + trapHdr + packedTraps[0].Tokens < maxTokens)
+            foreach (var trap in recall.Traps.Where(Live).Take(2))
             {
-                reservedForTraps += trapHdr;
-                foreach (var pt in packedTraps)
-                {
-                    if (headerTokens + reservedForTraps + pt.Tokens + 24 <= maxTokens)
-                    {
-                        chosenTraps.Add(pt);
-                        reservedForTraps += pt.Tokens;
-                    }
-                }
+                var text = CompressText(trap.Text, options.Level);
+                var scope = trap.Scope.Length == 0 ? "" : "@" + trap.Scope + " ";
+                var line = $"T#{trap.Seq} {scope}{text}{MissingEntitiesSuffix(trap, text)}";
+                if (!Fits(line, traps.Count == 0 ? trapHeading : null)) continue;
+                traps.Add(line);
+                included.Add(trap);
+                cited.Add(trap.Seq);
             }
         }
 
-        var hitBudget = Math.Max(16, maxTokens - headerTokens - reservedForTraps);
-        var included = new List<(PackedEntry Entry, string Line, int Tokens)>();
-        var emittedScopes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var usedHitTokens = 0;
-
-        foreach (var entry in selectedHits)
+        foreach (var entry in ranked)
         {
-            var scopeTag = entry.Primary.Scope.Length > 0 ? "@" + entry.Primary.Scope : "@global";
-            var scopeTokens = emittedScopes.Contains(scopeTag) ? 0 : EstimateTokens(scopeTag);
+            var r = entry.Primary;
+            if (cited.Contains(r.Seq)) continue;
+            var scope = r.Scope.Length == 0 ? "@global" : "@" + r.Scope;
+            var heading = groups.TryGetValue(scope, out var lines) ? null : scope;
+            var ids = string.Join(",", entry.MergedSeqs.Select(n => n.ToString(CultureInfo.InvariantCulture)));
+            var text = CompressText(r.Text, options.Level);
+            var line = $"{KindCode(r.Kind)}#{ids} {text}{MissingEntitiesSuffix(r, text)}";
+            var reason = options.IncludeWhy && !string.IsNullOrWhiteSpace(r.Why)
+                ? $"{line} |why:{CompressText(r.Why, options.Level)}" : null;
+            if (reason is not null && Fits(reason, heading)) line = reason;
+            else if (!Fits(line, heading)) continue;
 
-            var seqLabel = entry.MergedSeqs.Length > 1
-                ? string.Join(",", entry.MergedSeqs.Select(static s => s.ToString(CultureInfo.InvariantCulture)))
-                : entry.Primary.Seq.ToString(CultureInfo.InvariantCulture);
-
-            var cText = CompressText(entry.Primary.Text, options.Level);
-            var missingEnts = MissingEntitiesSuffix(entry.Primary, cText);
-            var lineBase = $"{KindCode(entry.Primary.Kind)}#{seqLabel} {cText}{missingEnts}";
-            var lineFull = lineBase;
-
-            if (options.IncludeWhy && entry.Primary.Why.Length > 0)
-            {
-                var cWhy = CompressText(entry.Primary.Why, options.Level);
-                if (cWhy.Length > 0)
-                {
-                    lineFull = $"{lineBase} |why:{cWhy}";
-                }
-            }
-
-            var fullCost = scopeTokens + EstimateTokens(lineFull);
-            var baseCost = scopeTokens + EstimateTokens(lineBase);
-
-            string chosenLine;
-            int chosenCost;
-            if (usedHitTokens + fullCost <= hitBudget)
-            {
-                chosenLine = lineFull;
-                chosenCost = fullCost;
-            }
-            else if (usedHitTokens + baseCost <= hitBudget)
-            {
-                chosenLine = lineBase;
-                chosenCost = baseCost;
-            }
-            else if (included.Count == 0)
-            {
-                // Always emit at least the top hit cleanly
-                chosenLine = lineBase;
-                chosenCost = baseCost;
-            }
-            else
-            {
-                continue;
-            }
-
-            emittedScopes.Add(scopeTag);
-            usedHitTokens += chosenCost;
-            included.Add((entry, chosenLine, chosenCost));
+            if (lines is null) groups.Add(scope, lines = []);
+            lines.Add(line);
+            included.Add(r);
+            cited.AddRange(entry.MergedSeqs);
         }
 
-        // Grouped by scope, in order of first appearance.
-        var sb = new StringBuilder(512);
-        sb.Append(CompactHeader);
-
-        var scopeOrder = new List<string>();
-        var byScope = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in included)
+        var output = new StringBuilder(CompactHeader);
+        foreach (var (scope, lines) in groups)
         {
-            var s = item.Entry.Primary.Scope.Length > 0 ? "@" + item.Entry.Primary.Scope : "@global";
-            if (!byScope.TryGetValue(s, out var list))
-            {
-                scopeOrder.Add(s);
-                byScope[s] = list = [];
-            }
-
-            list.Add(item.Line);
+            output.Append('\n').Append(scope);
+            foreach (var line in lines) output.Append('\n').Append(line);
         }
+        if (traps.Count > 0) output.Append('\n').Append(trapHeading);
+        foreach (var trap in traps) output.Append('\n').Append(trap);
 
-        foreach (var s in scopeOrder)
-        {
-            sb.Append('\n').Append(s);
-            foreach (var line in byScope[s])
-            {
-                sb.Append('\n').Append(line);
-            }
-        }
-
-        if (chosenTraps.Count > 0)
-        {
-            sb.Append("\n!TRAP");
-            foreach (var t in chosenTraps)
-            {
-                sb.Append('\n').Append(t.Text);
-            }
-        }
-
-        var context = sb.ToString();
-        var compressedTokens = EstimateTokens(context);
-        var ratio = rawTokens > 0
-            ? Math.Round(Math.Max(0.0, 1.0 - (compressedTokens / (double)rawTokens)), 4)
-            : 0.0;
-
-        var allIncludedRecords = included
-            .Select(static i => i.Entry.Primary)
-            .Concat(chosenTraps.Select(static t => t.Trap));
-        var retention = ComputeEntityRetention(allIncludedRecords, context);
-
-        var cited = included.SelectMany(static i => i.Entry.MergedSeqs)
-            .Concat(chosenTraps.Select(static t => t.Trap.Seq))
-            .Distinct()
-            .ToArray();
-
-        return new PackedMemoryContext(
-            context,
-            included.Count,
-            chosenTraps.Count,
-            dedupCount,
-            rawTokens,
-            compressedTokens,
-            ratio,
-            retention,
-            cited);
+        var context = output.ToString();
+        var packed = EstimateTokens(context);
+        return new PackedMemoryContext(context, included.Count - traps.Count, traps.Count, duplicates, raw, packed,
+            raw > 0 ? Math.Round(Math.Max(0.0, 1.0 - packed / (double)raw), 4) : 0.0,
+            ComputeEntityRetention(included, context), cited.Distinct().ToArray());
     }
 
     public static string CompressText(string text, CompressionLevel level)
@@ -243,7 +143,6 @@ public static partial class MemoryContextCompressor
 
         s = s.Replace(" is configured to ", ": ", StringComparison.OrdinalIgnoreCase)
              .Replace(" configured to ", "=", StringComparison.OrdinalIgnoreCase)
-             .Replace(" per tenant policy", "", StringComparison.OrdinalIgnoreCase)
              .Replace(" by invoking ", " -> ", StringComparison.OrdinalIgnoreCase)
              .Replace(" by calling ", " -> ", StringComparison.OrdinalIgnoreCase)
              .Replace(" in order to ", " to ", StringComparison.OrdinalIgnoreCase);
@@ -266,7 +165,7 @@ public static partial class MemoryContextCompressor
         s = MultiSpaceRegex().Replace(s, " ").Trim();
         if (s.Length == 0) return original;
 
-        // Guarantee 100% protected entity/value/constraint retention
+        // Keep the original claim if a rewrite dropped a name, value or constraint.
         foreach (var p in protectedTokens)
         {
             if (!s.Contains(p, StringComparison.OrdinalIgnoreCase))
@@ -356,23 +255,22 @@ public static partial class MemoryContextCompressor
     }
 
     private static (List<PackedEntry> Selected, int DedupCount) SelectAndDeduplicate(
-        IReadOnlyList<MemoryHit> hits,
+        MemoryHit[] hits,
         PackOptions options)
     {
-        if (hits.Count == 0) return ([], 0);
+        if (hits.Length == 0) return ([], 0);
 
         var hitTerms = hits
             .Select(h => TextAnalyzer.Terms(h.Record.Text).ToHashSet(StringComparer.Ordinal))
             .ToArray();
 
         var maxScore = Math.Max(1e-9, hits.Max(static h => h.Score));
-        var used = new bool[hits.Count];
-        var entries = new List<PackedEntry>(hits.Count);
+        var used = new bool[hits.Length];
+        var entries = new List<PackedEntry>(hits.Length);
         var dedupCount = 0;
 
-        // With Deduplicate, exact and near duplicates collapse: the highest score wins and the citation is merged.
         var mergedGroups = new List<(int PrimaryIdx, List<int> SeqGroup)>();
-        for (var i = 0; i < hits.Count; i++)
+        for (var i = 0; i < hits.Length; i++)
         {
             if (used[i]) continue;
             used[i] = true;
@@ -380,14 +278,10 @@ public static partial class MemoryContextCompressor
             var group = new List<int> { hits[i].Record.Seq };
             if (options.Deduplicate)
             {
-                for (var j = i + 1; j < hits.Count; j++)
+                for (var j = i + 1; j < hits.Length; j++)
                 {
                     if (used[j]) continue;
-                    if (!string.Equals(hits[i].Record.Scope, hits[j].Record.Scope, StringComparison.OrdinalIgnoreCase))
-                        continue;
-
-                    var sim = Jaccard(hitTerms[i], hitTerms[j]);
-                    if (sim >= 0.75)
+                    if (SameClaim(hits[i].Record, hits[j].Record))
                     {
                         used[j] = true;
                         group.Add(hits[j].Record.Seq);
@@ -449,6 +343,13 @@ public static partial class MemoryContextCompressor
 
         return (entries, dedupCount);
     }
+
+    private static bool SameClaim(MemoryRecord a, MemoryRecord b) =>
+        a.Scope == b.Scope && a.ScopeTier == b.ScopeTier && a.Kind == b.Kind &&
+        a.Text == b.Text && a.Why == b.Why && a.Source == b.Source && a.Method == b.Method &&
+        a.Confidence == b.Confidence && a.ValidFrom == b.ValidFrom && a.ValidUntil == b.ValidUntil &&
+        a.Supersedes == b.Supersedes && a.AsOfSeq == b.AsOfSeq && a.Entities.SequenceEqual(b.Entities) &&
+        a.Tags.SequenceEqual(b.Tags) && a.Evidence.SequenceEqual(b.Evidence);
 
     private static List<string> ExtractProtectedTokens(string text)
     {

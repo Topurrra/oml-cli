@@ -15,7 +15,7 @@ public enum MemoryScopeTier
 }
 
 /// <summary>
-/// Domain-neutral memory entry with bi-temporal validity windows and tamper-evident hash chain metadata.
+/// A stored record with a validity interval, provenance and a position in the log.
 /// </summary>
 public sealed class MemoryRecord
 {
@@ -52,7 +52,7 @@ public sealed class MemoryRecord
     /// <summary>
     /// Highest seq written by the consolidation transaction that created this record ("current as of here"); -1 for
     /// ordinary records. A recall flags the record stale when its scope+kind group received any later record, i.e.
-    /// the merge no longer covers everything the store knows (Hindsight-style freshness, computed in O(1)).
+    /// the merge no longer covers everything the store knows.
     /// </summary>
     public int AsOfSeq { get; set; } = -1;
 

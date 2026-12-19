@@ -32,8 +32,7 @@ internal sealed class GlobalSearchStats(
 }
 
 /// <summary>
-/// Phase 1 zero-copy memory-mapped search engine using OML2 binary segments,
-/// delta-varint postings, Block-Max WAND early termination, positional phrases, and SymSpell fuzzy lookup.
+/// Searches memory-mapped OML2 segments with positional postings and block-max pruning.
 /// </summary>
 public sealed partial class SegmentSearchIndex : ISearchEngine
 {

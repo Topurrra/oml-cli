@@ -3,7 +3,7 @@ using OmlMemory.Models;
 namespace OmlMemory.Engine;
 
 /// <summary>
-/// Unified contract across Phase 0 baseline memory and Phases 1-3 cognitive graph memory engines.
+/// Operations for storing, recalling and consolidating project records.
 /// </summary>
 public interface IMemoryEngine : IDisposable
 {

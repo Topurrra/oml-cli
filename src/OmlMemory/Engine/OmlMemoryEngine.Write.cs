@@ -70,9 +70,7 @@ public sealed partial class OmlMemoryEngine
             .Replace(',', '-');
         var cleanScope = scope is null ? null : scope.Trim();
 
-        // Opt-in redact mode: replace secret spans with explicit markers instead of losing the whole memory
-        // (Hindsight Memory Defense "redact"). The scope stays structural and is never redacted; a secret there,
-        // an unscannable text, or any residue still fails closed in ValidateAndCheckSecrets below.
+        // Redacting the scope would change which records a query sees. Reject secrets there even in redact mode.
         if (_options.SecretMode == SecretMode.Redact)
         {
             cleanText = RedactSpans("text", cleanText);

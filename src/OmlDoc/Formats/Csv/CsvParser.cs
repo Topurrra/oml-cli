@@ -19,14 +19,16 @@ internal static partial class CsvParser
     private const int ParallelCharThreshold = 256 * 1024;
     private const int TargetChunkChars = 512 * 1024;
 
-    public static Document Parse(byte[] bytes, char? fixedDelimiter = null)
+    public static Document Parse(byte[] bytes, char? fixedDelimiter = null, CancellationToken cancel = default)
     {
+        cancel.ThrowIfCancellationRequested();
         string text = Decode(bytes);
         char delimiter = fixedDelimiter ?? SniffDelimiter(text);
 
         var rows = new List<List<Cell>>();
         foreach (var record in ReadRecords(text, delimiter))
         {
+            if ((rows.Count & 2047) == 0) cancel.ThrowIfCancellationRequested();
             var cells = new List<Cell>(record.Count);
             foreach (var field in record)
                 cells.Add(Cell.FromInlines([Inline.Plain(Text.CleanText(field))]));
@@ -44,8 +46,10 @@ internal static partial class CsvParser
     /// Direct streaming & chunked-parallel CSV -> GFM Markdown path.
     /// Produces byte-identical output to Parse + MarkdownRenderer.Render without
     /// allocating intermediate Cell/Block/Inline trees or strings for clean cells.
-    public static string ToMarkdown(byte[] bytes, char? fixedDelimiter = null)
+    public static string ToMarkdown(
+        byte[] bytes, char? fixedDelimiter = null, CancellationToken cancel = default)
     {
+        cancel.ThrowIfCancellationRequested();
         string text = Decode(bytes);
         if (text.Length == 0) return "";
         char delimiter = fixedDelimiter ?? SniffDelimiter(text);
@@ -54,7 +58,7 @@ internal static partial class CsvParser
 
         bool useParallel = text.Length >= ParallelCharThreshold && ParallelContext.Depth == 0;
         List<(int Start, int End)> chunks = useParallel
-            ? PartitionIntoRecordChunks(text, delimiter, scanSet)
+            ? PartitionIntoRecordChunks(text, delimiter, scanSet, cancel)
             : [(0, text.Length)];
 
         int chunkCount = chunks.Count;
@@ -64,16 +68,18 @@ internal static partial class CsvParser
 
         if (chunkCount > 1)
         {
-            Parallel.For(0, chunkCount, c =>
+            Parallel.For(0, chunkCount, new ParallelOptions { CancellationToken = cancel }, c =>
             {
                 ScanChunkStats(text.AsSpan(chunks[c].Start, chunks[c].End - chunks[c].Start),
-                    delimiter, scanSet, out chunkRowCounts[c], out chunkLastNonEmpty[c], out chunkMaxWidths[c]);
+                    delimiter, scanSet, cancel,
+                    out chunkRowCounts[c], out chunkLastNonEmpty[c], out chunkMaxWidths[c]);
             });
         }
         else
         {
             ScanChunkStats(text.AsSpan(chunks[0].Start, chunks[0].End - chunks[0].Start),
-                delimiter, scanSet, out chunkRowCounts[0], out chunkLastNonEmpty[0], out chunkMaxWidths[0]);
+                delimiter, scanSet, cancel,
+                out chunkRowCounts[0], out chunkLastNonEmpty[0], out chunkMaxWidths[0]);
         }
 
         int totalRows = 0;
@@ -126,7 +132,7 @@ internal static partial class CsvParser
             AppendSeparatorRow(sb, globalWidth);
 
             AppendChunkRows(text.AsSpan(), delimiter, scanSet, globalWidth,
-                skipFirstRow: headerRows >= 1, maxRowsToEmit: effectiveRows, sb);
+                skipFirstRow: headerRows >= 1, maxRowsToEmit: effectiveRows, sb, cancel);
             sb.Append('\n');
             return sb.ToString();
         }
@@ -151,13 +157,13 @@ internal static partial class CsvParser
             }
 
             var builders = new StringBuilder[activeChunks];
-            Parallel.For(0, activeChunks, c =>
+            Parallel.For(0, activeChunks, new ParallelOptions { CancellationToken = cancel }, c =>
             {
                 int start = chunks[c].Start;
                 int len = chunks[c].End - start;
                 var localSb = new StringBuilder(Math.Max(64, len + chunkEmitLimit[c] * 12));
                 AppendChunkRows(text.AsSpan(start, len), delimiter, scanSet, globalWidth,
-                    skipFirstRow: c == 0 && headerRows >= 1, maxRowsToEmit: chunkEmitLimit[c], localSb);
+                    skipFirstRow: c == 0 && headerRows >= 1, maxRowsToEmit: chunkEmitLimit[c], localSb, cancel);
                 builders[c] = localSb;
             });
 

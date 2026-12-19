@@ -3,8 +3,7 @@ using OmlSearch.Text;
 namespace OmlMemory.Contradiction;
 
 /// <summary>
-/// Phase 0 domain-neutral lexical contradiction classifier (Jaccard subject overlap + antonyms + negations).
-/// Preserved as the Phase 0 baseline oracle before Phase 2 structured SPO conflict detection.
+/// Flags possible contradictions when records share a subject but differ in polarity.
 /// </summary>
 public sealed partial class LexicalContradictionDetector : IContradictionDetector
 {

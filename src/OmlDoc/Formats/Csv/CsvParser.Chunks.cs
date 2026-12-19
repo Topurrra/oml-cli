@@ -7,7 +7,7 @@ internal static partial class CsvParser
 {
     /// Split text into chunks ending at exact RFC 4180 record boundaries (outside quotes).
     private static List<(int Start, int End)> PartitionIntoRecordChunks(
-        string text, char delimiter, SearchValues<char> scanSet)
+        string text, char delimiter, SearchValues<char> scanSet, CancellationToken cancel)
     {
         int maxChunks = Math.Clamp(Environment.ProcessorCount, 2, 16);
         int chunkTarget = Math.Max(TargetChunkChars, (text.Length + maxChunks - 1) / maxChunks);
@@ -20,8 +20,14 @@ internal static partial class CsvParser
         int state = 0; // 0=fieldStart, 1=unquoted, 2=quoted, 3=quoteInQuoted
         int i = 0;
 
+        int checkedAt = 0;
         while (i < n)
         {
+            if (i - checkedAt >= 256 * 1024)
+            {
+                cancel.ThrowIfCancellationRequested();
+                checkedAt = i;
+            }
             int rel = span[i..].IndexOfAny(scanSet);
             if (rel < 0) break;
             if (rel > 0)
@@ -98,6 +104,7 @@ internal static partial class CsvParser
         ReadOnlySpan<char> span,
         char delimiter,
         SearchValues<char> scanSet,
+        CancellationToken cancel,
         out int rowCount,
         out int lastNonEmptyRow,
         out int maxWidth)
@@ -116,8 +123,14 @@ internal static partial class CsvParser
         int n = span.Length;
         StringBuilder? quotedSb = null;
 
+        int checkedAt = 0;
         while (i < n)
         {
+            if (i - checkedAt >= 256 * 1024)
+            {
+                cancel.ThrowIfCancellationRequested();
+                checkedAt = i;
+            }
             int rel = span[i..].IndexOfAny(scanSet);
             if (rel < 0)
             {

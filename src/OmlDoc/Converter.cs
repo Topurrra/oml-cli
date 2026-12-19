@@ -24,10 +24,14 @@ public static class Converter
         try
         {
             var opts = options ?? ConvertOptions.Default;
+            opts.Cancel.ThrowIfCancellationRequested();
             var (f, zip) = ResolveFormat(bytes, format);
-            return ToMarkdownWithPackage(bytes, f, zip, opts);
+            var markdown = ToMarkdownWithPackage(bytes, f, zip, opts);
+            opts.Cancel.ThrowIfCancellationRequested();
+            return markdown;
         }
-        catch (Exception ex) when (ex is not (ConvertException or OutOfMemoryException or StackOverflowException))
+        catch (Exception ex) when (ex is not (ConvertException or OperationCanceledException
+            or OutOfMemoryException or StackOverflowException))
         {
             throw ConvertException.Malformed($"unexpected parser error: {ex.Message}");
         }
@@ -39,11 +43,16 @@ public static class Converter
         try
         {
             var opts = options ?? ConvertOptions.Default;
+            opts.Cancel.ThrowIfCancellationRequested();
             var (f, zip) = ResolveFormat(bytes, format);
             var doc = FormatDispatcher.Parse(bytes, f, zip, opts);
-            return new ConversionResult(doc, MarkdownRenderer.Render(doc, opts));
+            opts.Cancel.ThrowIfCancellationRequested();
+            var markdown = MarkdownRenderer.Render(doc, opts);
+            opts.Cancel.ThrowIfCancellationRequested();
+            return new ConversionResult(doc, markdown);
         }
-        catch (Exception ex) when (ex is not (ConvertException or OutOfMemoryException or StackOverflowException))
+        catch (Exception ex) when (ex is not (ConvertException or OperationCanceledException
+            or OutOfMemoryException or StackOverflowException))
         {
             throw ConvertException.Malformed($"unexpected parser error: {ex.Message}");
         }
@@ -54,12 +63,12 @@ public static class Converter
         if (f == Format.Csv)
         {
             zip?.Dispose();
-            return Formats.Csv.CsvParser.ToMarkdown(bytes);
+            return Formats.Csv.CsvParser.ToMarkdown(bytes, cancel: opts.Cancel);
         }
         if (f == Format.Tsv)
         {
             zip?.Dispose();
-            return Formats.Csv.CsvParser.ToMarkdown(bytes, '\t');
+            return Formats.Csv.CsvParser.ToMarkdown(bytes, '\t', opts.Cancel);
         }
         if (f == Format.Markdown)
         {

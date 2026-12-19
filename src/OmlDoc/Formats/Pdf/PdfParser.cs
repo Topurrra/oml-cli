@@ -10,6 +10,7 @@ internal static class PdfParser
 {
     public static Document Parse(byte[] bytes, ConvertOptions? options = null, BlockSink? sink = null)
     {
+        var cancel = options?.Cancel ?? default;
         bool provenance = options?.Provenance == true;
         var doc = PdfDocument.Open(bytes);
         var meta = ReadInfoMetadata(doc);
@@ -20,7 +21,7 @@ internal static class PdfParser
         var extracted = new PdfPageExtract[pages.Count];
         if (pages.Count >= 4 && ParallelContext.Depth == 0)
         {
-            Parallel.For(0, pages.Count, i =>
+            Parallel.For(0, pages.Count, new ParallelOptions { CancellationToken = cancel }, i =>
             {
                 ParallelContext.Depth++;
                 try
@@ -36,13 +37,17 @@ internal static class PdfParser
         else
         {
             for (int i = 0; i < pages.Count; i++)
+            {
+                cancel.ThrowIfCancellationRequested();
                 extracted[i] = PdfContentInterpreter.ExtractPage(doc, pages[i], provenance);
+            }
         }
 
         var ocrPages = new List<uint>();
         bool anyText = false;
         for (int i = 0; i < extracted.Length; i++)
         {
+            cancel.ThrowIfCancellationRequested();
             if (IsOutlinedTextPage(extracted[i]))
             {
                 // Text drawn as glyph outlines: the few real characters left would be a silent loss.

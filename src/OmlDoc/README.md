@@ -28,9 +28,13 @@ Options oml sets on purpose, so its output stays what it was:
 ## Tests
 
 `tests/doc-read-check.ps1` (formats, options, assets, errors, the doc cache) and `tests/doc-check.ps1`, run through
-`tests/regress.ps1`. Output is compared document by document with the previous build on the owner's document corpus.
+`tests/regress.ps1`. For corpus checks, compare each document with the previous build using the same input set.
 
 ## Packages
 
 OpenMcdf 3.4.0 (.doc, .xls, .ppt, .msg) and System.Text.Encoding.CodePages 11.0.0. It builds for net10.0, and for
 net11.0 as well on a .NET 11 SDK.
+
+## Cancellation
+
+Callers can set `ConvertOptions.Cancel` to interrupt long conversions. A cancellation propagates as `OperationCanceledException`. A malformed document still raises `ConvertException`. The default token leaves conversion behavior unchanged.

@@ -6,8 +6,7 @@ using OmlSearch.Text;
 namespace OmlSearch.Index;
 
 /// <summary>
-/// Phase 0 baseline BM25F search index (clean domain-neutral port of oml-cli's SearchIndex).
-/// Kept as the correctness and speed regression oracle for Phases 1 and 2.
+/// In-memory BM25F reference implementation used to check indexed search results.
 /// </summary>
 public sealed class BaselineSearchIndex : ISearchEngine
 {

@@ -37,7 +37,8 @@ internal static partial class CsvParser
         int width,
         bool skipFirstRow,
         int maxRowsToEmit,
-        StringBuilder sb)
+        StringBuilder sb,
+        CancellationToken cancel)
     {
         if (maxRowsToEmit <= 0 || span.IsEmpty) return;
         int emittedRows = 0;
@@ -91,8 +92,14 @@ internal static partial class CsvParser
             return emittedRows < maxRowsToEmit;
         }
 
+        int checkedAt = 0;
         while (i < n)
         {
+            if (i - checkedAt >= 256 * 1024)
+            {
+                cancel.ThrowIfCancellationRequested();
+                checkedAt = i;
+            }
             int rel = span[i..].IndexOfAny(scanSet);
             if (rel < 0)
             {

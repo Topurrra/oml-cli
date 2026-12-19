@@ -46,16 +46,14 @@ public sealed partial class SegmentSearchIndex
         double avgK,
         double avgB)
     {
-        if (m <= 2)
-        {
-            // 0 + a == a and a + b == b + a in IEEE arithmetic: the order cannot matter.
-            double s = 0;
-            for (var i = 0; i < m; i++) s += on[i].ScoreCurrentDoc(_options, avgT, avgK, avgB);
-            return s;
-        }
+        if (m == 0) return 0;
+        // All cursors here point at the same document. Share its field lengths, keeping score order intact.
+        var norms = on[0].Norms(_options, avgT, avgK, avgB);
+        if (m == 1) return on[0].ScoreCurrentDoc(_options, norms);
+        if (m == 2) return on[0].ScoreCurrentDoc(_options, norms) + on[1].ScoreCurrentDoc(_options, norms);
 
         Span<double> parts = m <= 64 ? stackalloc double[m] : new double[m];
-        for (var i = 0; i < m; i++) parts[i] = on[i].ScoreCurrentDoc(_options, avgT, avgK, avgB);
+        for (var i = 0; i < m; i++) parts[i] = on[i].ScoreCurrentDoc(_options, norms);
         return SumLegacyOrder(on, parts, m, doc, ref order);
     }
 

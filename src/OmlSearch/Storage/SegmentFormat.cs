@@ -217,7 +217,7 @@ internal readonly struct SegmentHeader
             pos += 16;
         }
 
-        // Bytes 352..391: backward-compatible Phase 2 quantized vector header fields
+        // Bytes 352..391: quantized vector metadata in the existing header
         BinaryPrimitives.WriteInt32LittleEndian(dest[352..], VectorDim);
         BinaryPrimitives.WriteInt32LittleEndian(dest[356..], VectorQuantType);
         BinaryPrimitives.WriteInt64LittleEndian(dest[360..], VectorData.Offset);

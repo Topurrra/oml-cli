@@ -53,8 +53,7 @@ public sealed record TrapMatch(
     string[] MatchedTerms,
     int Score);
 
-/// <summary>One pages-lite entry (Phase 5): the canonical summary record of a scope and whether the scope moved
-/// since.</summary>
+/// <summary>A scope summary and whether newer records have made it stale.</summary>
 public sealed record MemoryPage(string Scope, MemoryRecord Summary, bool Stale);
 
 public sealed record LegacyImportProblem(

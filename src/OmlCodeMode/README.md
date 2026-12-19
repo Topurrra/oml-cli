@@ -16,7 +16,7 @@ makes against a policy, pauses on approval, and writes a hash-chained execution 
 
 ## What oml uses it for
 
-`src/CodeHost` is the glue: it builds the policy from oml's config, serves the program's tool calls through its own
+`src/CodeHost` builds the policy from oml's config, serves the program's tool calls through its own
 gateway and connectors, and prints the outcome. The Python side of `oml code` (`codemode/oml_code.py`) is the fallback
 and the source of the guest helpers (`codemode/engine/oml_guest.py`).
 
@@ -26,3 +26,7 @@ and the source of the guest helpers (`codemode/engine/oml_guest.py`).
 - `tests/code-check.ps1`: end to end through `oml code`, plus the Python unit tests in `codemode/tests`.
 - The project builds with the repo's analyzers at warning level and warnings as errors, and `tests/format-check.ps1`
   covers it like every other library.
+
+## Durability
+
+A checkpoint flushes all pending entries to disk. Closing a log only requests another disk sync if an entry was appended after the last successful checkpoint. This rule applies to execution logs. The separate CLI usage log has different readers and retention rules.

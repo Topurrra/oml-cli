@@ -18,9 +18,8 @@ using OmlSearch.Text;
 namespace OmlMemory.Engine;
 
 /// <summary>
-/// Phase 1 persistent cognitive memory engine backed by a variable-length hash-chained WAL
-/// (<see cref="MemoryWalStore"/>) and <see cref="IncrementalSearchStore"/> (<c>OML2</c> mmap + optional Model2Vec
-/// hybrid RRF).
+/// Persists records in <see cref="MemoryWalStore"/> and maintains a rebuildable
+/// <see cref="IncrementalSearchStore"/> for recall.
 /// </summary>
 public sealed partial class OmlMemoryEngine : IMemoryEngine
 {
@@ -75,7 +74,7 @@ public sealed partial class OmlMemoryEngine : IMemoryEngine
     // cannot un-stale a merge; only re-consolidating can.
     private readonly Dictionary<(string Scope, string Kind), int> _maxSeqByScopeKind = [];
     // Same high-water mark per scope alone, counting every kind except "summary": a scope summary is stale when
-    // anything at all was written in its scope after the summary (Phase 5).
+    // anything at all was written in its scope after the summary.
     private readonly Dictionary<string, int> _maxSeqByScope = [];
     private readonly List<MemoryRecord> _liveTraps = [];
     // The seqs in _liveTraps, so "already listed?" is a lookup instead of a scan of the list (hydration was quadratic
