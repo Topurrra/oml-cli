@@ -55,15 +55,10 @@ static partial class MemoryCommand
     }
 
     const string PackLeftOut =
-        "pack is lossy by design. It leaves out: the date, status, confidence, source and tags of every record; wording (in telegraphic and ultradense, "
-        + "filler such as \"User confirmed that\" and the articles the, a, an; ultradense also shortens a few phrases; lossless keeps every word of the text and the reason); "
-        + "the reason (why) of a record when --no-why is given or the budget is short; records that merge as near-duplicates (only one is shown, the others are named in cited); "
-        + "records and traps that do not fit --budget (at most 2 traps are shown); and every record below the 10 best. Names of modules, elements and every number and limit are kept. "
-        + "For the whole record: oml memory show <id>.";
+        "pack is lossy by design. It leaves out metadata, lower-ranked hits and records that do not fit --budget. "
+        + "Wording may be shorter. Reasons are optional. Up to two traps are shown. "
+        + "Read the original with oml memory show <id>.";
 
-    // The best records for a question, packed into a token budget by the engine's compressor (merge near-duplicates,
-    // drop filler, group by module, cut to the budget). Meant for the context of an agent that must stay small; recall
-    // is the whole answer.
     static int Pack(string[] args)
     {
         var o = Parse(args, ["--module", "--kind", "--budget", "--level", "--dir"], ["--no-why", "--no-traps"]);
@@ -119,7 +114,7 @@ static partial class MemoryCommand
             result["names"] = new { kept = packed.EntityRetentionRate };
             if (packed.IncludedHits == 0 && packed.IncludedTraps == 0)
                 result["hint"] =
-                "No record matches. Do not assume the project has no rule on this: go on with the safest option and say what you assumed.";
+                "No matching record fits this budget. Try a larger --budget or use oml memory recall.";
         }
         result["leftOut"] = PackLeftOut;
         if (TamperWarning(state) is { } warning) result["warning"] = warning;

@@ -6,31 +6,25 @@
 # 5 oml.exe runs. Then a server with warm workers (from a copy of oml's files, so its workers are its own): reads run
 # side by side in workers with the cold server's exact text, and a write stays in order with the reads around it.
 # No gated command runs and no server is called.
-param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all')   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
+param([string]$Oml, [string]$Tmp, [ValidateSet('all', 'functional', 'timing')][string]$Parts = 'all', [switch]$UsageOnly)   # functional: no timing assertion; timing: they are enforced (the unit runs whole)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'lib.ps1')
 $Tmp = New-TestFolder $Tmp 'mcp'
 $p = $null
+$warmOml = $null
+$originalLocal = $env:LOCALAPPDATA
 try {
 function Require($condition, $message) { if (-not $condition) { throw $message } }
 
-$module = Join-Path $Tmp 'M.oml'
-& $Oml new $module --name McpCheck --kind CrossDevice | Out-Null
-Require ($LASTEXITCODE -eq 0) 'oml new failed'
-Set-Content (Join-Path $Tmp 'spec.json') '{ "entities": [ { "name": "Widget", "attributes": [ { "name": "Label", "type": "Text" } ] } ] }' -Encoding utf8
-Set-Content (Join-Path $Tmp 'reads.json') '{ "steps": [ ["inspect", "M.oml", "--own"], ["inspect", "M.oml", "--stats"] ] }' -Encoding utf8
-Set-Content (Join-Path $Tmp 'smuggle-write.json') '{ "steps": [ ["inspect", "M.oml"], ["apply", "M.oml", "spec.json", "Smuggled.oml"] ] }' -Encoding utf8
-Set-Content (Join-Path $Tmp 'smuggle-gated.json') '{ "steps": [ ["inspect", "M.oml"], ["install", "Staged.oml", "M.oml"] ] }' -Encoding utf8
-
-$psi = [Diagnostics.ProcessStartInfo]::new($Oml)
-$psi.ArgumentList.Add('mcp')
-$psi.UseShellExecute = $false
-$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-$psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-$psi.WorkingDirectory = $Tmp   # relative paths in calls resolve against the server's folder
-$p = [Diagnostics.Process]::Start($psi)
-$stderr = $p.StandardError.ReadToEndAsync()
-$seen = @{}
+function New-ServerInfo($exe, $dir) {
+  $psi = [Diagnostics.ProcessStartInfo]::new($exe)
+  $psi.ArgumentList.Add('mcp')
+  $psi.UseShellExecute = $false
+  $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+  $psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
+  $psi.WorkingDirectory = $dir   # relative paths in calls resolve against the server's folder
+  return $psi
+}
 function Send($message) { $p.StandardInput.WriteLine(($message | ConvertTo-Json -Depth 10 -Compress)); $p.StandardInput.Flush() }
 function Call($id, $tool, [string[]]$a) { Send @{ jsonrpc = '2.0'; id = $id; method = 'tools/call'; params = @{ name = $tool; arguments = @{ args = $a } } } }
 # Every line on stdout must be one JSON-RPC message, and every id is answered once.
@@ -47,6 +41,84 @@ function Receive {
 }
 function Body($m) { $m.result.content[0].text | ConvertFrom-Json }
 function Ask($id, $tool, [string[]]$a) { Call $id $tool $a; $m = Receive; Require ($m.id -eq $id) "answer to $($m.id), expected $id"; $m }
+
+function Test-UsageRow($row, $reply) {
+  $body = Body $reply
+  $length = [Text.Encoding]::UTF8.GetByteCount($reply.result.content[0].text)
+  Require (-not $reply.result.isError -and $row.exit -eq $body.exit -and $row.bytes -eq $length) "mcp usage: id $($reply.id) returned exit $($body.exit), $length bytes, logged exit $($row.exit), $($row.bytes) bytes"
+}
+
+# Exercise the launcher without a module, a Studio installation or the user's usage log.
+function Test-CatalogUsage {
+  $dir = New-TestFolder $Tmp 'catalog'
+  $file = Join-Path $dir 'oml-cli/usage.jsonl'
+  Set-TestConfig $dir @{ 'usage.log' = $true; 'mcp.maxAnswerKb' = 0 }
+  $info = New-ServerInfo $Oml $dir
+  $info.Environment['LOCALAPPDATA'] = $dir
+  $p = [Diagnostics.Process]::Start($info)
+  try {
+    $stderr = $p.StandardError.ReadToEndAsync()
+    $seen = @{}
+    $answers = @(
+      Ask 1 read @('commands')
+      Ask 2 read @('commands', '--select', 'commands[?name=check]')
+      Ask 3 read @('commands', '--select', 'commands[?name=check].{name,mcp}')
+      Ask 4 read @('commands', '--select', 'privateSelector.missing')
+      Ask 5 write @('doc', '--search', 'entity', '--out', 'privateSave.json')
+      Ask 6 write @('doc', '--search', 'entity', '--out', 'privateSave.json/bad.json')
+      Ask 7 write @('memory', 'init', '--force')
+      Ask 8 write @('memory', 'add', 'SaveOrder requires validation')
+      Ask 9 read @('memory', 'recall', 'SaveOrder', '--select', 'hits[*].id')
+    )
+    Set-TestConfig $dir @{ 'usage.log' = $true; 'mcp.maxAnswerKb' = 1 }
+    $answers += Ask 10 read @('commands')
+    $answers += Ask 11 read @('doctor', '--help')
+    $refused = Ask 12 read @('memory', 'add', 'refused')
+    $unknown = Ask 13 unknown @('commands')
+    Require ($refused.result.isError -and $unknown.error.code -eq -32602) 'mcp usage: wrong tool and unknown tool'
+    Set-TestConfig $dir @{ 'usage.log' = $false }
+    foreach ($cmd in 'doctor', 'commands') {
+      $reply = Ask ($seen.Count + 1) read @($cmd, '--help')
+      Require ((Body $reply).exit -eq 0) 'mcp usage: usage.log off must not break a command'
+    }
+    $p.StandardInput.Close()
+    Require ($p.WaitForExit(60000) -and $p.ExitCode -eq 0) 'mcp usage: server did not exit cleanly'
+    $raw = Get-Content -LiteralPath $file -Raw
+    Require ($raw -notmatch 'privateSelector|privateSave|requires validation') 'mcp usage: private data in log'
+    $rows = @($raw.Trim() -split '\r?\n' | ForEach-Object { $_ | ConvertFrom-Json })
+    Require ($rows.Count -eq $answers.Count) "mcp usage: expected $($answers.Count) command rows, got $($rows.Count)"
+    for ($i = 0; $i -lt $answers.Count; $i++) {
+      Test-UsageRow $rows[$i] $answers[$i]
+      $expected = if ($answers[$i].id -in 4,6) { 2 } else { 0 }
+      Require ($rows[$i].exit -eq $expected) "mcp usage: unexpected exit at id $($answers[$i].id)"
+    }
+    Require ($rows[0].bytes -gt $rows[1].bytes -and $rows[1].bytes -gt $rows[2].bytes) 'mcp usage: selection did not reduce the answer'
+    foreach ($i in 4,9) {
+      Require (Test-Path -LiteralPath (Body $answers[$i]).output.savedTo -PathType Leaf) 'mcp usage: expected a saved answer'
+    }
+    Require ($rows[8].proj -and $rows[8].recalled -contains (Body $answers[7]).output.id) 'mcp usage: selected recall lost its evidence'
+    Require ($rows[10].cmd -eq 'doctor') 'mcp usage: child command missing'
+    Write-Host 'ok   mcp usage: selected, saved and child answers, failures, learning evidence, opt-out and refusals'
+  } finally {
+    if (-not $p.HasExited) { $p.Kill($true) }
+    $p.Dispose()
+  }
+}
+Test-CatalogUsage
+if ($UsageOnly) { return }
+
+$module = Join-Path $Tmp 'M.oml'
+& $Oml new $module --name McpCheck --kind CrossDevice | Out-Null
+Require ($LASTEXITCODE -eq 0) 'oml new failed'
+Set-Content (Join-Path $Tmp 'spec.json') '{ "entities": [ { "name": "Widget", "attributes": [ { "name": "Label", "type": "Text" } ] } ] }' -Encoding utf8
+Set-Content (Join-Path $Tmp 'reads.json') '{ "steps": [ ["inspect", "M.oml", "--own"], ["inspect", "M.oml", "--stats"] ] }' -Encoding utf8
+Set-Content (Join-Path $Tmp 'smuggle-write.json') '{ "steps": [ ["inspect", "M.oml"], ["apply", "M.oml", "spec.json", "Smuggled.oml"] ] }' -Encoding utf8
+Set-Content (Join-Path $Tmp 'smuggle-gated.json') '{ "steps": [ ["inspect", "M.oml"], ["install", "Staged.oml", "M.oml"] ] }' -Encoding utf8
+
+$psi = New-ServerInfo $Oml $Tmp
+$p = [Diagnostics.Process]::Start($psi)
+$stderr = $p.StandardError.ReadToEndAsync()
+$seen = @{}
 
 # 1. initialize: a version the server knows is echoed; an unknown one gets the newest it supports.
 Send @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2024-11-05'; capabilities = @{}; clientInfo = @{ name = 'mcp-check'; version = '1' } } }
@@ -288,9 +360,9 @@ $copy = Join-Path $Tmp 'bin-warm'
 New-Item -ItemType Directory -Force $copy | Out-Null
 Copy-Item (Join-Path (Split-Path ([IO.Path]::GetFullPath($Oml)) -Parent) '*') $copy -Recurse
 $warmOml = Join-Path $copy 'oml.exe'
-# From here the work folder's own config turns warm workers on (performance.warm true; usage.log stays off): the cold
-# server above has answered by now, so it is written only now.
-Set-TestConfig $Tmp @{ 'performance.warm' = $true }
+# Use a private log for the first read (worker starting) and a read with a ready worker.
+$env:LOCALAPPDATA = New-TestFolder $Tmp 'warm-usage'
+Set-TestConfig $Tmp @{ 'performance.warm' = $true; 'usage.log' = $true }
 function Warm([string[]]$a) {
   Push-Location $Tmp
   try { (& $warmOml @a | Out-String) } finally { Pop-Location }
@@ -300,14 +372,9 @@ function Wait-Ready([int]$Count) {
   for ($i = 0; $i -lt 300 -and (Ready-Workers).Count -lt $Count; $i++) { Start-Sleep -Milliseconds 200 }
   Require ((Ready-Workers).Count -ge $Count) "mcp warm: no $Count ready worker(s) after 60 s: $(Warm @('warm', 'status'))"
 }
-$psi = [Diagnostics.ProcessStartInfo]::new($warmOml)
-$psi.ArgumentList.Add('mcp')
+$psi = New-ServerInfo $warmOml $Tmp
 $psi.ArgumentList.Add('--no-save')   # this server answers an 80-step batch whole (over mcp.maxAnswerKb, which out-check.ps1 covers)
-$psi.UseShellExecute = $false
-$psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
-$psi.StandardInputEncoding = [Text.UTF8Encoding]::new($false); $psi.StandardOutputEncoding = [Text.UTF8Encoding]::new($false)
-$psi.WorkingDirectory = $Tmp
-$p =[Diagnostics.Process]::Start($psi)
+$p = [Diagnostics.Process]::Start($psi)
 $stderr = $p.StandardError.ReadToEndAsync()
 $seen = @{}
 Send @{ jsonrpc = '2.0'; id = 1; method = 'initialize'; params = @{ protocolVersion = '2025-06-18'; capabilities = @{}; clientInfo = @{ name = 'mcp-check'; version = '1' } } }
@@ -317,6 +384,9 @@ Require ((Receive).id -eq 1) 'mcp warm: initialize'
 $r = Ask 500 'read' @('inspect', 'M.oml', '--own')
 Require ((Body $r).exit -eq 0) "mcp warm: first read: $($r.result.content[0].text)"
 Wait-Ready 1
+$selected = Ask 503 'read' @('inspect', 'M.oml', '--own', '--select', 'privateSelector.missing')
+Require ((Body $selected).exit -eq 2 -and -not $selected.result.isError) 'mcp warm: selection failure'
+Set-TestConfig $Tmp @{ 'performance.warm' = $true }
 Set-Content (Join-Path $Tmp 'long.json') ('{ "steps": [ ' + ((1..80 | ForEach-Object { '["check", "M.oml"]' }) -join ', ') + ' ] }') -Encoding utf8
 Call 501 'read' @('batch', 'long.json')
 Start-Sleep -Milliseconds 100
@@ -356,6 +426,11 @@ Require ([array]::IndexOf($order, '540') -lt [array]::IndexOf($order, '541') -an
 Write-Host "ok   mcp warm: read, write, read, read sent together: the first read misses the new file, the later ones see it (answers $($order -join ', '))"
 $p.StandardInput.Close()
 Require ($p.WaitForExit(60000) -and $p.ExitCode -eq 0) 'mcp warm: oml mcp did not exit 0 after stdin closed'
+$inspectLog = @(Get-Content -LiteralPath (Join-Path $env:LOCALAPPDATA 'oml-cli/usage.jsonl') |
+  ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.cmd -eq 'inspect' -and -not $_.run })
+Require ($inspectLog.Count -eq 2) "mcp warm: expected two inspect rows, got $($inspectLog.Count)"
+Test-UsageRow $inspectLog[0] $r
+Test-UsageRow $inspectLog[1] $selected
 Require ($p.StandardOutput.ReadToEnd().Trim().Length -eq 0) 'mcp warm: output after the last answer'
 # More reads at once than workers, in a fresh server (oml code starts one per program): the reads no worker is free
 # for wait for one, instead of loading Service Studio's model in the server (seconds, hundreds of MB, every program).
@@ -396,5 +471,6 @@ finally {
       Start-Sleep -Milliseconds 500
     }
   }
+  $env:LOCALAPPDATA = $originalLocal
   Remove-TestWorkFolder $Tmp
 }

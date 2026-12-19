@@ -588,7 +588,7 @@ Require ($full.Exit -eq 0 -and $full.Json.context -match 'must never call the le
 $tele = Mem 'pack', 'invoice total rounded', '--level', 'telegraphic', '--dir', $pk
 Require ($tele.Exit -eq 0 -and $tele.Json.context -notmatch 'User confirmed that' -and $tele.Json.context -match 'Billing_CS' -and $tele.Json.context -match '2 decimals') "telegraphic drops the filler and keeps names and numbers: $($tele.Json.context)"
 $nowhy = Mem 'pack', 'orders legacy API client action', '--module', 'Orders', '--no-why', '--dir', $pk; Require ($nowhy.Json.context -notmatch 'why:') '--no-why leaves the reason out'
-$small = Mem 'pack', 'orders legacy API client action invoice total', '--budget', '40', '--dir', $pk; Require ($small.Exit -eq 0 -and $small.Json.tokens.packed -le 60) "a small --budget packs small: $($small.Json.tokens.packed)"
+$small = Mem 'pack', 'orders legacy API client action invoice total', '--budget', '40', '--dir', $pk; Require ($small.Exit -eq 0 -and $small.Json.tokens.packed -le 40) "a small --budget packs small: $($small.Json.tokens.packed)"
 foreach ($bad in @(@('pack'), @('pack', 'x', '--budget', '10'), @('pack', 'x', '--level', 'tiny'), @('graph'), @('graph', 'A', 'B'), @('graph', 'A', '--depth', '4'))) { $r = Mem ($bad + @('--dir', $pk)); Require ($r.Exit -eq 2 -and $r.Json.error) "memory $($bad -join ' ') must be refused: $($r.Text)" }
 $r = Mem 'pack', 'anything', '--dir', (NewProject 'pack-empty'); Require ($r.Exit -eq 0 -and $r.Json.hint -match 'No live record' -and $r.Json.leftOut) 'pack of an empty store says so'
 $g = Mem 'graph', 'OrderScreen', '--dir', $pk
@@ -1102,7 +1102,12 @@ try {
   Require ((UcText $u1) -ceq "$a=2/1/1 $b=1/1/0 $c=-") "counts from an old log: $(UcText $u1)"
   Require (Test-Path $ucCache) 'the first call writes the cache'
   $cacheJson = Get-Content -Raw $ucCache | ConvertFrom-Json -AsHashTable
-  Require ($cacheJson.v -eq 1 -and $cacheJson.offset -gt 0 -and $cacheJson.head.Length -eq 64) "the cache holds a version, an offset and a hash of the first line: $(Get-Content -Raw $ucCache)"
+  Require ($cacheJson.v -eq 2 -and $cacheJson.offset -gt 0 -and $cacheJson.head.Length -eq 64) "the cache holds a version, an offset and a hash of the first line: $(Get-Content -Raw $ucCache)"
+  # A v1 cache can credit a help request. Recompute even when its hash and offset match.
+  $cacheJson.v = 1
+  $cacheJson.use['']["$a"][1]++
+  Set-Content $ucCache ($cacheJson | ConvertTo-Json -Depth 8 -Compress) -NoNewline
+  Require ((UcText (UcUse)) -ceq (UcText $u1)) 'rebuild stale help credit from the log'
   # incremental: lines added after the cache was written
   $now = [DateTime]::UtcNow.AddMinutes(-5)
   Add-Content $ucLog @((UcLine $now.ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'memory recall' 0 's4' @($a, $c)), (UcLine $now.AddSeconds(5).ToString('yyyy-MM-ddTHH:mm:ss.fffZ') 'apply' 0 's4'))
@@ -1113,7 +1118,7 @@ try {
   Require ((UcText (UcUse)) -ceq (UcText $u2)) 'a missing cache is rebuilt to the same counts'
   Require (Test-Path $ucCache) 'the rebuild writes the cache again'
   # damaged and wrong caches fall back to a rebuild without a word
-  foreach ($bad in 'garbage{', '{"v":1}', '{"v":1,"head":"x","offset":99999999,"start":null,"use":{}}', '{"v":99,"head":"x","offset":0,"use":{}}', '') {
+  foreach ($bad in 'garbage{', '{"v":2}', '{"v":2,"head":"x","offset":99999999,"start":null,"use":{}}', '{"v":99,"head":"x","offset":0,"use":{}}', '') {
     Set-Content $ucCache $bad -NoNewline
     $r = Mem 'list', '--dir', $up
     Require ($r.Exit -eq 0 -and (UcText (UcUse)) -ceq (UcText $u2)) "a damaged cache ($bad) must give the same counts: $($r.Text)"

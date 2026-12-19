@@ -55,12 +55,14 @@ static class Evidence
         return File.Exists(file + ".1") ? [file + ".1", file] : [file];
     }
 
-    // The rows of the files, oldest first, with sessions set; lines before `since` are dropped. Lines from `oml batch`
-    // steps count as commands; the run line itself does not (its steps say what happened).
+    // Keep help in the raw log. It ran no command. A batch reports its attempts in the individual step rows.
+    internal static bool IsAttempt(UsageLog.Row r) =>
+        r.Cmd is not ("batch" or "help" or "--help" or "-h") && !CliUsage.AsksHelp(r.Opts);
+
     public static List<UsageLog.Row> Load(IEnumerable<string> files, DateTime? since, long maxBytes = 16L * 1024 * 1024)
     {
         var rows = files.SelectMany(f => UsageLog.Read(f, maxBytes))
-            .Where(r => r.Cmd != "batch" && (since is null || r.Ts >= since)).OrderBy(r => r.Ts).ToList();
+            .Where(r => (since is null || r.Ts >= since) && IsAttempt(r)).OrderBy(r => r.Ts).ToList();
         return UsageLog.Sessions(rows);
     }
 
@@ -157,8 +159,10 @@ static class Evidence
             .OrderByDescending(f => f.Rows.Count).ThenBy(f => f.Cmd, StringComparer.Ordinal)
                 .ThenBy(f => f.Message, StringComparer.Ordinal).ToList();
 
-    // A command that failed and then passed in the same session, within 30 minutes of its last failure: the option
-    // names the passing run added and removed are the lesson.
+    // The log records only the file name. A pass on a different module cannot resolve this failure.
+    static (string Command, string? Module) AttemptKey(UsageLog.Row r) => (r.Cmd, r.Module?.ToUpperInvariant());
+
+    // A pass within 30 minutes of the last failure in the same session.
     public sealed record Retry(UsageLog.Row First, UsageLog.Row Last, UsageLog.Row Passed, int Attempts, string[] Added,
         string[] Removed);
 
@@ -167,12 +171,17 @@ static class Evidence
         var found = new List<Retry>();
         foreach (var group in rows.GroupBy(r => r.Group))
         {
-            var failing = new Dictionary<string, List<UsageLog.Row>>(StringComparer.Ordinal);
+            var failing = new Dictionary<(string, string?), List<UsageLog.Row>>();
             foreach (var r in group)
             {
-                if (r.Exit != 0) { (failing.TryGetValue(r.Cmd, out var l) ? l : failing[r.Cmd] = []).Add(r); continue; }
-                if (!failing.Remove(r.Cmd, out var failed) || failed.Count == 0 || r.Ts
-                    - failed[^1].Ts > UsageLog.SessionGap) continue;
+                var key = AttemptKey(r);
+                if (r.Exit != 0)
+                {
+                    if (!failing.TryGetValue(key, out var attempts)) failing[key] = attempts = [];
+                    attempts.Add(r);
+                    continue;
+                }
+                if (!failing.Remove(key, out var failed) || r.Ts - failed[^1].Ts > UsageLog.SessionGap) continue;
                 var last = failed[^1];
                 found.Add(new Retry(failed[0], last, r, failed.Count + 1, r.Opts.Except(last.Opts).ToArray(),
                     last.Opts.Except(r.Opts).ToArray()));
@@ -188,7 +197,7 @@ static class Evidence
     {
         var list = rows.ToList();
         var turns = new List<int>();
-        foreach (var group in list.GroupBy(r => (r.Group, r.Cmd)))
+        foreach (var group in list.GroupBy(r => (r.Group, AttemptKey(r))))
         {
             var n = 0;
             foreach (var r in group)
@@ -229,9 +238,9 @@ static class Evidence
     // command: the newer oml fixed it. Such rows are left out when ignoreFixed is set (memory doctor).
     public static List<UsageLog.Row> WithoutFixed(List<UsageLog.Row> rows)
     {
-        var passes = rows.Where(r => r.Exit == 0 && r.Version is not null).GroupBy(r => r.Cmd)
+        var passes = rows.Where(r => r.Exit == 0 && r.Version is not null).GroupBy(AttemptKey)
             .ToDictionary(g => g.Key, g => g.ToList());
-        return rows.Where(r => r.Exit == 0 || !passes.TryGetValue(r.Cmd, out var later)
+        return rows.Where(r => r.Exit == 0 || !passes.TryGetValue(AttemptKey(r), out var later)
             || !later.Any(p => p.Ts > r.Ts && UsageLog.OlderThan(r.Version, p.Version))).ToList();
     }
 

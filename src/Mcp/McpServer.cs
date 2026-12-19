@@ -193,11 +193,11 @@ internal static partial class McpServer
         };
     }
 
-    static JsonObject Result(JsonObject envelope, bool isError) => new()
+    static string ResultText(JsonObject envelope) => JsonOutput.Safe(envelope.ToJsonString(Wire), false);
+
+    static JsonObject Result(string text, bool isError) => new()
     {
-        ["content"] =
-            new JsonArray(
-                new JsonObject { ["type"] = "text", ["text"] = JsonOutput.Safe(envelope.ToJsonString(Wire), false) }),
+        ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }),
         ["isError"] = isError,
     };
 
@@ -206,7 +206,7 @@ internal static partial class McpServer
     {
         var output = new JsonObject { ["error"] = message };
         if (useTool is not null) output["useTool"] = useTool;
-        Send(id, Result(new JsonObject { ["exit"] = 2, ["output"] = output, ["stderr"] = "" }, true));
+        Send(id, Result(ResultText(new JsonObject { ["exit"] = 2, ["output"] = output, ["stderr"] = "" }), true));
     }
 
     static JsonObject Error(int code, string message) => new() { ["code"] = code, ["message"] = message };

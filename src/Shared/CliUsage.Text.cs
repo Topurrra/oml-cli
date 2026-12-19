@@ -121,7 +121,7 @@ static partial class CliUsage
         oml memory graph <Entity> [--depth 1-3]   (records sharing it)
         oml memory dream --prepare [<folder>] | --import <ops.json> | --status   (end-of-day tidy)
         oml context <Module> [--task "<words>"] [--budget N] [--dir <folder>] [--project <map>]   (a module's facts in a token budget; see Context)
-        oml learn usage [--hours N] [--file <usage.jsonl>]   (the usage log per command: count, failures, median ms, top failures; --hours: oml vs agent time)
+        oml learn usage [--hours N] [--file <usage.jsonl>]   (the usage log per command: count, failures, median ms, top failures; --hours: elapsed time, command durations and idle gaps by session)
         oml learn report [--since <date>] [--file <usage.jsonl>]... [--check <report.json>]... [--md <file.md>]   (where agents fail and retry, from the local log and memory; changes nothing)
         oml learn propose [--maintainer [--repo <folder>]] [report options]   (proposals with evidence: trap records, a draft company skill, doc patches; nothing applied)
         oml learn show [<id>] | accept <id> | reject <id> [--why <text>] | history | undo <id>   (a person accepts; each accepted change can be undone)

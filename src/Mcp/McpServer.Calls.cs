@@ -51,46 +51,75 @@ internal static partial class McpServer
         catch (Exception e) { Refuse(id, e.Message); Delete(temp); return; }   // broad on purpose: a bad request is refused, never a crash of the server
         if (saveTo is not null) args = OutFile.Strip(args);
 
+        var filtered = Filter(args);
+        // Exclude time queued behind other commands. A worker fallback resumes the same measurement.
+        var watch = new Stopwatch();
         Interlocked.Increment(ref pending);
-        void Answer(JsonObject envelope)
+        void Answer(CommandOutput command)
         {
             try
             {
-                if (select is not null || saveTo is not null) envelope = Reduced(envelope, select, saveTo);
-                else if (!OutFile.Has(args)) envelope = SavedWhole(envelope, asked);
-                Send(id, Result(envelope, false));
-            }
-            catch (Exception e) when (e is not OutOfMemoryException)
-            {
-                Send(
-                    id,
-                    Result(
-                        Envelope(
-                            CrashGuard.ExitCode,
-                            JsonOutput.Serialize(
-                                new
-                                {
-                                    error = $"oml mcp could not shape the answer: {e.Message}",
-                                    hint = "This is a bug in oml. Report the command and this message."
-                                }),
-                            ""),
-                        true));
+                int exit;
+                string text;
+                var isError = false;
+                var log = false;
+                try
+                {
+                    var config = ProjectConfig.Load(ProjectConfig.StartedIn);
+                    log = config.On("usage.log");
+                    var envelope = Envelope(command.Exit, command.Stdout, command.Stderr);
+                    if (select is not null || saveTo is not null) envelope = Reduced(envelope, select, saveTo);
+                    else if (!OutFile.Has(args)) envelope = SavedWhole(envelope, asked, config);
+                    exit = envelope["exit"]!.GetValue<int>();
+                    text = ResultText(envelope);
+                }
+                catch (Exception e) when (e is not OutOfMemoryException)
+                {
+                    isError = true;
+                    exit = CrashGuard.ExitCode;
+                    text = ResultText(Envelope(exit, JsonOutput.Serialize(new
+                    {
+                        error = $"oml mcp could not shape the answer: {e.Message}",
+                        hint = "This is a bug in oml. Report the command and this message."
+                    }), ""));
+                }
+                Send(id, Result(text, isError));
+                if (log)
+                {
+                    // Learn from the original command output. A shaping error can quote a private path or selector.
+                    var failedAfterRun = isError || (command.Exit == 0 && exit != 0);
+                    UsageLog.Record(
+                        filtered, exit, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(text),
+                        failedAfterRun ? "" : command.Stdout,
+                        failedAfterRun ? "MCP could not select or save the result." : command.Stderr,
+                        crashType: command.CrashType, logEnabled: log);
+                }
             }
             finally { Delete(temp); Interlocked.Decrement(ref pending); }
         }
-        if (InChild(tool, args)) Task.Run(() => Answer(Guarded(() => Child(args, tool == "gated"))));
+        void Execute(Func<CommandOutput> run)
+        {
+            watch.Start();
+            Answer(Guarded(run));
+        }
+        if (InChild(tool, args)) Task.Run(() => Execute(() => Child(args, tool == "gated")));
         else
         {
-            void Run() => Answer(Guarded(() => InProcess(args)));
+            void Run() => Execute(() => InProcess(args, filtered));
+            bool Parallel()
+            {
+                watch.Start();
+                return TryParallel(args, filtered, Run, Answer);
+            }
             var read = tool == "read";
-            var work = new Work(Run, Write: !read, Parallel: read ? () => TryParallel(args, Run, Answer) : null);
+            var work = new Work(Run, Write: !read, Parallel: read ? Parallel : null);
             bool queued;
             lock (Gate)
             {
                 queued = !stopping;
                 if (queued) { Commands.Enqueue(work); Monitor.PulseAll(Gate); }
             }
-            if (!queued) Answer(Envelope(2, JsonOutput.Serialize(new { error = "oml mcp is stopping." }), ""));
+            if (!queued) Answer(new CommandOutput(2, JsonOutput.Serialize(new { error = "oml mcp is stopping." }), ""));
         }
     }
 
@@ -146,9 +175,8 @@ internal static partial class McpServer
     // On the command thread: hands a read to a warm worker on its own thread and returns true, or returns false (warm
     // off, no worker for this command, --timings, an abandoned self-test): then it runs here as before. Everything the
     // worker needs from this process is read now (WarmPool.Prepare), in order with the commands that run here.
-    static bool TryParallel(string[] args, Action runHere, Action<JsonObject> answer)
+    static bool TryParallel(string[] args, string[] filtered, Action runHere, Action<CommandOutput> answer)
     {
-        var filtered = Filter(args);
         if (filtered.Contains("--timings") || Abandoned() is not null) return false;
         // A read the read store holds runs here (InProcess serves it in a few milliseconds), not in a worker.
         if (ReadStore.Holds(filtered)) return false;
@@ -158,15 +186,15 @@ internal static partial class McpServer
         {
             new Thread(() =>
             {
-                var watch = Stopwatch.StartNew();
                 var (output, error) = (new StringWriter(), new StringWriter());
+                string? crash = null;
                 int? code = null;
                 while (true)
                 {
                     int seen;
                     lock (Gate) { inWorker++; seen = freed; }
                     var busy = false;
-                    try { code = WarmPool.Dispatch(call, output, error, out _, out busy); }
+                    try { code = WarmPool.Dispatch(call, output, error, out crash, out busy); }
                     catch (Exception e)
                     {
                         Console.Error.WriteLine($"oml mcp: a parallel read runs here instead: {e.Message}");
@@ -193,13 +221,7 @@ internal static partial class McpServer
                     }
                     return;
                 }
-                try
-                {
-                    var (stdout, stderr) = (output.ToString(), error.ToString());
-                    UsageLog.Record(
-                        filtered, exit, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
-                    answer(Envelope(exit, stdout, stderr));
-                }
+                try { answer(new CommandOutput(exit, output.ToString(), error.ToString(), crash)); }
                 finally { ReadDone(); }
             })
             { IsBackground = true, Name = "oml mcp read" }.Start();
@@ -209,13 +231,13 @@ internal static partial class McpServer
     }
 
     // Whatever goes wrong around a command, the call still gets its one answer.
-    static JsonObject Guarded(Func<JsonObject> run)
+    static CommandOutput Guarded(Func<CommandOutput> run)
     {
         try { return run(); }
         catch (Exception e)   // broad on purpose: the call must get its one answer
         {
             var path = e is System.ComponentModel.Win32Exception || CliUsage.PathProblem(e);   // the child oml could not start: the environment
-            return Envelope(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new
+            return new CommandOutput(path ? 2 : CrashGuard.ExitCode, JsonOutput.Serialize(new
             {
                 error = $"oml mcp could not run the command: {e.Message}",
                 hint = path ? "Check that oml.exe and the folder oml mcp started in are still there."

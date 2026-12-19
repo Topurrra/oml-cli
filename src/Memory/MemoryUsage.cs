@@ -21,7 +21,8 @@ namespace OmlCli.Memory;
 // A is not counted in project B. Lines written before that (no "proj") count in every project, as they did.
 static class MemoryUsage
 {
-    const int Version = 1;
+    // Earlier counts could credit a help request as successful work after a recall.
+    const int Version = 2;
 
     // The use per record id for this project, the time of the log's first line, and how the answer was found (for
     // tests).
@@ -54,9 +55,9 @@ static class MemoryUsage
         var from = cache?.Offset ?? 0;
         var offsetRows = new List<(UsageLog.Row Row, long Offset)>();
         if (cache is null && older is not null && File.Exists(older))
-            foreach (var r in UsageLog.Read(older)) if (r.Cmd != "batch") offsetRows.Add((r, -1));
-        foreach (var (row, offset) in Lines(ReadFrom(log, from), from)) if (row.Cmd != "batch")
-            offsetRows.Add((row, offset));
+            foreach (var r in UsageLog.Read(older)) if (Evidence.IsAttempt(r)) offsetRows.Add((r, -1));
+        foreach (var (row, offset) in Lines(ReadFrom(log, from), from))
+            if (Evidence.IsAttempt(row)) offsetRows.Add((row, offset));
         cache ??= new Cache { Head = head ?? "" };
         // Time order, as Evidence.Load does (a stable sort: lines of one moment keep the order of the file).
         var ordered = offsetRows.OrderBy(x => x.Row.Ts).ToList();

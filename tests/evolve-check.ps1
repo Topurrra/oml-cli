@@ -63,6 +63,47 @@ try {
   Require (-not $text.Contains('session-one') -and -not $text.Contains($p) -and -not $text.Contains('bad.json')) 'log: raw session id, folder or argument in the file'
   Write-Host 'ok   log: hashed session, option names, recalled ids, unfound search, warn id, spec key'
 
+  # Help must be visible in usage without earning credit for a recall.
+  Push-Location $p
+  Set-UsageLog ''
+  & $Oml memory recall "orders total" --module Orders --dir $p | Out-Null
+  & $Oml check Orders.oml --help | Out-Null
+  & $Oml check Orders.oml -h | Out-Null
+  & $Oml help check | Out-Null
+  & $Oml --help | Out-Null
+  & $Oml -h | Out-Null
+  $checks = @(Get-Content $log | Where-Object { $_ } | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object cmd -eq 'check')
+  Require ($checks.Count -eq 2 -and $checks[0].opts -contains '--help' -and $checks[1].opts -contains '-h') 'log: both help flags must be recorded'
+  $use = (Json memory list --dir $p).records[0].use
+  Require ($use.recalled -eq 1 -and $use.helped -eq 0 -and $use.failed -eq 0) 'memory: help does not judge a recall'
+  Pop-Location
+
+  # Three failed checks followed by help used to teach agents to add --help to fix the failure.
+  $retryFile = Join-Path $root 'retries.jsonl'
+  $attempts = foreach ($day in 1..3) {
+    $ts = "2026-09-0${day}T09:00:00Z"
+    $row = @{ ts = $ts; session = "retry$day"; cmd = 'check'; module = 'Orders.oml' }
+    ($row + @{ exit = 1; error = 'Missing rule' }) | ConvertTo-Json -Compress
+    ($row + @{ exit = 0; opts = @('--help') }) | ConvertTo-Json -Compress
+    ($row + @{ exit = 0; opts = @('-h') }) | ConvertTo-Json -Compress
+  }
+  Set-Content $retryFile $attempts
+  $raw = Json learn usage --file $retryFile
+  $rep = Json learn report --file $retryFile --dir $p
+  Require ($raw.lines -eq 9 -and $rep.commands[0].count -eq 3 -and $rep.commands[0].failures -eq 3) 'help is usage, not a check attempt'
+  Require ($rep.retries.Count -eq 0 -and $null -eq $rep.commands[0].medianTurns) 'help cannot fix a failure'
+  $passes = foreach ($day in 1..3) {
+    $row = @{ ts = "2026-09-0${day}T09:01:00Z"; session = "retry$day"; cmd = 'check'; exit = 0 }
+    ($row + @{ module = 'Billing.oml' }) | ConvertTo-Json -Compress
+    ($row + @{ module = 'orders.OML'; opts = @('--rules') }) | ConvertTo-Json -Compress
+  }
+  Add-Content $retryFile $passes
+  $rep = Json learn report --file $retryFile --dir $p
+  $retry = $rep.retries[0]
+  Require ($rep.retries.Count -eq 1 -and $retry.count -eq 3 -and $retry.fix -eq '--rules added' -and $retry.medianAttempts -eq 2) 'only a pass on the original module resolves the failure'
+  Require ($rep.commands[0].medianTurns -eq 1.5) 'a successful check on a different module takes one turn'
+  Write-Host 'ok   learn: help stays in usage, earns no memory credit and never counts as a retry'
+
   # 2. Recall ranks by usefulness. Two records equal for the question: without evidence the newer comes first; after the
   #    log shows that commands after recalling record 0 passed and after record 1 failed, record 0 comes first.
   # (Recall reads the usage log only while usage.log is on: this project logs, and the log file is written by the test.)

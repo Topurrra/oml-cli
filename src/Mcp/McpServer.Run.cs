@@ -14,13 +14,14 @@ namespace OmlCli.Mcp;
 
 internal static partial class McpServer
 {
-    static JsonObject InProcess(string[] args)
+    readonly record struct CommandOutput(int Exit, string Stdout, string Stderr, string? CrashType = null);
+
+    static CommandOutput InProcess(string[] args, string[] filtered)
     {
-        var watch = Stopwatch.StartNew();
-        var filtered = Filter(args);
+        UsageLog.CrashType = null;
+        UsageLog.ProjectFolder = null;
         var (code, stdout, stderr) = ConsoleCapture.Run(() => Answer(args, filtered));
-        UsageLog.Record(filtered, code, watch.ElapsedMilliseconds, Encoding.UTF8.GetByteCount(stdout), stdout, stderr);
-        return Envelope(code, stdout, stderr);
+        return new CommandOutput(code, stdout, stderr, UsageLog.CrashType);
     }
 
     // One call's command, printing into the call's captured output; its exit code.
@@ -68,7 +69,7 @@ internal static partial class McpServer
     // After a self-test past its limit, the late self-test may still hold the model and write to Console.Out.
     static string? Abandoned() => Program.LoadedCore?.SelfTestAbandoned;
 
-    static JsonObject Child(string[] args, bool approved)
+    static CommandOutput Child(string[] args, bool approved)
     {
         try
         {
@@ -85,6 +86,8 @@ internal static partial class McpServer
             foreach (var a in args) info.ArgumentList.Add(a);
             // The child prints JSON whatever output.format says: its output is read by this server.
             info.ArgumentList.Add("--json");
+            // The server logs the response after selection and saving, including child calls.
+            info.ArgumentList.Add(UsageLog.SuppressOption);
             // A gated call runs only after the person's approval: that is the one call that may open Service Studio
             // (StudioLaunch).
             if (approved) info.Environment[InternalEnv.GatedApproved] = StudioLaunch.IssueApproval();
@@ -94,11 +97,11 @@ internal static partial class McpServer
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             process.WaitForExit();
-            return Envelope(process.ExitCode, stdout.Result, stderr.Result);
+            return new CommandOutput(process.ExitCode, stdout.Result, stderr.Result);
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
         {
-            return Envelope(
+            return new CommandOutput(
                 2, JsonOutput.Serialize(new { error = $"Could not run oml in a child process: {e.Message}" }), "");
         }
     }
@@ -143,13 +146,13 @@ internal static partial class McpServer
     // An answer over mcp.maxAnswerKb is saved whole to .oml/out and the answer is the summary (OutFile.Save). Not for
     // an error, text, or a call that carries its own --select or --out (the caller asked for the part or the file). 0:
     // never.
-    static JsonObject SavedWhole(JsonObject envelope, string[] command)
+    static JsonObject SavedWhole(JsonObject envelope, string[] command, ProjectConfig.Values config)
     {
         var output = envelope["output"];
         if (output is not (JsonObject or JsonArray) || output is JsonObject { } o && o["error"] is not null)
             return envelope;
         if (NoSave) return envelope;   // oml code's server: the program holds the whole answer
-        var limit = ProjectConfig.Load(ProjectConfig.StartedIn).Get("mcp.maxAnswerKb");
+        var limit = config.Get("mcp.maxAnswerKb");
         if (!long.TryParse(limit, System.Globalization.CultureInfo.InvariantCulture, out var kb) || kb <= 0)
             return envelope;
         var text = JsonOutput.Write(output);

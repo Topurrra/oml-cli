@@ -123,10 +123,12 @@ static class UsageLog
         string stdout,
         string stderr,
         bool inRun = false,
-        string? crashType = null)
+        string? crashType = null,
+        bool? logEnabled = null)
     {
-        var path = FilePath;
-        if (path is null || args.Count == 0) return;
+        // A parallel MCP call can finish while another command owns ProjectSettings.Current.
+        if (Suppressed || !(logEnabled ?? !ProjectSettings.Current.UsageLogOff) || args.Count == 0) return;
+        var path = DefaultPath;
         args = CliUsage.Normalize(args.ToArray()); // the log holds the new command name even when an old one was typed
         try
         {
@@ -146,25 +148,25 @@ static class UsageLog
             if (crashType is not null) line["crash"] = crashType;
             if (inRun) line["run"] = true;
             if (Session() is { } session) line["session"] = session;
-            var options = args.Skip(1).Where(a => OptionName.IsMatch(a)).Distinct(StringComparer.Ordinal).ToArray();
+            var options = args.Skip(1).Where(a => a == "-h" || OptionName.IsMatch(a))
+                .Distinct(StringComparer.Ordinal).ToArray();
             if (options.Length > 0)
                 line["opts"] = new JsonArray(options.Select(o => (JsonNode)JsonValue.Create(o)!).ToArray());
             foreach (var (name, value) in Extras(args, exitCode, stdout)) line[name] = value;
+            var bytesOut = Encoding.UTF8.GetBytes(line.ToJsonString() + "\n");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // The lock must survive a rename and stay held until the append stream has flushed and closed.
+            using var writer = FileLock.Acquire(path + ".lock", TimeSpan.FromSeconds(1), e => e, pollMs: 5);
             Rotate(path);
-            // Append and share, so two commands that finish together do not lose a line.
-            using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
-            var bytesOut = new UTF8Encoding(false).GetBytes(line.ToJsonString() + "\n");
-            stream.Write(bytesOut, 0, bytesOut.Length);
+            using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            stream.Write(bytesOut);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException
             or NotSupportedException)
         { } // a log that cannot be written is skipped silently, so logging never breaks a command
     }
 
-    // At MaxBytes the log becomes <file>.1 (replacing an older one), and a new file starts. Readers (Evidence) read
-    // both. Two commands that rotate at once: the second move fails or finds the file gone, and its line goes to the
-    // new file.
+    // Keep one previous file for Evidence to read alongside the active log.
     internal const long MaxBytes = 20L * 1024 * 1024;
 
     static void Rotate(string path)
@@ -174,7 +176,7 @@ static class UsageLog
             if (new FileInfo(path) is { Exists: true, Length: >= MaxBytes })
                 File.Move(path, path + ".1", overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // another command rotated it, or it is open: append anyway
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // Append to the current file.
     }
 
     // The session: the first agent session variable that is set, hashed (8 bytes of SHA-256), so the log can group the
@@ -415,10 +417,8 @@ static class UsageLog
         return rows;
     }
 
-    // `oml learn usage [--hours N] [--file f]`: per command count, failures, median and total seconds and the 5 most
-    // common failure messages. With --hours, only the last N hours, plus each session's time split: seconds oml spent
-    // running commands, and the rest of the session, which is the agent thinking between commands (or the user away).
-    // A session is the agent's logged session id, else commands with no 30-minute gap (Sessions).
+    // --hours filters by command completion and reports elapsed time per session.
+    // The command breakdown also includes individual steps of a run.
     public static int Summary(string[] args, string command = "learn usage")
     {
         var SummaryUsage = $"Usage: oml {command} [--hours N] [--file <usage.jsonl>]";
@@ -472,26 +472,18 @@ static class UsageLog
         }).ToArray();
         object? sessions = null;
         if (hours is not null)
-            sessions = Stretches(whole).Select(g =>
+            sessions = Stretches(whole).OrderBy(s => s.Start).Select(s => new
             {
-                var first = g.Min(r => r.Ts);
-                var last = g.Max(r => r.Ts);
-                // ts is when a command ended, so the first command's own time comes before it.
-                var wall = (last - first).TotalSeconds + g.First(r => r.Ts == first).Ms / 1000.0;
-                var oml = g.Sum(r => r.Ms) / 1000.0;
-                return new
-                {
-                    start = first.ToLocalTime()
-                        .ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-                    end = last.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-                    commands = g.Count,
-                    omlSeconds = Math.Round(oml),
-                    wallSeconds = Math.Round(Math.Max(wall, oml)),
-                    betweenCommandsSeconds = Math.Round(Math.Max(0, wall - oml)),
-                    slowest = g.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms))
-                        .Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
-                };
-            }).OrderBy(s => s.start, StringComparer.Ordinal).ToArray();
+                start = s.Start.ToLocalTime()
+                    .ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                end = s.End.ToLocalTime().ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                commands = s.Rows.Count,
+                omlSeconds = Math.Round(s.Rows.Sum(r => r.Ms) / 1000.0),
+                wallSeconds = Math.Round((s.End - s.Start).TotalSeconds),
+                betweenCommandsSeconds = Math.Round(s.Idle.TotalSeconds),
+                slowest = s.Rows.GroupBy(r => r.Cmd).OrderByDescending(c => c.Sum(r => r.Ms))
+                    .Select(c => $"{c.Key} {c.Count()}x {c.Sum(r => r.Ms) / 1000.0:0}s").ToArray(),
+            }).ToArray();
         TerminalOutput.PrintObject(new
         {
             file,
@@ -499,25 +491,46 @@ static class UsageLog
             lines = rows.Count,
             sessions,
             note = hours is null ? null
-                : "omlSeconds: oml running commands. betweenCommandsSeconds: the rest of the session, which is the agent thinking (or you away). A gap of 30 minutes starts a new session.",
+                : "omlSeconds sums command durations and can exceed wallSeconds when commands overlap. "
+                + "wallSeconds spans the first start to the last finish. betweenCommandsSeconds counts idle gaps. "
+                + "A gap over 30 minutes starts a new session.",
             commands = hours is null ? commands : commands.OrderByDescending(c => c.totalSeconds).ToArray(),
         });
         return 0;
     }
 
-    // For timing: each logged session (or none) cut wherever 30 minutes pass without a command, so a session left open
-    // overnight does not count the night as agent time.
-    static IEnumerable<List<Row>> Stretches(List<Row> rows)
+    // The log records completion times. Order by start and keep the furthest finish so a nested
+    // command cannot create an idle gap while an earlier command is still running.
+    static IEnumerable<(DateTime Start, DateTime End, TimeSpan Idle, List<Row> Rows)> Stretches(List<Row> rows)
     {
+        static DateTime StartOf(Row row)
+        {
+            // A hand-edited log may have a duration outside the range of the timestamp.
+            var ms = Math.Clamp(row.Ms, 0, row.Ts.Ticks / TimeSpan.TicksPerMillisecond);
+            return row.Ts.AddTicks(-ms * TimeSpan.TicksPerMillisecond);
+        }
+
         foreach (var session in rows.GroupBy(r => r.Session ?? ""))
         {
             var part = new List<Row>();
-            foreach (var r in session.OrderBy(r => r.Ts))
+            var first = DateTime.MinValue;
+            var last = DateTime.MinValue;
+            var idle = TimeSpan.Zero;
+            foreach (var (row, start) in session.Select(r => (Row: r, Start: StartOf(r))).OrderBy(x => x.Start))
             {
-                if (part.Count > 0 && r.Ts - part[^1].Ts > SessionGap) { yield return part; part = []; }
-                part.Add(r);
+                var gap = start - last;
+                if (part.Count > 0 && gap > SessionGap)
+                {
+                    yield return (first, last, idle, part);
+                    part = [];
+                    idle = TimeSpan.Zero;
+                }
+                if (part.Count == 0) first = start;
+                else if (gap > TimeSpan.Zero) idle += gap;
+                if (row.Ts > last) last = row.Ts;
+                part.Add(row);
             }
-            if (part.Count > 0) yield return part;
+            if (part.Count > 0) yield return (first, last, idle, part);
         }
     }
 
