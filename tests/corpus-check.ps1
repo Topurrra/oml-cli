@@ -69,6 +69,11 @@ try {
     }
   }
   $each = @(Get-ChildItem $omls -Recurse -File -Filter *.oml)
+  # Start concurrent readers with a previous build and no trailing newline. An in-place append joins the two builds.
+  $env:LOCALAPPDATA = Join-Path $Tmp 'inspect-state'
+  $state = New-Item -ItemType Directory -Path (Join-Path $env:LOCALAPPDATA 'oml-cli') -Force
+  $record = Join-Path $state.FullName 'selftest-passed.txt'
+  Set-Content -LiteralPath $record -Value 'previous-build' -NoNewline -Encoding utf8NoBOM
   $problems = $each | ForEach-Object -ThrottleLimit 8 -Parallel {
     $Oml = $using:Oml; $m = $_.FullName; $name = $_.Name
     function Crashed([string]$text) { $text -match '(?m)^\s+at [\w\.`<>]+\(|Unhandled exception|\bSystem\.[\w\.]*Exception\b|NotImplementedException|NullReferenceException|InvalidCastException' }
@@ -89,6 +94,11 @@ try {
   }
   $problems = @($problems | Where-Object { $_ })
   if ($problems) { Fail ($problems -join "`n") }
+  $builds = @(Get-Content -LiteralPath $record)
+  if ($builds.Count -ne 2 -or $builds[0] -ne 'previous-build' -or !$builds[1] -or $builds[1] -eq $builds[0]) {
+    Fail 'parallel inspections must preserve the previous build and record the current build exactly once'
+  }
+  Write-Host 'ok   corpus: shared self-test record preserved both builds exactly once'
   Write-Host "ok   corpus: $($each.Count) module(s) one by one: inspect, flow and describe of server actions, test scenarios"
 } finally {
   foreach ($n in $saved.Keys) { [Environment]::SetEnvironmentVariable($n, $saved[$n]) }

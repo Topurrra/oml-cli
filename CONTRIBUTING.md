@@ -52,18 +52,23 @@ any folder above the run has `.oml/oml-config.json`, which a worktree below the 
 At the start it empties `tmp/` (a leftover directory junction is removed as a link, not followed) and rebuilds the
 fixture modules in `tmp/base`, so nothing depends on an earlier run.
 
-### Fast, timing or full
+### Choose a test run
 
-```powershell
-pwsh -NoProfile -File tests/regress.ps1 -Tier fast     # every change: 61 units, about 2 minutes, no timing assertion
-pwsh -NoProfile -File tests/regress.ps1 -Tier timing   # the timing assertions only, one unit at a time: alone, on a quiet machine
-pwsh -NoProfile -File tests/regress.ps1                # full suite, behaviour and timing; a pass on a clean tree is recorded for release.ps1
-```
+Run these commands from the repository root in PowerShell 7. Times are estimates on a 32-thread machine.
 
-`-Tier fast` runs the units listed in `$fastUnits` in `tests/regress.ps1` (one reason each); run it for every change, and
-the full suite before you commit a change to a command's output or an apply fixture. `release.ps1` always needs the full
-suite. A duration assertion in a check script sits behind its `-Parts` parameter (`functional` skips it, `timing` runs
-it); `$timingUnits` lists those units. `-Smoke` is the older quick tier. `-Throttle N` sets how many units run at once.
+| Situation | Command | Typical duration |
+|---|---|---|
+| Everyday development | `./tests/regress.ps1 -Tier fast` | About 3 minutes |
+| Changed functionality | `./tests/affected.ps1 -Run` | Depends on the changes |
+| Memory changes | `./tests/regress.ps1 -Only memory-check` | About 3–4 minutes |
+| Quick check including configured real applications | `./tests/regress.ps1 -Smoke` | Depends on the corpus |
+| Official release | `./tests/regress.ps1` | About 15 minutes on a recent run |
+
+Preview the selection with `./tests/affected.ps1` before using `-Run`. Use `-Base HEAD` to limit the comparison
+to uncommitted changes. Some changes select the full suite.
+
+`-Tier fast` skips timing assertions. To investigate performance, run `./tests/regress.ps1 -Tier timing`
+on a quiet machine. Only a full pass on the clean release commit satisfies `release.ps1`.
 
 ### How the suite runs
 

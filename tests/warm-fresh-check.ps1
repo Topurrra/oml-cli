@@ -31,6 +31,17 @@ function Invoke-Proc([string]$File, [string[]]$Arguments, [string]$Cwd, [string]
 }
 function Median($values) { $s = @($values | Sort-Object); $s[[int][Math]::Floor(($s.Count - 1) / 2)] }
 
+function Copy-ToolLayout($Source, $Destination) {
+  # The SDK can leave separate publish and RID builds beside the runtime dependencies.
+  New-Item -ItemType Directory -Path $Destination | Out-Null
+  foreach ($item in Get-ChildItem -LiteralPath $Source) {
+    if ($item.PSIsContainer) {
+      if ($item.Name -notin 'runtimes', 'studio') { continue }
+    } elseif ($item.Name -eq 'oml.exe') { continue }
+    Copy-Item -LiteralPath $item.FullName -Destination $Destination -Recurse
+  }
+}
+
 $project = Join-Path $Tmp 'project'; $coldProject = Join-Path $Tmp 'cold-project'
 Set-TestConfig $project @{ 'performance.warm' = $true }
 Set-TestConfig $coldProject @{ 'performance.warm' = $false }
@@ -41,10 +52,19 @@ try {
   $build = Split-Path -Parent ([IO.Path]::GetFullPath($Oml))
   Require (Test-Path (Join-Path $build 'oml.dll')) "warm-fresh: no oml.dll next to $Oml"
 
-  # The layout of a dotnet tool install: the build output without oml.exe.
+  # Exercise a mixed build tree even on a clean checkout.
+  $mixed = Join-Path $Tmp 'mixed-build'
+  $probe = Join-Path $Tmp 'layout-probe'
+  foreach ($folder in 'publish', 'win-x64', 'runtimes/win-x64/native') {
+    $dir = New-Item -ItemType Directory -Force -Path (Join-Path $mixed $folder)
+    New-Item -ItemType File -Path (Join-Path $dir.FullName 'dependency.dll') | Out-Null
+  }
+  Copy-ToolLayout $mixed $probe
+  Require (Test-Path -LiteralPath (Join-Path $probe 'runtimes/win-x64/native/dependency.dll')) 'warm-fresh: missing runtime dependency'
+  Require (@(Get-ChildItem -LiteralPath $probe -Recurse -File).Count -eq 1) 'warm-fresh: copied a nested build into the tool layout'
+
   $copy = Join-Path $Tmp 'tool-layout'
-  Copy-Item -LiteralPath $build -Destination $copy -Recurse
-  Remove-Item -LiteralPath (Join-Path $copy 'oml.exe') -Force
+  Copy-ToolLayout $build $copy
   $dll = Join-Path $copy 'oml.dll'
 
   # A module for the model commands (made cold, with oml.exe, in a state folder of its own).

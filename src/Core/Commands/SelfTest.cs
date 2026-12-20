@@ -154,7 +154,6 @@ static class SelfTest
         // machine set: no project profile (the launcher ignores .oml/oml-config.json while Isolate is on), none of the
         // variables that carry a setting (below), and a working folder that is empty. Restored in the finally. A build
         // is recorded as checked whichever project ran the test, because no project's settings take part in it.
-        var store = Store;
         var savedSettings = ProjectSettings.Current;
         var folder = Environment.CurrentDirectory;
         ProjectSettings.Current = savedSettings.ForSelfTest();
@@ -196,12 +195,18 @@ static class SelfTest
             BestEffort.DeleteFolder(dir);
         }
 
-        if (failures.Count == 0)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(store)!);
-            if (!Passed(build)) File.AppendAllLines(store, new[] { build });
-        }
+        if (failures.Count == 0) RecordPass(build);
         return (failures.Count == 0 ? 0 : 1, new { serviceStudio = build, passed = failures.Count == 0, failures });
+    }
+
+    static void RecordPass(string build)
+    {
+        // Concurrent first runs can finish together. Serialize only the update and publish a complete file to readers.
+        Directory.CreateDirectory(Path.GetDirectoryName(Store)!);
+        using var writer = FileLock.Acquire(Store + ".lock", TimeSpan.FromSeconds(5), e => e, deleteOnClose: true);
+        var builds = File.Exists(Store) ? File.ReadAllLines(Store) : Array.Empty<string>();
+        if (!builds.Contains(build))
+            AtomicFile.WriteText(Store, string.Join(Environment.NewLine, builds.Append(build)) + Environment.NewLine);
     }
 
     // What the spec built must survive a save and a reopen.
