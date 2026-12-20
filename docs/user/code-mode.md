@@ -42,6 +42,43 @@ The first command waits up to ten seconds. If the status is still `running` (exi
 - `resultOmitted` means the result exceeded `max_value_bytes`. Only the live response can include the value. Later lookups of `result` and its fields return `NotFound`. Return fewer fields or aggregate the data in the program.
 - A saved JSON `null` has no `resultOmitted` notice. You can still select it.
 
+### Sample a large saved value
+
+Use the full `executionId` in the original project. For example, to read the first 256 characters of a saved field, run
+
+```powershell
+oml code get <executionId> --select result.detail --slice 0:256 --json
+```
+
+The first number is a zero-based character offset. The second requests 1 to 4096 characters, subject to `max_result_chars`. Omit `--select` for the whole result. If `hasMore` is true, start the next slice at `nextOffset`. Join the `content` fields in order. For `format: json`, parse the joined text once. For `format: text`, use it directly.
+
+The saved value lasts until its execution log is pruned. A slice reduces reply size but still loads the log. Use `--full` when you need the entire value.
+
+## Check a program before running it
+
+```powershell
+oml code run --check --json -f .codemode-work/check_all.py
+```
+
+The check can contact servers to list tools. It does not run the program or invoke those tools. Review `result.plan` for the configured guest and limits. For direct Python calls such as `tools.oml.read(args=["inspect", "Orders.oml"])`, the check can flag a missing argument list or an invalid literal value. Helpers, dynamic values and approval decisions still need runtime checks.
+
+For an error, start with `error.type`, `error.message` and any `error.tool` or `error.line`. Check what already ran before retrying a write.
+
+## Check a memory decision
+
+Replace `15` with a record ID from this project. This program keeps the full replies inside the guest and returns the evidence status and a version for the next check.
+
+```python
+note, evidence = helpers.oml.many([
+    ("read", ["memory", "inspect", "15"]),
+    ("read", ["memory", "why", "15"]),
+])
+return {"revision": note["record"]["revision"], "status": evidence["status"],
+        "version": evidence["version"], "truncated": evidence["truncated"]}
+```
+
+To check for later changes, run `memory why 15 --version <version>` with the same filters and limit. Check `stale` and `truncated` before relying on the result. Use a fresh run for current evidence. Saved results and replayed calls describe the earlier run.
+
 ## What a program can call
 
 | Call | Does | Needs approval |

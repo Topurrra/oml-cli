@@ -13,11 +13,22 @@ Install oml on Windows and check that it can find Service Studio. Choose the ZIP
 
 ## Install from the release zip
 
-1. Download `oml-<version>-win-x64.zip` from [Releases](https://github.com/Topurrra/oml-cli/releases) and unzip it.
-2. Add its `bin` folder to your user `PATH` (Windows Settings, then Environment Variables).
-3. Open a new PowerShell window and run:
+Download the Windows ZIP and its matching `.zip.sha256` file from the same [release](https://github.com/Topurrra/oml-cli/releases). Save both in one folder. Open PowerShell there and set the version to the one you downloaded.
 
 ```powershell
+$version = '2.10.0'
+$zip = "oml-$version-win-x64.zip"
+$expected = ((Get-Content -LiteralPath "$zip.sha256" -Raw -ErrorAction Stop) -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256 -ErrorAction Stop).Hash -ne $expected) {
+    throw "Checksum mismatch for $zip"
+}
+Expand-Archive -LiteralPath $zip -DestinationPath ".\oml-$version" -ErrorAction Stop
+```
+
+If the checksum fails, stop and download both files again. Keep the extracted folders together. Add the extracted `bin` folder to your user `PATH` under Windows Environment Variables. Open a new PowerShell window and check which copy runs.
+
+```powershell
+where.exe oml
 oml version
 oml doctor
 ```
@@ -43,7 +54,7 @@ The first read may take a few seconds. If subsequent reads are also slow, run `o
 oml doctor --install --text
 ```
 
-This checks .NET, whether the `oml` on your PATH is the one you mean, Service Studio, the Service Studio add-on, Python, and whether `oml mcp` starts. It changes nothing. Each problem line says the one fix.
+The report shows which copy of `oml` runs, checks .NET, Service Studio, the Studio add-on and Python, and tests whether `oml mcp` starts. It leaves your editor configuration unchanged.
 
 ## Read the result
 

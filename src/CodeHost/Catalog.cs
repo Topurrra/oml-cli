@@ -9,19 +9,9 @@ namespace OmlCli.CodeHost;
 // search() under this host; describe("snippet:NAME") and run(NAME) work.
 internal sealed class Catalog(Host host)
 {
-    public sealed record Entry(
-        string Path,
-        string Connector,
-        string Name,
-        string Original,
-        string OriginalPath,
-        string Description,
-        JsonNode? InputSchema,
-        JsonNode? OutputSchema);
-
     public static int DefaultLimit(string query) => Tokens(query).Count > 0 ? 10 : 50;
 
-    Dictionary<string, Entry> Load(string connector)
+    IReadOnlyDictionary<string, CatalogEntry> Load(string connector)
     {
         var c = host.Connectors[connector];
         if (c.EnsureStartedAsync().GetAwaiter().GetResult() is { } why)
@@ -29,26 +19,10 @@ internal sealed class Catalog(Host host)
                 "ConnectorUnavailable",
                 $"the {connector} server is not available: {why}",
                 "Check the connector's command in the config, or run: oml code doctor.");
-        var entries = new Dictionary<string, Entry>();
-        foreach (var t in c.Tools)
-        {
-            var original = PyJson.Str(t["name"]) ?? "";
-            var name = McpConnector.Sanitize(original);
-            entries[name] =
-                new Entry(
-                    connector + "." + name,
-                    connector,
-                    name,
-                    original,
-                    connector + "." + original,
-                    PyJson.Str(t["description"]) ?? "",
-                    t["inputSchema"],
-                    t["outputSchema"]);
-        }
-        return entries;
+        return c.Entries;
     }
 
-    public Entry Resolve(string path)
+    public CatalogEntry Resolve(string path)
     {
         var dot = path.IndexOf('.');
         var connector = dot < 0 ? path : path[..dot];
@@ -204,7 +178,7 @@ internal sealed class Catalog(Host host)
     static string Summary(string text) =>
         string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
-    JsonObject Hit(Entry e, bool full, bool detail)
+    JsonObject Hit(CatalogEntry e, bool full, bool detail)
     {
         var hit = new JsonObject
         {
@@ -290,7 +264,7 @@ internal sealed class Catalog(Host host)
         }
         return (new JsonArray(rows.Take(limit).Select(r => (JsonNode?)r.Hit).ToArray()), rows.Count);
 
-        void Add(Entry e)
+        void Add(CatalogEntry e)
         {
             var text = Tokens(e.Description).ToHashSet();
             if (e.InputSchema?["properties"] is JsonObject props) foreach (var p in props.Take(40))

@@ -45,6 +45,33 @@ public class EngineRegressionTests
         Assert.Equal(new[] { 1, 5, 3, 4, 6, 2 }, packed.CitedSeqs);
     }
 
+    [Fact]
+    public void Filtered_count_respects_kind_scope_exclusions_and_time_before_limiting_hits()
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var engine = OmlMemoryEngine.Init(folder.FullName, new MemoryOptions());
+            var now = DateTime.UtcNow;
+            engine.Add("Shipment timing policy", kind: MemoryKinds.Decision);
+            engine.Add("Shipment queue", scope: "Orders", kind: MemoryKinds.Decision);
+            engine.Add("Shipment warehouse", scope: "Billing", kind: MemoryKinds.Decision);
+            engine.Add("Shipment invoice", scope: "Orders");
+            var excluded = engine.Add("Shipment route", scope: "Orders", kind: MemoryKinds.Decision).Record;
+            engine.Add("Shipment migration", scope: "Orders", kind: MemoryKinds.Decision, validFrom: now.AddDays(1));
+            MemoryRecallResult Query(string? scope, bool exact, DateTime at) =>
+                engine.RecallFiltered("shipment", scope, MemoryKinds.Decision, 1, exact, new HashSet<int> { excluded.Seq }, at);
+            var all = Query(null, false, now);
+            Assert.Single(all.Hits);
+            Assert.Equal(3, all.TotalSearched);
+            Assert.Equal(2, Query("Orders", false, now).TotalSearched);
+            Assert.Equal(1, Query("Orders", true, now).TotalSearched);
+            Assert.Equal(0, Query("Returns", true, now).TotalSearched);
+            Assert.Equal(4, Query(null, false, now.AddDays(2)).TotalSearched);
+        }
+        finally { folder.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

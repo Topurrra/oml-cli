@@ -6,6 +6,10 @@ Work with OutSystems 11 modules from PowerShell, your editor or an AI agent. Ins
 
 ## Why oml
 
+In [local benchmarks](docs/BENCHMARKS.md), search returned **98.8% less text** than reading all 19 guides, and the parser reduced the homepage by **59.1%** when converting HTML to Markdown.
+
+Code Mode combined three memory checks into **one agent call**, cutting reply tokens by **86%** and median time by **65%**. Sampling 256 characters of a saved 32 KiB field used **98.6% fewer reply tokens** than fetching it all.
+
 | Task | Where to start |
 |---|---|
 | Understand a module without opening it in Studio | [List its elements and follow an action](docs/user/read-a-module.md) |

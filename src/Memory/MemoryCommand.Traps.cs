@@ -94,11 +94,9 @@ static partial class MemoryCommand
         }
         else
         {
-            var packed =
-                store.Use(e =>
-                    e.RecallPacked(query,
-                        new OmlMemory.Models.PackOptions(budget, level, !o.Has("--no-why"), !o.Has("--no-traps")),
-                        module, kind));
+            var recall = store.Use(e => e.RecallFiltered(query, module, kind, 10, false, state.Archived));
+            var packed = OmlMemory.Compression.MemoryContextCompressor.Pack(recall,
+                new OmlMemory.Models.PackOptions(budget, level, !o.Has("--no-why"), !o.Has("--no-traps")));
             result["context"] = packed.Context;
             result["records"] = packed.IncludedHits;
             result["traps"] = packed.IncludedTraps;
@@ -172,7 +170,7 @@ static partial class MemoryCommand
     // questions (records with the tags task, staged and question), then the newest other records. Read only.
     static int Handoff(string[] args)
     {
-        var o = Parse(args, ["--module", "--dir", "--top"], []);
+        var o = Parse(args, ["--module", "--dir", "--top"], ["--explain"]);
         if (o.Words.Count > 0)
             throw new CommandException($"Unexpected '{o.Words[0]}'.", 2, "Usage: oml memory handoff [--module <Name>]");
         var (folder, module) = Where(o);
@@ -191,10 +189,32 @@ static partial class MemoryCommand
             ["notice"] = Notice,
             ["task"] = task is null ? null
                 : new { id = task.Seq, date = MemStore.Date(task.Ts), text = MemorySecrets.Mask(task.Text) },
-            ["staged"] = staged.Select(r => new { id = r.Seq, text = MemorySecrets.Mask(r.Text) }).ToArray(),
-            ["open"] = open.Select(r => new { id = r.Seq, text = MemorySecrets.Mask(r.Text) }).ToArray(),
+            ["staged"] = staged.Take(MaxTop).Select(r => new { id = r.Seq, text = MemorySecrets.Mask(r.Text) }).ToArray(),
+            ["open"] = open.Take(MaxTop).Select(r => new { id = r.Seq, text = MemorySecrets.Mask(r.Text) }).ToArray(),
             ["recent"] = recent.Select(r => Brief(r, withWhy: false)).ToArray(),
         };
+        if (staged.Count > MaxTop || open.Count > MaxTop) result["truncated"] = true;
+        if (o.Has("--explain"))
+        {
+            var view = new EvidenceView(store, state);
+            var support = view.Links.Where(MemoryLinks.Supports).ToLookup(edge => edge.From);
+            var shown = staged.Take(MaxTop).Concat(open.Take(MaxTop)).Concat(recent);
+            if (task is not null) shown = shown.Prepend(task);
+            result["references"] = shown.DistinctBy(r => r.Seq).Select(r =>
+            {
+                var source = MemoryLinks.Reference(store, r);
+                var edges = support[source];
+                var current = edges.Count(e => view.Validity(e.To) == "live");
+                return new
+                {
+                    id = r.Seq,
+                    logicalId = source.LogicalId,
+                    revision = source.Revision,
+                    support = current,
+                    invalid = edges.Count() - current
+                };
+            }).ToArray();
+        }
         result["write"] = Write;
         if (task is null && staged.Count == 0 && open.Count == 0 && recent.Count == 0)
             result["hint"] = "No live record yet.";

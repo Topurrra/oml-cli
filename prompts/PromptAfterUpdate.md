@@ -26,6 +26,8 @@ oml was updated. Do not change any module in this session.
 
 ## 2.10.0
 
+- Note: oml 2.10.0: use `memory recall --module <Name> --exact-module --explain` for a module-specific answer.
+  Check `memory show <id>` before `memory revise`. Use `memory why <id>` for confirmed sources and `memory inspect <id>` for proposals.
 - Note: oml 2.10.0: omit `--select` for the whole answer. Blank paths fail. When saving a selection with
   `--out`, use the summary's `next` commands to repeat the query for a smaller part.
 - Note: oml 2.10.0: `oml context` can group omitted IDs as `#8..#6`. Read `leftOut` for individual IDs.

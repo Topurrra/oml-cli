@@ -275,7 +275,7 @@ internal sealed partial class Gateway
                     "Split the work over several programs, or raise limits.max_calls.");
             return;
         }
-        Catalog.Entry entry;
+        CatalogEntry entry;
         try
         {
             Size(item.Args, $"the arguments of {item.Path}");

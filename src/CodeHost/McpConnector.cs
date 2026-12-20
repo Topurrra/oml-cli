@@ -10,6 +10,38 @@ using OmlCodeMode.Models;
 
 namespace OmlCli.CodeHost;
 
+internal sealed record CatalogEntry(
+    string Path,
+    string Connector,
+    string Name,
+    string Original,
+    string OriginalPath,
+    string Description,
+    JsonNode? InputSchema,
+    JsonNode? OutputSchema)
+{
+    // Policy and dispatch must agree on the same tool, regardless of tools/list order.
+    internal static Dictionary<string, CatalogEntry> Index(string connector, IEnumerable<JsonObject> tools)
+    {
+        var entries = new Dictionary<string, CatalogEntry>(StringComparer.Ordinal);
+        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var t in tools)
+        {
+            var original = PyJson.Str(t["name"]) ?? "";
+            var name = Regex.Replace(original, "[^A-Za-z0-9_]", "_");
+            if (ambiguous.Contains(name)) continue;
+            if (entries.Remove(name))
+            {
+                ambiguous.Add(name);
+                continue;
+            }
+            entries.Add(name, new CatalogEntry(connector + "." + name, connector, name, original,
+                connector + "." + original, PyJson.Str(t["description"]) ?? "", t["inputSchema"], t["outputSchema"]));
+        }
+        return entries;
+    }
+}
+
 // An "mcp-stdio" connector (oml's own `oml mcp`, kanzo, any stdio MCP server) as the Python runtime runs one
 // (connectors/mcp_stdio.py): the server starts on the first call with the host's base variables plus the config's env
 // (${NAME} read here, never written), several calls are in flight at once up to max_concurrency, and a result is
@@ -18,7 +50,7 @@ namespace OmlCli.CodeHost;
 // a deep reply does not hang the call until its time limit; inherit_env takes glob patterns and "!" exclusions; the
 // secrets of env and inherited variables are masked as "[redacted]" in results and failures; ${NAME} expansion gives a
 // clear "not set" error; a failure carries the server's stderr; startup_timeout_s and max_concurrency apply; and the
-// tool-name mapping (Sanitize, "!" decision suffix) is the Python host's. OmlCodeMode has no MCP client of its own.
+// tool-name mapping (normalized names, "!" decision suffix) is the Python host's. OmlCodeMode has no MCP client of its own.
 //
 // A tool failure is a ToolFailureException (type, message, hint): the runtime records it as call_failed and replays the
 // same failure on a resumed pass, never calling again. The call's time limit is the runtime's (Host.RunOptions); when
@@ -57,6 +89,7 @@ internal sealed class McpConnector : IConnector, IDisposable
     string? startError;
     long nextId;
     List<string> secrets = [];
+    public IReadOnlyDictionary<string, CatalogEntry> Entries { get; private set; } = new Dictionary<string, CatalogEntry>();
     public List<JsonObject> Tools { get; private set; } = [];
     public string Namespace { get; }
 
@@ -223,6 +256,7 @@ internal sealed class McpConnector : IConnector, IDisposable
                 foreach (var t in listed2["tools"] as JsonArray ?? []) if (t is JsonObject o) tools.Add(o);
                 cursor = PyJson.Str(listed2["nextCursor"]);
             } while (cursor is not null);
+            Entries = CatalogEntry.Index(Namespace, tools);
             Tools = tools;
         }
         catch (OperationCanceledException)
@@ -339,13 +373,14 @@ internal sealed class McpConnector : IConnector, IDisposable
     {
         // the decision the gateway encoded for the runtime's engine (Gateway.Classify)
         var tool = toolName.Split('!')[0];
-        var original =
-            Tools.Select(t => PyJson.Str(t["name"])).FirstOrDefault(n => n is not null && Sanitize(n) == tool) ?? tool;
         if (await EnsureStartedAsync(ct) is { } why)
             throw Failure(
                 "ConnectorUnavailable",
                 $"the {Namespace} server is not available: {why}",
                 "Check the connector's command in the config, or run: oml code doctor.");
+        if (!Entries.TryGetValue(tool, out var entry))
+            throw Failure("UnknownTool", $"Unknown or ambiguous tool '{Namespace}.{tool}'.");
+        var original = entry.Original;
         await gate.WaitAsync(ct);
         long sentId = 0;
         try
@@ -387,8 +422,6 @@ internal sealed class McpConnector : IConnector, IDisposable
         }
         finally { gate.Release(); }
     }
-
-    public static string Sanitize(string name) => Regex.Replace(name, "[^A-Za-z0-9_]", "_");
 
     // mcp_common.unwrap_result with oml's patch: an isError result whose one text is an oml envelope stays data.
     string Unwrap(JsonObject result)

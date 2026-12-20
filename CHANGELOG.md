@@ -4,8 +4,20 @@ Keep a Changelog style: one section per release, newest first.
 
 ## 2.10.0
 
+### Added
+
+- `code run --check` reports configured limits and flags invalid literal arguments on direct OML tool calls.
+- `code get --slice` reads a bounded part of a saved result by execution ID.
+- Project memory can explain a match, search only the named module and rank questions by intent on request.
+- `memory revise` checks the revision before correcting a note. Link supporting or conflicting notes, inspect
+  their sources and preview consolidation without writing over the originals.
+- `memory usage` separates confirmed use from inferred outcomes. Review temporary agent logs with
+  `memory retention` before archiving them. Archived logs can be restored.
+
 ### Fixed
 
+- The native code host refuses ambiguous tool aliases so policy checks and dispatch use the same tool.
+- Filtered memory recall counts matching records without sorting and masking a second copy of the result set.
 - MCP usage records now count the final response bytes and exit code and respect the target project's logging
   preference. Concurrent writes and rotation are serialized. Help requests no longer count as learning attempts,
   and overlapping commands no longer inflate session time.

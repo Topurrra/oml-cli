@@ -550,7 +550,8 @@ $pg = NewProject 'gate'
 $null = Add $pg 'Orders_CS stays private', '--module', 'Orders', '--elements', 'Orders_CS', '--kind', 'trap'
 $gateCount = Wal-Count (LogOf $pg)
 Config $pg '{ "memory": { "recall": false } }'
-foreach ($cmd in @(@('recall', 'orders private'), @('pack', 'orders private'), @('graph', 'Orders_CS'), @('handoff'), @('traps'), @('traps', '--command', 'oml apply Orders.oml'))) {
+foreach ($cmd in @(@('recall', 'orders private'), @('pack', 'orders private'), @('graph', 'Orders_CS'), @('handoff'), @('traps'), @('traps', '--command', 'oml apply Orders.oml'),
+    @('why','0'), @('inspect','0'), @('consolidate','0'), @('usage','0'), @('retention'))) {
   $r = Mem ($cmd + @('--dir', $pg))
   Require ($r.Exit -eq 2 -and $r.Json.setting -eq 'memory.recall' -and $r.Json.error -match 'memory\.recall is off' -and $r.Json.next -match 'oml config set memory\.recall on' -and -not $r.Json.hits) "memory.recall off must refuse 'memory $($cmd[0])': exit $($r.Exit) $($r.Text)"
 }
@@ -560,7 +561,8 @@ foreach ($cmd in @(@('list'), @('show', '0'), @('history', '0'), @('doctor'))) {
 $r = Mem 'add', 'Written while recall is off', '--dir', $pg; Require ($r.Exit -eq 0) 'memory.recall off leaves add alone'
 Config $pg '{ "memory": { "recall": true, "write": false } }'
 $before = Wal-Count (LogOf $pg)
-foreach ($cmd in @(@('add', 'Refused record'), @('retract', '0', '--why', 'no'), @('dream', '--import', (Join-Path $work 'no-ops.json')))) {
+foreach ($cmd in @(@('add', 'Refused record'), @('retract', '0', '--why', 'no'), @('dream', '--import', (Join-Path $work 'no-ops.json')),
+    @('revise','0'), @('link','0'), @('confirm','0'), @('archive','0'), @('restore','0'))) {
   $r = Mem ($cmd + @('--dir', $pg))
   Require ($r.Exit -eq 2 -and $r.Json.setting -eq 'memory.write' -and $r.Json.error -match 'memory\.write is off' -and $r.Json.next -match 'oml config set memory\.write on') "memory.write off must refuse 'memory $($cmd[0])': exit $($r.Exit) $($r.Text)"
 }
@@ -891,6 +893,9 @@ Require ($run.Json.results[0].output.hits[0].id -eq 0 -and $run.Json.results[0].
 $refused = RunSteps @(@('memory', 'add', 'no', '--dir', $rp), @('memory', 'retract', '0', '--why', 'no', '--dir', $rp), @('memory', 'init', '--dir', $rp), @('memory', 'doctor', '--dir', $rp), @('memory', 'bench', (Join-Path $work 'x')), @('memory'), @('memory', 'dream', '--status', '--dir', $rp)) @('--continue')
 Require ($refused.Json.results.Count -eq 7 -and (@($refused.Json.results.exitCode | Where-Object { $_ -ne 2 }).Count -eq 0) -and $refused.Json.results[0].output.error -match "not allowed inside 'oml batch'") "run must refuse the memory commands that write: $($refused.Json | ConvertTo-Json -Depth 8 -Compress)"
 Require ((Mem 'list', '--all', '--dir', $rp).Json.total -eq 1) 'a refused step wrote nothing'
+$views = RunSteps @(@('memory','why','0','--dir',$rp), @('memory','inspect','0','--dir',$rp),
+    @('memory','consolidate','0','--dir',$rp), @('memory','usage','0','--dir',$rp), @('memory','retention','--dir',$rp))
+Require ($views.Code -eq 0 -and $views.Json.results.Count -eq 5 -and $views.Json.results[2].output.preview) 'batch memory views'
 # no store: exit 1, so the rest of the run still goes on
 $noStore = RunSteps @(@('memory', 'recall', 'anything', '--dir', ($empty + 'x')), @('spec', 'entities'))
 Require ($noStore.Code -eq 1 -and $noStore.Json.results.Count -eq 2 -and $noStore.Json.results[0].exitCode -eq 1 -and $noStore.Json.results[1].exitCode -eq 0) "a missing store must not stop an oml batch: $($noStore.Json | ConvertTo-Json -Depth 8 -Compress)"
@@ -1159,7 +1164,9 @@ Write-Host 'ok   memory: usefulness cache (built from an old log, incremental, d
 
 # ---- 14. usage ---------------------------------------------------------------------------------------------------------------------
 $h = (& $Oml memory --help) -join "`n"
-Require ($LASTEXITCODE -eq 0 -and ([regex]::Matches($h, '(?m)^oml memory ')).Count -eq 13 -and $h -notmatch 'oml new ') 'oml memory --help prints the 13 memory usage lines'
+$verbs = 'init add recall list show history retract doctor handoff traps pack graph dream revise link why inspect consolidate usage confirm retention archive restore'.Split(' ')
+$helpVerbs = @([regex]::Matches($h, '(?m)^oml memory (\w+)') | ForEach-Object { $_.Groups[1].Value })
+Require ($LASTEXITCODE -eq 0 -and !(Compare-Object $verbs $helpVerbs) -and $h -notmatch 'oml new ') 'memory help must cover each subcommand once'
 # A subcommand's help is its own usage lines only (badinput section 3).
 $h2 = (& $Oml memory add --help) -join "`n"; $addLines = (($h -split "`n") | Where-Object { $_ -clike 'oml memory add *' }) -join "`n"
 Require ($LASTEXITCODE -eq 0 -and $addLines -and $h2 -ceq $addLines) "oml memory add --help prints the memory add usage line(s): $h2"

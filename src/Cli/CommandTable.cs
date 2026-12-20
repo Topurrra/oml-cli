@@ -256,7 +256,7 @@ internal static class CommandTable
         new(new("afk", AfkCommand.ReadSubcommands), ["read"]),
         // plan, idea, note, verify and report write under .afk
         new(new("afk", Label: "afk plan/idea/note/verify/report"), ["write"]),
-        new(new("memory", ["add", "retract", "dream", "init"]), ["write"]),
+        new(new("memory", ["add", "retract", "dream", "init", "link", "revise", "confirm", "archive", "restore"]), ["write"]),
         new(new("map", ["build"]), ["write"]),   // writes the stored map
         new(new("map", Option: "--html"), ["write"]),   // map impact --html writes a page (--force replaces one)
         new(new("studio", ["open"]), ["gated"]),   // opens a module in Service Studio

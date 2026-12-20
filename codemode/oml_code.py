@@ -172,6 +172,45 @@ def _patch_examples():
 _HUGE = 1 << 62
 
 
+def _check_oml_calls(code):
+    """Check the fixed MCP command envelope. Dynamic values still belong to the server."""
+    import ast
+
+    tree = ast.parse(code)
+    # A local binding may shadow the guest namespace.
+    if any((isinstance(n, ast.Name) and n.id == "tools" and isinstance(n.ctx, ast.Store))
+           or (isinstance(n, ast.arg) and n.arg == "tools")
+           or (isinstance(n, ast.alias) and (n.asname or n.name) == "tools") for n in ast.walk(tree)):
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        ns = node.func.value
+        if not (isinstance(ns, ast.Attribute) and isinstance(ns.value, ast.Name)
+                and ns.value.id == "tools" and ns.attr == "oml" and node.func.attr in ("read", "write", "gated")):
+            continue
+        if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+            continue
+        args = None
+        if not node.args:
+            args = next((k.value for k in node.keywords if k.arg == "args"), None)
+        elif len(node.args) == 1 and not node.keywords:
+            obj = node.args[0]
+            if isinstance(obj, ast.Dict):
+                if any(not isinstance(k, ast.Constant) for k in obj.keys):
+                    continue
+                args = {k.value: v for k, v in zip(obj.keys, obj.values)}.get("args")
+            elif not isinstance(obj, (ast.Constant, ast.List, ast.Tuple)):
+                continue
+        invalid = args is None or isinstance(args, (ast.Constant, ast.Dict))
+        if isinstance(args, (ast.List, ast.Tuple)):
+            invalid = not args.elts or any(isinstance(a, ast.Constant) and not isinstance(a.value, str)
+                                           for a in args.elts)
+        if invalid:
+            yield {"tool": "oml." + node.func.attr, "line": node.lineno,
+                   "problem": "Pass args as a non-empty list of strings, for example args=['help']."}
+
+
 def _patch_never_cut():
     """oml never cuts what it returns. The runtime's caps that are constants are raised; the ones that are inline
     slices are replaced by whole versions. Private names: check them after a sync."""
@@ -388,6 +427,22 @@ def _patch_never_cut():
 
     def check_whole(self, code):
         out = check(self, code)
+        if out.get("status") == "completed":
+            report = out["result"]
+            custom = self.config.executor_command is not None
+            report["plan"] = {
+                "executor": "configured" if custom else "python",
+                "limits": {key: self.limits[key] for key in
+                           ("timeout_s", "call_timeout_s", "max_calls", "max_result_chars")},
+                "scope": "Static tool references only. Dynamic calls, per-tool limits and approvals depend on the run.",
+            }
+            if not custom and any(t["tool"].startswith("oml.") for t in report["tools"]):
+                issues = sorted(_check_oml_calls(code), key=lambda issue: issue["line"])
+                if issues:
+                    report["issues"] = issues
+                    first = issues[0]
+                    out.update(status="error", error={"type": "InvalidArguments", "tool": first["tool"],
+                               "line": first["line"], "message": "Line %(line)d, %(tool)s: %(problem)s" % first})
         error = out.get("error") if isinstance(out, dict) else None
         if isinstance(error, dict) and error.get("type") == "UnknownTool":
             unknown = (out.get("result") or {}).get("unknown") if isinstance(out.get("result"), dict) else None

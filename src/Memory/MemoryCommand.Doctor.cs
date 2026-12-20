@@ -55,6 +55,14 @@ static partial class MemoryCommand
             notes.Add(
                 $"Record(s) {string.Join(", ", state.Lost)} stand for records of memory.log that failed their check at the import (memory.log was changed outside oml). They are not live and recall never returns them. The originals are in memory.log.");
         var torn = store.TornFiles();
+        object? evidence = null;
+        try
+        {
+            state.Archived = MemoryRetention.Archived(store);
+            state.Candidates.RemoveAll(r => state.Archived.Contains(r.Seq));
+            if (File.Exists(MemoryLinks.LinkFile(store))) evidence = EvidenceDoctor(store, state);
+        }
+        catch (CommandException e) { warnings.Add(e.Message); }
         var ok = problems.Count == 0 && missing.Count == 0 && warnings.Count == 0;
         var suggested = SuggestedTraps(o, store, state);
         var index = store.IndexState();
@@ -64,6 +72,8 @@ static partial class MemoryCommand
             store = store.WalPath,
             records = total,
             live = state.LiveNow().Count,
+            evidence,
+            retention = MemoryRetention.Doctor(store),
             bytes = store.Length,
             chain = problems.Count == 0 ? "ok" : "broken",
             firstProblem = problems.Count > 0 ? problems[0].Id : (int?)null,

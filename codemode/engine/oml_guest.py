@@ -98,9 +98,11 @@ def parallel(calls, return_errors=False, on_error=None):
     if _S["in_step"]:
         raise RuntimeError("no tool calls, search or step inside step(); do them outside and pass the values in")
     out = []
-    for value in _E["call_batch"](batch, on_error="return"):
-        if isinstance(value, _E["ToolError"]) and not return_errors:
-            raise value
+    for index, value in enumerate(_E["call_batch"](batch, on_error="return")):
+        if isinstance(value, _E["ToolError"]):
+            value.tool = batch[index][0]
+            if not return_errors:
+                raise value
         out.append(value)
     return out
 
@@ -117,7 +119,14 @@ def call(path, args=None, on_error="raise", **kwargs):
     if _S["in_step"]:
         raise RuntimeError("no tool calls, search or step inside step(); do them outside and pass the values in")
     # The engine's own single call: its error carries the kind once (it did twice before codemode 883bc65).
-    return _E["call"](path, _jsonable(merged, "arguments of %s" % path), on_error=on_error)
+    try:
+        result = _E["call"](path, _jsonable(merged, "arguments of %s" % path), on_error=on_error)
+    except _E["ToolError"] as exc:
+        exc.tool = path
+        raise
+    if isinstance(result, _E["ToolError"]):
+        result.tool = path
+    return result
 
 
 class _Tool(object):
@@ -702,6 +711,8 @@ def _describe_error(exc, given):
     lines = ["Traceback (most recent call last):\n"] if frames else []
     lines += traceback.format_list(frames) + traceback.format_exception_only(type(exc), exc)
     error = {"type": kind, "message": message, "traceback": "".join(lines)}
+    if isinstance(exc, _E["ToolError"]) and getattr(exc, "tool", None) in ("oml.read", "oml.write", "oml.gated"):
+        error["tool"] = exc.tool
     if hint:
         error["hint"] = hint
     return error

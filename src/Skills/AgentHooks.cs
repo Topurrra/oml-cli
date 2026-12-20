@@ -344,7 +344,7 @@ static partial class AgentHooks
         var rows = UsageLog.Read(log, maxBytes: 2 * 1024 * 1024).Where(r => r.Ts >= start && !r.InRun).ToList();
         if (rows.Any(
             r =>
-                (r.Cmd is "memory add" or "memory retract" || r.Cmd == "memory dream" && r.Opts.Contains("--import"))
+                (r.Cmd is "memory add" or "memory revise" or "memory retract" || r.Cmd == "memory dream" && r.Opts.Contains("--import"))
                 && r.Exit == 0)) return null;
         var changed =
             rows.Where(r => r.Exit == 0 && ChangeCommands.Contains(r.Cmd)).GroupBy(r => r.Cmd)
@@ -352,7 +352,7 @@ static partial class AgentHooks
         if (changed.Count == 0) return null;
         return $"oml: this session ran {string.Join(", ", changed)} and saved nothing to the project memory. Before you finish: if it found something the next agent should know " +
             "(a decision and why, a trap or error and its fix, what the user wants, how to test or log in to the app), save one to three short records: " +
-            "oml memory add \"<one fact>\" --kind decision|trap|fact|pref --module <Name> --why \"<reason>\" (run oml memory recall \"<topic>\" first, and use --supersedes <id> to correct an old one). " +
+            "oml memory add \"<one fact>\" --kind decision|trap|fact|pref --module <Name> --why \"<reason>\" (recall first. To correct a note, use memory show then memory revise with its revision). " +
             "Save only what a command showed or the user said, and only when you can name the next task that will use it; not what the code or the module already shows. If nothing is worth keeping, say so in one line and finish.";
     }
 

@@ -4,8 +4,6 @@ Use this guide to build, change and test oml-cli. For command examples, see the 
 
 ## Start here
 
-For the `optimization` branch, start with the [progress checklist and test commands](optimization.md). It covers the measured changes, Windows validation and remaining release steps.
-
 1. Trace one command in the [architecture overview](../ARCHITECTURE.md).
 2. Use [Where to change what](where-to-change.md) to find its handler, dependencies and tests.
 3. Check [conventions](conventions.md) and [approval boundaries](safety-and-gates.md) before editing.
@@ -22,6 +20,9 @@ For the `optimization` branch, start with the [progress checklist and test comma
 | [safety-and-gates.md](safety-and-gates.md) | Change anything that gates, refuses, launches Service Studio or handles crashes. |
 | [testing-and-debugging.md](testing-and-debugging.md) | Run the checks, pick the units for a change, measure, and fix a failing check. |
 | [fork-and-release.md](fork-and-release.md) | Change the parser, search, memory or code-mode libraries, cut a release, or build the test package. |
+| [Project memory](project-memory.md) | Trace a revision, check evidence validity or diagnose an archive problem. |
+| [Code mode](code-mode.md) | Trace preflight, tool resolution, execution and saved result reads. |
+| [Agent workflows](agent-harness/workflows.md) | Connect a client to MCP and verify a staged change. |
 | [conventions.md](conventions.md) | Match the code style, analyzer, comment and file rules. |
 | [traps.md](traps.md) | Avoid the mistakes that cost a day. |
 | [../../CONTRIBUTING.md](../../CONTRIBUTING.md) | Build, run the suite, add a regression check, report a bug. |
@@ -48,7 +49,3 @@ For the `optimization` branch, start with the [progress checklist and test comma
 7. Every tracked file is covered by a rule in `tests/affected-map.json` (`affected-map-check`).
 8. `dotnet format whitespace` and `dotnet format style` find nothing to change on `oml-cli.slnx` (`format-check`).
 9. Every command in the table has a usage line, and the reverse (`oml commands --check`, unit `commands-check`).
-
-## Proposals
-
-The [agent harness research](agent-harness/research.md), [W0–W7 implementation plan](agent-harness/implementation-plan.md) and [workflow examples](agent-harness/workflows.md) distinguish current behavior from proposed changes. They are not release instructions.

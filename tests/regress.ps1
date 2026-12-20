@@ -665,6 +665,12 @@ Unit 'prompts-check' {
   catch { $global:fail++; Write-Host "FAIL prompts checks: $_" }
 }
 Unit 'memory-check' {
+  if ($parts -ne 'timing') {
+    foreach ($check in 'memory-evidence-check', 'memory-retention-check', 'memory-intent') {
+      try { & (Join-Path $tests "$check.ps1") -Oml $oml -Tmp $tmp }
+      catch { $global:fail++; Write-Host "FAIL ${check}: $_" }
+    }
+  }
   try { & (Join-Path $tests 'memory-check.ps1') -Oml $oml -Tmp $tmp -Parts $parts }
   catch { $global:fail++; Write-Host "FAIL memory checks: $_" }
 }

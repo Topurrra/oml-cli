@@ -55,7 +55,7 @@ static partial class MemoryCommand
         var pool = Filtered(state.LiveNow(), module, kind);
         var none = new Dictionary<int, int[]>();
         if (pool.Count == 0) return ([], false, 0, 0, none);
-        var result = store.Use(e => e.Recall(query, module, kind, Math.Clamp(top, 1, MaxTop)));
+        var result = store.Use(e => e.RecallFiltered(query, module, kind, Math.Clamp(top, 1, MaxTop), false, state.Archived));
         var hits = result.Hits.Select(h => (MemStore.Of(h.Record), h.Score)).ToList();
         var overrides = result.Hits.Where(h => h.Overrides.Length > 0)
             .ToDictionary(h => h.Record.Seq, h => h.Overrides);
@@ -127,12 +127,19 @@ static partial class MemoryCommand
 
     static int Recall(string[] args)
     {
-        var o = Parse(args, ["--module", "--kind", "--top", "--dir"], ["--no-index", "--include-stale"]);
+        var o = Parse(args, ["--module", "--kind", "--top", "--dir", "--intent"],
+            ["--no-index", "--include-stale", "--exact-module", "--adaptive", "--explain"]);
         var query = o.Text;
         if (query.Length == 0)
             throw new CommandException("Give the question in words.", 2,
                 "Usage: oml memory recall \"<question>\" [--module <Name>] [--top N]");
         var (folder, module) = Where(o);
+        var exact = o.Has("--exact-module");
+        if (exact && string.IsNullOrWhiteSpace(module))
+            throw new CommandException("--exact-module requires --module <Name>.", 2);
+        var intent = o.Get("--intent")?.Trim().ToLowerInvariant();
+        if (intent is not (null or "auto" or "general" or "why" or "when" or "entity"))
+            throw new CommandException("--intent must be auto, general, why, when or entity.", 2);
         var kind = CheckKind(o);
         var top = ParseTop(o, DefaultTop, MaxTop);
         var store = OpenStore(folder);
@@ -141,23 +148,27 @@ static partial class MemoryCommand
         // dropped), and it returns only records it holds as intact, the count of those that failed, and the live traps
         // of the module. A wider pool than asked, so usefulness and newer records can change the order.
         var wide = Math.Min(top * 3, MaxTop);
-        var engineResult = store.Use(e => e.Recall(query, module, kind, wide));
+        var archived = MemoryRetention.Archived(store);
+        var engineResult = store.Use(e => e.RecallFiltered(query, module, kind, wide, exact, archived));
+        bool Visible(int seq, string scope) => (!exact || scope.Length != 0) && !archived.Contains(seq);
         var raw = engineResult.Hits.Select(h => (MemStore.Of(h.Record), h.Score)).ToList();
         var folded = engineResult.Hits.Where(h => h.Overrides.Length > 0)
             .ToDictionary(h => h.Record.Seq, h => h.Overrides);
         var weak = engineResult.Weak;
-        // The engine counts the live records of the module and the repo-wide ones; with --kind only those of the kind
-        // count.
-        var searched = kind is null ? engineResult.TotalSearched
-            : store.Use(e => e.List(module, kind, false, int.MaxValue).Count);
+        var searched = engineResult.TotalSearched;
         UsageLog.ProjectFolder = folder;   // the recall's log line says which project it served
         var (use, logStart) = Usage(folder);
         var includeStale = o.Has("--include-stale");
-        var (hits, stale) = Learned(raw, use, logStart, includeStale, top, folded);
+        var (hits, stale) = Learned(raw, use, logStart, includeStale, wide, folded);
         var result = new Dictionary<string,
             object?>
         { ["notice"] = Notice, ["query"] = query, ["searched"] = searched };
         if (module is not null) result["module"] = module;
+        if (exact) result["exactModule"] = true;
+        if (intent is not null || o.Has("--adaptive") || o.Has("--explain"))
+            RankRecall(store, query, intent, o.Has("--adaptive"), o.Has("--explain"), hits, raw,
+                top, ref weak, result, use);
+        if (hits.Count > top) hits.RemoveRange(top, hits.Count - top);
         result["hits"] = hits.Select(h => h.Overrides.Length == 0 ? Brief(h.Record) : (object)new
         {
             id = h.Record.Seq,
@@ -174,7 +185,7 @@ static partial class MemoryCommand
         if (kind is null or "trap")
         {
             var shown = hits.Select(h => h.Record.Seq).Concat(hits.SelectMany(h => h.Overrides)).ToHashSet();
-            bool Fresh(MemRecord t) => !shown.Contains(t.Seq)
+            bool Fresh(MemRecord t) => Visible(t.Seq, t.Module) && !shown.Contains(t.Seq)
                 && (includeStale || !Evidence.Stale(t, use.GetValueOrDefault(t.Seq), logStart, Evidence.Now));
             // The engine's newest live traps of the module, as oml's. When some of them are stale, older ones may take
             // their place: only then are all the live traps of the module read.
@@ -210,7 +221,7 @@ static partial class MemoryCommand
         // docs.folders: the top 2 notes of the user's folders for the question (read only); nothing is added when no
         // folder is set.
         var noteWarnings = new List<string>();
-        if (DocNotes.Top(query, 2, noteWarnings, folder) is { } noteHits) result["notes"] = noteHits;
+        if (!exact && DocNotes.Top(query, 2, noteWarnings, folder) is { } noteHits) result["notes"] = noteHits;
         if (noteWarnings.Count > 0) result["notesWarning"] = noteWarnings;
         Print(result);
         return 0;

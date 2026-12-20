@@ -35,7 +35,10 @@ public sealed partial class OmlMemoryEngine
         string? kind,
         int top,
         DateTime at,
-        Stopwatch sw)
+        Stopwatch sw,
+        bool exactScope,
+        IReadOnlySet<int>? excluded,
+        bool countKind)
     {
         EnsureScopeHydrated(scope);
 
@@ -44,6 +47,7 @@ public sealed partial class OmlMemoryEngine
 
         foreach (var rec in EnumerateLiveInScopeAndGlobal(scope))
         {
+            if ((exactScope && rec.Scope.Length == 0) || excluded?.Contains(rec.Seq) == true) continue;
             if (!IsLiveAt(rec, at)) continue;
             scopedAllLive.Add(rec);
             if (kind is not null && string.Equals(rec.Kind, kind, StringComparison.OrdinalIgnoreCase))
@@ -283,7 +287,7 @@ public sealed partial class OmlMemoryEngine
             finalHits,
             traps,
             weak,
-            scopedAllLive.Count,
+            countKind ? scopedKindFiltered.Count : scopedAllLive.Count,
             Math.Round(sw.Elapsed.TotalMilliseconds, 3),
             PromptInjectionNotice,
             warning);

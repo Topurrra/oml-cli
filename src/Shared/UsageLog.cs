@@ -36,7 +36,9 @@ static class UsageLog
         ["studio"] = ["open", "start", "setup", "pull"],
         ["outsystems-docs"] = ["fetch", "update"],
         ["memory"] =
-            ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream"],
+            ["init", "add", "recall", "list", "show", "history", "retract", "doctor", "handoff", "traps", "dream",
+                "pack", "graph", "revise", "link", "why", "inspect", "consolidate", "usage", "confirm",
+                "retention", "archive", "restore"],
         ["learn"] = ["report", "propose", "show", "accept", "reject", "history", "undo"],
         ["skills"] = ["list", "add", "remove", "sync"],
         ["config"] = ["show", "init", "set"],

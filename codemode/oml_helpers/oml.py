@@ -17,7 +17,7 @@ def J(value):
     return value
 
 
-def out(result):
+def out(result, tool=None):
     """The parsed output of one oml tool result {exit, output, stderr}. Raises ToolError when the command failed."""
     result = J(result)
     if not isinstance(result, dict) or "exit" not in result:
@@ -34,6 +34,8 @@ def out(result):
         # str(e), and oml's messages put the answer first. The exit code is e.exit.
         error = ToolError("OmlFailed", message, str(hint))
         error.exit = result["exit"]
+        if tool in TOOLS:
+            error.tool = "oml." + tool
         raise error
     return value
 
@@ -49,19 +51,19 @@ def _line(args):
 def read(*args):
     """A command that only reads: read("inspect", "A.oml", "--own") or read(["inspect", "A.oml", "--own"]).
     Returns its parsed output."""
-    return out(tools.oml.read(args=_line(args)))
+    return out(tools.oml.read(args=_line(args)), "read")
 
 
 def write(*args):
     """A command that writes a new file: new, apply, migrate, memory add. write("new", ...) or write([...]).
     Returns its parsed output."""
-    return out(tools.oml.write(args=_line(args)))
+    return out(tools.oml.write(args=_line(args)), "write")
 
 
 def gated(*args):
     """install, publish, references, pull: pauses the program until the user approves.
     gated("publish", ...) or gated([...])."""
-    return out(tools.oml.gated(args=_line(args)))
+    return out(tools.oml.gated(args=_line(args)), "gated")
 
 
 TOOLS = ("read", "write", "gated")
@@ -95,8 +97,9 @@ def many(calls):
             text = str(value) if not isinstance(value, dict) else str(value.get("output")) + str(value.get("stderr") or "")
             right = re.search(r"runs with the (write|gated) tool", text)
             if right:
-                result = getattr(tools.oml, right.group(1))(args=args)
+                tool = right.group(1)
+                result = getattr(tools.oml, tool)(args=args)
         if isinstance(result, ToolError):
             raise result
-        outputs.append(out(result))
+        outputs.append(out(result, tool or "read"))
     return outputs

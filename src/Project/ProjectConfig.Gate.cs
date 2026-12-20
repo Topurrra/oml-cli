@@ -31,9 +31,11 @@ static partial class ProjectConfig
         if (name == "memory" && args.Length > 1)
         {
             var sub = args[1];
-            if (sub is "recall" or "pack" or "graph" or "handoff" or "traps")
+            if (sub is "recall" or "pack" or "graph" or "handoff" or "traps" or "why" or "inspect"
+                or "consolidate" or "usage" or "retention")
                 return ("memory.recall", "oml memory " + sub);
-            if (sub is "add" or "retract" || sub == "dream" && args.Contains("--import"))
+            if (sub is "add" or "retract" or "revise" or "link" or "confirm" or "archive" or "restore"
+                || sub == "dream" && args.Contains("--import"))
                 return ("memory.write", sub == "dream" ? "oml memory dream --import" : "oml memory " + sub);
         }
         // context.session: the project line is only given where the user turned it on, also when it is asked for by

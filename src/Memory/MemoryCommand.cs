@@ -15,11 +15,8 @@ namespace OmlCli.Memory;
 // src\OmlMemory); this file is the command line over them, and keeps oml's own rules (limits, secrets, contradiction
 // words, usage-based ranking, dream, traps). The design is in skill/reference/memory.md. Output is compact JSON; an
 // error is {"error", "hint"} with exit 1 (the store or a record is not there) or 2 (the input is wrong or refused).
-// Read subcommands (recall, list, show, history, handoff) also run inside `oml batch`; the others are refused there.
 static partial class MemoryCommand
 {
-    public static readonly string[] ReadSubcommands =
-        ["recall", "list", "show", "history", "handoff", "traps", "pack", "graph"];
     const int DefaultTop = 3, MaxTop = 20, MaxList = 200, TrapsShown = 3;
     const string Write =
         "At the end of the task add 1-3 records: decisions with the reason, user answers, traps. After a failed command, add a trap (--kind trap): what failed, why, the fix. No status notes. Details: oml doc memory";
@@ -51,6 +48,12 @@ static partial class MemoryCommand
         {
             "init" => Init(rest),
             "add" => Add(rest),
+            "revise" => Revise(rest),
+            "link" => Link(rest),
+            "why" => Why(rest),
+            "inspect" => Inspect(rest),
+            "consolidate" => Consolidate(rest),
+            "usage" or "retention" or "confirm" or "archive" or "restore" => Retention(args[0], rest),
             "recall" => Recall(rest),
             "list" => List(rest),
             "show" => Show(rest),
@@ -98,7 +101,8 @@ static partial class MemoryCommand
 
     static int ParseId(string? text)
     {
-        var t = (text ?? "").Trim().TrimStart('#', 'm', 'M');
+        var t = (text ?? "").Trim();
+        if (t.Length > 0 && t[0] is '#' or 'm' or 'M') t = t[1..];
         return int.TryParse(t, NumberStyles.None, CultureInfo.InvariantCulture, out var id) ? id
             : throw new CommandException(
                 $"'{text}' is not a record id. Use the number from 'oml memory recall' or 'list', such as 12.", 2);
@@ -226,7 +230,7 @@ static partial class MemoryCommand
         CheckFields(text, why, module, elements, tags, src);
 
         var store = OpenStore(folder);
-        var target = supersedes >= 0 ? SupersedeTarget(store, supersedes) : null;
+        var target = supersedes >= 0 ? store.WithWriteLock(() => SupersedeTarget(store, supersedes)) : null;
         kind ??= target?.Kind ?? "fact";
         module ??= "";
         // The engine writes the record (the file lock, the cut-short last frame, the duplicate, contradiction and
@@ -257,6 +261,8 @@ static partial class MemoryCommand
     static MemRecord SupersedeTarget(MemStore store, int supersedes)
     {
         var state = store.Load(useIndex: true);
+        if (state.Archived.Contains(supersedes))
+            throw new CommandException($"Restore archived record {supersedes} before replacing it.", 1);
         var target = store.ReadAt(supersedes)
             ?? throw new CommandException($"No record {supersedes} to supersede.", 1,
                 "List the records with: oml memory list --all");

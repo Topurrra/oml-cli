@@ -144,6 +144,11 @@ class NeverCutMore(unittest.TestCase):
         rt = self.demo(max_value_bytes=64 * 1024 * 1024)
         self.assertEqual(rt.catalog._schema_chars, 64 * 1024 * 1024 * 3 // 5)
 
+    def test_oml_check_leaves_dynamic_calls_and_local_bindings_alone(self):
+        for source in ('tools.oml.read(args=argv)', 'tools.oml.read(**options)', 'tools.oml.read(command)',
+                       'def show(tools): return tools.oml.read("local")', 'alias.oml.write("local")'):
+            self.assertEqual(list(oml_code._check_oml_calls(source)), [], source)
+
     def test_unknown_tool_hint_keeps_every_problem(self):
         rt = self.demo()
         names = ["demo.%s%d" % ("x" * 500, i) for i in range(3)]

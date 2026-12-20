@@ -107,19 +107,29 @@ static partial class CliUsage
         oml code get | wait | approve | reject | cancel <id> | doctor | init | prompt | instructions | serve | ...   (code mode; approve is for a person at a terminal)
         oml mcp   (MCP server on stdio: tools read, write, gated; Service Studio loads once)
         oml plugin export --out <dir> [--name oml] [--skills <dir>] [--agents <dir>] [--helper-models a,b,c] [--claude-model <alias>] [--marketplace <dir>] [--force]   (oml as a plugin for GitHub Copilot and Claude Code: one folder with both layouts, the skill, team rules, four read-only helper agents and extras; refuses to overwrite without --force)
-        oml memory init [--module <file.oml> | --dir <folder>] [--force]   (create .oml/memory/memory.wal in the project root, the current folder; only init does)
-        oml memory add "<one fact>" [--kind fact|decision|pref|trap|log|glossary|answer] [--module <Name>] [--elements A,B] [--why "<reason>"] [--tags a,b] [--supersedes <id>] [--conf 0-100] [--src <agent>] [--valid-from <date>] [--valid-until <date>]   (one record, 300 bytes at most)
-        oml memory recall "<question>" [--module <Name>] [--kind K] [--top N] [--include-stale]   (the best records for a question; read only)
-        oml memory list [--module <Name>] [--kind K] [--top N] [--all]   (newest first; --all adds replaced ones; read only)
-        oml memory show <id>   (one record and its status; read only)
-        oml memory history <id>   (what replaced what; read only)
-        oml memory retract <id> --why "<reason>"   (mark a record no longer true)
-        oml memory doctor [--module <file.oml>] [--file <usage.jsonl>]   (check the chain and index; with a module, that elements exist; repeated failures)
-        oml memory handoff [--module <Name>] [--top N]   (a brief for the next agent; read only)
-        oml memory traps [--command "<command>"] [--module <Name>] [--top N]   (live traps; --command: those it may hit; read only)
-        oml memory pack "<question>" [--module <Name>] [--budget N] [--level L]   (the best records in a token budget, LOSSY: says what it leaves out)
-        oml memory graph <Entity> [--depth 1-3]   (records sharing it)
-        oml memory dream --prepare [<folder>] | --import <ops.json> | --status   (end-of-day tidy)
+        oml memory init [--module F.oml | --dir D] [--force]
+        oml memory add TEXT [--kind K] [--module M] [--elements A,B] [--why R] [--tags a,b] [--supersedes ID] [--conf 0-100] [--src S] [--valid-from DATE] [--valid-until DATE]
+        oml memory recall QUERY [--module M [--exact-module]] [--kind K] [--top N] [--include-stale] [--explain] [--intent auto|why|when|entity|general] [--adaptive]
+        oml memory revise ID TEXT --revision H --why R [--src S]
+        oml memory link ID supported_by|depends_on|contradicts|related_to TARGET --revision H --target-revision H [--confirm --why R | --remove]
+        oml memory why ID [--top N] [--revision H] [--version V]
+        oml memory inspect ID [--top N] [--revision H] [--version V]
+        oml memory consolidate ID [--top N] [--revision H] [--version V]
+        oml memory usage ID [--revision H]
+        oml memory confirm ID --revision H
+        oml memory retention [--module M] [--archived] [--top N]
+        oml memory archive ID --revision H --why R
+        oml memory restore ID --revision H --why R
+        oml memory list [--module M] [--kind K] [--top N] [--all]
+        oml memory show ID [--module M]  (revision H)
+        oml memory history ID [--module M] [--top N]
+        oml memory retract ID --why R [--revision H]
+        oml memory doctor [--module F.oml] [--file usage.jsonl]
+        oml memory handoff [--module M] [--top N] [--explain]
+        oml memory traps [--command CMD] [--module M] [--top N]
+        oml memory pack QUERY [--module M] [--budget N] [--level L]   (LOSSY: says what it leaves out)
+        oml memory graph ENTITY [--depth 1-3]
+        oml memory dream --prepare [DIR] | --import ops.json | --status
         oml context <Module> [--task "<words>"] [--budget N] [--dir <folder>] [--project <map>]   (a module's facts in a token budget; see Context)
         oml learn usage [--hours N] [--file <usage.jsonl>]   (the usage log per command: count, failures, median ms, top failures; --hours: elapsed time, command durations and idle gaps by session)
         oml learn report [--since <date>] [--file <usage.jsonl>]... [--check <report.json>]... [--md <file.md>]   (where agents fail and retry, from the local log and memory; changes nothing)

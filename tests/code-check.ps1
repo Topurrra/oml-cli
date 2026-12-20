@@ -108,12 +108,16 @@ function Test-CodeRuntime([string]$ParentFolder) {
       Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and !$r.Json.resultOmitted) "$engine preview at 8192 bytes: $($r.Out)"
       $saved = Invoke-Code @('get', $r.Json.executionId, '--select', 'result.detail', '--full', '--json')
       Assert ($saved.Exit -eq 0 -and $saved.Json.value -ceq ('x' * 8179)) "$engine full value at 8192 bytes"
+      $part = Invoke-Code @('get', $r.Json.executionId, '--select', 'result.detail', '--slice', '0:4096', '--json')
+      Assert ($part.Exit -eq 0 -and $part.Json.content.Length -eq 500 -and $part.Json.hasMore -and $part.Json.total -eq 8179) "$engine slice respects the preview budget: $($part.Out)"
 
       $r = Invoke-Code @('run', '--json', '-') 'return {"detail":"x"*8180}'
       $id = $r.Json.executionId
       Assert ($r.Exit -eq 0 -and $r.Json.resultTruncated -and $r.Json.resultOmitted -and $r.Json.hint -notmatch 'whole value is kept|code get') "$engine omitted preview: $($r.Out)"
       $saved = Invoke-Code @('get', $id, '--full', '--json')
       Assert ($saved.Exit -eq 0 -and $saved.Json.resultOmitted -and $null -eq $saved.Json.result) "$engine omitted get: $($saved.Out)"
+      $part = Invoke-Code @('get', $id, '--slice', '0:20', '--json')
+      Assert ($part.Exit -eq 5 -and !$part.Json.content) "$engine cannot slice omitted data"
       foreach ($path in 'result', 'result.detail') {
         $missing = Invoke-Code @('get', $id, '--select', $path, '--json')
         Assert ($missing.Exit -eq 5 -and $missing.Json.error.type -eq 'NotFound' -and $missing.Json.error.message -match 'max_value_bytes') "$engine omitted $path lookup: $($missing.Out)"
@@ -176,6 +180,7 @@ try {
   if (-not $python) { Write-Host 'skip code: no Python 3.9 or newer (py -3, python, python3); only the missing-Python message was checked'; return }
 
   Test-CodeRuntime $work
+  & (Join-Path $PSScriptRoot 'code-contracts.ps1') -Oml $Oml -Tmp $work
   if ($RuntimeOnly) { return }
 
   New-Item -ItemType Directory -Force (Join-Path $work '.oml\code') | Out-Null
@@ -491,6 +496,8 @@ before
     & $Oml memory init | Out-Null
     & $Oml memory add 'oml 2.0.0: a note for the update program' --kind fact | Out-Null
     Assert ($LASTEXITCODE -eq 0) 'prompt programs: memory add failed'
+    $memory = Invoke-Code @('run','--json','-') 'helpers.oml.read("memory","why","0")["status"]'
+    Assert ($memory.Exit -eq 0 -and $memory.Json.result -eq 'unknown') "Code Mode evidence lookup: $($memory.Out)"
 
     # The prompt programs run on the default host (code.daemon off: the C# host), as agents run them.
     $profileText = Get-Content -Raw $profile

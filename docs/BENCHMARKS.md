@@ -1,10 +1,32 @@
 # Benchmarks
 
+## Search, document parsing and Code Mode
+
+| Task | Starting point | With oml | Savings |
+|---|---:|---:|---:|
+| Search for who can approve a gated call | 19 guides, 70.7 KB | 3 hits, 0.86 KB | **98.8% less text** |
+| Extract the project homepage as Markdown | 56.3 KB of HTML | 23.0 KB of Markdown | **59.1% less text** |
+| Check a memory record, its evidence and its history | 3 full replies, 498 tokens | 1 Code Mode summary, 69 tokens | **86% fewer reply tokens** |
+| Read the first 256 characters of a saved 32 KiB field | 8,220 tokens for the full reply | 113 tokens with `--slice 0:256` | **98.6% fewer reply tokens** |
+
+The approval rule ranked first. The parser kept the page headings and benchmark table. Combining the memory checks cut agent calls **from 3 to 1** and median time **from 675 ms to 235 ms**. Sampling the saved field took longer locally (165 ms vs 89 ms), so use `--full` if you need everything.
+
+Try [search and parsing](user/search-and-parser.md) from the repository root or see the [Code Mode examples](user/code-mode.md).
+
+```powershell
+oml doc --search "approving a gated call" --in docs/user --top 3
+oml doc read docs/index.html
+```
+
+Text sizes use UTF-8 with LF line endings and compare the source files with the search reply or the parser’s `markdown` field. Code Mode figures use seven local runs and estimate one token per four reply bytes, rounded up per reply. These checks use no language model.
+
+## Agent task comparisons
+
 Same task, same module and same model on both sides. The OutSystems MCP side uses Service Studio's MCP server with the official OutSystems skill for O11. The small and large tasks ran in October 2026 with the skill of that time (before its commits `2fafeda` and `be8e730`); the OUI run uses the skill of 2026-11-20 (`8cdd94f`). Each row is one run unless it says otherwise, so read the numbers as a direction, not a guarantee.
 
-Re-run any of them with [tests/bench](../tests/bench/README.md). Every run uses real model calls and costs money.
+Re-run the agent tasks with [tests/bench](../tests/bench/README.md). These runs use paid model calls.
 
-## Summary
+### Summary
 
 | Task | OutSystems MCP | oml | oml advantage |
 |---|---|---|---|

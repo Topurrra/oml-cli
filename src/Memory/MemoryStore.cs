@@ -11,6 +11,7 @@ namespace OmlCli.Memory;
 // What a pass over memory.wal found. Live = records not replaced or retracted (their windows are checked at use).
 sealed class MemState
 {
+    public HashSet<int> Archived = [];
     public List<MemRecord> Candidates = [];                       // not superseded, not a retraction, hash intact
     public Dictionary<int, (int By, string ByKind)> Replaced = []; // record number -> the record that replaced or
     // retracted it
@@ -41,7 +42,7 @@ sealed class OmlRedactionProvider : IRedactionProvider
 // SHA-256 chain), the engine's search index in .oml\memory\search (persistent OML2 segments, kept in step with the
 // file), and .wal.lock (the writers' lock). A 2.2.2 store (memory.log, 850 bytes a record) is imported once, on the
 // first open, and the log is kept as it was. Only `oml memory init` creates the folder (and `oml create`).
-sealed class MemStore : IDisposable
+sealed partial class MemStore : IDisposable
 {
     public readonly string Folder, Dir, WalPath, LogPath, LockPath, IndexPath;
 
@@ -314,7 +315,9 @@ sealed class MemStore : IDisposable
         foreach (var r in records)
             if (r.Sup >= 0) state.Replaced[r.Sup] = (r.Seq, r.Kind);
         state.Lost = records.Where(r => r.Method == LegacyCorrupt).Select(r => r.Seq).ToList();
-        state.Candidates = records.Where(r => r.Kind != MemoryFormat.Retract && !state.Replaced.ContainsKey(r.Seq))
+        state.Archived = MemoryRetention.Archived(this);
+        state.Candidates = records.Where(r => r.Kind != MemoryFormat.Retract && !state.Replaced.ContainsKey(r.Seq)
+            && !state.Archived.Contains(r.Seq))
             .ToList();
         return state;
     }

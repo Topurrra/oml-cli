@@ -472,6 +472,9 @@ static partial class MemoryCommand
 
         ## What to do
 
+        Before proposing a replacement or retraction, check `oml memory inspect <id>`. Leave linked sources intact.
+        Use `oml memory consolidate <id>` to compare notes. Keep conflicting accounts until someone verifies the facts.
+
         1. New records: merge records that say the same thing into one. Retract status chatter ("started", "apply passed").
         2. Elements that no longer exist: retract the record, or supersede it with the new name if the packet or the user gives it. Never guess a name.
         3. Failures that repeat: add the suggested trap when the cause is clear. A trap that still repeats: supersede it with a clearer fix.

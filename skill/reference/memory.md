@@ -1,11 +1,6 @@
 # Project memory (oml memory)
 
-Memory keeps what earlier agents learned, so the user does not explain the project again.
-There is one store per project: `.oml/memory/memory.wal`, in the project root folder (the current folder, or `--dir <folder>`).
-A store exists only after `oml memory init`. A `memory.log` of an older oml is read into it once and kept.
-Run `init` only when the user asks for memory.
-`--module <file.oml>` gives only the module name; it never changes the folder.
-`init` checks the root for `.oml`/`.oap` files even when `--module` is given, unless that module file lies inside the root; `--force` skips the check.
+Project notes live in `.oml/memory/memory.wal` under the current folder or `--dir <folder>`. The first open imports legacy `memory.log` once and keeps it. Run `oml memory init` only on request. It checks for an OML or OAP under the root unless you pass `--force`. `--module` never changes the folder.
 
 ## Use it
 
@@ -35,13 +30,7 @@ Keep the user's own words close.
 | `fact`, `glossary` | A durable fact about the project, or a team word mapped to a module or element. |
 | `log` | Task, staged file or open question for the next agent (tags `task`, `staged`, `question`). |
 
-Always give `--module <Name>`.
-A name may hold single spaces, such as `"Sales Core"`.
-`--module` matches one module name exactly (letters case ignored). `recall --module X` returns the records of X and the repo-wide records. It does not match a group of modules.
-For an application, add a tag and put it in the question: `--tags app-sales`, then `recall "app-sales quote total"`.
-Name the elements with `--elements A,B`.
-Give the reason with `--why "<reason>"`, 200 bytes at most.
-Add `--tags a,b` if they help.
+Use `--module <Name>` (single spaces allowed), `--elements A,B`, `--why "<reason>"` (200 bytes) and useful `--tags`. Recall includes global notes. Use `--exact-module` to exclude them, `--explain` to see ranking and `--intent auto` for reasons, dates and elements.
 
 ## What NOT to write
 
@@ -54,14 +43,10 @@ Add `--tags a,b` if they help.
 
 ## Change a record
 
-- The fact changed: `oml memory add "<new fact>" --supersedes <id>`.
-- The old record stays in the file. Only the new one counts.
-- The new record gets the scope you give it. No `--module` makes it repo-wide.
-- If the scope changes, the output says `scope changed from <old> to <new>`. Give `--module` again to keep the old scope.
-- The fact is no longer true: `oml memory retract <id> --why "<reason>"`.
-- `add` may print `contradicts` or `similar`: older records it may contradict or repeat.
-- If the new record replaces one of them, run the `retract` command in `hint`.
-- `oml memory history <id>` shows what replaced what.
+- Read `oml memory show <id>` before `revise <id> "<text>" --revision <hash> --why "<check>"`. On a stale ID check `history <id>`.
+- To change elements or scope, use `add --supersedes <id>`. Repeat `--module` or the replacement becomes global. Review `similar` and `contradicts` before `retract <id> --why "<reason>"`.
+- Use `why <id>` for confirmed support, `inspect <id>` for proposals and conflicts. Verify both records before `link --confirm --why`. Recheck previews with `consolidate <id> --version <token>`.
+- `confirm` records helpful use only. Protect owner instructions with `--src owner`. Review `retention` before archiving temporary logs. Find them with `retention --archived` for restore.
 
 ## What recall learns
 

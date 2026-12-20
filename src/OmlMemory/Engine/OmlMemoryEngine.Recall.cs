@@ -25,9 +25,21 @@ public sealed partial class OmlMemoryEngine
         string? scope = null,
         string? kind = null,
         int top = 3,
-        DateTime? asOfUtc = null)
+        DateTime? asOfUtc = null) =>
+        RecallCore(query, scope, kind, top, exactScope: false, excluded: null, asOfUtc, countKind: false);
+
+    public MemoryRecallResult RecallFiltered(string query, string? scope, string? kind, int top,
+        bool exactScope, IReadOnlySet<int>? excluded, DateTime? asOfUtc = null) =>
+        RecallCore(query, scope, kind, top, exactScope, excluded, asOfUtc, countKind: kind is not null);
+
+    // Recall historically reports the whole scope. Filtered queries need the eligible count at the same instant as the hits.
+    private MemoryRecallResult RecallCore(string query, string? scope, string? kind, int top,
+        bool exactScope, IReadOnlySet<int>? excluded, DateTime? asOfUtc, bool countKind)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (exactScope && string.IsNullOrWhiteSpace(scope))
+            throw new MemoryException("Exact recall requires a scope.", 2);
+        if (excluded is { Count: 0 }) excluded = null;
         if (string.IsNullOrWhiteSpace(query))
         {
             throw new MemoryException("Give the recall question in words.", 2);
@@ -61,7 +73,7 @@ public sealed partial class OmlMemoryEngine
                         PromptInjectionNotice, emptyWarn);
                 }
 
-                return RecallScopedCore(query, scope, kind, top, at, sw);
+                return RecallScopedCore(query, scope, kind, top, at, sw, exactScope, excluded, countKind);
             }
 
             EnsureAllRecordsLoaded();
@@ -70,7 +82,7 @@ public sealed partial class OmlMemoryEngine
             // decoding the stored document.
             bool IdLive(string docId)
             {
-                if (!ParentSeq(docId, out var id))
+                if (!ParentSeq(docId, out var id) || excluded?.Contains(id) == true)
                 {
                     return false;
                 }
@@ -101,13 +113,14 @@ public sealed partial class OmlMemoryEngine
             var liveScope = new SearchScope
             {
                 IdFilter = IdLive,
-                IdFilterKey = _boundedLiveCount == 0 ? new LiveFilterKey(Interlocked.Read(ref _liveVersion), kind)
+                IdFilterKey = excluded is null && _boundedLiveCount == 0
+                    ? new LiveFilterKey(Interlocked.Read(ref _liveVersion), kind)
                     : null,
             };
             SearchResult sr;
             sr = OnSearch(search, s =>
             {
-                if (CanSkipLiveFilter(kind, s))
+                if (excluded is null && CanSkipLiveFilter(kind, s))
                 {
                     var all = s.Search(query, candidateTop);
                     if (all.TotalDocuments == _liveBySeq.Count)
@@ -157,7 +170,8 @@ public sealed partial class OmlMemoryEngine
                         var graphScores = _graph.SpreadActivation(
                             queryEntities,
                             seedRecs,
-                            seq => _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at)
+                            seq => excluded?.Contains(seq) != true &&
+                                _liveBySeq.TryGetValue(seq, out var rec) && IsLiveAt(rec, at)
                                 && MatchesScopeKind(rec, scope, kind) ? rec : null,
                             trapIntent);
 
@@ -175,7 +189,8 @@ public sealed partial class OmlMemoryEngine
 
                             foreach (var (gSeq, gRaw) in graphScores)
                             {
-                                if (!_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at)
+                                if (excluded?.Contains(gSeq) == true ||
+                                    !_liveBySeq.TryGetValue(gSeq, out var gRec) || !IsLiveAt(gRec, at)
                                     || !MatchesScopeKind(gRec, scope, kind))
                                 {
                                     continue;
@@ -241,7 +256,7 @@ public sealed partial class OmlMemoryEngine
 
                 bool Pick(MemoryRecord t)
                 {
-                    if (shownIds.Contains(t.Seq)) return false;
+                    if (shownIds.Contains(t.Seq) || excluded?.Contains(t.Seq) == true) return false;
                     if (!IsLiveAt(t, at)) return false;
                     if (scope is not null && t.Scope.Length > 0
                         && !string.Equals(t.Scope, scope, StringComparison.OrdinalIgnoreCase)) return false;
@@ -271,7 +286,10 @@ public sealed partial class OmlMemoryEngine
                 }
             }
 
-            var searchedCount = _liveBySeq.Count;
+            var searchedCount = countKind
+                ? _liveBySeq.Values.Count(r => string.Equals(r.Kind, kind, StringComparison.OrdinalIgnoreCase)
+                    && IsLiveAt(r, at) && excluded?.Contains(r.Seq) != true)
+                : _liveBySeq.Count - (excluded?.Count(_liveBySeq.ContainsKey) ?? 0);
             var warning = _badCount == 0
                 ? null
                 : $"{_badCount} record(s) failed the hash check and are not shown (the first is #{_firstBad}).";

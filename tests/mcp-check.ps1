@@ -81,6 +81,15 @@ function Test-CatalogUsage {
     $reply = Ask 14 write @('memory', 'init', '--dir', $private, '--force')
     Require ((Body $reply).exit -eq 0) 'mcp usage: respect the target project opt-out while the server logs'
     Set-TestConfig $dir @{ 'usage.log' = $false }
+    $request = 100
+    foreach ($verb in 'link','revise','confirm','archive','restore') {
+      $reply = Ask ($request++) read @('memory',$verb,'0')
+      Require ($reply.result.isError -and (Body $reply).output.useTool -eq 'write') "memory $verb requires write"
+    }
+    $why = Body (Ask ($request++) read @('memory','why','0'))
+    Require ($why.output.status -eq 'unknown' -and $why.output.record.revision) 'MCP evidence lookup'
+    $usage = Body (Ask ($request++) write @('memory','confirm','0','--revision',$why.output.record.revision))
+    Require ($usage.output.confirmed -eq 1) 'MCP usage confirmation'
     foreach ($cmd in 'doctor', 'commands') {
       $reply = Ask ($seen.Count + 1) read @($cmd, '--help')
       Require ((Body $reply).exit -eq 0) 'mcp usage: usage.log off must not break a command'

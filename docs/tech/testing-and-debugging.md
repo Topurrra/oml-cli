@@ -120,9 +120,9 @@ machine and a release build, as medians of several runs.
   runs `oml version`, `oml doc --search aggregate` and `oml inspect <fixture> --own`, one fresh process per run, the builds
   and commands interleaved, one untimed round first, warm pool off, own state folders. It prints sizes of every shipped
   DLL and medians and minimums in ms. Build the ReadyToRun version as `release.ps1` does (`dotnet publish ... -r win-x64
-  --self-contained false -p:PublishReadyToRun=true`); a JIT build is slower and not what users get. The last
-  baseline is [tests/golden/baseline-2026-12-10.md](../../tests/golden/baseline-2026-12-10.md).
-- **Memory engine:** `oml memory bench <new folder> --records 100000`; `memory-check` runs it at 1k, 10k and 100k.
+  --self-contained false -p:PublishReadyToRun=true`). Compare both builds in the same run with identical build options.
+- **Memory engine:** `memory-check` measures 1,000 and 10,000 synthetic records. Use `tests/memory-check.ps1 -Speed`
+  to include 100,000 records. See [project memory](project-memory.md) for recall and storage checks.
 - **Architecture page:** `architecture-page-check` times rendering of 100 and 300 modules (limit 10 s) and stores crossings.
 - **Agent benchmarks:** [tests/bench/](../../tests/bench) uses real API usage and is not part of the suite.
 - **Self-time of a command:** `--timings` adds milliseconds per phase to the output of commands that load a module.

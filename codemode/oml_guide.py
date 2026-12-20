@@ -13,8 +13,8 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "oml_reads.tx
 # Used when the server cannot be asked for its own descriptions.
 _FALLBACK = [
     ("read", "commands that only read: inspect, describe, find, query, tree, flow, stats, header, export, check, review, "
-             "architecture --publish-order, map, doc, spec, explain-warning, memory recall/list, batch, help and a command's --help."),
-    ("write", "commands that write a new file: new, apply (to a staged copy), migrate, spec check, memory add/retract; "
+             "architecture --publish-order, map, doc, spec, explain-warning, memory recall/list/why/inspect/consolidate/usage/retention, batch, help and a command's --help."),
+    ("write", "commands that change files: new, apply (to a staged copy), migrate, spec check, memory add/retract/revise/link/confirm/archive/restore; "
               "architecture, app extract/pack, openapi, test bdd, test scenarios, test data module (they write a file by default); "
               "a read command with a file output (--out, --html, --md, --notes, --save, --prepare, --assets, --init-rules, --force, check --json <file>)."),
     ("gated", "install, publish, references, pull, apply --user-approved, studio open."),

@@ -69,12 +69,12 @@ static partial class MemoryCommand
         };
     }
 
-    // Each accepted operation is one write of the engine (it holds the file lock for that write); a cut-short last
-    // frame is kept in a .torn file by the first of them and reported once.
     sealed class DreamApplier(MemStore store, ModuleCheck modules, JsonArray ops)
     {
         readonly List<MemRecord> live = [];
         readonly HashSet<int> replaced = [];
+        HashSet<int> archived = [];
+        HashSet<int> linked = [];
         (long Bytes, string SavedTo)? repaired;
 
         public List<object> Accepted { get; } = [];
@@ -107,8 +107,15 @@ static partial class MemoryCommand
                 .Where(o => string.Equals(Str(o, "op"), "add", StringComparison.OrdinalIgnoreCase)))
                 modules.Missing(MemoryFormat.Sanitize(Str(o, "module")), List(o, "elements"));
 
+            return store.WithWriteLock(Apply);
+        }
+
+        (long Bytes, string SavedTo)? Apply()
+        {
             DreamTime = MemoryFormat.Iso(Evidence.Now);
             var state = store.Load(useIndex: true);
+            archived = state.Archived;
+            linked = MemoryLinks.LinkedIds(store);
             live.AddRange(state.LiveNow());
             replaced.UnionWith(state.Replaced.Keys);
             for (var i = 0; i < ops.Count; i++) ApplyOne(i, ops[i] as JsonObject);
@@ -135,6 +142,9 @@ static partial class MemoryCommand
 
         MemRecord Target(int id)
         {
+            if (archived.Contains(id)) throw new CommandException($"restore archived record {id} first");
+            if (linked.Contains(id))
+                throw new CommandException($"record {id} is linked. Review it with 'oml memory inspect {id}' before editing it directly");
             var t = store.ReadAt(id) ?? throw new CommandException($"no record {id}");
             if (t.Kind == MemoryFormat.Retract) throw new CommandException($"record {id} is a retraction");
             if (replaced.Contains(id)) throw new CommandException($"record {id} is already retracted or superseded");

@@ -28,7 +28,7 @@
         "golden-rules  -  Two rules for the quality of everything you build.\r\n",
         "harnesses  -  How the review agent `oml-review` reaches each harness; one agent does the work, loading `oml doc oml-data`, `oml-logic` or `oml-ui` as needed.\r\n",
         "logic-rules  -  Action types, flow nodes, exceptions, expressions and built-in functions.\r\n",
-        "memory  -  Memory keeps what earlier agents learned, so the user does not explain the project again.\r\n",
+        "memory  -  Project notes live in `.oml/memory/memory.wal` under the current folder or `--dir <folder>`.\r\n",
         "osui-patterns  -  The most useful OutSystems UI blocks: purpose, inputs, placeholders, events.\r\n",
         "processes-timers-email  -  BPT processes, timers and sending email.\r\n",
         "rest  -  Exposed and consumed REST APIs: URLs, errors, status codes, authentication, types.\r\n",
@@ -140,7 +140,7 @@
       "args": ["doc", "--search", "aggregate", "--top", "3"],
       "exit": 0,
       "stdout": [
-        "{\"query\":\"aggregate\",\"hits\":[{\"kind\":\"key\",\"title\":\"aggregate\",\"open\":\"oml spec Queries\",\"snippet\":\"Sources, joins, filters, sorts, group by (with group filters and sorts), calculated attributes, fetch, cache.\",\"score\":26.94},{\"kind\":\"spec\",\"title\":\"aggregates, dataActions, lifecycle keys\",\"open\":\"oml spec \\\"Traditional Web UI\\\"\",\"snippet\":\"Refused. Use Preparation and server-side actions.\",\"score\":26.55},{\"kind\":\"doc\",\"title\":\"Aggregates\",\"open\":\"oml doc data-rules#aggregates\",\"snippet\":\"An aggregate reads only the attributes used. Returning its rows from an action fetches every column: pass a small structure.\",\"score\":27.01}]}\r\n"
+        "{\"query\":\"aggregate\",\"hits\":[{\"kind\":\"key\",\"title\":\"aggregate\",\"open\":\"oml spec Queries\",\"snippet\":\"Sources, joins, filters, sorts, group by (with group filters and sorts), calculated attributes, fetch, cache.\",\"score\":26.95},{\"kind\":\"spec\",\"title\":\"aggregates, dataActions, lifecycle keys\",\"open\":\"oml spec \\\"Traditional Web UI\\\"\",\"snippet\":\"Refused. Use Preparation and server-side actions.\",\"score\":26.55},{\"kind\":\"doc\",\"title\":\"Aggregates\",\"open\":\"oml doc data-rules#aggregates\",\"snippet\":\"An aggregate reads only the attributes used. Returning its rows from an action fetches every column: pass a small structure.\",\"score\":27.02}]}\r\n"
       ],
       "stderr": []
     },

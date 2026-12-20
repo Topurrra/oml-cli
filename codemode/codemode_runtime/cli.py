@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import sys
 import threading
 from pathlib import Path
@@ -33,6 +34,7 @@ from .errors import (
     EXIT_USAGE,
     EXIT_VERIFY_MISMATCH,
     CodemodeError,
+    NotFoundError,
     TerminalRequired,
     UsageError,
 )
@@ -431,7 +433,44 @@ def cmd_run(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:
 
 
 def cmd_get(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:
+    if args.slice is not None:
+        return _result_slice(runtime, args, as_json)
     return _print_selected(runtime.get(args.id, full=args.full, select=args.select), as_json)
+
+
+def _result_slice(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:
+    paths = args.select or ["result"]
+    path = paths[0]
+    if args.full or len(paths) != 1 or "," in path or not (path == "result" or path.startswith("result.")):
+        raise UsageError("--slice reads one result path without --full")
+    match = re.fullmatch(r"([0-9]{1,10}):([0-9]{1,4})", args.slice)
+    if not match:
+        raise UsageError("use --slice OFFSET:COUNT, for example --slice 0:256")
+    offset, count = map(int, match.groups())
+    if not 1 <= count <= 4096:
+        raise UsageError("slice count must be between 1 and 4096")
+    budget = int(runtime.limits["max_result_chars"])
+    if budget < 0:
+        raise UsageError("limits.max_result_chars disables previews")
+    if not args.id.startswith("ex_") or runtime.store.resolve_id(args.id) != args.id:
+        raise NotFoundError("use the full executionId of a saved result in this project")
+    selected = runtime.get(args.id, full=True, select=path)
+    if selected.get("status") != "completed" or "value" not in selected:
+        raise NotFoundError("no completed result to slice")
+    value = selected["value"]
+    is_text = isinstance(value, str)
+    text = value if is_text else json.dumps(value, ensure_ascii=True, separators=(",", ":"))
+    if offset > len(text):
+        raise UsageError("slice offset exceeds the saved value length")
+    content = text[offset:offset + min(count, budget or count)]
+    next_offset = offset + len(content)
+    if as_json:
+        _print_json({"status": "completed", "executionId": args.id, "select": path,
+                     "format": "text" if is_text else "json", "offset": offset, "total": len(text),
+                     "content": content, "nextOffset": next_offset, "hasMore": next_offset < len(text)})
+    else:
+        _out(content)
+    return EXIT_OK
 
 
 def cmd_approve(runtime: Runtime, args: argparse.Namespace, as_json: bool) -> int:
@@ -912,6 +951,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("get", "show the current outcome of an execution")
     p.add_argument("id", help="execution id, a unique prefix, or 'last'")
     p.add_argument("--full", action="store_true", help="do not cut the result to the output budget")
+    p.add_argument("--slice", metavar="OFFSET:COUNT", help="read up to 4096 characters from a saved result by full id")
     p.add_argument("--select", action="append", metavar="PATH",
                    help="print one part: result.rows.0, variables.res, logs, error.message, args, code, calls, progress; "
                         "repeat it, or write a,b, for several")
