@@ -218,6 +218,8 @@ static partial class Studio
         Guard("Publishing through Service Studio", ManualPublish, () =>
     {
         string name, how; List<string> pushed;
+        var inputDigest = target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase)
+            ? PublishedFile.Digest(target) : null;
         (name, how, pushed) = OpenModule(target, close: close);
         JsonNode? apps = null;
         try { apps = ListApps(); } catch (CliError) { } // only for the warning: a failed lookup never blocks a publish
@@ -266,13 +268,16 @@ static partial class Studio
         // The server now has the open copy: the file becomes that copy, so the next cycle starts from the server's
         // version.
         string? fileUpdated = null, backup = null;
+        string? writtenDigest = null;
         if (published && how == "pushed")
-            try { (fileUpdated, backup) = WriteBack(Path.GetFullPath(target), name); }
+            try { (fileUpdated, backup, writtenDigest) = WriteBack(Path.GetFullPath(target), name); }
             catch (CliError e)
             {
                 warnings.Add(
                     $"The published version was not written back to the file ({e.Message}). Before the next change, get it with: oml pull {name} --out <new.oml>.");
             }
+        if (published && !StudioPush.UploadSkipped(result) && how is "opened" or "pushed")
+            PublishedFile.Note(target, name, how == "opened" ? inputDigest : writtenDigest);
         var consumers = published ? Consumers(name, target, result, pushed, how) : [];
         if (consumers.Count > 0)
             warnings.Add(
@@ -284,7 +289,7 @@ static partial class Studio
 
     // A copy of the module as it is open now (just published), over the file, with a backup. Service Studio can be busy
     // right after a publish.
-    static (string file, string backup) WriteBack(string path, string name)
+    static (string file, string backup, string? digest) WriteBack(string path, string name)
     {
         for (var attempt = 1; ; attempt++)
         {
@@ -301,7 +306,8 @@ static partial class Studio
                 using (var copy = Model.Load(temp))
                 using (var file = Model.Load(path)) refusal = StudioPush.WriteBackRefusal(name, copy, file);
                 if (refusal is not null) throw new CliError(refusal, 2);
-                return (path, StudioPush.ReplaceWithBackup(path, temp));
+                var digest = PublishedFile.Digest(temp);
+                return (path, StudioPush.ReplaceWithBackup(path, temp), digest);
             }
             catch (CliError e) when (attempt < 4 && e.Kind == CliErrorKind.StudioBusy)
             {

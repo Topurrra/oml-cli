@@ -406,6 +406,30 @@ try {
     Assert ((Downloads | Where-Object { $_ -like 'RegSvc *' }).Count -eq 2) 'the latest upload seen is remembered: no download on the next run'
     Write-Host 'ok   studio-addin: second run downloads nothing; a new version downloads one module; an unpublished upload keeps the file'
 
+    # Successful file publish after an in-place edit. Simulate the receipt from Core and
+    # different server serialization, then verify the next edit is protected again.
+    $syncRoot = Join-Path $Tmp 'published-file'
+    $syncArgs = @('pull', '--app', 'Orders', '--out', $syncRoot)
+    $r = Studio $syncArgs
+    $localFile = Join-Path $syncRoot 'Orders/Reg.oml'
+    [IO.File]::WriteAllText($localFile, 'local published input')
+    $receiptDir = Join-Path (Get-StudioFolder $env:LOCALAPPDATA) 'published-files'
+    [IO.Directory]::CreateDirectory($receiptDir) | Out-Null
+    $id = [Text.Encoding]::UTF8.GetBytes($localFile.ToUpperInvariant() + "`nReg")
+    $receipt = Join-Path $receiptDir ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($id)) + '.sha256')
+    [IO.File]::WriteAllText($receipt, (Get-FileHash -LiteralPath $localFile).Hash.ToLowerInvariant())
+    $mods[0].Version = 5; $mods[0].Published = 5; Set-State $mods
+    $r = Studio $syncArgs
+    Assert ($r.downloaded -eq 1 -and $r.files[0].version -eq 5 -and !$r.skipped) "refresh published file: $($r | ConvertTo-Json -Depth 5)"
+    Assert ([IO.File]::ReadAllText((Join-Path $syncRoot $r.files[0].backup)) -eq 'local published input') 'published input backed up'
+    $r = Studio $syncArgs
+    Assert ($r.unchanged -eq 1 -and !$r.downloaded) 'refreshed manifest is current'
+    [IO.File]::WriteAllText($localFile, 'next edit')
+    $mods[0].Version = 6; $mods[0].Published = 6; Set-State $mods
+    $r = Studio $syncArgs 1
+    Assert ($r.skipped[0].name -eq 'Reg' -and [IO.File]::ReadAllText($localFile) -eq 'next edit') 'later edit kept'
+    $mods[0].Version = 4; $mods[0].Published = 4; Set-State $mods
+
     # 7b. The metadata fast path: a file whose size and modified time are the ones in the manifest is not read again (its stored
     #     SHA-256 stands); a different time means it is hashed; an older manifest entry (no mtimeTicks) is hashed once and gains it.
     $fast = Join-Path $Tmp 'fast'

@@ -23,6 +23,19 @@ oml studio pull --all --out modules
 
 Other options: `oml studio pull --app Orders --out modules` for one application, and `oml studio pull <Module> --out file.oml` for one module. `--version N|published|latest` picks a version.
 
+### Pull after an in-place edit
+
+After editing a tracked file with `oml apply`, publish **that file** with `oml publish <file.oml>`.
+On the same machine and user account, the next `oml studio pull --app` or `--all` can refresh
+the file when the server returns a newer published version. If Studio serialized the module
+differently, the pull saves the local file beside it as a unique `.bak` and reports the backup
+in `files[].backup`. Identical downloads need no replacement.
+
+Later edits stay protected. A manual Studio publish, a publish by module name alone or a
+publish with an older CLI leaves no file digest to check. If the bytes differ, pull into a
+separate folder and compare before replacing anything. This recovery also applies when
+the local publish record is missing or the download cannot confirm a newer publication.
+
 ## Read the result
 
 `oml studio` says whether Service Studio is ready and which modules are open. `oml studio status` says which oml add-on tools work with your Service Studio build, and exits 1 when some are off.

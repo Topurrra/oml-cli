@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
+using OmlCli.Shared.Studio;
 
 namespace OmlCli.Studio;
 
@@ -51,7 +52,7 @@ static partial class StudioBridge
 
     // pull --app A[,B] | --all --out <folder>: every module into <folder>/<App>/<Module>.oml, the manifest and the
     // applications file. A module whose version and file did not change is not downloaded again; a module that moved to
-    // another application moves to that folder; a file oml did not write (or that changed since) is never overwritten.
+    // another application moves to that folder; local edits are protected unless confirmed published and backed up.
     // What PullMany is about to put in place, told to beforeReplace before the file is moved there: OldRel and OldFull
     // name the file it replaces (the module's last version, pulled by oml), null when there is none.
     sealed record Replacing(string Name, string App, int? Version, string Rel, string? OldRel, string? OldFull);
@@ -257,9 +258,7 @@ static partial class StudioBridge
                     var entry = w.Entry;
                     if (w.Adopt)
                     {
-                        // A file is in the way and the manifest does not have it. The same bytes as the download: it is
-                        // the file an earlier pull put there, so it is recorded. Other bytes: it may be the user's
-                        // edit, it is never replaced.
+                        // Exact matches need no replacement, including interrupted pulls.
                         if (Sha256(w.Target) == file.Sha256)
                         {
                             File.Delete(file.Path);
@@ -267,6 +266,17 @@ static partial class StudioBridge
                             adopted.Add(Row(("name", w.Name), ("application", w.App), ("file", w.Rel)));
                             unchanged++;
                             unchangedNames?.Add(w.Name);
+                        }
+                        else if (entry is not null && w.OldRel is not null && SamePath(w.OldRel, w.Rel)
+                            && PublishedFile.CanRefresh(w.Target, w.Name, entry["pulledAt"]?.GetValue<string>(),
+                                Int(entry["version"]), file.Version, file.Published, wanted))
+                        {
+                            beforeReplace?.Invoke(new Replacing(w.Name, w.App, file.Version, w.Rel, w.OldRel, w.Target));
+                            var backup = w.Target + "." + Guid.NewGuid().ToString("N") + ".bak";
+                            File.Replace(file.Path, w.Target, backup);
+                            manifest.Modules[w.Key] = NewEntry(w, file, wanted);
+                            downloaded.Add(Row(("name", w.Name), ("application", w.App), ("version", file.Version),
+                                ("file", w.Rel), ("backup", Path.GetRelativePath(folder, backup))));
                         }
                         else
                             skipped.Add(

@@ -6,10 +6,13 @@ Use this guide to build, change and test oml-cli. For command examples, see the 
 
 1. Trace one command in the [architecture overview](../ARCHITECTURE.md).
 2. Use [Where to change what](where-to-change.md) to find its handler, dependencies and tests.
-3. Check [conventions](conventions.md) and [approval boundaries](safety-and-gates.md) before editing.
-4. Run the [affected tests](testing-and-debugging.md) and check the [release checklist](fork-and-release.md) before distribution.
+3. Review the [proposed read-only distribution](read-only-release.md) for build and permission boundaries.
+4. Check [conventions](conventions.md) and [approval boundaries](safety-and-gates.md) before editing.
+5. Run the [affected tests](testing-and-debugging.md) and check the [release checklist](fork-and-release.md) before distribution.
 
 ## Reference
+
+See the [macOS port plan](macos.md) for Studio bundle discovery, native dependencies and release checks.
 
 | Page | Read it when you need to |
 |---|---|

@@ -199,7 +199,7 @@ static partial class StudioBridge
             Page.Of(Prop(result, "Modules")).Items.Where(r => r is not null)
                 .GroupBy(r => Text(r, "Name"), StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
-        var root = Path.GetFullPath(staging).TrimEnd('\\') + "\\";
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(staging)) + Path.DirectorySeparatorChar;
         foreach (var w in needs)
         {
             if (!rows.TryGetValue(w.Name, out var row))
@@ -219,7 +219,7 @@ static partial class StudioBridge
                 continue;
             }
             var full = Path.GetFullPath(Text(row, "Path"));
-            if (!full.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            if (!full.StartsWith(root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) || !File.Exists(full))
             {
                 got[w] =
                     (null, $"oml studio saved {w.Name} to {full}, not under the folder oml gave it ({staging}).", null);
