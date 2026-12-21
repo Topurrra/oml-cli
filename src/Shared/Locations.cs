@@ -22,7 +22,38 @@ static class Locations
 
     // Service Studio 11's standard folders, the 64-bit one first.
     public static IReadOnlyList<string> ServiceStudioFolders =>
-        ProgramFilesRoots().Select(r => Path.Combine(r, @"OutSystems\Service Studio 11\Service Studio")).ToList();
+        OperatingSystem.IsMacOS()
+            ? MacStudioFolders()
+            : ProgramFilesRoots().Select(r => Path.Combine(r, @"OutSystems\Service Studio 11\Service Studio")).ToList();
+
+    static IReadOnlyList<string> MacStudioFolders()
+    {
+        const string inner = "Contents/Resources/app/ServiceStudio.app/Contents/MacOS";
+        if (Environment.GetEnvironmentVariable("OML_STUDIO_APP") is { Length: > 0 } app)
+            return [Path.Combine(Path.GetFullPath(app), inner)];
+        return [Path.Combine("/Applications/ServiceStudio.app", inner),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications/ServiceStudio.app", inner)];
+    }
+
+    public static string StudioExecutable => OperatingSystem.IsMacOS() ? "ServiceStudio" : "ServiceStudio.exe";
+
+    public static string StudioVersionFile(string folder) => OperatingSystem.IsMacOS()
+        ? Path.Combine(folder, "..", "Info.plist") : Path.Combine(folder, "Version.txt");
+
+    public static string StudioBuild(string folder)
+    {
+        var file = StudioVersionFile(folder);
+        if (!OperatingSystem.IsMacOS()) return File.ReadAllText(file).Split(' ', '\r', '\n')[0];
+        try
+        {
+            var key = System.Xml.Linq.XDocument.Load(file).Root?.Element("dict")?.Elements("key")
+                .FirstOrDefault(k => k.Value == "CFBundleShortVersionString");
+            if (key?.ElementsAfterSelf().FirstOrDefault() is { } value && Version.TryParse(value.Value, out _))
+                return value.Value;
+        }
+        catch (System.Xml.XmlException e) { throw new IOException($"Invalid {file}", e); }
+        throw new IOException($"Missing or invalid CFBundleShortVersionString in {file}");
+    }
 
     // The standard folder that holds Service Studio; with none installed, the first standard folder (so a message can
     // name it).
@@ -32,7 +63,7 @@ static class Locations
         {
             var folders = ServiceStudioFolders;
             return folders.FirstOrDefault(f => File.Exists(Path.Combine(f, "OutSystems.Model.V1.dll")))
-                ?? folders.FirstOrDefault(f => File.Exists(Path.Combine(f, "ServiceStudio.exe")))
+                ?? folders.FirstOrDefault(f => File.Exists(Path.Combine(f, StudioExecutable)))
                 ?? (folders is [var first, ..] ? first
                     : @"C:\Program Files\OutSystems\Service Studio 11\Service Studio");
         }
@@ -105,15 +136,19 @@ static class Locations
         Path.Combine(RoamingApp, "Microsoft", "Windows", "Start Menu", "Programs");
 
     static IEnumerable<string> BrowserRoots() =>
-        new[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable(
+        OperatingSystem.IsMacOS()
+            ? ["/Applications", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Applications")]
+            : new[] { Environment.GetEnvironmentVariable("ProgramFiles(x86)"), Environment.GetEnvironmentVariable(
             "ProgramFiles"),
             Environment.GetEnvironmentVariable("LocalAppData"),
             // the known folder too: a redirected LOCALAPPDATA (a test's scratch) still finds the per-user browser
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) }
-                .Where(r => !string.IsNullOrEmpty(r)).Distinct(StringComparer.OrdinalIgnoreCase)!;
+                .OfType<string>().Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase);
 
     static readonly string[] BrowserTails =
-        [@"Microsoft\Edge\Application\msedge.exe", @"Google\Chrome\Application\chrome.exe"];
+        OperatingSystem.IsMacOS()
+            ? ["Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "Google Chrome.app/Contents/MacOS/Google Chrome"]
+            : [@"Microsoft\Edge\Application\msedge.exe", @"Google\Chrome\Application\chrome.exe"];
 
     // The folders looked in, for the message when no browser is found.
     public static string BrowserLooked =>

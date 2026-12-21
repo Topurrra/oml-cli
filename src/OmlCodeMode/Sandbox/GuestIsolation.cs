@@ -153,6 +153,9 @@ public sealed class GuestLauncher
 
     internal IGuestProcess Start()
     {
+        if (OperatingSystem.IsMacOS())
+            throw CodemodeException.ConfigError("Code Mode guest isolation is unavailable on macOS.",
+                "Use direct oml commands instead.");
         var plan = _plan.Value;
         if (plan.Level == GuestIsolationLevel.Off || !OperatingSystem.IsWindows())
             return PlainGuestProcess.Start(_executable, _arguments, _workingDir, _cleanEnv, _cleanEnvAllow);

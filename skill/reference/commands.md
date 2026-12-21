@@ -91,6 +91,7 @@ oml install --batch <index.json> [--allow-existing-errors]   (items {staged,targ
 oml studio                          (Service Studio's MCP server and oml studio: reachable? open modules)
 oml studio tabs | focus | close <Module> | open <Module> [--environment <host>]   (module tabs; bring it forward; close a saved tab; open from the server)
 oml studio start | setup [--remove]   (Service Studio with oml studio inside; a Start-menu shortcut)
+oml studio performance [--history | --reset]   (recent bridge and server timings, cache and prefetch counters)
 oml studio status   (oml studio inside Service Studio and the update canary: the build last seen, which oml studio tools are off and why; exit 1 when some are)
 oml studio apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | deps <App>   (the environment through oml studio, no login; lists take --limit N, --refresh)
 oml studio consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] | search "<text>" [--producer <Module>] [--kind <Kind>]   (modules that reference it, not uses: oml map uses; public elements)
@@ -101,7 +102,7 @@ oml studio pull <Module> [--version N|published|latest] --out <file.oml> | --app
 oml watch [--dir <project>] [--app <Name>[,<Name>...]] [--since <date>]   (one run, no scheduler: download what changed since the last run, review each changed module, new findings, broken references, change feed (--since moves only its start); report in .oml/watch; changes nothing)
 oml publish <Module | file.oml> [--close]   (1-Click Publish through Service Studio)
 oml publish --in <folder> --order <order.json>   (publish many modules in that order; stops at the first failure)
-oml references <Module | file.oml>  (Refresh All references through Service Studio)
+oml references <Module | file.oml> [--producers <Name>[,<Name>...]]  (refresh all references or only selected producers through Service Studio)
 oml font woff2 <input> [output.woff2] [--force]
 oml font batch <folder> [--out folder] [--force]
 oml image <input> [--to png|jpeg|webp|svg|ico] [--max-width N] [--max-height N] [--quality 1-100] [--out file] [--force] [--precision 0-10] [--strip-title] [--remove-ids] [--aggressive]   (convert, resize or optimize a raster image or SVG)

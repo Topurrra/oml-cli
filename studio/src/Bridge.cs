@@ -93,6 +93,8 @@ internal static class Paths
         Directory.CreateDirectory(Home);
         if (File.Exists(TokenFile))
         {
+            if (!OperatingSystem.IsWindows())
+                File.SetUnixFileMode(TokenFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             var existing = File.ReadAllText(TokenFile).Trim();
             if (existing.Length >= 32)
             {
@@ -101,14 +103,20 @@ internal static class Paths
         }
 
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
-        File.WriteAllText(TokenFile, token);
         if (OperatingSystem.IsWindows())
         {
+            File.WriteAllText(TokenFile, token);
             RestrictToCurrentUser(TokenFile);
         }
         else
         {
-            File.SetUnixFileMode(TokenFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            using var stream = new FileStream(TokenFile, new FileStreamOptions
+            {
+                Mode = FileMode.Create,
+                Access = FileAccess.Write,
+                UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+            });
+            stream.Write(System.Text.Encoding.UTF8.GetBytes(token));
         }
 
         return token;

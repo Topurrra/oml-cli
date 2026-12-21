@@ -26,6 +26,7 @@ public static class Program
     {
         CrashGuard.Install(); // before Core or any Service Studio assembly loads: an unhandled exception ends the process here, never in Studio's crash handler
         SetUpConsole();
+        if (args is ["--library-maintenance"]) return Library.Maintain();
         args = CliUsage.Normalize(args);
         // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
         // A request for help prints the usage as it always did, whatever else is on the line.
@@ -97,6 +98,7 @@ public static class Program
         // Service Studio address, the gates, ...), set here before anything prints or logs. oml mcp does it again for
         // each call, a warm worker for each command.
         if (filtered is not ["warm", "serve", ..] and not ["mcp", ..]) ProjectConfig.ApplyEnvironment(filtered);
+        if (filtered is not ["warm", "serve", ..] and not ["mcp", ..]) Library.Schedule(filtered);
         // These commands run in the launcher (or print their own output) and have no phases to time.
         if (filtered.Contains("--timings") && filtered.FirstOrDefault() is { } command
             && TimingsRefused.Contains(command))
@@ -277,7 +279,7 @@ public static class Program
     internal static string? CoreProblem(string ss)
     {
         if (!File.Exists(Path.Combine(ss, "OutSystems.Model.V1.dll")))
-            return $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder (under Program Files).";
+            return $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder.";
         if (RequiredRuntimeMajor(ss) is { } major && major > Environment.Version.Major)
             return $"This Service Studio runs on .NET {major}, but the newest .NET runtime here is {Environment.Version.Major}. {RuntimeInstallHint(major)}";
         return null;
@@ -362,6 +364,19 @@ class ServiceStudioContext(string ss, string corePath) : AssemblyLoadContext("Se
 
     protected override IntPtr LoadUnmanagedDll(string name)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            if (Path.GetFileName(name) != name) return IntPtr.Zero;
+            var library = name.EndsWith(".dylib", StringComparison.Ordinal) ? name : name + ".dylib";
+            foreach (var dir in dirs)
+            {
+                var path = Path.Combine(dir, library);
+                if (File.Exists(path)) return LoadUnmanagedDllFromPath(path);
+                path = Path.Combine(dir, "lib" + library);
+                if (File.Exists(path)) return LoadUnmanagedDllFromPath(path);
+            }
+            return IntPtr.Zero;
+        }
         var file = name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? name : name + ".dll";
         var nativeDirs =
             dirs.Concat(

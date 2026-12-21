@@ -124,7 +124,8 @@ static partial class StudioBridge
     {
         try
         {
-            var exe = Path.Combine(Locations.ServiceStudio, "ServiceStudio.exe");
+            if (OperatingSystem.IsMacOS()) return Locations.StudioBuild(Locations.ServiceStudio);
+            var exe = Path.Combine(Locations.ServiceStudio, Locations.StudioExecutable);
             return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }

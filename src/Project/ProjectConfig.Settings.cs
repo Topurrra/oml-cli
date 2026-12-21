@@ -423,6 +423,10 @@ static partial class ProjectConfig
             null,
             "The hook refuses editing or writing .oml files with a tool or a shell.",
             Locked: true),
+        new("library.autoUpdate", "choice", "off", ["off", "weekly", "monthly"],
+            "Check previously downloaded OutSystems docs on the next CLI use after 7 or 30 days. Runs in the background. Local imports stay untouched."),
+        new("performance.prefetch", "choice", "project", ["off", "project"],
+            "Prefetch Studio metadata when idle if an application prefix is set. Project uses project.prefix and stays inactive with no prefix. Off disables prefetching. No module files are downloaded."),
         new(
             "performance.warm",
             "bool",

@@ -33,7 +33,7 @@ static class StudioAddin
     internal static string? Unavailable()
     {
         if (ProfileSteps.Off("studio")) return "commands.studio is off for this project";
-        if (!OperatingSystem.IsWindows()) return "Service Studio runs on Windows only";
+        if (!OperatingSystem.IsWindows() && !OperatingSystem.IsMacOS()) return "Service Studio requires Windows or macOS";
         // No ServiceStudio process: still asked when something answers on oml studio's port (a stand-in in a test).
         try
         {

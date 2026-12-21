@@ -450,12 +450,12 @@ try {
     $edited = [IO.File]::ReadAllBytes($regFile)
     $mods[0].Version = 6; $mods[0].Published = 6; Set-State $mods
     $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
-    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it' -and $r.downloaded -eq 0 -and [IO.File]::ReadAllBytes($regFile).Length -eq $edited.Length -and [IO.File]::ReadAllBytes($regFile)[$edited.Length - 1] -eq $edited[$edited.Length - 1]) "same size and time, newer version: refused, file kept: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -eq 'Local and remote changes detected' -and $r.skipped[0].baselineVersion -eq 4 -and $r.skipped[0].remoteVersion -eq 6 -and $r.skipped[0].locallyModified -eq $true -and $r.downloaded -eq 0 -and [IO.File]::ReadAllBytes($regFile).Length -eq $edited.Length -and [IO.File]::ReadAllBytes($regFile)[$edited.Length - 1] -eq $edited[$edited.Length - 1]) "same size and time, newer version: refused, file kept: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $mods[0].Version = 4; $mods[0].Published = 4; Set-State $mods
     # Same size, other time: hashed, and it is not the file oml pulled.
     $info.LastWriteTimeUtc = [DateTime]::new([long]$e.mtimeTicks, [DateTimeKind]::Utc).AddSeconds(5)
     $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
-    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it') "same size, other time: hashed, refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -eq 'Local changes detected' -and $r.skipped[0].baselineVersion -eq 4 -and $r.skipped[0].remoteVersion -eq 4 -and $r.skipped[0].locallyModified -eq $true) "same size, other time: hashed, refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
     # A manifest from an older oml (no size or time): hashed as before, and the entry gains them.
     Remove-Item -LiteralPath $fast -Recurse -Force
     $r = Studio @('pull', '--app', 'Orders', '--out', $fast)
@@ -471,7 +471,7 @@ try {
     Set-Content -LiteralPath $path -Value ($doc | ConvertTo-Json -Depth 10)
     $bytes = [IO.File]::ReadAllBytes($regFile); $bytes[$bytes.Length - 1] = $bytes[$bytes.Length - 1] -bxor 1; [IO.File]::WriteAllBytes($regFile, $bytes)
     $r = Studio @('pull', '--app', 'Orders', '--out', $fast) 1
-    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].reason -match 'oml did not pull it') "legacy entry, edited file: still hashed and refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert (@($r.skipped).Count -eq 1 -and $r.skipped[0].reason -eq 'Local changes detected' -and $r.skipped[0].baselineVersion -eq 4 -and $r.skipped[0].remoteVersion -eq 4 -and $r.skipped[0].locallyModified -eq $true) "legacy entry, edited file: still hashed and refused: $($r | ConvertTo-Json -Depth 5 -Compress)"
     Write-Host 'ok   studio-addin: pull metadata fast path (size and time equal: stored hash trusted; time differs: hashed; older entry hashed once and upgraded)'
 
     # 8. A module that moved to another application moves with it: the old file goes, the result says so.
@@ -491,7 +491,7 @@ try {
     Set-Content -LiteralPath (Join-Path $all 'Orders/Reg.oml') -Value 'my own edit'
     $mods[0].Version = 5; $mods[0].Published = 5; Set-State $mods
     $r = Studio @('pull', '--all', '--out', $all) 1
-    Assert ($r.skipped.Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -match 'oml did not pull it' -and (Get-Content -LiteralPath (Join-Path $all 'Orders/Reg.oml') -Raw).Trim() -eq 'my own edit') "a changed file: $($r | ConvertTo-Json -Depth 5 -Compress)"
+    Assert ($r.skipped.Count -eq 1 -and $r.skipped[0].name -eq 'Reg' -and $r.skipped[0].reason -eq 'Local and remote changes detected' -and $r.skipped[0].baselineVersion -eq 4 -and $r.skipped[0].remoteVersion -eq 5 -and $r.skipped[0].locallyModified -eq $true -and (Get-Content -LiteralPath (Join-Path $all 'Orders/Reg.oml') -Raw).Trim() -eq 'my own edit') "a changed file: $($r | ConvertTo-Json -Depth 5 -Compress)"
     $r = Studio @('pull', '--app', 'Nope', '--out', $all) 2
     Assert ($r.error -match "No application 'Nope'") "pull an unknown application: $($r.error)"
     Write-Host 'ok   studio-addin: a file oml did not write is not overwritten (exit 1); unknown application refused'

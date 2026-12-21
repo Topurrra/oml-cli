@@ -340,35 +340,55 @@ static partial class Studio
 
     static bool Busy(JsonNode result) => result.ToJsonString().Contains("busy", StringComparison.OrdinalIgnoreCase);
 
-    public static int References(string target)
+    public static int References(string target, string[]? producers = null)
     {
         PlatformGuard.RefuseTarget(target);   // before Service Studio is asked anything
-        return ReferencesGuarded(target);
+        return ReferencesGuarded(target, producers);
     }
 
-    static int ReferencesGuarded(string target) =>
-        Guard("Refreshing references through Service Studio", ManualRefresh, () =>
+    internal static (string Tool, JsonObject Input) RefreshRequest(string name, bool modern, string[]? producers)
+    {
+        var input = new JsonObject { ["eSpaceName"] = name };
+        if (producers is not null)
+        {
+            if (!modern || producers.Length == 0 || producers.Any(string.IsNullOrWhiteSpace))
+                throw new CliError("A targeted refresh needs producer names and Studio's refreshReferences tool.", 2);
+            input["producers"] = new JsonArray(producers.Select(p => (JsonNode)JsonValue.Create(p)!).ToArray());
+        }
+        return (modern ? "refreshReferences" : "omlRefreshReferences", input);
+    }
+
+    const string ManualSelective = "Refresh only the requested producers in Manage Dependencies.";
+
+    static int ReferencesGuarded(string target, string[]? producers) =>
+        Guard("Refreshing references through Service Studio", producers is null ? ManualRefresh : ManualSelective, () =>
     {
         var name = OpenModule(target, push: false).name;
-        var result = Call("omlRefreshReferences", new JsonObject { ["eSpaceName"] = name });
-        var (refreshed, busy) = StudioGuards.RefreshOutcome(result);
+        var modern = Has("refreshReferences");
+        if (producers is not null && !supportsProducers)
+            throw new CliError("This Studio server does not advertise a producer filter. Nothing was refreshed.", 2);
+        var (tool, input) = RefreshRequest(name, modern, producers);
+        var result = Call(tool, input);
+        var (refreshed, problem) = StudioGuards.RefreshOutcome(result);
+        var manual = producers is null ? ManualRefresh : ManualSelective;
         if (!refreshed)
         {
-            Cli.Emit(new { module = name, refreshed = false, message = busy, result, manualStep = ManualRefresh });
+            Cli.Emit(new { module = name, refreshed = false, message = problem, result, manualStep = manual });
             return 1;
         }
-        var hasErrors = Flag(result, "hasErrors", "omlRefreshReferences");
+        var hasErrors = Flag(result, "hasErrors", tool);
+        var incomplete = hasErrors || result["unmatchedProducers"] is JsonArray { Count: > 0 };
         Cli.Emit(new
         {
             module = name,
             refreshed = true,
             result,
-            manualStep = hasErrors ? ManualRefresh : null,
-            next = ProfileSteps.Publish(name) is { } publish
+            manualStep = incomplete ? manual : null,
+            next = incomplete ? manual : ProfileSteps.Publish(name) is { } publish
                 ? "The refreshed module is open in Service Studio. " + publish
                 : "The refreshed module is open in Service Studio; save or publish it there.",
         });
-        return hasErrors ? 1 : 0;
+        return incomplete ? 1 : 0;
     });
 
     const string ManualPull = "Save it manually instead: in Service Studio, save the module as an .oml file.";

@@ -68,8 +68,14 @@ partial class Builder
         var assembly = RestModel.Contract(false).Assembly;
         foreach (var (type, version) in new[] { ("SwaggerParser20", "Swagger 2.0"), ("SwaggerParser30", "OpenAPI 3") })
         {
-            var parser = Activator.CreateInstance(assembly.GetType(RestPlugin + "Parser." + type, true)!,
-                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, null, [json, null], null)!;
+            var parserType = assembly.GetType(RestPlugin + "Parser." + type, true)!;
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
+            // Studio 11.55.102 adds a workspace context. Offline imports have no workspace.
+            var withContext = parserType.GetConstructors(flags).Any(c => c.GetParameters() is
+                [{ ParameterType: var text }, { ParameterType: var uri }, { ParameterType.FullName: "ServiceStudio.PluginAPI.Model.IContext" }]
+                && text == typeof(string) && uri == typeof(Uri));
+            var parser = Activator.CreateInstance(parserType, flags, null,
+                withContext ? [json, null, null] : [json, null], null)!;
             if (Reflect.Call(parser, "IsValid") is true && Reflect.Call(parser, "IsVersionValid") is true)
                 return (parser, version);
         }

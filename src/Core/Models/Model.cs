@@ -16,7 +16,7 @@ static class Model
     public static string ServiceStudioDir = "";
 
     public static string InstalledBuild() =>
-        File.ReadAllText(Path.Combine(ServiceStudioDir, "Version.txt")).Split(' ', '\r', '\n')[0];
+        Locations.StudioBuild(ServiceStudioDir);
 
     static IModelServices? services;
 

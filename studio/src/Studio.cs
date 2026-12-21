@@ -25,8 +25,17 @@ internal static partial class Studio
 
     private sealed record VersionEntry(object Raw, int Version, int VersionId);
 
-    public static object Status()
+    public static object Status(string? prefetchPrefix, bool resetTimings)
     {
+        if (resetTimings)
+        {
+            Timing.Reset();
+            Interlocked.Exchange(ref joined, 0);
+            Interlocked.Exchange(ref reused, 0);
+            Interlocked.Exchange(ref prefetched, 0);
+            foreach (var entry in cache.Values) Interlocked.Exchange(ref entry.Hits, 0);
+        }
+        if (!string.IsNullOrWhiteSpace(prefetchPrefix)) SchedulePrefetch(prefetchPrefix);
         List<object> connections = [];
         string? error = null;
         try
@@ -56,11 +65,11 @@ internal static partial class Studio
         };
     }
 
-    public static object ListApplications(string? host, string? filter, int? limit, bool refresh)
+    public static object ListApplications(string? host, string? filter, int? limit, bool refresh, bool includeModules)
     {
         var connection = Pick(host);
         var (applications, applicationsAge) = ApplicationsCached(connection, refresh);
-        var (modules, modulesAge) = ModulesCached(connection, refresh);
+        var (modules, modulesAge) = includeModules ? ModulesCached(connection, refresh) : (new List<object>(), (int?)null);
         var filtered = applications.Where(a => Matches(Reflect.TryGet(a, "Name") as string, filter)).ToList();
 
         // ListApplications leaves each application's module list empty: take them from the module list.
@@ -77,7 +86,7 @@ internal static partial class Studio
             .Select(a =>
             {
                 var picked = Reflect.Pick(a, "Name", "Description", "ApplicationKind", "IsIsolated", "Key");
-                picked["Modules"] =
+                if (includeModules) picked["Modules"] =
                     modulesByApplication.GetValueOrDefault(Reflect.TryGet(a, "Name") as string ?? string.Empty) ?? [];
                 picked["StudioFlags"] = StudioFlags(Reflect.TryGet(a, "Key"), application: true);
                 return picked;
@@ -128,7 +137,12 @@ internal static partial class Studio
                 return picked;
             })
             .ToList();
-        return Scoped(connection, Page(rows, limit, "narrow it with filter or application", cacheAge: age));
+        return new
+        {
+            Environment = new { connection.Host, connection.DisplayName, connection.User },
+            Result = Page(rows, limit, "narrow it with filter or application", cacheAge: age),
+            ModuleSnapshot = refresh && details ? ModuleSnapshot(connection, modules) : null,
+        };
     }
 
     public static object GetModuleVersions(string? host, string module, int? limit, bool refresh)

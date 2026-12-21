@@ -32,6 +32,21 @@ static partial class StudioBridge
         return entry;
     }
 
+    // The downloaded version may differ from the latest upload when pulling published modules.
+    internal static JsonObject PullConflict(string name, string file, JsonObject? entry, int? remoteVersion, string localHash)
+    {
+        if (entry?["file"]?.GetValue<string>() is not { } tracked || !SamePath(tracked, file)
+            || entry["sha256"]?.GetValue<string>() is not { Length: > 0 } baselineHash || baselineHash == localHash)
+            return Row(("name", name), ("file", file),
+                ("reason", "The file exists and oml did not pull it. Use another --out folder."));
+
+        var baselineVersion = Int(entry["version"]);
+        var both = baselineVersion.HasValue && remoteVersion.HasValue && baselineVersion != remoteVersion;
+        return Row(("name", name), ("file", file),
+            ("reason", both ? "Local and remote changes detected" : "Local changes detected"),
+            ("baselineVersion", baselineVersion), ("remoteVersion", remoteVersion), ("locallyModified", true));
+    }
+
     // Is the file on disk the one the manifest entry describes? When the entry has the file's size and modified time
     // (UTC ticks) and both still match, the stored SHA-256 stands and the file is not read; otherwise it is hashed. An
     // entry without them (written by an older oml) is hashed once, and gains them when it matches.
@@ -58,7 +73,10 @@ static partial class StudioBridge
         var rows = new Dictionary<string, JsonNode>(StringComparer.OrdinalIgnoreCase);
         try
         {
-            foreach (var x in Page.Of(client.Call("pull", "listApplications", Args())).Items.OfType<JsonNode>())
+            // Pull already read a fresh module list. Only ownership flags are needed here.
+            var args = Args();
+            if (client.Takes("listApplications", "includeModules")) args["includeModules"] = false;
+            foreach (var x in Page.Of(client.Call("pull", "listApplications", args)).Items.OfType<JsonNode>())
             {
                 if (Text(x, "Key") is { Length: > 0 } key) rows.TryAdd("key:" + key, x);
                 if (Text(x, "Name") is { Length: > 0 } name) rows.TryAdd("name:" + name, x);
@@ -106,7 +124,7 @@ static partial class StudioBridge
     }
 
     static bool SamePath(string a, string b) =>
-        string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
+        OperatingSystem.IsMacOS() ? a == b : string.Equals(a.Replace('\\', '/'), b.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase);
 
     static void DeleteIfEmpty(string dir, string root)
     {
@@ -183,18 +201,16 @@ static partial class StudioBridge
     // manifest, oml's). Each module by name (module names are unique in an environment). A file must be under staging
     // and match its SHA-256.
     static Dictionary<Wanted, (Downloaded? File, string? Failed, string? Nothing)> DownloadMany(
-        Client client, List<Wanted> needs, string version, string staging)
+        Client client, List<Wanted> needs, string version, string staging, string snapshot)
     {
         var got = new Dictionary<Wanted, (Downloaded?, string?, string?)>();
         TerminalProgress.Message(
             $"Downloading {needs.Count} module{(needs.Count == 1 ? "" : "s")} (four at a time)...");
-        var result =
-            Page.ResultOf(
-                client.CallUntilDone(
-                    "pull",
-                    "downloadModules",
-                    Args(("modules", string.Join(",", needs.Select(w => w.Name))), ("version", version),
-            ("outputDir", staging.Replace('\\', '/')), ("changedOnly", false), ("workers", 4)), "Downloading"));
+        var args = Args(("modules", string.Join(",", needs.Select(w => w.Name))), ("version", version),
+            ("outputDir", staging.Replace('\\', '/')), ("changedOnly", false), ("workers", 4));
+        if (snapshot.Length > 0 && client.Takes("downloadModules", "moduleSnapshot"))
+            args["moduleSnapshot"] = snapshot;
+        var result = Page.ResultOf(client.CallUntilDone("pull", "downloadModules", args, "Downloading"));
         var rows =
             Page.Of(Prop(result, "Modules")).Items.Where(r => r is not null)
                 .GroupBy(r => Text(r, "Name"), StringComparer.OrdinalIgnoreCase)

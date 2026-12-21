@@ -157,6 +157,11 @@ static class StudioGuards
     // failure.
     internal static (bool refreshed, string? message) RefreshOutcome(JsonNode? result)
     {
+        if (result is JsonObject response && response["message"] is JsonValue message
+            && message.TryGetValue<string>(out var text)
+            && (text.Contains("refresh failed", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("failed to refresh", StringComparison.OrdinalIgnoreCase)))
+            return (false, text);
         var busy = result switch
         {
             JsonObject o => o.Select(p => p.Value).OfType<JsonValue>()

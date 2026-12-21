@@ -41,6 +41,7 @@ internal static partial class McpServer
             }
             JsonOutput.Pretty = args.Contains("--pretty");
             ProjectConfig.ApplyEnvironment(filtered);   // this server's folder may hold another project's configuration than the last call saw
+            OmlCli.Docs.Library.Schedule(filtered);
             return ReadStore.Serve(filtered, Locations.ServiceStudio) ?? WarmPool.Run(args, filtered, fromMcp: true)
                 ?? Program.Dispatch(args, filtered);
         }

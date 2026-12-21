@@ -17,6 +17,7 @@ static partial class Studio
     internal static string? token;
     static string? serverLine;          // the first line of the server's instructions: "Service Studio <v>, MCP contract <N>." (none on contract 1)
     static HashSet<string>? toolNames;  // from tools/list, once per run
+    static bool supportsProducers;
     static string? sessionUrl;          // the address token, serverLine and toolNames belong to
 
     // A long-lived process (mcp, dashboard, warm worker) can switch project profile, and with it the Studio address: what
@@ -29,16 +30,19 @@ static partial class Studio
         serverLine = null;
         toolContract = null;
         toolNames = null;
+        supportsProducers = false;
     }
 
-    // The highest MCP contract oml's tests cover (tests/studio-mock.ps1 imitates it). A higher one only adds a warning.
-    internal const int MaxTestedContract = 3;
+    // The highest contract covered by the client tests. A newer one adds a warning.
+    internal const int MaxTestedContract = 5;
 
     static int? toolContract;           // "This server speaks MCP contract N" from the createSessionToken description
 
     // The tool rows as they came; remembers the contract number the createSessionToken description states.
     static JsonArray ReadToolList(JsonArray tools)
     {
+        supportsProducers = tools.Any(t => t?["name"]?.GetValue<string>() == "refreshReferences"
+            && t["inputSchema"]?["properties"]?["input"]?["properties"]?["producers"] is JsonObject);
         foreach (var t in tools)
             if (t?["name"]?.GetValue<string>() == "createSessionToken"
                 && ContractNumber(t["description"]?.GetValue<string>()) is { } n)
@@ -56,7 +60,11 @@ static partial class Studio
     // what oml is tested on, a warning. Uses only what Connect and Has already read.
     internal static (int? Contract, string? Warning) ContractInfo()
     {
-        var n = ContractNumber(serverLine) ?? toolContract;
+        return ContractInfo(ContractNumber(serverLine) ?? toolContract);
+    }
+
+    internal static (int? Contract, string? Warning) ContractInfo(int? n)
+    {
         return (n, n > MaxTestedContract
             ? $"Service Studio speaks MCP contract {n}; oml was tested up to contract {MaxTestedContract}. Run: oml doctor --selftest, and report any problem."
             : null);

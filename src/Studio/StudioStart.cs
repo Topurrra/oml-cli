@@ -31,7 +31,7 @@ static partial class StudioBridge
     // output\studio).
     static string AddinSource() => Path.Combine(AppContext.BaseDirectory, "studio");
 
-    static string ServiceStudioExe() => Path.Combine(Locations.ServiceStudio, "ServiceStudio.exe");
+    static string ServiceStudioExe() => Path.Combine(Locations.ServiceStudio, Locations.StudioExecutable);
 
     static int[] RunningAt(string exe)
     {
@@ -72,7 +72,7 @@ static partial class StudioBridge
         var exe = ServiceStudioExe();
         if (!File.Exists(exe))
             return Problem(
-                $"Service Studio not found: no ServiceStudio.exe in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder (under Program Files).");
+                $"Service Studio not found: no {Locations.StudioExecutable} in {Locations.ServiceStudioLooked}. Install Service Studio 11 from OutSystems in its standard folder.");
         var source = AddinSource();
         if (!File.Exists(Path.Combine(source, HookFile)) || !File.Exists(Path.Combine(source, AddinFile)))
             return Problem(
@@ -174,6 +174,7 @@ static partial class StudioBridge
     static int Setup(string[] args)
     {
         if (args is not ([] or ["--remove"])) return Problem($"oml studio setup takes --remove or nothing. {Usage}");
+        if (OperatingSystem.IsMacOS()) return Problem("The Start menu shortcut is Windows-only.", "oml studio start");
         var menu = StartMenu();
         var link = Path.Combine(menu, ShortcutName + ".lnk");
         var o = new JsonObject { ["shortcut"] = link };

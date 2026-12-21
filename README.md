@@ -21,6 +21,8 @@ Code Mode combined three memory checks into **one agent call**, cutting reply to
 
 ## Install
 
+For Apple silicon, follow the [macOS build and setup guide](docs/tech/macos.md).
+
 Use Windows x64 with Service Studio 11 and the .NET 10 runtime. Extract the [release ZIP](https://github.com/Topurrra/oml-cli/releases), add its `bin` directory to your user `PATH` and open a new PowerShell window.
 
 ```powershell

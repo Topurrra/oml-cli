@@ -37,5 +37,13 @@ public static partial class Cli
             ? PublishBatch.Execute(folder, order)
         : null;
 
-    static int? CmdReferences(List<string> args) => args.Count == 2 ? Studio.References(args[1]) : null;
+    static int? CmdReferences(List<string> args)
+    {
+        if (args.Count < 2 || args[1].StartsWith('-')) return null;
+        if (args.Count == 2) return Studio.References(args[1]);
+        if (args.Count != 4 || args[2] != "--producers") return null;
+        var names = args[3].Split(',', StringSplitOptions.TrimEntries);
+        if (names.Any(n => n.Length == 0 || n.StartsWith('-'))) return null;
+        return Studio.References(args[1], names.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+    }
 }

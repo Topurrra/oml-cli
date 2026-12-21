@@ -176,6 +176,7 @@ static partial class CliUsage
             "setup",
             "permit",
             "status",
+            "performance",
             "apps",
             "modules",
             "versions",

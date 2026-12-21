@@ -56,7 +56,8 @@ static partial class StudioLaunch
     // a real launch out of the machine's record.
     internal static bool IsFakeHost(string? program)
     {
-        if (program is null) return false;
+        // Mach-O app hosts have no Windows company metadata. Never classify one as a test double.
+        if (program is null || OperatingSystem.IsMacOS()) return false;
         try
         {
             if (!File.Exists(program)) return false;
@@ -126,7 +127,7 @@ static partial class StudioLaunch
                     return Path.GetFullPath(exe.ToString());
             }
             return Locations.ServiceStudio is { Length: > 0 } studio
-                ? Path.Combine(Path.GetFullPath(studio), "ServiceStudio.exe") : null;
+                ? Path.Combine(Path.GetFullPath(studio), Locations.StudioExecutable) : null;
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or ArgumentException
             or NotSupportedException or IOException or System.Security.SecurityException)

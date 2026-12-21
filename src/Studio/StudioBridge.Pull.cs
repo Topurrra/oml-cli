@@ -214,7 +214,7 @@ static partial class StudioBridge
             if (needs.Count > 0)
             {
                 CreateFolder(staging);
-                if (client.Takes("downloadModules", "modules")) got = DownloadMany(client, needs, wanted, staging);
+                if (client.Takes("downloadModules", "modules")) got = DownloadMany(client, needs, wanted, staging, Text(listing, "ModuleSnapshot"));
                 else
                 {
                     var step = 0;
@@ -259,7 +259,8 @@ static partial class StudioBridge
                     if (w.Adopt)
                     {
                         // Exact matches need no replacement, including interrupted pulls.
-                        if (Sha256(w.Target) == file.Sha256)
+                        var localHash = Sha256(w.Target);
+                        if (localHash == file.Sha256)
                         {
                             File.Delete(file.Path);
                             manifest.Modules[w.Key] = NewEntry(w, file, wanted);
@@ -279,13 +280,7 @@ static partial class StudioBridge
                                 ("file", w.Rel), ("backup", Path.GetRelativePath(folder, backup))));
                         }
                         else
-                            skipped.Add(
-                                Row(
-                                    ("name", w.Name),
-                                    ("file", w.Rel),
-                                    (
-                                        "reason",
-                                        "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
+                            skipped.Add(PullConflict(w.Name, w.Rel, entry, file.Version, localHash));
                         continue;
                     }
                     if (w.Ours && Int(entry!["version"]) == file.Version
@@ -306,17 +301,14 @@ static partial class StudioBridge
                     // The metadata fast path trusted the stored hash to decide "nothing to download"; replacing or
                     // deleting the file is where a wrong guess would cost the user's edit (same size, time put back),
                     // so the file is read here, once.
-                    if (w.Ours && w.OldRel is not null && File.Exists(Path.Combine(folder, w.OldRel))
-                        && Sha256(Path.Combine(folder, w.OldRel)) != entry!["sha256"]?.GetValue<string>())
+                    if (w.Ours && w.OldRel is not null && File.Exists(Path.Combine(folder, w.OldRel)))
                     {
-                        skipped.Add(
-                            Row(
-                                ("name", w.Name),
-                                ("file", w.OldRel),
-                                (
-                                    "reason",
-                                    "The file exists and oml did not pull it (or it changed since). Delete it, or use another --out folder.")));
-                        continue;
+                        var currentHash = Sha256(Path.Combine(folder, w.OldRel));
+                        if (currentHash != entry!["sha256"]?.GetValue<string>())
+                        {
+                            skipped.Add(PullConflict(w.Name, w.OldRel, entry, file.Version, currentHash));
+                            continue;
+                        }
                     }
                     CreateFolder(Path.GetDirectoryName(w.Target)!);
                     // oml watch keeps the file this one replaces (the module's last version), to review the change

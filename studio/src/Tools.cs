@@ -68,6 +68,8 @@ internal static partial class Tools
         var args = parameters?["arguments"] as JsonObject ?? new JsonObject();
         try
         {
+            // Status includes performance polling. Observing the bridge must not postpone idle work.
+            using var activity = name == "status" ? null : Studio.ToolActivity();
             var result = Timing.Measure("tool:" + name, () =>
             {
                 tool.Guard?.Invoke(args);

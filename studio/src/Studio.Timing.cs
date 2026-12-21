@@ -38,6 +38,8 @@ internal static class Timing
         }
     }
 
+    public static void Reset() => calls.Clear();
+
     /// <summary>The last calls, newest first, for status.</summary>
     public static object Status() => new
     {

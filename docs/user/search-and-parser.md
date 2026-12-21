@@ -38,9 +38,17 @@ oml doc library fetch
 oml doc --search "wake timer" --library
 ```
 
-`fetch` downloads the OutSystems 11 docs from GitHub, about 15 MB of Markdown. This is the one step that uses the network, and it runs only when you ask. `oml doc library status` shows what you have. `oml doc library update --check` lists changed pages without downloading. The docs belong to OutSystems under their own licence: use them yourself, do not share or change them.
+`fetch` downloads the OutSystems 11 docs from GitHub, about 15 MB of Markdown. Automatic updates are off by default. `oml doc library status` shows what you have. `oml doc library update --check` lists changed pages without downloading. The docs belong to OutSystems under their own licence: use them yourself, do not share or change them.
 
 `oml create` has a library step too. Pass `--no-library` to skip it, and run `oml doc library fetch` later.
+
+## Automatic library updates
+
+In the dashboard, open **Settings → Service Studio and library → Documentation library updates** and choose **off**, **weekly** or **monthly**.
+
+Run `oml config set library.autoUpdate weekly` for a seven-day interval or `oml config set library.autoUpdate monthly` for 30 days. Use `oml config set library.autoUpdate off` to disable checks for this project.
+
+The next eligible CLI command after the interval starts a background check. Nothing runs while oml is unused. No system scheduler is required. The library is shared across projects. Only previously fetched GitHub sources are checked, and local `--from` imports are left alone. A failed check can retry after an hour. Run `oml doc library status` to see the last result and next eligible check.
 
 ## Troubleshooting
 

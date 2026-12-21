@@ -33,12 +33,16 @@ public class ConsoleCaptureTests
         var scratch = Directory.CreateTempSubdirectory("oml-capture-").FullName;
         try
         {
+            // macOS resolves the /var symlink when reporting the current directory.
+            Directory.SetCurrentDirectory(scratch);
+            var resolved = Environment.CurrentDirectory;
+            Directory.SetCurrentDirectory(folder);
             JsonOutput.Pretty = true;
             TerminalOutput.InRun = false;
             Assert.Throws<InvalidOperationException>(() => ConsoleCapture.Run<int>(() =>
             {
                 JsonOutput.Pretty = false;
-                Assert.Equal(Path.GetFullPath(scratch), Path.GetFullPath(Environment.CurrentDirectory));
+                Assert.Equal(resolved, Environment.CurrentDirectory);
                 throw new InvalidOperationException("boom");
             }, folder: scratch));
             Assert.Same(output, Console.Out);

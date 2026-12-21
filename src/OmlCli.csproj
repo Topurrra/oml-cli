@@ -108,7 +108,7 @@
     <!-- Its words, one table (ImpactText.cs). -->
     <EmbeddedResource Include="Map\impact-text.json" LogicalName="OmlCli.impact.text.json" />
     <!-- Double-click shortcut that starts `oml dashboard`. -->
-    <None Include="oml-dashboard.cmd" CopyToOutputDirectory="PreserveNewest" />
+    <None Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win')) or ('$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')))" Include="oml-dashboard.cmd" CopyToOutputDirectory="PreserveNewest" />
     <!-- The bundled Model2Vec model of the semantic search (models/NOTICE.md): next to oml.exe in the build and the publish. -->
     <None Include="..\models\*.omlv" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

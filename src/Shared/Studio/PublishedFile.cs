@@ -10,7 +10,8 @@ internal static class PublishedFile
 {
     internal static string Receipt(string path, string module)
     {
-        var id = Path.GetFullPath(path).ToUpperInvariant() + "\n" + module;
+        var full = Path.GetFullPath(path);
+        var id = (OperatingSystem.IsWindows() ? full.ToUpperInvariant() : full) + "\n" + module;
         return Path.Combine(Locations.StudioHome, "published-files",
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(id))) + ".sha256");
     }

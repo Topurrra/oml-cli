@@ -294,6 +294,9 @@ static partial class ProjectConfig
         var uri = url.Length > 0 && Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed : null;
         return new ProjectSettings
         {
+            LibraryAutoUpdate = v.Get("library.autoUpdate"),
+            PrefetchPrefix = v.Get("performance.prefetch") == "project" && v.Get("project.prefix") is { Length: > 0 } prefix
+                ? prefix : null,
             Author = Author(v, detect) is { Length: > 0 } author ? author : null,
             // Core reads it in FlowLayout.Apply: it leaves flows that existed before the apply as they are.
             FlowLayoutKeep = !v.On("apply.autoLayout"),

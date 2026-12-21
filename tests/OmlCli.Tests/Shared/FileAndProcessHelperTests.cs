@@ -65,7 +65,8 @@ public sealed class FileAndProcessHelperTests : IDisposable
         File.WriteAllText(big, string.Concat(Enumerable.Repeat("0123456789abcdef\r\n", 40_000)));
         var script = Path.Combine(dir, "chatty.cmd");
         File.WriteAllText(script, $"@echo off\r\ntype \"{big}\"\r\ntype \"{big}\" 1>&2\r\nexit /b 3\r\n");
-        var result = ChildProcess.Run("cmd.exe", ["/c", script], null, TimeSpan.FromSeconds(60));
+        var result = ChildProcess.Run(OperatingSystem.IsWindows() ? "cmd.exe" : "sh",
+            OperatingSystem.IsWindows() ? ["/c", script] : ["-c", "cat \"$1\"; cat \"$1\" >&2; exit 3", "chatty", big], null, TimeSpan.FromSeconds(60));
         Assert.False(result.TimedOut);
         Assert.Equal(3, result.ExitCode);
         Assert.Equal(new FileInfo(big).Length, result.Stdout.Length);
@@ -76,7 +77,8 @@ public sealed class FileAndProcessHelperTests : IDisposable
     public void ChildProcess_kills_a_child_at_the_time_limit()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var result = ChildProcess.Run("cmd.exe", ["/c", "ping -n 60 127.0.0.1 >nul"], null, TimeSpan.FromMilliseconds(500));
+        var result = ChildProcess.Run(OperatingSystem.IsWindows() ? "cmd.exe" : "sleep",
+            OperatingSystem.IsWindows() ? ["/c", "ping -n 60 127.0.0.1 >nul"] : ["1"], null, TimeSpan.FromMilliseconds(500));
         Assert.True(result.TimedOut);
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(20));
     }
@@ -84,7 +86,8 @@ public sealed class FileAndProcessHelperTests : IDisposable
     [Fact]
     public void ChildProcess_passes_stdin_and_reports_a_missing_file()
     {
-        var result = ChildProcess.Run("cmd.exe", ["/c", "findstr x"], "axb\r\nzzz\r\n", TimeSpan.FromSeconds(30));
+        var result = ChildProcess.Run(OperatingSystem.IsWindows() ? "cmd.exe" : "grep",
+            OperatingSystem.IsWindows() ? ["/c", "findstr x"] : ["x"], "axb\r\nzzz\r\n", TimeSpan.FromSeconds(30));
         Assert.Equal("axb", result.Stdout.Trim());
         Assert.ThrowsAny<System.ComponentModel.Win32Exception>(() => ChildProcess.Run(Path.Combine(dir, "nothing.exe"), [], null, TimeSpan.FromSeconds(5)));
     }

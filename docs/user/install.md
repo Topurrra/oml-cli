@@ -2,6 +2,8 @@
 
 [Back to the guide](README.md)
 
+On Apple silicon, follow the [macOS development build guide](../tech/macos.md).
+
 Install oml on Windows and check that it can find Service Studio. Choose the ZIP for a manual install or the .NET tool if your team maintains a package feed.
 
 ## You need

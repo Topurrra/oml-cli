@@ -157,7 +157,13 @@ static partial class StudioBridge
         }
 
         // The add-on's whole status answer (versions, connections, Capabilities), signed in or not.
-        public JsonNode? RawStatus() => Call("studio", "status", new JsonObject());
+        public JsonNode? RawStatus()
+        {
+            var args = new JsonObject();
+            if (ProjectSettings.Current.PrefetchPrefix is { Length: > 0 } prefix && Takes("status", "prefetchPrefix"))
+                args["prefetchPrefix"] = prefix;
+            return Call("studio", "status", args);
+        }
 
         public Status Status() => StatusOf(RawStatus());
 

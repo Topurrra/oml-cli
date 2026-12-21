@@ -14,8 +14,9 @@ static partial class Studio
         if (!target.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
         {
             Connect();
-            return StudioGuards.SameNameRefusal(ListApps(), target) is { } refusal ? throw new CliError(refusal, 2)
-                : IsOpen(target) ? (target, "module", [])
+            var tabs = ListApps();
+            return StudioGuards.SameNameRefusal(tabs, target) is { } refusal ? throw new CliError(refusal, 2)
+                : IsOpen(target, tabs) ? (target, "module", [])
                     : throw new CliError(
                         $"Module '{target}' is not open in Service Studio. Open it, or pass its .oml file.", 2);
         }
@@ -32,9 +33,10 @@ static partial class Studio
         IDisposable? slot = null;
         try
         {
-            if (IsOpen(name))
+            var tabs = ListApps();
+            if (IsOpen(name, tabs))
             {
-                if (StudioGuards.SameNameRefusal(ListApps(), name) is { } refusal) throw new CliError(refusal, 2);
+                if (StudioGuards.SameNameRefusal(tabs, name) is { } refusal) throw new CliError(refusal, 2);
                 if (!push)
                     throw new CliError(
                         $"A module named '{name}' is already open in Service Studio, so this file would not be the one used. " +
@@ -159,7 +161,7 @@ static partial class Studio
         return saved;
     }
 
-    static bool IsOpen(string name) =>
-        (ListApps()["apps"] as JsonArray ?? new()).Any(a =>
+    static bool IsOpen(string name, JsonObject? tabs = null) =>
+        ((tabs ?? ListApps())["apps"] as JsonArray ?? new()).Any(a =>
             a?["name"]?.GetValue<string>() == name && a["isOpen"]?.GetValue<bool>() == true);
 }

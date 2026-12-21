@@ -40,6 +40,15 @@ public sealed class ProjectSettingsTests : IDisposable
     }
 
     [Fact]
+    public void PrefetchRequiresPrefixAndRespectsExplicitOptOut()
+    {
+        Assert.Null(Build(null).PrefetchPrefix);
+        Assert.Null(Build("""{"performance":{"prefetch":"project"}}""").PrefetchPrefix);
+        Assert.Equal("Orders,Shop", Build("""{"project":{"prefix":"Orders,Shop"}}""").PrefetchPrefix);
+        Assert.Null(Build("""{"project":{"prefix":"Orders"},"performance":{"prefetch":"off"}}""").PrefetchPrefix);
+    }
+
+    [Fact]
     public void Each_flag_follows_its_setting()
     {
         var s = Build("""
@@ -106,7 +115,7 @@ public sealed class ProjectSettingsTests : IDisposable
             ProjectConfig.ApplyEnvironment(args);
             Assert.False(OmlCli.Core.Models.Reflect.StrictExpressions);
             Assert.False(ProjectSettings.Current.AutoApproveDeletes);
-            Assert.Null(ProjectSettings.Current.Author);
+            Assert.Equal(AuthorDetect.Detect(), ProjectSettings.Current.Author);
         }
         finally { Environment.CurrentDirectory = oldDir; }
     }

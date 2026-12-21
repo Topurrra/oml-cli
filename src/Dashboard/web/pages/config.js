@@ -18,12 +18,14 @@ import { hashParams } from '../core/state.js';
 const TOP = ['testing.browser', 'checks.review', 'autoApprove.install', 'autoApprove.publish', 'memory.write', 'code.use', 'ui.targets', 'testing.devUrl', 'author'];
 // Not part of the dashboard: the code-mode daemon is retired, so code.daemon has no effect and is not shown.
 const HIDDEN = new Set(['code.daemon']);
+const STUDIO_SETTINGS = ['project.prefix', 'performance.prefetch', 'library.autoUpdate'];
 const GROUPS = [
   ['ui', 'Screens and UI'], ['testing', 'Testing'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
   ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['hooks', 'Hooks'],
   ['more', 'Apply, migrate and output'], ['performance', 'Speed'],
 ];
 const groupOf = key => {
+  if (STUDIO_SETTINGS.includes(key)) return 'studio';
   const head = key.split('.')[0];
   if (['ui', 'testing', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
   if (['author', 'outsystems'].includes(head)) return 'project';
@@ -40,6 +42,9 @@ const partOf = key => {
   return { id: p[0], title: titles[p[0]] || label(p[0]) };
 };
 const label = key => {
+  if (key === 'project.prefix') return 'Application prefix';
+  if (key === 'performance.prefetch') return 'Studio metadata prefetch';
+  if (key === 'library.autoUpdate') return 'Documentation library updates';
   const m = /^agents\.models\.[^.]+\.(.+)$/.exec(key);
   if (m) return m[1].replace(/^./, c => c.toUpperCase()) + ' model';
   const last = key.includes('.') ? key.split('.').slice(1).join('.') : key;
@@ -70,6 +75,14 @@ export default {
       status, body, presetBox);
 
     let rows = [];
+    const prefetchHint = h('p', { class: 'hint', 'aria-live': 'polite' });
+    function showPrefetch() {
+      const value = key => rows.find(r => r.key === key)?.setting.value;
+      const prefixes = String(value('project.prefix') || '').split(',').map(x => x.trim()).filter(Boolean);
+      prefetchHint.textContent = value('performance.prefetch') === 'off' ? 'Prefetch is off.'
+        : prefixes.length ? 'Studio will prefetch metadata when idle for applications starting with ' + prefixes.join(', ') + '.'
+        : 'Prefetch is inactive until you set an application prefix.';
+    }
     let current = null; // the picked project: { name, path, file }; null when none is open
     const whereText = () => current ? current.file : '';
     let known = [];
@@ -173,8 +186,10 @@ export default {
       };
       body.replaceChildren(...[
         card('top', 'Most used', TOP.map(k => byKey.get(k)).filter(Boolean)),
+        card('studio', 'Service Studio and library', STUDIO_SETTINGS.map(k => byKey.get(k)).filter(Boolean)),
         ...GROUPS.map(([id, title]) => card(id, title, settings.filter(s => groupOf(s.key) === id && !TOP.includes(s.key)))),
       ].filter(Boolean), cli(dir ? 'oml config show --dir ' + quote(dir) : 'oml config show'));
+      showPrefetch();
       applyFilter();
       await loadPresets(dir);
       window.scrollTo(0, y);
@@ -237,6 +252,7 @@ export default {
           const r = need(await api('config/set', { key: s.key, value, dir }));
           // The value as oml config stored it (it drops https:// and a path from a host, for example).
           s.value = r.output && r.output.value !== undefined ? String(r.output.value) : value;
+          if (STUDIO_SETTINGS.includes(s.key)) showPrefetch();
           s.source = (r.output && r.output.source) || 'project';
           badge.textContent = SOURCES[s.source] || 'Default'; badge.dataset.source = s.source;
           note.textContent = 'Saved'; note.className = 'cfg-saved ok';
@@ -267,9 +283,10 @@ export default {
         h('div', { class: 'cfg-text' },
           h('label', { for: id, class: 'cfg-name' }, label(s.key), badge),
           h('p', { class: 'cfg-about' }, line, line.length < about.length ? h('button', { class: 'link-button tiny more', type: 'button', 'aria-label': 'More about ' + s.key, onclick: () => textPopup(label(s.key) + ' (' + s.key + ')', about) }, 'More') : null),
+          s.key === 'performance.prefetch' ? prefetchHint : null,
           s.locked ? h('p', { class: 'hint' }, 'Locked: always on.') : null, problem),
         h('div', { class: 'cfg-control' }, control, h('div', { class: 'cfg-state' }, note, defaultBox)));
-      return { el, key: s.key, about, note };
+      return { el, key: s.key, about, note, setting: s };
     }
 
     await listProjects();
@@ -339,7 +356,8 @@ function controlFor(s, id, save) {
   if (words && words.length <= 4 && words.every(w => /^[a-z]+$/.test(w))) {
     const group = h('div', { class: 'segmented', role: 'group', id, 'aria-label': s.key });
     for (const w of words) {
-      const b = h('button', { type: 'button', 'aria-pressed': String(w === s.value) }, w);
+      const b = h('button', { type: 'button', 'aria-pressed': String(w === s.value) },
+        s.key === 'performance.prefetch' && w === 'project' ? 'Use prefix' : w);
       b.addEventListener('click', async () => {
         if (await save(w)) group.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
       });

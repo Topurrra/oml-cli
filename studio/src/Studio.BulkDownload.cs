@@ -107,7 +107,7 @@ internal static partial class Studio
         bool all,
         string? version,
         string? outputDir,
-        bool changedOnly, bool refresh, int? workers, string? job, int? limit)
+        bool changedOnly, bool refresh, int? workers, string? job, int? limit, string? moduleSnapshot)
     {
         var started = DateTime.UtcNow;
         foreach (var old in downloadJobs.Values.Where(j => j.Finished < started.AddMinutes(-JobRetentionMinutes)))
@@ -144,7 +144,7 @@ internal static partial class Studio
         }
 
         var connection = Pick(host);
-        var list = Modules(connection, refresh);
+        var list = ModulesForDownload(connection, refresh, moduleSnapshot);
         var selected = SelectModules(connection, list, applications, modules, all);
         var degree = Math.Clamp(workers ?? DownloadWorkers, 1, MaxDownloadWorkers);
         var manifestPath = Path.Combine(folder, ManifestName);

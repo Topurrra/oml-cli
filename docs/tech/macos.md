@@ -1,67 +1,72 @@
-# macOS support for OML CLI
+# OML CLI on macOS
 
-Target OutSystems 11 Service Studio for Mac first. ODC Studio has a different model.
-Start with the [read-only edition](read-only-release.md). Treat offline module analysis
-and Studio downloads as separate capabilities. Neither has been validated on a real Mac yet.
+The development build supports local OutSystems 11 modules. It was tested on Apple
+silicon with Service Studio 11.55.102.15, SDK 11.0.101 and .NET runtime 10.0.16.
+Use an SDK and runtime matching the architecture of the inner Studio app.
+ODC Studio uses a different model.
 
-## What has been checked
+## Build and run
 
-The .NET 10 launcher cross-published on Linux as Mach-O arm64 and x86_64 executables
-with the Studio bridge and startup hook built separately. The experiment omitted
-`OmlCli.Core` because its vendor references were unavailable. These are development
-outputs only. The inventory script passed synthetic missing, incomplete and complete
-bundle cases on Linux. The Mac-specific plist and architecture checks still need a Mac.
-
-## Check the installed app first
-
-Use an O11 installation from [OutSystems downloads](https://www.outsystems.com/downloads/).
-Pass its actual application path to the inventory script. For example, drag the app from
-Finder into Terminal after typing the script name and a space.
+From the checkout root, run these commands in Terminal.
 
 ```sh
-bash scripts/inspect-studio-macos.sh "/Applications/Service Studio.app"
+dotnet build src/OmlCli.csproj -c Release
+export PATH="$PWD/src/bin/Release/net10.0:$PATH"
+oml version
+oml doctor --text
+oml inspect tests/golden/fixtures/a.oml --stats --own
+oml query tests/golden/fixtures/a.oml 'Root { Entities { Name } }'
 ```
 
-The example path is illustrative. The script reports bundle identity, executable and native
-library architectures, runtime configuration paths and the eleven loose DLLs referenced by
-`src/Core/OmlCli.Core.csproj`. It does not open Studio, read a module or modify the bundle.
-Exit 2 means invalid input, 1 means references are missing and 0 means the names were found.
-Record the Studio build and architecture with each result. A positive inventory still needs
-a load test. If the model is bundled or incompatible, ask OutSystems for a supported reader
-or export API. Keep local documentation and analysis of exported data available independently.
+The query returns Customer and Order. The first model command runs a self-test.
+Studio can stay closed for offline inspection, validation, staged edits and review.
+Run the test suite with `dotnet run --project tests/OmlCli.Tests -c Release`.
 
-## Port in this order
+The default app is `/Applications/ServiceStudio.app`, with a fallback to
+`~/Applications/ServiceStudio.app`. For another installation, set the absolute
+path before building and keep it set when running oml. Use only a trusted O11
+bundle because the CLI loads its assemblies and runs its tools.
 
-1. **Discover Studio.** Update `src/Shared/Locations.cs` and `Directory.Build.props`.
-   Resolve the O11 bundle under /Applications or ~/Applications and support an explicit
-   bundle path for multiple installs. Validate the bundle identity and signature before
-   loading code. Resolve its executable from CFBundleExecutable and locate the managed,
-   plugin and native directories independently. Use the same paths at build and runtime.
-   Keep vendor binaries out of the repository and release packages.
-2. **Read files offline.** In `src/Program.cs`, update CoreProblem, RequiredRuntimeMajor
-   and ServiceStudioContext. The current loader assumes ServiceStudio.runtimeconfig.json,
-   Plugins/ServiceStudio, native DLLs and win-<arch>. Resolve the actual runtime configuration,
-   managed DLLs and macOS lib*.dylib files, including Skia, from trusted bundle locations.
-   Select osx-arm64 or osx-x64 by process architecture. Verify the native slices match.
-   Test module inspection, ModelQL, comparison and diagram rendering with a synthetic O11
-   fixture. Compare normalized JSON and graph edges with Windows and verify input hashes.
-3. **Qualify pull independently.** The bridge uses reflection and a .NET startup hook.
-   Confirm the executable name tested by `studio/src/Hook/StartupHook.cs`, the runtime
-   version, the vendor's supported integration method and whether a signed Studio build
-   permits it. A successful bridge build alone cannot answer these questions. Keep the app
-   signed and unchanged. If the hook is unsupported, use a vendor-supported download API
-   if available or leave pull unavailable. Never silently substitute a different version.
-   The read-only CLI must use an already provisioned pull-only integration. Do not ship
-   the existing unrestricted bridge with it.
-4. **Verify the filesystem and transport.** Check that the client and bridge agree on the
-   per-user data directory, loopback endpoint and owner-only token. Test paths with spaces,
-   Unicode names, case-sensitive APFS, symlinks and a denied output folder. Exercise single,
-   app and all pulls, interrupted downloads, repeat pulls and preserved local edits.
-   Audit SamePath and receipt path normalization before enabling full-edition publishing.
-5. **Keep Windows integrations isolated.** Exclude Explorer, registry setup, UI Automation,
-   Win32 mouse hooks and the Windows guest sandbox. Keep arbitrary execution disabled until
-   equivalent isolation exists. Qualify full-edition apply and publish separately on a
-   disposable test environment after the read-only build passes.
+```sh
+export OML_STUDIO_APP="/Volumes/Tools/ServiceStudio.app"
+bash scripts/inspect-studio-macos.sh "$OML_STUDIO_APP"
+```
+
+Inside the outer launcher, the CLI uses
+`Contents/Resources/app/ServiceStudio.app/Contents/MacOS`, the adjacent XML
+`Info.plist`, the managed plugins, native dylibs, Node and the architecture-specific
+ModelQL executable. Vendor libraries stay in the app.
+
+## Local package
+
+Run `bash scripts/package-macos.sh` on the target Mac. The script checks the inner
+Studio signature and architecture, builds a framework-dependent CLI and runs
+fixture checks. It writes an archive and checksum under `dist`. On Apple silicon,
+extract into an empty directory and add its bin folder to the shell path.
+
+```sh
+cd dist
+shasum -a 256 -c oml-osx-arm64.tar.gz.sha256
+mkdir -p local
+tar -xzf oml-osx-arm64.tar.gz -C local
+export PATH="$PWD/local/bin:$PATH"
+oml doctor --install --text
+```
+
+## Remaining qualification
+
+This is a full CLI development build with local write commands. It includes the
+Studio bridge and is unsuitable for distribution as a read-only edition.
+Code Mode guest execution is disabled because the Windows sandbox is unavailable.
+Explorer, Start menu integration, Windows UI Automation and the Windows MCP
+parent-process approval check are unavailable. Launch approval remains required.
+
+The launcher targets the inner Studio executable. Live integration still requires
+an interactive test of `oml studio start` and `oml studio` with an authorized
+test account. Check the startup hook and the loopback connection, then verify
+single and bulk pulls, local edit preservation, publishing and recovery on a
+disposable environment. Leave Studio signed and unchanged. The separate
+read-only edition needs an independently restricted bridge.
 
 ## Distribution and acceptance
 

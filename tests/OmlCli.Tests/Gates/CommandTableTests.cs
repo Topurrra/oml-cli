@@ -17,6 +17,7 @@ public class CommandTableTests
         if (cmd == "map" && sub == "build") return ["write"];
         if (cmd == "map" && a.Contains("--html")) return ["write"];
         if (cmd == "studio" && sub == "open") return ["gated"];
+        if (cmd == "studio" && sub == "performance" && a.Contains("--reset")) return ["write"];
         if (cmd == "studio" && sub == "pull") return ["write"];
         if (cmd == "studio" && sub == "permit") return a.Length > 2 ? [] : ["read"];
         if (cmd == "studio" && sub is "start" or "setup") return ["gated"];
@@ -36,7 +37,7 @@ public class CommandTableTests
     static readonly string[] Words =
     [
         "show", "list", "plan", "report", "add", "retract", "dream", "init", "recall", "build", "impact", "mock", "open",
-        "pull", "permit", "start", "setup", "tabs", "sync", "remove", "library", "fetch", "update", "model-types",
+        "performance", "pull", "permit", "start", "setup", "tabs", "sync", "remove", "library", "fetch", "update", "model-types",
         "widget-types", "expr", "check", "data", "allow", "create", "cleanup", "module", "bdd", "x.oml",
     ];
 
@@ -44,7 +45,7 @@ public class CommandTableTests
     static readonly string[] Thirds = ["fetch", "update", "allow", "create", "cleanup", "module", "x.oml"];
 
     static readonly string[][] Tails =
-        [[], ["--html"], ["--user-approved"], ["--out", "f.json"], ["--json"], ["x"]];
+        [[], ["--reset"], ["--html"], ["--user-approved"], ["--out", "f.json"], ["--json"], ["x"]];
 
     [Fact]
     public void Mcp_rules_classify_every_line_as_before()

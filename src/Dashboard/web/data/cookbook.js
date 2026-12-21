@@ -124,6 +124,7 @@ export const cookbook = [
     ['oml studio apps', 'List the environment\'s applications and their modules through oml studio: Service Studio\'s own sign-in, no server login.'],
     ['oml studio modules --app Orders', 'List the modules of an application with their latest version and last upload.'],
     ['oml studio versions OrdersCore', 'List a module\'s versions, newest first, with the published one marked.'],
+    ['oml studio performance', 'Check bridge timings, cache hits and idle prefetch. Add --history for individual calls. Settings → Service Studio and library controls prefetch and documentation updates.'],
     ['oml studio status', 'After a Service Studio update: which oml studio tools still work with this build (the version last seen, the tools switched off and why).'],
     ['oml studio uses GetOrders --producer OrdersCore', 'One answer per element: the modules that reference it, how many places in each use it, and the flows that call it (oml map). Says whether it is safe to delete; without Service Studio the flows half answers alone.'],
     ['oml studio layout Orders', 'Where every node and comment of the open module\'s logic flows sits (X and Y per flow), whole.'],

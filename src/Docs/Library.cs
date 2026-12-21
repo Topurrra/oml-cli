@@ -9,7 +9,7 @@ namespace OmlCli.Docs;
 // are the GitHub repositories OutSystems/docs-product, docs-support and docs-howtos. Only the Markdown under src/ and
 // the LICENSE are copied, unchanged. The docs are CC BY-NC-ND 4.0 (c) OutSystems: oml never ships them; each user
 // downloads them for their own use. The copy lives in %LOCALAPPDATA%\oml-cli\library.
-static class Library
+static partial class Library
 {
     const string Usage =
         "Usage: oml doc library [status]\n       oml doc library fetch [--source product|support|howtos]...\n       oml doc library fetch --source <name> --from <folder of an unzipped repository>\n       oml doc library update [--check] [--source product|support|howtos]...";
@@ -39,6 +39,9 @@ static class Library
     public static int Run(string[] args)
     {
         if (args is [] or ["status"]) return Status();
+        using var lease = args[0] is "fetch" or "update" ? TryLock() : null;
+        if (args[0] is "fetch" or "update" && lease is null)
+            return Fail("The library is being updated or its folder is not writable. Try again later.");
         if (args[0] == "update") return Update(args[1..]);
         if (args[0] != "fetch")
             return Fail(
@@ -108,14 +111,13 @@ static class Library
             };
             File.WriteAllText(Path.Combine(temp, "source.json"), JsonOutput.Write(info));
             var target = Path.Combine(Root, repo);
-            if (Directory.Exists(target)) Directory.Delete(target, recursive: true);
-            Directory.Move(temp, target);
+            ReplaceSource(temp, target);
             LibraryIndex.Delete();
             info["seconds"] = Math.Round(watch.Elapsed.TotalSeconds, 1);
             return info;
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException
-            or UnauthorizedAccessException or InvalidDataException or JsonException)
+            or UnauthorizedAccessException or InvalidDataException or JsonException or AggregateException)
         {
             return new JsonObject { ["source"] = name, ["repo"] = $"{Owner}/{repo}", ["error"] = e.Message };
         }
@@ -125,7 +127,7 @@ static class Library
     // `oml doc library update [--check] [--source <name>]...`: a fetched source whose repository has a newer commit is
     // fetched again; the others stay as they are (one GitHub call each). --check only reports. A source imported with
     // --from has no commit to compare, so it counts as outdated.
-    static int Update(string[] args)
+    static int Update(string[] args, bool automatic = false)
     {
         var check = false;
         var names = new List<string>();
@@ -161,7 +163,7 @@ static class Library
                 if (latest != old)
                 {
                     changed = true;
-                    if (IsCommit(old)) Changes(http, repo, old, latest, row);
+                    if (!automatic && IsCommit(old)) Changes(http, repo, old, latest, row);
                     if (!check)
                     {
                         var info = FetchOne(name, repo, null);
@@ -237,6 +239,7 @@ static class Library
         foreach (var folder in Folders())
             sources.Add(JsonNode.Parse(File.ReadAllText(Path.Combine(folder, "source.json"))));
         var output = new JsonObject { ["library"] = Root, ["sources"] = sources };
+        ScheduleStatus(output);
         if (sources.Count == 0) output["hint"] = "No library yet. Run: oml doc library fetch";
         TerminalOutput.PrintNode(output);
         return 0;
@@ -260,6 +263,7 @@ static class Library
                     p.StartsWith("src/", StringComparison.Ordinal)
                     && p.EndsWith(".md", StringComparison.OrdinalIgnoreCase) && Safe(p))
             .Append("LICENSE").ToList();
+        if (paths.Count == 1) throw new InvalidDataException($"No documentation found in {repo}.");
         long bytes = 0;
         using var bar = new ProgressBar(repo, paths.Count);
         System.Threading.Tasks.Parallel.ForEach(

@@ -10,6 +10,8 @@ namespace OmlCli.Shared;
 // is therefore the one route every reader can use; ICoreEntry could carry it only to Core.
 sealed record ProjectSettings
 {
+    public string LibraryAutoUpdate { get; init; } = "off";
+    public string? PrefetchPrefix { get; init; }
     public string? Author { get; init; }
     public bool FlowLayoutKeep { get; init; }
     public string? StudioUrl { get; init; }

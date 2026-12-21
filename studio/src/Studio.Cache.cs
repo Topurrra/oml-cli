@@ -23,9 +23,15 @@ internal static partial class Studio
         public required object Data { get; init; }
         public DateTime Fetched { get; init; } = DateTime.UtcNow;
         public int Hits;
+        public string? Snapshot { get; init; }
     }
 
     private static readonly ConcurrentDictionary<string, CacheEntry> cache = new();
+
+    // Only the lookup and publication take the lock. A failed flight is never retained.
+    private static readonly object CacheLock = new();
+    private static readonly Dictionary<string, Lazy<object>> flights = new(StringComparer.Ordinal);
+    private static long joined, reused;
 
     private static string CacheKey(Connection connection, string kind) => $"{connection.Host}|{connection.User}|{kind}";
 
@@ -44,40 +50,81 @@ internal static partial class Studio
         Connection connection, string kind, bool refresh, Func<Connection, T> fetch) where T : class
     {
         var key = CacheKey(connection, kind);
-        if (!refresh && CacheTtl > TimeSpan.Zero && cache.TryGetValue(key, out var entry))
+        Lazy<object> flight;
+        lock (CacheLock)
         {
-            var age = DateTime.UtcNow - entry.Fetched;
-            if (age < CacheTtl)
+            if (!refresh && cache.TryGetValue(key, out var entry))
             {
-                Interlocked.Increment(ref entry.Hits);
-                return ((T)entry.Data, (int)age.TotalSeconds);
+                var age = DateTime.UtcNow - entry.Fetched;
+                if (age < CacheTtl)
+                {
+                    Interlocked.Increment(ref entry.Hits);
+                    return ((T)entry.Data, (int)age.TotalSeconds);
+                }
+            }
+            if (flights.TryGetValue(key, out var pending))
+            {
+                flight = pending;
+                Interlocked.Increment(ref joined);
+            }
+            else
+            {
+                flight = new Lazy<object>(() => fetch(connection));
+                flights.Add(key, flight);
             }
         }
 
-        var data = fetch(connection);
-        cache[key] = new CacheEntry { Data = data };
-        return (data, null);
+        try
+        {
+            return ((T)flight.Value, null);
+        }
+        finally
+        {
+            lock (CacheLock)
+            {
+                // Invalidation detaches outstanding reads. An older reply must never replace a newer one.
+                if (flights.GetValueOrDefault(key) == flight)
+                {
+                    flights.Remove(key);
+                    if (flight.IsValueCreated)
+                        cache[key] = new CacheEntry
+                        {
+                            Data = flight.Value,
+                            Snapshot = kind == "modules" ? Guid.NewGuid().ToString("N") : null
+                        };
+                }
+            }
+        }
     }
 
-    /// <summary>Drops what is kept, for one environment or for all: a server change makes it stale.</summary>
-    private static void InvalidateCache(Connection? connection = null)
-    {
-        if (connection == null)
-        {
-            cache.Clear();
-            return;
-        }
+    // A pull can pass its fresh listing to the download step. Do not reuse it across a new
+    // listing, a write, a change of account, or a long pause. Version decisions remain fresh.
+    private static string? ModuleSnapshot(Connection connection, List<object> list) =>
+        cache.TryGetValue(CacheKey(connection, "modules"), out var entry) && ReferenceEquals(entry.Data, list)
+            ? entry.Snapshot : null;
 
-        var prefix = CacheKey(connection, string.Empty);
-        foreach (var key in cache.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToList())
+    private static List<object> ModulesForDownload(Connection connection, bool refresh, string? snapshot)
+    {
+        if (!string.IsNullOrEmpty(snapshot) && cache.TryGetValue(CacheKey(connection, "modules"), out var entry)
+            && entry.Snapshot == snapshot && DateTime.UtcNow - entry.Fetched < TimeSpan.FromSeconds(30)
+            && DateTime.UtcNow - entry.Fetched < CacheTtl)
         {
-            cache.TryRemove(key, out _);
+            Interlocked.Increment(ref reused);
+            return (List<object>)entry.Data;
         }
+        return Modules(connection, refresh);
     }
 
     /// <summary>A oml studio tool changed the server (an upload, an application created, changed or moved): what was
     /// kept is stale.</summary>
-    public static void ServerChanged() => InvalidateCache();
+    public static void ServerChanged()
+    {
+        lock (CacheLock)
+        {
+            flights.Clear();
+            cache.Clear();
+        }
+    }
 
     /// <summary>
     /// forgetKept: drops every kept entry (any environment) fetched before the time, an ISO 8601 text (UTC unless it
@@ -94,6 +141,7 @@ internal static partial class Studio
             throw new ArgumentException($"before is a time such as 2026-12-04T10:00:00Z, not \"{before}\".");
         }
 
+        lock (CacheLock) flights.Clear();
         var dropped = 0;
         foreach (var entry in cache.ToList())
         {
@@ -228,6 +276,8 @@ internal static partial class Studio
                 NewestSeconds = (int)(now - g.Max(e => e.Value.Fetched)).TotalSeconds,
             })
             .ToList();
-        return new { TtlSeconds = (int)CacheTtl.TotalSeconds, Kinds = groups };
+        return new { TtlSeconds = (int)CacheTtl.TotalSeconds, Kinds = groups,
+            Prefetched = Interlocked.Read(ref prefetched), PrefetchPending = Volatile.Read(ref scheduled) != 0,
+            Coalesced = Interlocked.Read(ref joined), SnapshotsReused = Interlocked.Read(ref reused) };
     }
 }

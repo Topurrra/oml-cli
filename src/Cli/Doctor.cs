@@ -64,7 +64,7 @@ static partial class Doctor
                 "serviceStudio",
                 "fail",
                 $"Service Studio not found. Looked in {Locations.ServiceStudioLooked}.",
-                "Install Service Studio 11 from OutSystems in its standard folder (under Program Files)."));
+                "Install Service Studio 11 from OutSystems in its standard folder."));
 
         var running = Environment.Version;
         var required = installed ? Program.RequiredRuntimeMajor(ss) : null;
@@ -153,7 +153,7 @@ static partial class Doctor
                         StringComparison.OrdinalIgnoreCase));
         checks.Add(onPath ? new Check("path", "ok", $"oml is on PATH: {folder}")
             : new Check("path", "warn", $"{folder} is not on PATH, so oml does not run from other folders.",
-                $"Add it for this session: $env:PATH = \"{folder};$env:PATH\". To keep it, add the folder to your user PATH in Windows Settings."));
+                PathAdvice(folder)));
 
         // Hooks of an older oml that GitHub Copilot cannot run: it then denies every tool call ("hook errored").
         if (AgentHooks.QuotedHooks(Environment.CurrentDirectory) is { Count: > 0 } quoted)
@@ -219,14 +219,15 @@ static partial class Doctor
     // The version Service Studio shows in its title bar. The model DLL's own file version is a different number (12.x).
     static string? ServiceStudioVersion(string ss)
     {
-        var exe = Path.Combine(ss, "ServiceStudio.exe");
+        if (OperatingSystem.IsMacOS()) return ServiceStudioBuild(ss);
+        var exe = Path.Combine(ss, Locations.StudioExecutable);
         return File.Exists(exe) ? FileVersionInfo.GetVersionInfo(exe).FileVersion : null;
     }
 
     // The build id that the self-test record uses: the first word of Version.txt, as `oml version` reports it.
     static string? ServiceStudioBuild(string ss)
     {
-        try { return File.ReadAllText(Path.Combine(ss, "Version.txt")).Split(' ', '\r', '\n')[0]; }
+        try { return Locations.StudioBuild(ss); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 

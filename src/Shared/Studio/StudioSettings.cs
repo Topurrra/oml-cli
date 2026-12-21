@@ -98,6 +98,7 @@ sealed record StudioSettings(
             "omlMerge",
             "omlPublish",
             "omlRefreshReferences",
+            "refreshReferences",
             "applyModelApiCode",
             "startOmlEditSession",
             "endOmlEditSession"];

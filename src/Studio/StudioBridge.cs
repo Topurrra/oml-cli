@@ -25,7 +25,7 @@ static partial class StudioBridge
     // unknown one gets this command's error, as JSON under --json).
     internal static readonly string[] CoreVerbs = CliUsage.StudioCoreVerbs;
     internal const string Usage =
-        "oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
+        "oml studio | start | setup [--remove] | permit [--until <HH:mm | date-time> --environment <host> | --revoke] | status | performance [--history | --reset] | apps [--filter <text>] | modules [--app <Name>] [--filter <text>] | versions <Module> | consumers <Module>[,<Module>...] [--element <Name>[,<Name>...] [--kind <Kind>]] "
         + "| uses <Element>[,<Element>...] [--producer <Module>] [--kind <Kind>] [--project <name>] [--no-count] | search \"<text>\" [--producer <Module>] [--kind <Kind>] | deps <App> | layout <Module> [--flows <path>[,<path>...]] | api <App> | changes [--since <date>] [--app <Name>] | check <Module> [--keys <key>[,<key>...]] [--cached] | pull <Module> [--version N|published|latest] --out <file.oml> | pull --app <Name>[,<Name>...] | --all [--no-prefix] --out <folder> [--version published|latest]; "
         + "apps, modules, versions, consumers, search, deps and changes return every row (--limit N, 1 to 2000, keeps the first N); every verb but pull takes --refresh; "
         + "exit 1 when an answer is partial or not covered (api or changes: a part under problems; consumers: an extension, a name it could not answer or whose kind it could not check; uses: an unknown row; check: errors or keys the open copy lacks; pull: a module not downloaded), 2 when nothing could be answered";
@@ -52,6 +52,7 @@ static partial class StudioBridge
         var watch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            if (args[0] == "performance") return Performance(args[1..]);
             var (verb, positional, options, flags) = Parse(args);
             string? One(string option) => options.GetValueOrDefault(option);
             // status and uses answer without oml studio too (what was last seen; the map half), so they do not need a

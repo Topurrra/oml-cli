@@ -843,6 +843,8 @@ try {
         $configDom = Get-Content (Join-Path $Tmp 'dashboard-config-light.html') -Raw
         Require ($configDom -match 'id="cfg-project"' -and $configDom -match [regex]::Escape("data-project=`"$startProject`"") -and $configDom -match [regex]::Escape("<option value=`"$recentProject`"") -and
             $configDom -match 'data-presets="(on|off)"' -and $configDom -match 'id="cfg-filter"' -and $configDom -match 'data-group="top"') "Settings page: picker, picked project, search, Most used or presets missing"
+        Require ($configDom -match 'data-group="studio"' -and $configDom -match 'id="cfg-project-prefix"' -and
+            $configDom -match 'id="cfg-performance-prefetch"' -and $configDom -match 'id="cfg-library-autoUpdate"') 'Missing Studio and library settings'
         Require ($configDom -match 'data-selftest="ok"') "Settings self-test (a save keeps the scroll and the focus): $([regex]::Match($configDom, 'data-selftest="[^"]*"').Value)"
         $activityDom = Get-Content (Join-Path $Tmp 'dashboard-activity-light.html') -Raw
         Require ($activityDom -match 'data-log="usage"' -and $activityDom -match 'data-log="code"') 'Agent activity: a Clear button per log is missing'

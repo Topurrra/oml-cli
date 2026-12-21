@@ -51,7 +51,7 @@ public class PublishOrderTests
     }
 
     const string OrderFile = """{ "order": [ { "module": "Lib", "file": "C:/other/Lib.oml", "level": 0 }, { "module": "Core" }, { "module": "App", "file": "App.oml" } ], "cycles": [] }""";
-    static readonly string[] Folder = [@"C:\w\Lib.oml", @"C:\w\sub\Core.oml", @"C:\w\App.oml"];
+    static readonly string[] Folder = ["C:/w/Lib.oml", "C:/w/sub/Core.oml", "C:/w/App.oml"];
 
     static string Refusal(List<PublishBatch.Item> o, string[] files, Func<string, string>? nameOf = null)
     {
@@ -86,7 +86,7 @@ public class PublishOrderTests
         var plan = PublishBatch.Plan(order, Folder, NameOf);
         Assert.True(plan.Select(i => i.file).SequenceEqual([Folder[0], Folder[1], Folder[2]]) && plan[1].module == "Core", "plan: files found by name, in order, also in a subfolder");
         Assert.True(Refusal(order, [Folder[0], Folder[2]]) is { } missing && missing.Contains("Core") && missing.Contains("Nothing was published"), "plan: a module missing from the folder gives exit 2");
-        Assert.True(Refusal(order, [.. Folder, @"C:\w\x\App.oml"]).Contains("2 files named App.oml"), "plan: two files with one name are refused");
+        Assert.True(Refusal(order, [.. Folder, "C:/w/x/App.oml"]).Contains("2 files named App.oml"), "plan: two files with one name are refused");
         Assert.True(Refusal(order, Folder, p => NameOf(p) == "Core" ? "Other" : NameOf(p)).Contains("holds module Other"), "plan: the module name in the file must match");
         Assert.True(Refusal([new("Pkg", @"C:\wpp.oap!Pkg.oml")], Folder).Contains("inside a package"), "plan: a module from a package is refused with a clear reason");
     }

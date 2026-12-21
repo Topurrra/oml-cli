@@ -13,8 +13,9 @@ internal static partial class Tools
             "\"Service Studio is busy\") and the dialogs listed for it; busy with none listed means Service Studio is holding a prompt for the tab until it's in front, " +
             "and Windows: Service Studio's open windows (title, kind, whether oml studio counts it as a dialog, the module whose tab it belongs to, a message's id and type). " +
             "Call it first, and whenever Service Studio's own server answers that it's busy.",
-            [],
-            _ => Studio.Status()),
+            [new("prefetchPrefix", "string", "Warm metadata for these project prefixes when idle."),
+                new("resetTimings", "boolean", "Reset the in-memory timing history and cache counters.")],
+            a => Studio.Status(Text(a, "prefetchPrefix"), Flag(a, "resetTimings"))),
         new("listApplications",
             "Lists the environment's applications and their modules. StudioFlags names the ownership predicates Service Studio itself applies to each: " +
             "IsSystemApplication (the system applications its Open from environment hides), IsReadonlyApplication (the OutSystems-owned ones it greys out), " +
@@ -22,8 +23,10 @@ internal static partial class Tools
             "predicates couldn't be read (status, Capabilities.Ownership), which is not the same as none applying. " +
             "The modules are those of Service Studio's own module list (GetModules, passed on unfiltered), which the server gives without Service Center's ServiceCenter module " +
             "(the platform's (System) producer): getApplicationApi of Service Center shows it.",
-            [Host, new("filter", "string", "Case-insensitive part of the application name."), Limit, Refresh],
-            a => Studio.ListApplications(Text(a, "host"), Text(a, "filter"), Number(a, "limit"), Flag(a, "refresh"))),
+            [Host, new("filter", "string", "Case-insensitive part of the application name."), Limit, Refresh,
+                new("includeModules", "boolean", "Include module names (default true). Set false for application metadata only.")],
+            a => Studio.ListApplications(Text(a, "host"), Text(a, "filter"), Number(a, "limit"), Flag(a, "refresh"),
+                OptionalFlag(a, "includeModules") ?? true)),
         new("listModules",
             "Lists the environment's modules, as Open from environment does: name, kind, application, latest version number and last upload. " +
             "StudioFlags names the ownership predicates Service Studio itself applies to each module: IsSystemESpace, IsSystemComponent, IsProtectedESpace, " +

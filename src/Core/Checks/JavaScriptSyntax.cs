@@ -67,7 +67,7 @@ static class JavaScriptSyntax
     }
 
     // Service Studio's own node.exe. Null when there is none.
-    static string Candidate => Path.Combine(Model.ServiceStudioDir, "node.exe");
+    static string Candidate => Path.Combine(Model.ServiceStudioDir, OperatingSystem.IsMacOS() ? "node" : "node.exe");
 
     internal static string? NodePath() => File.Exists(Candidate) ? Candidate : null;
 

@@ -10,8 +10,8 @@ using OmlCli.Shared.Terminal;
 namespace OmlCli.Core.Inspection;
 
 // `oml query <module.oml> "<ModelQL>"`: read-only questions on a module's model graph, such as Root { Entities { Name }
-// }. ModelQL is GraphQL over the Model API (OutSystems.ModelQL). Offline it runs through Service Studio's oml-tool.exe
-// (runtimes\win-x64, one JSON-RPC line in and out per process, Service Studio may be closed); --live asks Service
+// }. ModelQL is GraphQL over the Model API (OutSystems.ModelQL). Offline it runs through Service Studio's oml-tool
+// (one JSON-RPC line in and out per process, Service Studio may be closed); --live asks Service
 // Studio's MCP tool runQuery on the open module instead. The query engine compiles @filter conditions as C#, so a
 // condition is held to a small safe subset before anything runs (Refusal). oml-tool's code-execution verb is never
 // enabled.
@@ -22,7 +22,11 @@ static class ModelQuery
     const string Example = "Root { Entities { Name Attributes { Name } } }";
 
     // Service Studio's own copy.
-    public static string ToolPath() => Path.Combine(Model.ServiceStudioDir, "runtimes", "win-x64", "oml-tool.exe");
+    public static string ToolPath() => OperatingSystem.IsMacOS()
+        ? Path.Combine(Model.ServiceStudioDir, "runtimes",
+            "osx-" + System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+            "oml-tool")
+        : Path.Combine(Model.ServiceStudioDir, "runtimes", "win-x64", "oml-tool.exe");
 
     public static int? Run(List<string> args)
     {
@@ -119,7 +123,7 @@ static class ModelQuery
         var tool = ToolPath();
         if (!File.Exists(tool))
             throw new CliError(
-                $"oml-tool.exe was not found at {tool}. It comes with recent Service Studio 11 builds (runtimes\\win-x64). " +
+                $"{Path.GetFileName(tool)} was not found at {tool}. It comes with recent Service Studio 11 builds. " +
                                "Update or reinstall Service Studio 11 in its standard folder, or use --live with the module open in Service Studio.", 2);
         var request = new JsonObject
         {

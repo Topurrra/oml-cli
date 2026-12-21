@@ -4,6 +4,23 @@
 
 Use your signed-in Service Studio session to download modules, inspect dependencies and publish approved changes. For a local export, you can [read the module](read-a-module.md) with Studio closed.
 
+## Metadata and timings
+
+Restart Service Studio through `oml studio start` after upgrading the add-on. A pull can reuse its own fresh module list for up to 30 seconds, within the cache lifetime. A new listing, account change or invalidation prevents reuse. Concurrent refreshes of the same metadata for the same account share one server call. Downloads still verify the published version.
+
+Run `oml studio performance` to see recent call counts, averages, p95, maxima and cache counters. Use `--history` for individual timings or `--reset` to clear measurements while keeping cached data. The most recent 60 timing records can include both a tool and the server operations it called. Their durations overlap.
+
+In the dashboard, open **Settings → Service Studio and library**. Enter an **Application prefix** and leave **Studio metadata prefetch** on **Use prefix**, the default. A blank prefix keeps prefetch inactive. The same prefix also limits which applications `oml studio pull --all` downloads. Choose **off** to keep that filter without background reads. Existing projects with an explicit `off` keep that choice.
+
+The equivalent CLI settings for an example project are
+
+```sh
+oml config set project.prefix Orders
+oml config set performance.prefetch project
+```
+
+After a Studio command checks the connection, the bridge waits for three seconds without foreground bridge requests. With one signed-in environment it warms the module and application lists, then version metadata for up to three modules in matching applications. Previously accessed versions take priority. It stops between requests if foreground work resumes. Prefetching can add server traffic. It never downloads module files. Checking `oml studio performance` or `oml studio status` does not interrupt the idle period. Use `oml config set performance.prefetch off` to disable background reads.
+
 ## Download application files
 
 Close any open Service Studio windows, then start Studio through oml.
@@ -38,6 +55,12 @@ the local publish record is missing or the download cannot confirm a newer publi
 
 ## Read the result
 
+For a tracked module with local edits, `skipped[]` includes `locallyModified: true`,
+`baselineVersion` (the last version pulled) and `remoteVersion` (the version Studio
+returned for this pull). Unknown versions are omitted. When both versions are known
+and differ, the reason is `Local and remote changes detected`. Otherwise it is
+`Local changes detected`. An untracked file has no baseline and carries no edit flag.
+
 `oml studio` says whether Service Studio is ready and which modules are open. `oml studio status` says which oml add-on tools work with your Service Studio build, and exits 1 when some are off.
 
 ## Read the environment
@@ -68,7 +91,11 @@ oml references Orders_CS
 
 - `oml pull` saves the module that is open in Service Studio. It needs Service Studio 11.55.93 or newer.
 - `oml publish` runs 1-Click Publish. To publish many modules in a set order: `oml publish --in modules --order order.json`. `oml architecture --publish-order` works out the order (see [Architecture](architecture.md)).
-- `oml references` runs Refresh All.
+- `oml references Orders_CS` runs Refresh All. On MCP contract 5, use
+  `oml references Orders_CS --producers Customers_CS,Products_CS` to refresh only
+  those existing dependencies. Other producers and broken references stay untouched.
+  Finish any edit session first. Check `result.unmatchedProducers` if the command exits
+  with code 1. A server without the filter cannot run a targeted refresh.
 
 `publish`, `references` and `pull` use Service Studio's own MCP server (`oml pull` needs it too). Start it in Service Studio with **Edit, then MCP Server, then Start MCP server**. `oml doctor` warns when it is off. The first time (and after Service Studio restarts) it shows an Approve dialog for 'oml-cli' in Service Studio: a person must click Approve, and oml waits up to 5 minutes. If it was missed, click Approve and run the same command again.
 

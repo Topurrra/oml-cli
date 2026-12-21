@@ -52,7 +52,7 @@ internal static class WarmWorker
         try
         {
             // The state file first, so oml warm status and stop see a worker that is still starting.
-            var build = File.ReadAllText(Path.Combine(ss, "Version.txt")).Split(' ', '\r', '\n')[0];
+            var build = Locations.StudioBuild(ss);
             File.WriteAllText(
                 state,
                 JsonSerializer.Serialize(

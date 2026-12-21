@@ -97,7 +97,7 @@ static partial class Doctor
     {
         var running = Environment.Version;
         var root = Environment.GetEnvironmentVariable("DOTNET_ROOT") is { Length: > 0 } r ? r
-            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet");
+            : Path.GetFullPath(Path.Combine(System.Runtime.InteropServices.RuntimeEnvironment.GetRuntimeDirectory(), "../../.."));
         var shared = Path.Combine(root, "shared", "Microsoft.NETCore.App");
         var installed = Directory.Exists(shared)
             ? Directory.EnumerateDirectories(shared).Select(Path.GetFileName).Where(n => n is not null).Select(n => n!)
@@ -114,6 +114,12 @@ static partial class Doctor
                 Program.RuntimeInstallHint(10));
     }
 
+    static string LauncherName => OperatingSystem.IsWindows() ? "oml.exe" : "oml";
+
+    static string PathAdvice(string folder) => OperatingSystem.IsWindows()
+        ? $"Add it for this session: $env:PATH = \"{folder};$env:PATH\". To keep it, add the folder to your user PATH in Windows Settings."
+        : $"Add it to your shell profile with export PATH='{folder.Replace("'", "'\\''")}':\"$PATH\".";
+
     // 2. omlOnPath: every oml.exe on PATH, first one wins.
     static (string, string, string?) CheckPath()
     {
@@ -124,16 +130,16 @@ static partial class Doctor
             string file;
             try
             {
-                file = Path.Combine(Environment.ExpandEnvironmentVariables(raw.Trim('"')), "oml.exe");
+                file = Path.Combine(Environment.ExpandEnvironmentVariables(raw.Trim('"')), LauncherName);
             }
             catch (ArgumentException) { continue; }
             if (File.Exists(file) && !found.Contains(file, StringComparer.OrdinalIgnoreCase)) found.Add(file);
         }
         var folder = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        var mine = Path.Combine(folder, "oml.exe");
+        var mine = Path.Combine(folder, LauncherName);
         if (found.Count == 0)
             return ("warn", $"oml is not on PATH ({folder}), so it does not run from other folders.",
-                $"Add it for this session: $env:PATH = \"{folder};$env:PATH\". To keep it, add the folder to your user PATH in Windows Settings (Edit environment variables for your account).");
+                PathAdvice(folder));
         if (found.Count == 1)
             return string.Equals(found[0], mine, StringComparison.OrdinalIgnoreCase)
                 ? ("ok", $"oml is on PATH: {found[0]}", null)
@@ -142,8 +148,8 @@ static partial class Doctor
                     $"The oml on PATH is {found[0]}, but this one is {mine}.",
                     $"Run the one you mean by its full path, or put {folder} on PATH instead of {Path.GetDirectoryName(found[0])}.");
         return ("warn",
-            $"{found.Count} oml.exe on PATH: {string.Join("; ", found)}. The first one runs: {found[0]}. This one is {mine}.",
-            $"Keep one: remove the other folders from PATH, or put {folder} first in PATH (user PATH in Windows Settings).");
+            $"{found.Count} {LauncherName} on PATH: {string.Join("; ", found)}. The first one runs: {found[0]}. This one is {mine}.",
+            $"Keep one: remove the other folders from PATH, or put {folder} first in PATH.");
     }
 
     // 3. serviceStudio: version 11.
@@ -154,13 +160,13 @@ static partial class Doctor
             return (
                 "fail",
                 $"Service Studio 11 not found. Looked in {Locations.ServiceStudioLooked}.",
-                "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).");
+                "Install Service Studio 11 from OutSystems in its standard folder.");
         var version = ServiceStudioVersion(ss);
         return version is not null && !version.StartsWith("11.", StringComparison.Ordinal)
             ? (
                 "warn",
                 $"Service Studio {version} at {ss}, but oml is made for Service Studio 11.",
-                "Install Service Studio 11 from OutSystems in its standard folder (under Program Files).")
+                "Install Service Studio 11 from OutSystems in its standard folder.")
             : ("ok", $"Service Studio {version ?? "(version unknown)"} at {ss}", null);
     }
 
@@ -179,6 +185,8 @@ static partial class Doctor
     // 5. python: the one oml code uses (py -3, python, python3).
     static (string, string, string?) CheckPython()
     {
+        if (OperatingSystem.IsMacOS())
+            return ("warn", "Code Mode guest execution is unavailable on macOS.", "Use direct oml commands instead.");
         var tried = new List<string>();
         foreach (var (exe, prefix, label) in PythonLocator.Candidates())
         {
@@ -258,7 +266,7 @@ static partial class Doctor
         var appData = Locations.RoamingApp;
         var cwd = Environment.CurrentDirectory;
         var root = ProjectConfig.RootOf(cwd) ?? cwd;
-        var oml = Path.Combine(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), "oml.exe");
+        var oml = Path.Combine(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory), LauncherName);
         (string Agent, string[] Files, string Fix)[] agents =
         [
             ("Copilot", [

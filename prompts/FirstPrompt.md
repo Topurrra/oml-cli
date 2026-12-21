@@ -8,12 +8,15 @@ later sessions start with that knowledge. Copy everything below the line into yo
 You are working in an OutSystems 11 project folder made by `oml create`. Read AGENTS.md first and follow it and
 skill/rules.md for the whole session. Use oml for everything; never open or edit .oml/.oap files directly.
 
-Goal of this session: learn this project and save what you learn. Do not change any module. Never run install, publish,
-references commands.
+Goal of this session: learn this project and save what you learn. Download project modules as described below.
+Preserve local edits. Never edit a module or run install, publish or references commands.
 
 modules/ holds the project's modules, grouped into applications; find names and counts with the steps below.
 
-Save tokens:
+Run setup and downloads directly. If Code Mode is unavailable, use direct oml commands for the rest of the
+session too. For example, use `oml flow` and `oml check --in modules` in place of the Python examples.
+
+Save tokens when Code Mode is available:
 - A step with three or more oml calls is one `oml code` program: write it with your file tool in `.oml/code/<name>.py`
   (never through a shell), run `oml code run --json -f .oml/code/<name>.py`, and return only short lists and names.
 - Other commands: several in one tool call, joined the way your shell joins them (`;` in PowerShell and bash, `&` in
@@ -24,9 +27,23 @@ Steps:
 
 1. Check the setup and what this project asks of you, in one tool call:
    `oml version`, `oml doctor`, `oml config`, `oml skills`, `oml memory list --top 20`
-   `oml config` is the project profile: follow it over the defaults. If something is missing, or modules/ is empty, stop
-   and tell me (with Service Studio started by `oml studio start`, `oml studio pull --all --out modules` would fill it:
-   offer it, do not run it). If memory or LEARNING.md already exist, build on them: update what changed, and do not save a fact twice.
+   Follow the project profile from `oml config`. Build on existing memory and LEARNING.md without duplicating facts.
+
+   Check `oml studio status` before mapping. When the bridge is ready and signed in, use `oml studio pull` to
+   download the project's applications and their modules into `modules/`.
+   - If `project.prefix` is set, run `oml studio pull --all --out modules` from the project root. The CLI filters
+     application names by the configured prefix or comma-separated prefixes, ignoring case.
+   - If the prefix is missing or blank, ask me for the application prefix and wait for my answer. Then run
+     `oml studio apps --filter "<prefix>"` for each prefix. Keep only application names that start with it,
+     ignoring case. Pull each match with `oml studio pull --app "<exact application name>" --out modules`.
+     Tell me to save the same prefix in `.oml/oml-config.json` under `project.prefix` for future sessions
+     with `oml config set project.prefix "<prefix>"`. Leave the config change to me.
+   - Never use unfiltered `--all` or `--no-prefix`. If no applications match, ask me to check the prefix.
+     Report partial downloads and skipped local edits. Never force an overwrite.
+   - If automatic pull is unavailable, tell me why using the actual status or error. Offer both options:
+     start Service Studio with `oml studio start`, sign in and retry, or manually download the modules and
+     place them in `modules/`, grouped by application. Continue with available local modules and flag any gaps.
+     If there are no local modules or packages to inspect, wait for me.
 2. See the whole project in one call: `oml map brief`. It gives the applications, modules and layers, the entry points
    (exposed API methods, timers, processes, screens with their actions), which flows write and read each entity, what is
    never read or never written, names defined in several modules, the consumed APIs, and `next`: the commands to run

@@ -260,6 +260,7 @@ internal static class CommandTable
         new(new("map", ["build"]), ["write"]),   // writes the stored map
         new(new("map", Option: "--html"), ["write"]),   // map impact --html writes a page (--force replaces one)
         new(new("studio", ["open"]), ["gated"]),   // opens a module in Service Studio
+        new(new("studio", ["performance"], Option: "--reset"), ["write"]),
         new(new("studio", ["pull"]), ["write"]),   // writes .oml files through oml studio
         // Making or revoking a permit is the person's own act: no tool does it. Showing one reads.
         new(new("studio permit", []), []),

@@ -57,6 +57,7 @@ internal static partial class Tools
                     "changedOnly",
                     "boolean",
                     "Skip a module the manifest already has at the version asked for, with its file there (true by default). false downloads every module again."),
+                new("moduleSnapshot", "string", "Reuse the fresh listModules snapshot for this pull only."),
                 new("workers", "integer", "How many modules to download at once (default 4, up to 8)."),
                 new(
                     "job",
@@ -72,7 +73,7 @@ internal static partial class Tools
                     Text(a, "version"),
                     Text(a, "outputDir"),
                 OptionalFlag(a, "changedOnly")
-                    ?? true, Flag(a, "refresh"), Number(a, "workers"), Text(a, "job"), Number(a, "limit")),
+                    ?? true, Flag(a, "refresh"), Number(a, "workers"), Text(a, "job"), Number(a, "limit"), Text(a, "moduleSnapshot")),
             ReadOnly: false),
         new("downloadApplication",
             "Downloads an application's package (.oap: a zip of its modules and extensions) into outputDir as <App>.oap and returns " +

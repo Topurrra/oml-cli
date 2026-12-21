@@ -14,6 +14,9 @@
     <!-- NU1900: the NuGet vulnerability feed could not be reached. Offline builds warn instead of failing; a real advisory (NU1901-NU1904) still fails. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
     <!-- Service Studio's install folder: the compile-time references of Core and AssetsTests come from it (oml reads it from there at run time). -->
+    <OML_STUDIO_APP Condition="'$(OML_STUDIO_APP)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">/Applications/ServiceStudio.app</OML_STUDIO_APP>
+    <OML_STUDIO_APP Condition="'$(OML_STUDIO_APP)' == '/Applications/ServiceStudio.app' and !Exists('$(OML_STUDIO_APP)')">$(HOME)/Applications/ServiceStudio.app</OML_STUDIO_APP>
+    <SS Condition="'$(SS)' == '' and $([MSBuild]::IsOSPlatform('OSX'))">$(OML_STUDIO_APP)/Contents/Resources/app/ServiceStudio.app/Contents/MacOS</SS>
     <SS Condition="'$(SS)' == ''">C:\Program Files\OutSystems\Service Studio 11\Service Studio</SS>
   </PropertyGroup>
 </Project>

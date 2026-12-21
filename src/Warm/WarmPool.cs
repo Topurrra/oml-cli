@@ -33,7 +33,9 @@ internal static class WarmPool
     internal const int MaxWorkers = 8;
     internal static string StateDir => Locations.WarmState;
     internal static string PipeName(string key, int slot) => $"oml-warm-{key}-{slot}";
-    internal static string MutexName(string key, int slot) => $"oml-warm-{key}-{slot}";
+    // Other terminal sessions enumerate the same state directory and must see live workers.
+    internal static string MutexName(string key, int slot) =>
+        (OperatingSystem.IsMacOS() ? @"Global\" : "") + PipeName(key, slot);
     internal static string StatePath(string key, int slot) => Path.Combine(StateDir, $"{key}-{slot}.json");
 
     // This oml build and this Service Studio build.
@@ -55,23 +57,24 @@ internal static class WarmPool
         try
         {
             var ss = Path.GetFullPath(Locations.ServiceStudio);
-            var version = Path.Combine(ss, "Version.txt");
+            var version = Locations.StudioVersionFile(ss);
             var model = new FileInfo(Path.Combine(ss, "OutSystems.Model.V1.dll"));
             if (!File.Exists(version) || !model.Exists)
             {
                 why = new Why(
-                    $"Service Studio 11 is not found at {ss} (Version.txt or OutSystems.Model.V1.dll is missing).",
+                    $"Service Studio 11 is not found at {ss} ({version} or OutSystems.Model.V1.dll is missing).",
                     "Install Service Studio 11 (run oml doctor to see where oml looks).");
                 return null;
             }
-            var build = File.ReadAllText(version).Split(' ', '\r', '\n')[0];
+            var build = Locations.StudioBuild(ss);
             var bin = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
             // The state folder is part of the key: a worker records its state (and the self-test) there, so a caller
             // with another state folder (another LOCALAPPDATA) must not reach it, or oml warm there never sees it.
-            var state = Path.GetFullPath(StateDir).ToLowerInvariant();
+            static string KeyPath(string path) => OperatingSystem.IsWindows() ? path.ToLowerInvariant() : path;
+            var state = KeyPath(Path.GetFullPath(StateDir));
             var text =
                 new StringBuilder(
-                    $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{bin.ToLowerInvariant()}|{ss.ToLowerInvariant()}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}|{state}");
+                    $"{Protocol}|{Environment.UserName}|{Process.GetCurrentProcess().SessionId}|{KeyPath(bin)}|{KeyPath(ss)}|{build}|{model.Length}|{model.LastWriteTimeUtc.Ticks}|{state}");
             foreach (var name in KeyFiles.Append("oml.exe"))
             {
                 var file = new FileInfo(Path.Combine(bin, name));
@@ -375,7 +378,11 @@ internal static class WarmPool
             if (launch is null) return;
             var info = new ProcessStartInfo(launch.File)
             {
-                UseShellExecute = true,
+                // On Unix an inherited stdout keeps pipelines open for the worker's entire idle period.
+                UseShellExecute = !OperatingSystem.IsMacOS(),
+                RedirectStandardInput = OperatingSystem.IsMacOS(),
+                RedirectStandardOutput = OperatingSystem.IsMacOS(),
+                RedirectStandardError = OperatingSystem.IsMacOS(),
                 WindowStyle = ProcessWindowStyle.Hidden,
                 WorkingDirectory = StateDir
             };

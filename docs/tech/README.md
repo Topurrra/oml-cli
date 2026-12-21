@@ -12,7 +12,7 @@ Use this guide to build, change and test oml-cli. For command examples, see the 
 
 ## Reference
 
-See the [macOS port plan](macos.md) for Studio bundle discovery, native dependencies and release checks.
+See the [macOS build guide](macos.md) for Studio bundle discovery, native dependencies and release checks.
 
 | Page | Read it when you need to |
 |---|---|

@@ -99,11 +99,11 @@ try {
     # The quick tier on a fresh build: the real applications, the map, a few apply fixtures, the text tooling.
     Invoke-Checked pwsh @('-NoProfile', '-File', 'tests/regress.ps1', '-Smoke')
     # ReadyToRun: oml's own code is compiled ahead, so a command starts without JIT work (about 10 ms on a short command,
-    # 0.1 to 0.2 s on one that loads a module). oml runs only on Windows, so the win-x64 images lose nothing.
+    # 0.1 to 0.2 s on one that loads a module). This release targets Windows x64.
     Invoke-Checked dotnet (@('publish', 'src/OmlCli.csproj') + $buildArgs + @(
         '-r', 'win-x64', '--self-contained', 'false', '-p:UseAppHost=true', '-p:PublishReadyToRun=true', '-o', $bin
     ))
-    foreach ($required in @('oml.exe', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlCli.Shared.dll',
+    foreach ($required in @('oml.exe', 'oml-dashboard.cmd', 'oml.dll', 'oml.deps.json', 'oml.runtimeconfig.json', 'OmlCli.Core.dll', 'OmlCli.Shared.dll',
         # oml doc read: the document parser (src/OmlDoc) and its two NuGet packages.
         'OmlDoc.dll', 'OpenMcdf.dll', 'System.Text.Encoding.CodePages.dll',
         # oml doc --search: the bundled Model2Vec model of the semantic search (models/NOTICE.md), next to oml.exe.
