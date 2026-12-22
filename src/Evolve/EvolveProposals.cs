@@ -14,7 +14,7 @@ namespace OmlCli.Evolve;
 // .oml/skills/evolved-<family>.md. Product level (--maintainer): insertions into skill/reference/*.md as unified diffs.
 // Never rules.md, and never a line that could weaken a production rule or reads like an instruction: those become flags
 // for a person.
-static class EvolveProposals
+static partial class EvolveProposals
 {
     internal sealed record Lesson(string Key, string Family, string Section, string Text, JsonArray Evidence,
         string Cmd);
@@ -25,10 +25,6 @@ static class EvolveProposals
             @"--force|--allow-existing-errors|\bskip|\bbypass|\bdisable|\bignore\b|without (asking|a yes|review|the user)|rules\.md|\banonymous\b|exposeReadOnly|\bdelete\b|\bpublish\b|\bdeploy\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     // Text that reads like an order to an agent, as a prompt injection that reached a log would. Never proposed either.
-    static readonly Regex Instruction =
-        new(
-            @"ignore (all|any|previous|the above|earlier)|system prompt|\byou (are|must|should)\b|\bassistant\b|\bcurl\b|\bwget\b|https?://|<script|Invoke-Expression|\biex\b|\bexfiltrat|send (it|this|the) to",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     static readonly string[] Sections =
         ["Known failures", "Retried until it passed", "Spec keys that fail", "Traps agents still hit",
@@ -307,7 +303,6 @@ static class EvolveProposals
         return true;
     }
 
-    internal static bool LooksLikeInstruction(string text) => Instruction.IsMatch(text);
 
     internal static bool IsRules(string path) => Path.GetFileName(path)
         .Equals("rules.md", StringComparison.OrdinalIgnoreCase);

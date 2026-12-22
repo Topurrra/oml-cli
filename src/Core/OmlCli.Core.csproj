@@ -30,4 +30,11 @@
     <Reference Include="$(SS)\Plugins\ServiceStudio\ServiceStudio.Plugin.NRWidgets.dll" Private="false" />
     <Reference Include="$(SS)\Plugins\ServiceStudio\ServiceStudio.Plugin.RESTService.dll" Private="false" />
   </ItemGroup>
+  <PropertyGroup Condition="'$(OmlReadOnly)' == 'true'">
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <AssemblyName>OmlCli.Reader</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OmlReadOnly)' == 'true'">
+    <Compile Include="GlobalUsings.cs;Commands/Timings.cs;Models/Model.cs;Models/NoOp.cs;Models/Reflect.cs;Models/History.cs;Models/Unreadable.cs;Checks/JavaScriptSyntax.cs;Models/ElementPaths*.cs;Models/ExpressionText.cs;Models/ModelText.cs;Models/SecretValue.cs;Models/ModuleSettings.cs;Authoring/Rest.cs;Authoring/EntityIndexes.cs;Authoring/WebUi.cs;Authoring/ModuleReferences.cs;Specs/Content.cs;Authoring/FieldMappings.cs;Checks/ArchitectureLayout.cs;Checks/Architecture.cs;Checks/Architecture.Snapshot.cs;Checks/Architecture.Analyze.cs;Inspection/MapBuild*.cs;Inspection/Inspect*.cs;Inspection/Find.cs;Commands/Commands.Read.Uses.cs;Authoring/DataDeletion.cs;Inspection/Describe*.cs;Inspection/FlowGraph.cs;Visuals/FlowLayout.Read.cs;../Analyst/Reader.cs" />
+  </ItemGroup>
 </Project>

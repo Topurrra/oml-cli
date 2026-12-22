@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Commands;
 using OmlCli.Core.Inspection;
+#if !OML_READONLY
 using OmlCli.Core.Packaging;
+#endif
 using OmlCli.Shared;
 using OmlCli.Shared.Checks;
 using OmlCli.Shared.Terminal;
@@ -39,6 +41,7 @@ static partial class Architecture
     static JsonObject Obj(object value) => JsonSerializer.SerializeToNode(value)!.AsObject();
     static string Name(object o) => Model.NameOf(o) ?? "";
 
+#if !OML_READONLY
     public static int Run(List<string> args)
     {
         var watch = Stopwatch.StartNew();
@@ -251,6 +254,7 @@ static partial class Architecture
         return result;
     }
 
+#endif
     // Orchestration is a classification on top of the three bands, not a fourth band: only a layers-file value
     // "Orchestration" or the name suffix _Orch sets it. Such a module is in the Core band (the architecture page and
     // the existing rules see Core) and its data carries orchestration: true, which only the opt-in orchestration rules
@@ -354,7 +358,9 @@ static partial class Architecture
             var findings = Analyze(snapshots, modules, allEdges);
             // The module and application rules only `oml check` asks for (CheckRulesArchitecture2.cs): `oml
             // architecture` never lists them.
+#if !OML_READONLY
             if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
+#endif
             return new(
                 BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
         }
@@ -370,6 +376,10 @@ static partial class Architecture
         List<string> warnings,
         Action<string, string> skip)
     {
+#if OML_READONLY
+        foreach (var package in files.Where(f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
+            skip(package, "Use individual .oml files in the analyst edition.");
+#else
         var n = 0;
         foreach (var package in files.Where(
             f => Path.GetExtension(f).Equals(".oap", StringComparison.OrdinalIgnoreCase)))
@@ -397,6 +407,7 @@ static partial class Architecture
             }
             catch (Exception e) { skip(package, (e.InnerException ?? e).Message); }
         }
+#endif
     }
 
     static void ReadPendingFile(

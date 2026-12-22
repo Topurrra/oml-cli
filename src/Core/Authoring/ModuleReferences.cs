@@ -5,10 +5,13 @@ using E = OutSystems.Model.Extensions;
 
 namespace OmlCli.Core.Authoring;
 
+#if !OML_READONLY
 record ReferenceSpec(string Producer, JsonElement Elements, string? Extension = null, string? Module = null);
 
+#endif
 static class ModuleReferences
 {
+#if !OML_READONLY
     public static void Alias(IESpace m, Dictionary<string, string>? aliases, List<string> problems)
     {
         foreach (var (qualified, alias) in aliases ?? new())
@@ -43,6 +46,7 @@ static class ModuleReferences
         }
     }
 
+#endif
     static readonly string[] Collections = { "Entities", "Structures", "ServerActions", "ServiceActions",
         "ClientActions", "Roles", "UserExceptions", "MobileThemes", "WebThemes",
         "Images", "Scripts", "Resources" };
@@ -81,6 +85,7 @@ static class ModuleReferences
 
     internal static bool Same(IObjectSignature a, IObjectSignature b) => Equals(a.GlobalKey, b.GlobalKey);
 
+#if !OML_READONLY
     public static void Add(IESpace consumer, List<ReferenceSpec>? specs,
         List<string> created, List<string> existing, List<string> problems, List<string>? warnings = null)
     {
@@ -467,4 +472,5 @@ static class ModuleReferences
             ? "the headless model could not complete this operation (a Service Studio dialog, including IPP protection, may be required); open the producer in its authorized infrastructure. " + e.Message
             : e.Message;
     }
+#endif
 }

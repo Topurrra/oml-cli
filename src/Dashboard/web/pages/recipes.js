@@ -1,4 +1,4 @@
-// The three ready prompts (prompts/ next to the skill): First prompt, Update prompt and Continue prompt. One line each
+// The four ready prompts (prompts/ next to the skill): First prompt, Update, Continue and Compact. One line each
 // on when to use it, Copy, and the whole text in a popup.
 import { h, add, icon } from '../core/dom.js';
 import { api } from '../core/api.js';
@@ -8,9 +8,10 @@ import { textPopup } from '../core/popup.js';
 const WHEN = {
   first: 'A new project made by oml create: the agent learns it and saves what it learns',
   update: 'After you update oml: the agent learns what is new',
+  compact: 'Paste into the agent before compaction or as the focus for /compact where supported',
   continue: 'A new agent session in a project it already knows',
 };
-const TITLE = { first: 'First prompt', update: 'Update prompt', continue: 'Continue prompt' };
+const TITLE = { compact: 'Compact prompt', first: 'First prompt', update: 'Update prompt', continue: 'Continue prompt' };
 
 export default {
   async render(main) {

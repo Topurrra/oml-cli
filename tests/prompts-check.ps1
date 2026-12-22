@@ -1,4 +1,4 @@
-# prompts/: the three prompts a person pastes into an agent (FirstPrompt, PromptAfterUpdate, ContinuePrompt).
+# prompts/: the four prompts a person pastes into an agent (FirstPrompt, PromptAfterUpdate, ContinuePrompt, CompactPrompt).
 #   1. the folder holds exactly those three files and no copy is left in the repository root; each has a line `---` and
 #      text below it, and is ASCII; the task records wait for 3.0.0 (unmeasured): no prompt, AGENTS.md or release.ps1
 #      names them;
@@ -22,7 +22,7 @@ function Read-Lf([string]$path) { (Get-Content -Raw -LiteralPath $path -Encoding
 $folder = Join-Path $repo 'prompts'
 Require (Test-Path $folder -PathType Container) 'prompts/ is missing'
 $names = @(Get-ChildItem $folder -File | ForEach-Object Name | Sort-Object)
-Require (($names -join ',') -eq 'ContinuePrompt.md,FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
+Require (($names -join ',') -eq 'CompactPrompt.md,ContinuePrompt.md,FirstPrompt.md,PromptAfterUpdate.md') "prompts/ holds: $($names -join ', ')"
 Require (@(Get-ChildItem $folder -Directory).Count -eq 0) 'prompts/ has a subfolder'
 foreach ($old in 'FirstPrompt.md', 'PromptAfterUpdate.md') { Require (-not (Test-Path (Join-Path $repo $old))) "$old is still in the repository root" }
 foreach ($n in $names) {

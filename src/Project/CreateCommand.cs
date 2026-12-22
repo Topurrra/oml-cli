@@ -212,6 +212,21 @@ static class CreateCommand
             File.Copy(Path.Combine(source, "AGENTS.md"), Path.Combine(root, "AGENTS.md"));
             File.WriteAllText(Path.Combine(root, "CLAUDE.md"), "@AGENTS.md\n");
             p.Created.AddRange(["skill/", "AGENTS.md", "CLAUDE.md"]);
+            if (o.Hooks is "copilot" or "all")
+            {
+                var path = Path.Combine(root, ".github", "copilot-instructions.md");
+                if (!File.Exists(path))
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    File.WriteAllText(path, """
+                        Follow AGENTS.md and skill/SKILL.md. Keep the latest task, module versions,
+                        verified results, permissions and next steps across compaction.
+                        If oml or Service Studio is unavailable in this environment, use only available
+                        evidence. Never edit module binaries directly or claim live verification.
+                        """);
+                    p.Created.Add(".github/copilot-instructions.md");
+                }
+            }
             p.Step("skill", "done");
         }
         else

@@ -106,7 +106,7 @@ public sealed class GuestLauncher
 
     /// <summary>The level guests run at: off, job or appcontainer. Resolves the plan on first use (may throw a config
     /// error).</summary>
-    public string Level => _plan.Value.Level;
+    public string Level => OperatingSystem.IsMacOS() ? "macos" : _plan.Value.Level;
 
     /// <summary>Where the one-line "how to get full isolation" warning goes. Default: stderr, once per
     /// process.</summary>
@@ -154,8 +154,7 @@ public sealed class GuestLauncher
     internal IGuestProcess Start()
     {
         if (OperatingSystem.IsMacOS())
-            throw CodemodeException.ConfigError("Code Mode guest isolation is unavailable on macOS.",
-                "Use direct oml commands instead.");
+            return MacGuest.Start(_executable, _arguments, _workingDir);
         var plan = _plan.Value;
         if (plan.Level == GuestIsolationLevel.Off || !OperatingSystem.IsWindows())
             return PlainGuestProcess.Start(_executable, _arguments, _workingDir, _cleanEnv, _cleanEnvAllow);
@@ -278,7 +277,7 @@ internal sealed class PlainGuestProcess : IGuestProcess
         return true;
     }
 
-    public string Level => GuestIsolationLevel.Off;
+    public string Level => OperatingSystem.IsMacOS() ? "macos" : GuestIsolationLevel.Off;
     public TextWriter Input => _proc.StandardInput;
     public TextReader Output => _proc.StandardOutput;
     public Task Exited { get; }

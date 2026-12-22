@@ -9,13 +9,13 @@
     <!-- A command runs once and is short: dynamic PGO only adds JIT work. Measured 7 to 18 percent faster without it. -->
     <TieredPGO>false</TieredPGO>
     <AssemblyName>oml</AssemblyName>
-    <DefaultItemExcludes>$(DefaultItemExcludes);Core\**;Shared\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Analyst\**;Core\**;Shared\**;OmlDoc\**;OmlCodeMode\**;OmlSearch\**;OmlSearch.Adapters.OutSystems\**;OmlMemory\**;OmlMemory.Adapters.OutSystems\**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <!-- The unit tests (tests/OmlCli.Tests); an attribute only, nothing is shipped for them. -->
     <InternalsVisibleTo Include="OmlCli.Tests" />
   </ItemGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(OmlReadOnly)' != 'true'">
     <!-- What the launcher and Core both use, ICoreEntry among it; one copy per process (see Shared\OmlCli.Shared.csproj). -->
     <ProjectReference Include="Shared\OmlCli.Shared.csproj" />
     <!-- Built and copied next to oml.exe, but never loaded by the default context (see Program.cs). -->
@@ -41,7 +41,7 @@
        property none of this exists, so the build, the publish and the release are unchanged. A tool installs the publish output
        under its tools folder; what oml finds next to it or above it (skill, codemode, models, prompts) is packed beside it; the studio add-on and the model
        file already come with the publish output (PublishStudioAddin, CopyToPublishDirectory). -->
-  <PropertyGroup Condition="'$(PackTestTool)' == 'true'">
+  <PropertyGroup Condition="'$(PackTestTool)' == 'true' and '$(OmlReadOnly)' != 'true'">
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>oml</ToolCommandName>
     <PackageId>oml</PackageId>
@@ -49,7 +49,7 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
-  <ItemGroup Condition="'$(PackTestTool)' == 'true'">
+  <ItemGroup Condition="'$(PackTestTool)' == 'true' and '$(OmlReadOnly)' != 'true'">
     <None Include="..\LICENSE" Pack="true" PackagePath="/" />
     <None Include="..\README.md" Pack="true" PackagePath="/" />
     <None Include="..\skill\**\*" Pack="true" PackagePath="tools/net10.0/any/skill/" />
@@ -60,18 +60,19 @@
     <None Include="..\models\NOTICE.md" Pack="true" PackagePath="tools/net10.0/any/models/" />
     <None Include="..\THIRD-PARTY-NOTICES.md;..\LICENSE;..\docs\oml-config.example.jsonc" Pack="true" PackagePath="tools/net10.0/any/" />
   </ItemGroup>
-  <Target Name="StudioAddinFiles">
+  <Target Condition="'$(OmlReadOnly)' != 'true'" Name="StudioAddinFiles">
     <ItemGroup>
       <StudioAddin Include="..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.dll;..\studio\src\bin\$(Configuration)\net10.0\ServiceStudioBridge.deps.json;..\studio\src\Hook\bin\$(Configuration)\netstandard2.0\ServiceStudioBridge.Hook.dll" />
     </ItemGroup>
   </Target>
-  <Target Name="CopyStudioAddin" AfterTargets="Build" DependsOnTargets="StudioAddinFiles">
+  <Target Condition="'$(OmlReadOnly)' != 'true'" Name="CopyStudioAddin" AfterTargets="Build" DependsOnTargets="StudioAddinFiles">
     <Copy SourceFiles="@(StudioAddin)" DestinationFolder="$(OutDir)studio" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="PublishStudioAddin" AfterTargets="Publish" DependsOnTargets="StudioAddinFiles">
+  <Target Condition="'$(OmlReadOnly)' != 'true'" Name="PublishStudioAddin" AfterTargets="Publish" DependsOnTargets="StudioAddinFiles">
     <Copy SourceFiles="@(StudioAddin)" DestinationFolder="$(PublishDir)studio" SkipUnchangedFiles="true" />
   </Target>
-  <ItemGroup>
+  <Import Project="Analyst/Analyst.targets" Condition="'$(OmlReadOnly)' == 'true'" />
+  <ItemGroup Condition="'$(OmlReadOnly)' != 'true'">
     <!-- `oml browser`'s new locators: e2e's in-page reader (generated JavaScript, see Qa\E2e\VENDORED.md) and oml's resolver;
          recorder.js is the snippet `oml browser recorder` prints for an agent's own browser. -->
     <EmbeddedResource Include="Qa\E2e\read-semantics.js;Qa\E2e\locate.js;Qa\E2e\recorder.js" LogicalName="OmlCli.e2e.%(Filename)%(Extension)" />

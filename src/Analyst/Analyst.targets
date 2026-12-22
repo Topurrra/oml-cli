@@ -1,0 +1,50 @@
+<Project>
+  <PropertyGroup>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <PackAsTool>true</PackAsTool>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <ToolCommandName>oml</ToolCommandName>
+    <PackageId>oml.readonly</PackageId>
+    <Description>OML CLI analyst edition for OutSystems 11</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="../docs/tech/read-only-release.md" Pack="true" PackagePath="/README.md" />
+    <ProjectReference Include="OmlCodeMode/OmlCodeMode.csproj" />
+    <Compile Include="CodeHost/PythonLocator.cs" />
+    <None Include="../codemode/engine/sandbox_runner*.py" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <ProjectReference Include="Core/OmlCli.Core.csproj;Shared/OmlCli.Shared.csproj;OmlDoc/OmlDoc.csproj;OmlMemory/OmlMemory.csproj;OmlMemory.Adapters.OutSystems/OmlMemory.Adapters.OutSystems.csproj" />
+    <Compile Include="GlobalUsings.cs;ServiceStudioContext.cs;Analyst/*.cs" Exclude="Analyst/Reader.cs" />
+    <Compile Include="Docs/DocRead.cs;Docs/Library*.cs;Docs/DocSearch*.cs;Docs/DocNotes.cs;Docs/SearchCache.cs;Docs/SemanticModel.cs;Memory/*.cs;Evolve/Evidence.cs;Evolve/EvolveProposals.Instruction.cs;Studio/StudioBridge.Parse.cs;Map/MapCommand*.cs;Map/ImpactText.cs;Map/MapImpactReport*.cs" />
+    <Compile Include="Studio/StudioBridge.Client.cs;Studio/StudioBridge.Files.cs;Studio/StudioBridge.Pull*.cs" />
+    <Compile Remove="Docs/DocSearch.Maintain.cs" />
+    <Compile Include="Studio/StudioBridge.Names.cs;Cli/CommandRunner.cs;Specs/SpecDocs.cs" />
+    <EmbeddedResource Include="..\skill\reference\spec.md" LogicalName="OmlCli.spec.md" />
+    <EmbeddedResource Include="..\skill\reference\best-practices.md;..\skill\reference\ui-reactive.md;..\skill\reference\osui-patterns.md;..\skill\reference\data-rules.md;..\skill\reference\logic-rules.md;..\skill\reference\security.md;..\skill\reference\rest.md;..\skill\reference\processes-timers-email.md;..\skill\reference\architecture-rules.md;..\skill\reference\warnings.md;..\skill\reference\traditional-to-reactive.md;..\skill\reference\troubleshooting.md;..\skill\reference\ui-checklist.md;..\skill\reference\testing.md;..\skill\reference\memory.md;..\skill\reference\dif.md;..\skill\reference\harnesses.md;..\skill\reference\golden-rules.md" LogicalName="OmlCli.doc.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\skill\rules.md" LogicalName="OmlCli.rules.md" />
+    <EmbeddedResource Include="Analyst/SKILL.md" LogicalName="OmlCli.analyst.md" />
+    <EmbeddedResource Include="../prompts/CompactPrompt.md" LogicalName="OmlCli.compact.md" />
+  </ItemGroup>
+  <Target Name="PinReader" BeforeTargets="CoreCompile" DependsOnTargets="ResolveReferences">
+    <GetFileHash Files="@(ReferenceCopyLocalPaths->WithMetadataValue('Filename','OmlCli.Reader')->WithMetadataValue('Extension','.dll'))" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="PinnedReader" />
+    </GetFileHash>
+    <Error Condition="'@(PinnedReader)' == ''" Text="Analyst reader was not built." />
+    <WriteLinesToFile File="$(IntermediateOutputPath)ReaderHash.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="internal static class ReaderHash { public const string Value = &quot;%(PinnedReader.FileHash)&quot;%3B }" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)ReaderHash.g.cs" /></ItemGroup>
+  </Target>
+  <Target Name="AnalystZip" DependsOnTargets="Publish">
+    <Error Condition="'$(RuntimeIdentifier)' == ''" Text="Set RuntimeIdentifier to win-x64, osx-x64 or osx-arm64." />
+    <Error Condition="Exists('$(PublishDir)OmlCli.Core.dll') Or Exists('$(PublishDir)studio') Or !Exists('$(PublishDir)OmlCli.Reader.dll')" Text="Use a clean analyst publish directory." />
+    <PropertyGroup>
+      <AnalystDist Condition="'$(AnalystDist)' == ''">$(MSBuildProjectDirectory)/../dist</AnalystDist>
+      <AnalystArchive>$(AnalystDist)/oml-readonly-$(Version)-$(RuntimeIdentifier).zip</AnalystArchive>
+    </PropertyGroup>
+    <MakeDir Directories="$(AnalystDist)" />
+    <ZipDirectory SourceDirectory="$(PublishDir)" DestinationFile="$(AnalystArchive)" Overwrite="true" />
+    <GetFileHash Files="$(AnalystArchive)">
+      <Output TaskParameter="Hash" PropertyName="AnalystDigest" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(AnalystArchive).sha256" Lines="$(AnalystDigest)  oml-readonly-$(Version)-$(RuntimeIdentifier).zip" Overwrite="true" />
+  </Target>
+</Project>

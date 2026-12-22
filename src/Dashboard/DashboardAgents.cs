@@ -9,7 +9,7 @@ using Result = OmlCli.Cli.InProcessCommand.Result;
 namespace OmlCli;
 
 // The agent pages' reads and the one write a person makes there:
-// - the three ready prompts, read from prompts/ next to the skill (the repository, or the release zip);
+// - the four ready prompts, read from prompts/ next to the skill (the repository, or the release zip);
 // - the project memory, read straight from .oml/memory/memory.wal (records, never the index);
 // - an edit of one memory record: `oml memory add <text> --supersedes <id>` (memory is append-only, the old record
 // stays
@@ -22,7 +22,7 @@ static partial class Dashboard
 {
     // The file names without .md: the prompts check reads every source file for the old root paths of these files.
     static readonly (string id, string name)[] PromptFiles =
-        [("first", "FirstPrompt"), ("update", "PromptAfterUpdate"), ("continue", "ContinuePrompt")];
+        [("first", "FirstPrompt"), ("update", "PromptAfterUpdate"), ("continue", "ContinuePrompt"), ("compact", "CompactPrompt")];
 
     static Reply Prompts()
     {

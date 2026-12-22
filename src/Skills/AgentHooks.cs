@@ -132,10 +132,23 @@ static partial class AgentHooks
     public static int Run(string[] args)
     {
         // A hook must never block the agent because of oml itself: anything unexpected allows the call (exit 0, {}).
-        if (args is ["check" or "stop" or "session"])
+        if (args is ["check" or "stop" or "session" or "compact" or "compacted" or "copilot-compact" or "copilot-resume"])
             try
             {
                 var input = Console.In.ReadToEnd();
+                if (args[0] is "compact" or "compacted" or "copilot-compact" or "copilot-resume")
+                {
+                    if (JsonNode.Parse(input) is JsonObject data &&
+                        ProjectConfig.RootOf(Str(data, "cwd")) is { } root &&
+                        ProjectConfig.Load(root).On("hooks.sessionProfile"))
+                    {
+                        if (args[0] is "copilot-compact" or "copilot-resume")
+                            return CompactHooks.Copilot(args[0], data, root);
+                        if (args[0] == "compact") Console.WriteLine(CompactHooks.Guide);
+                        else CompactHooks.Signal(data, root);
+                    }
+                    return 0;
+                }
                 return args[0] switch { "check" => Check(input), "stop" => Stop(input), _ => Session(input) };
             }
             catch (Exception e)
@@ -226,7 +239,15 @@ static partial class AgentHooks
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { reason = null; } // input oml cannot read is never a reason to block the agent
         // No decision: an empty JSON object, which Copilot documents for "no decision" and every other agent reads as
         // nothing.
-        if (reason is null) { Console.Out.WriteLine("{}"); return 0; }
+        if (reason is null)
+        {
+            if (input.Contains("session_id", StringComparison.Ordinal) && JsonNode.Parse(input) is JsonObject data
+                && ProjectConfig.RootOf(Str(data, "cwd")) is { } root && CompactHooks.Take(data, root)
+                && ProjectConfig.Load(root).On("hooks.sessionProfile"))
+                Console.WriteLine(CompactHooks.Context("PreToolUse", CompactHooks.Resume + "\n" + ContextCommand.SessionLine(root)));
+            else Console.WriteLine("{}");
+            return 0;
+        }
         Console.Error.WriteLine("oml hook: " + reason);
         Console.Out.WriteLine(new JsonObject
         {
@@ -302,6 +323,8 @@ static partial class AgentHooks
         {
             var cwd = JsonNode.Parse(input) is JsonObject o ? Str(o, "cwd") : null;
             text = ProjectConfig.SessionText(cwd ?? Environment.CurrentDirectory);
+            if (text != null && JsonNode.Parse(input)?["source"]?.ToString() == "compact")
+                text = CompactHooks.Resume + "\n" + text;
             // After the profile: one project line, only where context.session is on (off by default; ContextCommand
             // reads the switch).
             if (ContextCommand.SessionLine(cwd ?? Environment.CurrentDirectory) is { } line)

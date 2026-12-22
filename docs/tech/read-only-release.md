@@ -1,59 +1,120 @@
-# Proposed read-only distribution
+# Analyst edition (preview)
 
-Build a separate `oml-readonly-<version>-<rid>.zip` from the same commit as the full CLI.
-The only command that may contact OutSystems is `oml studio pull`. Offline inspection
-and generation of reports, architecture diagrams, maps and documentation still work.
-This proposal does not change the current release.
-See the [macOS plan](macos.md) for Apple silicon and Intel qualification.
+Install OutSystems Service Studio 11 and .NET 10. The analyst and developer
+executables both use the name `oml`. Keep them in separate directories and use
+the appropriate one in each workspace. The default build remains the developer CLI.
 
-## What the artifact can do
+## Try it
 
-| Operation | Decision |
-| --- | --- |
-| Inspect, query, compare, analyze and export existing local modules | Allow reviewed read paths |
-| Generate reports, diagrams, indexes, logs and caches | Allow local outputs with destination checks |
-| Pull one module, an application or all applications | Allow through an already running, authorized Studio bridge |
-| Apply, stage, install, migrate, create or rewrite modules, refresh references, publish, deploy or merge | Exclude, including dry-run paths that share write handlers |
-| Start, install or update the bridge, open or close tabs, edit sessions, watch and all other Studio commands | Exclude |
-| Arbitrary commands, plugins, hooks, executable scripts and forwarding to another CLI | Exclude |
+From a clone with the repository SDK installed, build the analyst launcher.
 
-A user with no bridge can analyze files offline. An administrator provisions the bridge separately.
-If it is unavailable, report that prerequisite and stop. Never prompt to install it.
+```sh
+dotnet build src/OmlCli.csproj -c Release -p:OmlReadOnly=true
+./src/bin/analyst/Release/net10.0/oml create --ask
+```
 
-## Build and enforcement
+On Windows use `oml.exe`. Choose a new or empty directory. Open the generated
+workspace with the analyst executable on PATH. Open `oml dashboard` to configure
+the application prefix and library update interval and copy the first prompt.
+Put individual .oml files under modules/ or use an authorized bridge.
 
-1. Add a proposed `-ReadOnly` switch to `release.ps1` that selects a dedicated launcher and
-   a reader-only Core project. Use explicit compile lists and separate build, intermediate and
-   staging directories. Split mixed reader/writer classes before including them. Keep the full
-   Core, Studio add-in, startup hook, installers and update scripts out of the archive.
-2. Generate dispatch, help, completions and agent tool descriptions from one reviewed allowlist
-   of command **and subcommand** pairs and safe options. Reject unknown paths before project
-   configuration, hooks, process launch or network access. Include the flavor in version JSON.
-   No flag, environment variable or project setting can select the full build at runtime.
-3. In the first release omit MCP, warm servers, CodeMode, interactive menus and dashboard
-   actions unless their direct and nested entry points use the same restricted dispatcher.
-   Never connect to a full edition worker or load a sibling Core DLL. Bind the packaged
-   reader by identity and hash. Exclude generic HTTP and Studio RPC dispatch.
-4. Give pull its own typed client for handshake, required metadata, listModules,
-   listApplications, downloadModule, downloadModules and downloadApplication for extensions.
-   Audit each call against the bridge. Skip cache invalidation and unrelated probes.
-   Restrict downloads to validated staging paths. Reject traversal and link escapes.
-   A bridge with only these capabilities and a read-only account provide independent protection.
-5. Keep pull as the only writer of downloaded OML/XIF files. Preserve local edits, including
-   files with publish receipts from a full installation. Use a separate state directory.
-   Route other output through a shared writer that checks the actual destination, restricts
-   output types and rejects protected files, symlinks, junctions and hard-link aliases.
-   Write fresh temporary files and rename instead of truncating existing files.
+```sh
+oml studio pull --app Orders --out modules
+oml map build orders --in modules
+oml map overview --project orders
+oml inspect modules/Orders/Orders_CS.oml --own
+oml doc library fetch
+oml doc --search "REST response" --library
+```
 
-## Release checks
+The library is optional. Its updates use the same local library as the developer
+edition. In the analyst build a library search checks the configured schedule.
+For `studio pull --all`, save a prefix first. The explicit `--no-prefix` option
+removes that filter. Existing changed files remain local and are reported as skipped.
 
-- Build full then read-only and reverse the order. Compare both archives with expected
-  file lists and inspect assembly references and command registrations for forbidden handlers.
-- Run the shipped ZIP against a recording bridge. Assert only the pull calls above occur,
-  including on retries and failures. Verify a second pull is incremental and local edits survive.
-- Run each excluded verb and alias with JSON, project overrides and nested entry points.
-  Require a stable nonzero exit, zero Studio calls and unchanged input files.
-- Generate an architecture diagram and a report from a synthetic module offline. Check the
-  output and compare source hashes. Repeat with output paths targeting the source, a link to
-  it and an existing package. All three attempts must fail without changing the original.
-- Run the normal full-edition tests independently. Sign and checksum the two archives separately.
+## Two workflows, one CLI
+
+Keep the existing developer skill in the full edition. Ship one adaptive analyst skill in
+the read-only edition for system analysts, solution architects, business analysts, QA and
+other project readers. A person can switch between architecture, story review and test
+design without changing skills. The executable defines authority. Preferences only affect
+presentation and workflow.
+
+The generated instructions cover Claude, Codex, Copilot, Cursor, Gemini and Qwen.
+Optional Claude, Codex and Copilot hooks are offered during setup. The other agents can
+use the manual compact prompt.
+
+### Analyst onboarding and outputs
+
+`oml create --ask` creates a local analysis workspace. Start with local modules or an authorized pull.
+Include `modules/`, `stories/`, `scenarios/`, `test-cases/`, `architecture/`, `reports/`
+and `docs/`. Omit implementation templates, application credentials and publish prompts.
+Ask the agent to report source freshness and missing modules.
+
+On first use offer a short, skippable interview about the person's work, audience,
+preferred language, technical depth and deliverable format. Show the proposed profile
+and let the person save, edit or forget it. Use a per-user, per-project preference store
+outside the project via `oml memory profile`, `save` (stdin) and `forget`. New analyst projects ignore .oml/memory/ in Git. Copying the folder still copies project memory. Keep project decisions separate.
+See [agent continuity](agent-continuity.md) for both editions.
+
+### Story validation
+
+1. Parse the story and identify actors, desired outcome, assumptions and acceptance criteria.
+2. Look up affected modules, flows, data, integrations, dependencies and existing behavior.
+   Cite module versions and element paths. Mark missing or stale evidence explicitly.
+3. Check relevant platform documentation and project conventions. Distinguish observed
+   facts, documented constraints, inferences and open questions.
+4. Produce a gap list, questions for refinement, revised story, testable acceptance
+   criteria, scenarios, test cases and affected areas. Include failure paths, access
+   rules and boundary values. Preserve the original story and mark drafts for review.
+5. Generate local Jira-ready and Confluence-ready content, diagrams and document exports.
+   Keep remote publication outside local generation.
+
+For example, when a REST story allows variable JSON, inspect the consumer and response
+Structures. Ask for representative payloads, the discriminator, unknown fields, nulls
+and error behavior. Compare stable typed contracts, normalization and custom parsing
+against the actual integration before recommending an extension.
+
+## Boundaries
+
+- Studio must be installed. It can stay closed for analysis of local modules.
+  Live downloads require a running, authorized Studio bridge. The analyst CLI
+  cannot install or start that bridge. Standalone raw OML support is deferred.
+- The compiled reader omits the module save path. The launcher checks the reader
+  digest and exposes selected inspection, map, search, library, memory and pull
+  commands. It does not ship the developer Core, add-in or publishing tools.
+  An analyst can still use Studio independently. Assign appropriate OutSystems roles.
+- Agents write stories, documentation, Mermaid diagrams and tests as ordinary
+  workspace files. The skill supplies the review procedure. There is no deterministic
+  user story validator or automatic guarantee that the resulting story is complete.
+- `oml mcp` serves one local query tool over stdio. `oml code batch` takes up to
+  32 local queries as JSON argument arrays on stdin. These paths reject implementation
+  commands. On macOS with Python 3.9+ and /usr/bin/sandbox-exec, `oml code run -`
+  or `oml code run -f program.py` runs a Python program with up to 32 local read queries
+  through helpers.oml.read and helpers.oml.many. The analyst build has no developer
+  connector or approval path. On Windows x64 run `oml code setup-python` once to install the pinned, hash-checked
+  embedded Python distribution. The same run commands then use Windows AppContainer
+  and a private scratch folder. If the runtime or AppContainer is unavailable use
+  `oml code batch`. The analyst launcher never falls back to an unrestricted Python process.
+  Run agents only in trusted local workspaces. External programs remain independent.
+- Use individual OML files for inspection. The analyst map does not unpack OAPs.
+  Application maps and search caches have their own analyst namespace.
+
+## Packaging
+
+```sh
+dotnet pack src/OmlCli.csproj -c Release -p:OmlReadOnly=true -o dist
+dotnet tool install oml.readonly --add-source ./dist --tool-path ./dist/analyst
+dotnet msbuild src/OmlCli.csproj -restore -t:AnalystZip -m:1 -p:OmlReadOnly=true -p:Configuration=Release -p:RuntimeIdentifier=osx-arm64 -p:SelfContained=false -p:UseAppHost=true
+```
+
+Substitute `win-x64` or `osx-x64` for the other archive targets.
+On a clean branch `./release.ps1 -ReadOnly -RuntimeIdentifier win-x64`
+produces a separate ZIP and SHA-256 checksum. Publish only after testing the actual
+target OS. These local commands do not upload assets or publish a NuGet package.
+
+Run `python3 tests/analyst-smoke.py <analyst-executable> <developer-executable>`
+with Studio installed. It uses a temporary workspace and a golden fixture.
+Before a public release exercise the live bridge with the intended account,
+confirm incremental pulls and conflict handling, test each agent host and
+verify the package on a clean Windows and macOS machine.

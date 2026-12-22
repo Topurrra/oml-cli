@@ -6,6 +6,7 @@ using OutSystems.Model.Types;
 
 namespace OmlCli.Core.Authoring;
 
+#if !OML_READONLY
 record RestSpec(string Name, string? BaseUrl = null, List<RestActionSpec>? Actions = null,
     string? Authentication = null, bool? InternalAccessOnly = null, RestCallbackSpec? OnAuthentication = null,
     RestCallbackSpec? OnBeforeRequest = null, RestCallbackSpec? OnAfterResponse = null, RestCallbackSpec? OnRequest =
@@ -19,6 +20,7 @@ record RestCallbackSpec(List<VarSpec>? Locals = null, List<JsonElement>? Flow = 
 record RestParamSpec(string Name, string Type = "Text", string? Location = null, string? HeaderName = null,
     bool Mandatory = false);
 
+#endif
 static class RestModel
 {
     public static Type Contract(bool service) => System.Reflection.Assembly.Load(
@@ -71,6 +73,7 @@ static class RestModel
         });
 }
 
+#if !OML_READONLY
 partial class Builder
 {
     readonly Dictionary<(object client, ITypeSignature source), ITypeSignature> restTypes = new();
@@ -393,3 +396,4 @@ partial class Builder
         RestSet(p, service ? (output ? "SendAs" : "ReceiveAs") : "OriginalName", s.HeaderName ?? s.Name);
     }
 }
+#endif

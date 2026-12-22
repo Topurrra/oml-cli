@@ -207,14 +207,25 @@
   });
   filter();
 
-  // Agent strip: a slow, looping row (pauses on hover). The loop is a hidden copy of the row made here, so the page
-  // carries the list once. With reduced motion, or without script, the list stands still and wraps.
+  // The static list is also the fallback without JavaScript or with reduced motion.
   const marquee = document.querySelector('.marquee');
-  if (marquee && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    const track = marquee.querySelector('.marquee-track');
-    const copy = track.cloneNode(true);
+  const motionButton = document.querySelector('.motion-toggle');
+  if (marquee && motionButton) {
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const copy = marquee.querySelector('.marquee-track').cloneNode(true);
     copy.setAttribute('aria-hidden', 'true');
-    marquee.append(copy);
-    marquee.classList.add('moving');
+    copy.inert = true;
+    function syncMotion() {
+      motionButton.hidden = reduced.matches;
+      marquee.classList.toggle('moving', !reduced.matches);
+      if (reduced.matches) copy.remove();
+      else marquee.append(copy);
+    }
+    motionButton.addEventListener('click', () => {
+      const paused = marquee.classList.toggle('paused');
+      motionButton.textContent = paused ? 'Resume animation' : 'Pause animation';
+    });
+    reduced.addEventListener('change', syncMotion);
+    syncMotion();
   }
 })();

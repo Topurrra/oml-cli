@@ -11,9 +11,6 @@ namespace OmlCli.Core.Authoring;
 
 partial class Builder
 {
-    static IEnumerable<object> Elements(object? value) => value is System.Collections.IEnumerable list
-        ? list.Cast<object>() : Enumerable.Empty<object>();
-
     void Edit(List<JsonElement>? edits)
     {
         foreach (var stage in new[] { flows, references, targets, widgets }) stage.Clear();
@@ -488,11 +485,6 @@ partial class Builder
     // A widget's path from its screen or block, as edits take it (Screen/... , the shortest exact form inside).
     static string? WidgetPath(IObjectSignature ui, IObjectSignature w) =>
         ElementPaths.PathTo(ui, w) is { } inner ? Model.NameOf(ui) + "/" + inner : null;
-
-    static IEnumerable<IObjectSignature> Ancestors(IObjectSignature o)
-    {
-        for (var p = o.Parent; p is not null; p = p.Parent) yield return p;
-    }
 
     // ifMissing: every named node of the flow exists in the action, and every unnamed refresh has a refresh of its
     // source.

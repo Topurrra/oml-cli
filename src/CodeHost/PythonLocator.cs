@@ -63,8 +63,10 @@ internal static class PythonLocator
         {
             try
             {
-                var file = Path.Combine(dir.Trim('"'), name + ".exe");
-                if (File.Exists(file)) return file;
+                var file = Path.Combine(dir.Trim('"'), OperatingSystem.IsWindows() ? name + ".exe" : name);
+                if (File.Exists(file) && (OperatingSystem.IsWindows() ||
+                    (File.GetUnixFileMode(file) & (UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute)) != 0))
+                    return Path.GetFullPath(file);
             }
             catch (ArgumentException) { } // a PATH entry with characters a path cannot hold is skipped
         }

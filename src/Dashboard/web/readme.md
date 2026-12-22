@@ -31,7 +31,7 @@ No page has a field for a typed path: folders and files come from the folder pic
 - `pages/<id>.js`: one file per page, each exports `{ render(main, ctx) }`. Pages are registered in `pages/index.js`
   with `{ id, group, title, description, icon, load }`: the sidebar and title bar need no page code, and a page's code
   loads the first time it is opened (`load()` is a dynamic import). Work with agents (`agents`) shows the `recipes`
-  (the three ready prompts) and `dif` pages as tabs; Agent activity shows `afk` as its Last session tab. Those stay
+  (the four ready prompts) and `dif` pages as tabs; Agent activity shows `afk` as its Last session tab. Those stay
   registered and reachable by URL (`#/recipes`, `#/dif`, also with `?selftest=1`, `#/afk`).
 - `core/format.js`: the one number and time format, and the provenance line (`prov`). No page polls: a page that
   shows a file that changes reads it again on `visibilitychange` or a button.

@@ -51,9 +51,11 @@ static class FieldMappings
 
     static object? Part(object mapping, string name) => Reflect.Get(mapping, name);
 
+#if !OML_READONLY
     public static void SetSource(object mapping, string text) =>
         Reflect.Call(
             Part(mapping, "SourceValue") ?? throw new ModelError("field mapping has no source"), "SetValue", text);
+#endif
 
     // ` { A = x, B = y }` for the mappings with a source, or "".
     public static string Suffix(object owner) =>

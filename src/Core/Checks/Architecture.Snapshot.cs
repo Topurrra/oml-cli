@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 using OmlCli.Core.Authoring;
 using OmlCli.Core.Commands;
 using OmlCli.Core.Inspection;
+#if !OML_READONLY
 using OmlCli.Core.Packaging;
+#endif
 using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
 using OutSystems.Model;

@@ -16,6 +16,7 @@ static class WebUi
         : kind.Contains("Mobile", StringComparison.OrdinalIgnoreCase) ? "Mobile" : "Reactive";
 }
 
+#if !OML_READONLY
 partial class Builder
 {
     void CreateWebScreen(ScreenSpec s, bool block)
@@ -426,3 +427,4 @@ partial class Builder
         }
     }
 }
+#endif

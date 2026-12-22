@@ -1,9 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+#if !OML_READONLY
 using OmlCli.Mcp;
+#endif
 using OmlCli.Shared.Terminal;
 using OmlCli.Studio;
+#if !OML_READONLY
 using OmlCli.Warm;
+#endif
 
 namespace OmlCli.Map;
 
@@ -36,7 +40,11 @@ static partial class MapCommand
             int code;
             try
             {
-                var run = ConsoleCapture.Run(() => WarmPool.Run(args, args, McpServer.Active) ?? Program.RunCore(args));
+                var run = ConsoleCapture.Run(() =>
+#if !OML_READONLY
+                    WarmPool.Run(args, args, McpServer.Active) ??
+#endif
+                    Program.RunCore(args));
                 (code, stdout, stderr) = (run.Value, run.Stdout, run.Stderr);
             }
             catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)

@@ -48,7 +48,7 @@ internal sealed partial class Host
     // a replacement process made "1 + 1" take 159.7 ms instead of 153.5 (medians of 15). The helpers are not preloaded:
     // the run frame reaches the guest before its Python has started, so a preload only adds the engine lib's compile to
     // the start (interleaved medians of 15: 159.7 ms preloaded, 156.0 without; one oml call 215.6 and 211.7).
-    // The guest is a plain child process (isolation off: it may write files and start processes) running `python -I`
+    // On macOS the guest runs under sandbox-exec. Other platforms use a plain child running `python -I`
     // with a clean environment and an empty scratch folder of its own as its working folder, deleted afterwards, and no
     // memory cap. The engine's own time limit is above oml's (limits.timeout_s, in Gateway).
     ISandboxExecutor Executor()

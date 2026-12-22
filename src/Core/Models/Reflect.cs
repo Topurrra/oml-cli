@@ -105,6 +105,7 @@ static class Reflect
         }
     }
 
+#if !OML_READONLY
     // A Set*(string) method for `key`: exact Set{key}, else (fuzzy) a unique setter whose name ends or starts with it.
     static MethodInfo? Setter(object o, string key, Type argType, bool fuzzy)
     {
@@ -309,6 +310,7 @@ static class Reflect
         }
         );
     }
+#endif
 }
 
 // A model write that failed: reported as a problem, never swallowed (skill rule 12).

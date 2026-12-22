@@ -16,7 +16,9 @@ static partial class AgentHooks
         entry?["hooks"] is JsonArray hooks
             && hooks.Any(h => h?["command"] is JsonValue v && v.TryGetValue<string>(out var c)
             && (c.EndsWith(Marker, StringComparison.Ordinal) || c.EndsWith(StopMarker, StringComparison.Ordinal)
-                || c.EndsWith(SessionMarker, StringComparison.Ordinal))
+                || c.EndsWith(SessionMarker, StringComparison.Ordinal)
+                || c.EndsWith(" hooks compact", StringComparison.Ordinal)
+                || c.EndsWith(" hooks compacted", StringComparison.Ordinal))
                 && c.Contains("oml", StringComparison.OrdinalIgnoreCase));
 
     // The settings file, or null when it is not valid JSON (then nothing is written).
@@ -134,6 +136,8 @@ static partial class AgentHooks
             file,
             installed = command is not null,
             memoryReminder = Entries(root, t, stop: true)?.Any(OursFlat) == true,
+            compaction = root["hooks"]?["preCompact"] is JsonArray { Count: > 0 } &&
+                root["hooks"]?["postToolUse"] is JsonArray { Count: > 0 },
             exeFound = exe is null ? (bool?)null : File.Exists(exe),
             hint = exe is not null && !File.Exists(exe) ? "oml.exe moved: run oml hooks install again." : null,
         };
@@ -156,6 +160,8 @@ static partial class AgentHooks
             {
                 [t.Event] = new JsonArray(Entry(Marker)),
                 [t.SessionEvent] = new JsonArray(Entry(SessionMarker)),
+                ["preCompact"] = new JsonArray(Entry(" hooks copilot-compact")),
+                ["postToolUse"] = new JsonArray(Entry(" hooks copilot-resume")),
                 [t.StopEvent] = new JsonArray(Entry(StopMarker)),
             },
         };
@@ -208,12 +214,15 @@ static partial class AgentHooks
         if (t.Agent == "copilot") return CopilotInstall(t, file);
         if (root["hooks"] is not JsonObject hooks) root["hooks"] = hooks = [];
         var replaced = false;
-        foreach (var (eventName, matcher, marker) in new[]
+        var bindings = new List<(string, string, string)>
         {
             (t.Event, t.Matcher, Marker),
             (t.StopEvent, "", StopMarker),
             (t.SessionEvent, "", SessionMarker)
-        })
+        };
+        if (t.Agent == "claude") bindings.Add(("PreCompact", "", " hooks compact"));
+        if (t.Agent == "codex") bindings.Add(("PostCompact", "", " hooks compacted"));
+        foreach (var (eventName, matcher, marker) in bindings)
         {
             if (hooks[eventName] is not JsonArray list) hooks[eventName] = list = [];
             foreach (var old in list.Where(Ours).ToList()) { list.Remove(old); replaced = true; }
@@ -263,7 +272,7 @@ static partial class AgentHooks
             return new { agent = t.Agent, file, removed = mine };
         }
         var removed = false;
-        foreach (var eventName in new[] { t.Event, t.StopEvent, t.SessionEvent })
+        foreach (var eventName in new[] { t.Event, t.StopEvent, t.SessionEvent, "PreCompact", "PostCompact" })
             if (root["hooks"]?[eventName] is JsonArray list)
             {
                 foreach (var old in list.Where(Ours).ToList()) { list.Remove(old); removed = true; }

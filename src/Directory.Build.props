@@ -3,4 +3,10 @@
   <PropertyGroup>
     <Version>2.10.0</Version>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(OmlReadOnly)' == 'true'">
+    <BaseOutputPath>bin/analyst/</BaseOutputPath>
+    <BaseIntermediateOutputPath>obj/analyst/</BaseIntermediateOutputPath>
+    <DefineConstants>$(DefineConstants);OML_READONLY</DefineConstants>
+    <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>
+  </PropertyGroup>
 </Project>

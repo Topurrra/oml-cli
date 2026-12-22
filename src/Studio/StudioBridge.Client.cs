@@ -3,7 +3,9 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+#if !OML_READONLY
 using OmlCli.Shared.Studio;
+#endif
 using OmlCli.Shared.Terminal;
 
 namespace OmlCli.Studio;
@@ -103,7 +105,7 @@ static partial class StudioBridge
         // The newest publish or deploy oml made (StudioPublishRecord), null when none: oml studio cannot see it, so
         // what it kept from before it is stale. ForgetKept drops that once per run; an older oml studio has its stale
         // answers read again.
-        public DateTime? PublishedAt;
+        public DateTime? PublishedAt { get; init; }
         bool? forgot;
 
         Client(string home, string url, string token)
@@ -152,7 +154,9 @@ static partial class StudioBridge
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }   // an unreadable config.json means the default port
             return new Client(home, $"http://127.0.0.1:{port}/mcp", token)
             {
+#if !OML_READONLY
                 PublishedAt = StudioPublishRecord.Newest(DateTime.UtcNow)
+#endif
             };
         }
 
@@ -178,7 +182,9 @@ static partial class StudioBridge
                 { Next = "oml studio", NotRunning = true };
             // OmlStudio: its version (oml's); Bridge: the field an older one (0.20.0 and before) named it.
             var version = Text(s, "OmlStudio") is { Length: > 0 } v1 ? v1 : Text(s, "Bridge");
+#if !OML_READONLY
             StudioLaunch.RememberEnvironment(Text(ready, "Host"));   // what a permit's start is checked against (StudioPermit.cs)
+#endif
             return new Status(version, Text(s, "ServiceStudio"), Text(ready, "Host"), Text(ready, "User"));
         }
 
@@ -210,6 +216,9 @@ static partial class StudioBridge
         // partial answer's next call gets further).
         public JsonNode? Call(string verb, string tool, JsonObject arguments, string? next = null)
         {
+#if OML_READONLY
+            if (tool is not ("status" or "listApplications" or "listModules" or "downloadModule" or "downloadModules" or "downloadApplication" or "getModuleVersions")) throw new BridgeError("Read-only Studio operation refused.");
+#endif
             var read =
                 tool != "status" && !arguments.ContainsKey("refresh") && !arguments.ContainsKey("job")
                 && Takes(tool, "refresh");

@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
 using OmlCli.Shared;
 using OmlCli.Shared.Terminal;
+#if !OML_READONLY
 using OmlCli.Shared.Studio;
+#endif
 
 namespace OmlCli.Studio;
 
@@ -35,8 +37,12 @@ static partial class StudioBridge
                 ["file"] = outFile,
                 ["bytes"] = new FileInfo(outFile).Length,
                 ["sha256"] = got.Sha256,
+#if OML_READONLY
+                ["next"] = $"oml inspect \"{outFile}\" --own",
+#else
                 ["next"] = $"oml inspect --header \"{outFile}\"",
                 ["publish"] = PublishNote(got.Module ?? module),
+#endif
             };
             // A module of an OutSystems application: pulled because it was named, for reading only (PlatformApps).
             if (PlatformApps.ModuleApplication(null, got.Module ?? module) is { } app)
@@ -161,6 +167,10 @@ static partial class StudioBridge
                 var target = Path.Combine(folder, rel);
                 var entry = manifest.Modules.GetValueOrDefault(key);
                 var oldRel = entry?["file"]?.GetValue<string>();
+#if OML_READONLY
+                ValidateDownload(folder, rel);
+                if (oldRel != null) ValidateDownload(folder, oldRel);
+#endif
                 var ours = oldRel is not null && IsPulledFile(Path.Combine(folder, oldRel), entry!);
                 var isProtected = protectedApp[m] is not null;
                 if (entry is not null) { if (isProtected) entry["protected"] = true; else entry.Remove("protected"); }
@@ -268,6 +278,7 @@ static partial class StudioBridge
                             unchanged++;
                             unchangedNames?.Add(w.Name);
                         }
+#if !OML_READONLY
                         else if (entry is not null && w.OldRel is not null && SamePath(w.OldRel, w.Rel)
                             && PublishedFile.CanRefresh(w.Target, w.Name, entry["pulledAt"]?.GetValue<string>(),
                                 Int(entry["version"]), file.Version, file.Published, wanted))
@@ -279,6 +290,7 @@ static partial class StudioBridge
                             downloaded.Add(Row(("name", w.Name), ("application", w.App), ("version", file.Version),
                                 ("file", w.Rel), ("backup", Path.GetRelativePath(folder, backup))));
                         }
+#endif
                         else
                             skipped.Add(PullConflict(w.Name, w.Rel, entry, file.Version, localHash));
                         continue;

@@ -101,10 +101,18 @@ static class Locations
 
     // The map folder (one folder per project), the read store beside it (maps\_store, which map commands never list),
     // staged records and the caches of search and doc reading.
+#if OML_READONLY
+    public static string Maps => In("analyst", "maps");
+#else
     public static string Maps => In("maps");
+#endif
     public static string Store => Path.Combine(Maps, "_store");
     public static string Staged => In("staged");
+#if OML_READONLY
+    public static string SearchCache => In("analyst", "search-index.oml2");
+#else
     public static string SearchCache => In("search-index.oml2");
+#endif
     public static string DocCache => In("doc-cache");
     public static string Library => In("library");
     public static string RecentProjects => In("projects.json");

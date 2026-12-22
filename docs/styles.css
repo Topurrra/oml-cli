@@ -200,7 +200,12 @@ h1 {
 
 /* Agents strip: the agents oml works with, standing still and wrapping */
 .logos { padding-bottom: 64px; }
-.logos-head { margin-bottom: 16px; }
+.logos-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.motion-toggle {
+  background: var(--raised); color: var(--text); border: 1px solid var(--line);
+  border-radius: var(--r-tag); padding: 8px 12px; font: 500 14px/20px var(--sans); cursor: pointer;
+}
+.motion-toggle:is(:hover, :focus-visible) { border-color: var(--text); }
 .logos-title { margin: 0; font: 500 14px/20px var(--sans); color: var(--muted); }
 .logo { width: 20px; height: 20px; flex-shrink: 0; fill: currentColor; color: var(--muted); transition: color 140ms var(--ease); }
 /* Without script, or with reduced motion, the list stands still and wraps. site.js adds .moving and a hidden copy of the row. */
@@ -211,7 +216,7 @@ h1 {
   mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent);
 }
 .marquee.moving .marquee-track { flex-wrap: nowrap; flex-shrink: 0; padding-right: 8px; animation: marquee 60s linear infinite; }
-.marquee.moving:hover .marquee-track { animation-play-state: paused; }
+.marquee.moving.paused .marquee-track, .marquee.moving:hover .marquee-track { animation-play-state: paused; }
 @keyframes marquee { to { transform: translateX(-100%); } }
 .marquee-track li {
   display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;

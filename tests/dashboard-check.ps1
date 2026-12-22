@@ -246,11 +246,11 @@ try {
     Require ((@(Get-ChildItem -LiteralPath $pick -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" }) -join ';') -eq $pickBefore) 'fs changed the folder it listed'
     Write-Host 'ok   dashboard: folder picker (places, subfolders, asked kinds, hidden only on request, .. normalized, bad paths refused, read only)'
 
-    # Ready prompts: exactly three, First, Update and Continue, each with its text below the line.
+    # Ready prompts: exactly four, First, Update, Continue and Compact, each with its text below the line.
     $prompts = Api 'prompts'
-    Require ((@($prompts.prompts.id) -join ',') -eq 'first,update,continue' -and @($prompts.prompts | Where-Object { $_.missing -or $_.text.Length -lt 200 }).Count -eq 0 -and
+    Require ((@($prompts.prompts.id) -join ',') -eq 'first,update,continue,compact' -and @($prompts.prompts | Where-Object { $_.missing -or $_.text.Length -lt 200 }).Count -eq 0 -and
         $prompts.prompts[2].file -eq 'ContinuePrompt.md' -and $prompts.prompts[0].text -notmatch '^# ') "prompts: $($prompts.prompts | Select-Object id, file, missing | ConvertTo-Json -Compress)"
-    Write-Host 'ok   dashboard: ready prompts are exactly First, Update and Continue'
+    Write-Host 'ok   dashboard: ready prompts are exactly First, Update, Continue and Compact'
 
     # Memories: the records of a project's memory; an edit adds a record that supersedes the old one; a secret is
     # refused before anything runs; a retraction; memory.write off makes the page read only and refuses edits.
@@ -833,10 +833,10 @@ try {
         # Every sidebar page has an icon: the sidebar draws icon(id) from core/dom.js ICONS.
         $domJs = Get-Content (Join-Path $web 'core/dom.js') -Raw
         foreach ($navId in $expectedNav) { Require ($domJs -match "(?m)^\s+$navId\s*:\s*'") "sidebar page '$navId' has no icon in core/dom.js ICONS" }
-        # Ready prompts: exactly three cards, each with Copy; no small-task or architect prompt.
+        # Ready prompts: exactly four cards, each with Copy; no small-task or architect prompt.
         $recipesDom = Get-Content (Join-Path $Tmp 'dashboard-recipes-light.html') -Raw
-        Require ((@([regex]::Matches($recipesDom, 'data-prompt="([a-z]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ',') -eq 'first,update,continue') 'Ready prompts: not exactly First, Update and Continue'
-        Require ($recipesDom -match 'Copy the First prompt' -and $recipesDom -match 'Copy the Continue prompt' -and $recipesDom -notmatch 'Small task|Architect task') 'Ready prompts: a Copy button is missing, or an old prompt is still there'
+        Require ((@([regex]::Matches($recipesDom, 'data-prompt="([a-z]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ',') -eq 'first,update,continue,compact') 'Ready prompts: not exactly First, Update, Continue and Compact'
+        Require ($recipesDom -match 'Copy the First prompt' -and $recipesDom -match 'Copy the Continue prompt' -and $recipesDom -match 'Copy the Compact prompt' -and $recipesDom -notmatch 'Small task|Architect task') 'Ready prompts: a Copy button is missing, or an old prompt is still there'
         Require ($allJs -notmatch "label: 'Write a task'") 'Work with agents still offers Write a task'
         # Settings: the picker lists the start and a recent project and opens the start one; presets or their quiet note;
         # the DOM self-test: a save keeps the scroll position, the row and the focus.

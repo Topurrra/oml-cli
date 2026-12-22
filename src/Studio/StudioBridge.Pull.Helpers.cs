@@ -57,9 +57,11 @@ static partial class StudioBridge
         var stored = entry["sha256"]?.GetValue<string>();
         if (stored is null) return false;
         var ticks = info.LastWriteTimeUtc.Ticks;
+#if !OML_READONLY
         if (entry["bytes"] is JsonValue b && b.TryGetValue<long>(out var bytes) && entry["mtimeTicks"] is JsonValue t
             && t.TryGetValue<long>(out var mtime)
             && bytes == info.Length && mtime == ticks) return true;
+#endif
         if (Sha256(path) != stored) return false;
         entry["bytes"] = info.Length;
         entry["mtimeTicks"] = ticks;

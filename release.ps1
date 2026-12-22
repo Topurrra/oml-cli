@@ -3,6 +3,8 @@
 param(
     [string]$Version,
     [switch]$Publish,
+    [switch]$ReadOnly,
+    [ValidateSet('win-x64','osx-x64','osx-arm64')][string]$RuntimeIdentifier = 'win-x64',
     [switch]$NoCorpus,
     [switch]$FullSuite,
     # The owner's explicit choice to release without a full-suite record on this commit (the smoke tier still runs).
@@ -51,6 +53,14 @@ try {
     }
     if ($Version -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$') {
         throw "Invalid release version: $Version (expected major.minor.patch with an optional prerelease suffix)."
+    }
+    if ($ReadOnly) {
+        if ($Publish) { throw 'Attach the separately checked analyst archive to the matching developer release.' }
+        $dest = [IO.Path]::GetFullPath($OutDir, $PSScriptRoot)
+        Invoke-Checked dotnet @('msbuild','src/OmlCli.csproj','-restore','-t:AnalystZip','-m:1',
+            '-p:OmlReadOnly=true','-p:Configuration=Release','-p:SelfContained=false','-p:UseAppHost=true',
+            "-p:RuntimeIdentifier=$RuntimeIdentifier","-p:AnalystDist=$dest")
+        return
     }
     $tag = "v$Version"
     $origin = & git config --get remote.origin.url

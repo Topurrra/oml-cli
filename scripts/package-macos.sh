@@ -23,13 +23,16 @@ test -s "$stage/bin/studio/ServiceStudioBridge.Hook.dll"
 test -s "$stage/bin/studio/ServiceStudioBridge.dll"
 cp LICENSE THIRD-PARTY-NOTICES.md docs/tech/macos.md "$stage/"
 cp -R licenses prompts skill speckit "$stage/"
+mkdir "$stage/codemode"
+rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude 'tests/' codemode/ "$stage/codemode/"
+test -s "$stage/codemode/engine/sandbox_runner.py"
 export LOCALAPPDATA="$stage/state"
 "$stage/bin/oml" version
 "$stage/bin/oml" inspect tests/golden/fixtures/a.oml --stats --own >/dev/null
 "$stage/bin/oml" query tests/golden/fixtures/a.oml 'Root { Entities { Name } }' | grep -q '"Customer"'
 "$stage/bin/oml" warm stop >/dev/null
 name="oml-osx-$arch.tar.gz"
-tar -czf "$stage/$name" -C "$stage" bin LICENSE THIRD-PARTY-NOTICES.md licenses prompts skill speckit macos.md
+tar -czf "$stage/$name" -C "$stage" bin LICENSE THIRD-PARTY-NOTICES.md licenses prompts skill speckit codemode macos.md
 mv "$stage/$name" dist/
 (cd dist && shasum -a 256 "$name" > "$name.sha256")
 echo "Built dist/$name"

@@ -204,7 +204,7 @@ static class Model
     }
     // A test hook only: set by the hidden option --test-refuse-load <text> (Cli.Run, or the launcher through CoreHost),
     // never by anything else, so nothing refuses a person's real module unless the command line says so.
-    internal static string? RefuseLoadsContaining;
+    internal static string? RefuseLoadsContaining { get; set; }
     static void RefuseForTest(string? path)
     {
         if (path is not null && RefuseLoadsContaining is { Length: > 0 } refused
@@ -232,6 +232,12 @@ static class Model
         return $"Extract its modules as .oml files: oml app extract {Q(file)} {Q(folder)}, then use them: oml inspect --in {Q(folder)}, oml describe {Q(folder + "/<Module>.oml")} <Element>. oml app list {Q(file)} shows what it holds.";
     }
 
+#if OML_READONLY
+    public static IESpace LoadShared(string path) => Load(path);
+    public static Borrowed Borrow(string path, string phase = "load") => new(Load(path, phase));
+    public static void Release(IESpace module) => module.Dispose();
+    static string Sha256(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+#else
     // `oml batch` keeps the modules it only reads, keyed by full path, file write time and length (a hit is then
     // checked by the SHA-256 of the file's bytes), so the next
     // command on the same file skips the load. A file that changed on disk (an `apply` output is a new file) reloads.
@@ -374,6 +380,7 @@ static class Model
         Held.Clear();
     }
 
+#endif
     // A module file: <name>.oml, or a backup that install, apply in place and publish leave (<name>.oml.<time>.bak).
     internal static bool IsModulePath(string path) =>
         Path.GetExtension(path).Equals(".oml", StringComparison.OrdinalIgnoreCase)
@@ -383,6 +390,7 @@ static class Model
             System.Text.RegularExpressions.RegexOptions.IgnoreCase
                 | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
+#if !OML_READONLY
     public static void Save(IESpace module, string path, string phase = "save") =>
         Timings.Measure(phase, () => ((IModule)module).Save(path, false));
 
@@ -448,6 +456,7 @@ static class Model
             ? $"'{word}' is a module name. An expression names an element without its module: write Entity.Attribute, not {word}.Entity.Attribute." : null;
     }
 
+#endif
     internal static string? ModuleName(IObjectSignature? o)
     {
         for (; o is not null && o is not IESpace; o = o.Parent) { }

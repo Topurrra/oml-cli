@@ -8,6 +8,7 @@ using OutSystems.Model.Enumerations;
 
 namespace OmlCli.Core.Specs;
 
+#if !OML_READONLY
 record CopySpec(string From, List<string> Elements, string? Into = null);
 record ContentFileSpec(string Name, string File, bool? Public = null, Dictionary<string, string>? Localized = null);
 record ThemeSpec(string Name, string? StyleSheet = null, string? BaseTheme = null);
@@ -15,8 +16,10 @@ record FolderSpec(string Name, string Area, List<string> Elements);
 record TranslationImportSpec(string Import);
 record TranslationSpec(string Locale, string Text, string Translation);
 
+#endif
 static class Content
 {
+#if !OML_READONLY
     internal static void Attempt(string label, List<string> problems, Action action)
     {
         try { action(); }
@@ -61,8 +64,10 @@ static class Content
     }
 
     static Culture CultureOf(string name) => NamedEnum<Culture>(name.Replace('-', '_'));
+#endif
     internal static IEnumerable<object> Items(object owner, string property) =>
         Reflect.Get(owner, property) is IEnumerable items ? items.Cast<object>() : Enumerable.Empty<object>();
+#if !OML_READONLY
     static void Set(object owner, string property, object? value) =>
         (Reflect.Property(owner, property, true)
             ?? throw new ModelError($"no writable {property} on {owner.GetType().Name}")).SetValue(owner, value);
@@ -439,6 +444,7 @@ static class Content
         return problems.Count == 0 ? 0 : 1;
     }
 
+#endif
     public static object Inspect(IESpace m) => new
     {
         images = OmlCli.Core.Inspection.Inspect.ByName(Items(m, "Images")).Select(x => new

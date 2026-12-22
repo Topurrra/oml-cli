@@ -8,6 +8,7 @@ namespace OmlCli.Core.Authoring;
 
 partial class Builder
 {
+#if !OML_READONLY
     public List<string> Warnings { get; } = new();
     readonly List<(string label, Action apply)> dataDeletes = new();
 
@@ -32,6 +33,15 @@ partial class Builder
             Warnings.Add(
                 $"{DataPath(target)}: static entity; deleting it or an attribute may break static-record consumers");
         Reflect.Call(target, "Delete");
+    }
+
+#endif
+    static IEnumerable<object> Elements(object? value) => value is System.Collections.IEnumerable list
+        ? list.Cast<object>() : Enumerable.Empty<object>();
+
+    static IEnumerable<IObjectSignature> Ancestors(IObjectSignature o)
+    {
+        for (var p = o.Parent; p is not null; p = p.Parent) yield return p;
     }
 
     static string DataPath(IObjectSignature target)

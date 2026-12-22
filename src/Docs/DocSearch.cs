@@ -4,7 +4,9 @@ using System.Text.RegularExpressions;
 using OmlCli.Project;
 using OmlCli.Shared.Search;
 using OmlCli.Shared.Terminal;
+#if !OML_READONLY
 using OmlCli.Skills;
+#endif
 using OmlCli.Specs;
 using OmlSearch.Adapters.OutSystems;
 using OmlSearch.Index;
@@ -124,9 +126,11 @@ static partial class DocSearch
                 or System.Security.SecurityException or InvalidOperationException)
             { notes.Add($"Semantic search (gated) could not run ({e.Message}); the words-only result stands."); }
         }
+#if !OML_READONLY
         if (!specOnly && !library && folder is null && WithCompany(query, top, hits) is { } merged)
             (hits, weak) = (merged.Hits, weak && !merged.Strong);
         if (!specOnly && !library && folder is null) hits = FrontendSkills.WithBest(query, hits);
+#endif
         // docs.folders: the user's notes folders are searched too; each hit then says its source ("oml" or the folder's
         // name).
         List<DocNotes.Note>? noteHits = null;
@@ -185,6 +189,7 @@ static partial class DocSearch
         return result;
     }
 
+#if !OML_READONLY
     // Skills (oml skills) override OutSystems best practices, so their hits come first: all of them when the
     // company match is not weak, else only a company hit that scores at least as high as the best oml hit.
     static (List<SearchHit> Hits, bool Strong)? WithCompany(string query, int top, List<SearchHit> hits)
@@ -207,6 +212,7 @@ static partial class DocSearch
         if (!strong) found = found.Take(1).Where(h => hits.Count == 0 || h.Score >= hits[0].Score).ToList();
         return (found.Concat(hits).Take(top).ToList(), strong);
     }
+#endif
 
     static List<SearchDoc> Build()
     {
@@ -234,9 +240,11 @@ static partial class DocSearch
                 Parent = "warnings#" + SpecDocs.Slug(row.Section), // a row ranked above its warnings.md section hides the section
             });
         }
+#if !OML_READONLY
         docs.AddRange(Spec());
         docs.AddRange(Recipes());
         docs.AddRange(Commands());
+#endif
         // Ids are unique: the benchmark and the verification name hits by id.
         foreach (var group in docs.GroupBy(d => d.Id).Where(g => g.Count() > 1))
         {

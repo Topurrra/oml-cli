@@ -300,6 +300,25 @@ class SubprocessExecutor:
                 thread.join(timeout=2.0)
 
     def argv(self) -> List[str]:
+        if sys.platform == "darwin":
+            # The legacy host (including serve) sends its runner over stdin.
+            # Match the native host's deny-by-default policy. Never run a bare guest.
+            if self._command is not None:
+                raise OSError("Custom sandbox commands are unsupported on macOS")
+            python = os.path.realpath(sys.executable)
+            lib = os.path.realpath(os.path.join(sys.base_prefix, "lib"))
+            profile = """
+                (version 1)
+                (deny default)
+                (allow process-exec (literal (param "PYTHON")))
+                (allow file-read-metadata)
+                (allow file-read* file-map-executable (subpath "/System") (subpath "/usr/lib")
+                    (subpath (param "LIB")) (literal (param "PYTHON")))
+                (allow file-read* (literal "/") (literal "/dev/null") (literal "/dev/urandom"))
+                (allow sysctl-read)
+            """
+            return ["/usr/bin/sandbox-exec", "-D", "PYTHON=" + python, "-D", "LIB=" + lib,
+                    "-p", profile, python, "-I", "-S", "-B", "-u", "-c", BOOTSTRAP]
         if self._command is None:
             # -I: ignore PYTHON* variables and the user site directory.
             # -u: unbuffered, so frames are never stuck in a buffer.

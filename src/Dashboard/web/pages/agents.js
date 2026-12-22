@@ -1,4 +1,4 @@
-// Work with agents: the three ready prompts, and the change walkthrough an agent wrote (oml dashboard --change). Each
+// Work with agents: the four ready prompts, and the change walkthrough an agent wrote (oml dashboard --change). Each
 // tab loads on first use and is kept. What agents may do is on Settings.
 import { h, add } from '../core/dom.js';
 import { tabs } from '../core/table.js';

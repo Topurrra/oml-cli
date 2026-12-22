@@ -57,7 +57,13 @@ oml doctor --install --text
 
 This is a full CLI development build with local write commands. It includes the
 Studio bridge and is unsuitable for distribution as a read-only edition.
-Code Mode guest execution is disabled because the Windows sandbox is unavailable.
+Code Mode needs Python 3.9+ on PATH and /usr/bin/sandbox-exec. Run `oml code doctor`
+in a developer workspace, then try `echo 'return 6 * 7' | oml code run - --json`.
+The native host and the Python host used by serve launch restricted Python guests.
+Use OML helpers for project reads. The guest cannot directly read workspace files,
+write files, start other programs or connect to the network. The host still applies
+its own tool permissions. Custom guest commands are unsupported on Mac. If the
+platform sandbox is unavailable, use direct OML commands.
 Explorer, Start menu integration, Windows UI Automation and the Windows MCP
 parent-process approval check are unavailable. Launch approval remains required.
 

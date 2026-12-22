@@ -11,6 +11,7 @@
     <!-- An implementation part of oml, not an API: its types stay internal and only these two assemblies see them. -->
     <InternalsVisibleTo Include="oml" />
     <InternalsVisibleTo Include="OmlCli.Core" />
+    <InternalsVisibleTo Include="OmlCli.Reader" Condition="'$(OmlReadOnly)' == 'true'" />
     <InternalsVisibleTo Include="OmlCli.Tests" />
   </ItemGroup>
   <ItemGroup>
@@ -21,5 +22,8 @@
     <!-- PlatformApps reads its list; WarningTable reads the validation messages (the launcher embeds them again as `oml doc warnings`). -->
     <EmbeddedResource Include="..\Data\platform-apps.json" LogicalName="OmlCli.platform-apps.json" />
     <EmbeddedResource Include="..\..\skill\reference\warnings.md" LogicalName="OmlCli.doc.warnings.md" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OmlReadOnly)' == 'true'">
+    <Compile Remove="Studio/**/*.cs" />
   </ItemGroup>
 </Project>

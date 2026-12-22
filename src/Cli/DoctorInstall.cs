@@ -185,8 +185,8 @@ static partial class Doctor
     // 5. python: the one oml code uses (py -3, python, python3).
     static (string, string, string?) CheckPython()
     {
-        if (OperatingSystem.IsMacOS())
-            return ("warn", "Code Mode guest execution is unavailable on macOS.", "Use direct oml commands instead.");
+        if (OperatingSystem.IsMacOS() && !File.Exists("/usr/bin/sandbox-exec"))
+            return ("warn", "Code Mode requires /usr/bin/sandbox-exec on macOS.", "Use direct oml commands instead.");
         var tried = new List<string>();
         foreach (var (exe, prefix, label) in PythonLocator.Candidates())
         {

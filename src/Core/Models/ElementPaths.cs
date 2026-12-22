@@ -236,8 +236,12 @@ static partial class ElementPaths
         if (hits.Count > 1 && !write && hits.Where(h => !IsFolder(h)).ToList() is [var element]
             && hits.Count(IsFolder) == hits.Count - 1) return element;
         if (hits.Count > 1) throw Ambiguous(root, path, hits);
+#if OML_READONLY
+        if (write) throw new ModelError("This build cannot edit modules.");
+#else
         if (write && Referenced(hits[0]))
             throw ProductionRules.Consumed(hits[0]);
+#endif
         return hits[0];
     }
 

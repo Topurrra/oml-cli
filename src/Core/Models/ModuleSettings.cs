@@ -67,6 +67,7 @@ static class ModuleSettings
     };
     static object? Theme(IESpace m) =>
         Reflect.Get(m, WebUi.IsTraditional(m) ? "DefaultWebTheme" : "DefaultMobileTheme");
+#if !OML_READONLY
     internal static void Apply(IESpace m, JsonElement? settings, List<string> problems, List<string>? warnings = null)
     {
         if (settings is null) return;
@@ -161,4 +162,5 @@ static class ModuleSettings
             }
             catch (Exception e) { problems.Add($"module.{p.Name}: {(e.InnerException ?? e).Message}"); }
     }
+#endif
 }
