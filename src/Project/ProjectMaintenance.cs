@@ -145,8 +145,8 @@ static class ProjectMaintenance
         }
 
 #if OML_READONLY
-        Workspace.Templates("all", (name, contents) =>
-            Compare(name, Encoding.UTF8.GetBytes(contents + Environment.NewLine), name.EndsWith(".json", StringComparison.Ordinal)));
+        Workspace.Templates("all", "all", (name, contents) =>
+            Compare(name, Encoding.UTF8.GetBytes(contents + Environment.NewLine), optional: name is not ("skill/SKILL.md" or "FirstPrompt.md")));
 #else
         foreach (var file in Directory.EnumerateFiles(source, "*", new EnumerationOptions
             { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }))
@@ -155,7 +155,7 @@ static class ProjectMaintenance
             if (relative == CreateCommand.VersionFile) continue;
             var bytes = File.ReadAllBytes(file);
             Compare("skill/" + relative, bytes);
-            if (relative == "AGENTS.md") Compare(relative, bytes);
+            if (relative == "AGENTS.md") Compare(relative, bytes, optional: true);
         }
         AgentHooks.Templates(root, (name, bytes) =>
         {

@@ -32,6 +32,8 @@ oml prints JSON that lists each setup step as `done` or `skipped`, and the folde
 | `.oml/` | Project memory, the settings file `oml-config.json`, the application map. |
 | `PROJECT.md` | A short note on all of the above. |
 
+In the wizard, choose one agent, all agents or none. You can keep the instructions and skip the optional hooks. On the command line, use `--agent codex` for Codex instructions alone or add `--hooks codex` for its hooks too.
+
 Useful options: `--author "<name>"` (the name Service Studio shows on changes), `--hooks <agent>` (install agent guards), `--speckit <agent>` (see [spec-driven development](spec-kit-sdd.md)), `--no-library` (skip the OutSystems docs), `--no-doctor`.
 
 ## 2. Check the setup
@@ -52,7 +54,7 @@ See [Read a module](read-a-module.md) for the rest.
 
 ## 4. Work with an AI agent (optional)
 
-Start your coding agent (Claude Code, Codex, Cursor, Copilot, Gemini CLI and others) in the project folder. Check that your agent loads the project instructions from `AGENTS.md` or `CLAUDE.md`.
+Start your coding agent (Claude Code, Codex, Cursor, Copilot, Gemini CLI and others) in the project folder. Check that your agent loads the project instructions from the file for your agent.
 
 Ready-made prompts are in the `prompts` folder of the oml install, and on the dashboard under Agents, then Ready prompts:
 

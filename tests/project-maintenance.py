@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as tmp:
             if cli == dev:
                 run(cli, "create", str(workspace), "--no-library", "--no-doctor", "--hooks", "all")
             else:
-                run(cli, "create", str(workspace), "--ask", data="example\nall\n")
+                run(cli, "create", str(workspace), "--ask", data="example\nall\ny\ny\n")
             config = workspace / ".oml/oml-config.json"
             config.write_text(json.dumps({"project": {"prefix": "example", "autoRefresh": mode}}))
             skill = workspace / "skill/SKILL.md"

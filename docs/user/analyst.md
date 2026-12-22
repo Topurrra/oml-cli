@@ -14,7 +14,7 @@ You need Service Studio 11 and the .NET 10 runtime on your computer. You can lea
 
 1. Get the analyst ZIP for your computer from your team. Its name starts with `oml-readonly-`. Extract it and add the folder containing `oml.exe` (Windows) or `oml` (Mac) to your PATH. If your team set this up for you, go straight to the next step.
 2. Open a new terminal and run `oml version`. Look for **analyst (read-only)**. Both editions use the name `oml`. If you don't see that label, check which copy your editor is using before you continue.
-3. Run `oml create --ask`. Choose a new folder, for example `orders-review`. If your team's applications all start with `Shop_`, enter that as the application prefix. You can leave it blank. For the optional hooks, choose your agent or press Enter to skip.
+3. Run `oml create --ask`. Choose a new folder, for example `orders-review`. If your team's applications all start with `Shop_`, enter that as the application prefix. You can leave it blank. Pick your agent by number. For example, choose **3** for Codex to get only its instructions. Choose **6** for all agents or **0** for none. For Claude Code, Copilot and Codex, you can also turn on hooks to carry context across sessions. Review your choices and confirm to create the folder.
 4. Open the new folder in your editor. Run `oml dashboard` in that folder. Under **Agent prompts**, open **First prompt**, choose **Copy** and paste it into your agent. You can also copy the text from `FirstPrompt.md` in the project folder.
 
 Your agent can ask who you're writing for and how much detail you want. You can skip this or give a short answer.

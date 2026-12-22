@@ -15,21 +15,31 @@ static class Workspace
         var words = args.Where(a => a != "--ask").ToArray();
         if (words.Length > 1 || words.FirstOrDefault()?.StartsWith('-') == true)
             throw new ArgumentException("oml create [folder] [--ask]");
-        string Ask(string label)
-        {
-            if (!ask) return "";
-            Console.Error.Write(label + " ");
-            return Console.ReadLine()?.Trim() ?? "";
-        }
-        var folder = words.FirstOrDefault() ?? Ask("Workspace folder [current directory]");
+        if (ask) CreateWizard.Start("A read-only workspace for analysis, stories and tests");
+        var folder = words.FirstOrDefault() ?? (ask ? CreateWizard.Line("Workspace folder", ".") : ".");
+        if (folder is null) throw new ArgumentException("Nothing was created.");
         var root = Path.GetFullPath(folder.Length == 0 ? "." : folder);
         if (Directory.Exists(root) && Directory.EnumerateFileSystemEntries(root).Any())
             throw new ArgumentException("Choose a new or empty folder to preserve existing agent instructions.");
-        var prefix = Ask("Application prefix [optional]");
-        var hooks = Ask("Install optional compaction hooks [claude/codex/copilot/all/none]").ToLowerInvariant();
-        if (hooks is not ("" or "none" or "copilot" or "claude" or "codex" or "both" or "all"))
-            throw new ArgumentException("Choose claude, codex, copilot, all or none.");
-        foreach (var dir in new[] { "modules", "docs", "scenarios", "stories", "test-cases", "architecture", "reports", ".oml", "skill", ".github", ".cursor/rules" })
+        var prefix = "";
+        var agent = "none";
+        var hooks = "none";
+        if (ask)
+        {
+            prefix = CreateWizard.Line("Application prefix for Service Studio (optional)", "")
+                ?? throw new ArgumentException("Nothing was created.");
+            agent = CreateWizard.Agent() ?? throw new ArgumentException("Nothing was created.");
+            if (agent is "claude" or "codex" or "copilot" or "all")
+            {
+                var targets = agent == "all" ? "Claude Code, Copilot and Codex" : agent;
+                if (CreateWizard.Confirm($"Install compaction hooks for {targets}?", "n")
+                    ?? throw new ArgumentException("Nothing was created.")) hooks = agent;
+            }
+            Console.WriteLine($"  Analyst (read-only)   Agent: {agent}   Hooks: {hooks}   Prefix: {(prefix == "" ? "none" : prefix)}");
+            if (CreateWizard.Confirm($"Create {root}?", "y") != true)
+                throw new ArgumentException("Nothing was created.");
+        }
+        foreach (var dir in new[] { "modules", "docs", "scenarios", "stories", "test-cases", "architecture", "reports", ".oml", "skill" })
             Directory.CreateDirectory(Path.Combine(root, dir));
         void Write(string path, string contents)
         {
@@ -43,7 +53,7 @@ static class Workspace
             project = new { prefix, autoRefresh = "auto" }, library = new { autoUpdate = "off" }, docs = new { folders = "docs" }
         }));
         Write(".gitignore", ".oml/memory/\nmodules/\n.claude/settings.local.json\n.codex/hooks.json\n.github/hooks/oml.json");
-        Templates(hooks, Write);
+        Templates(agent, hooks, Write);
         using var memory = Memory.MemStore.Create(root);
         ProjectMaintenance.Check(root, preview: false);
         Console.WriteLine(JsonSerializer.Serialize(new { root, edition = "analyst", next = "Open FirstPrompt.md in your agent." }));
@@ -61,10 +71,10 @@ static class Workspace
         Inventory available evidence, report skipped files and build the project map only from available modules.
         """;
 
-    internal static void Templates(string hooks, Action<string, string> Write)
+    internal static void Templates(string agent, string hooks, Action<string, string> Write)
     {
         var skill = SpecDocs.Resource("OmlCli.analyst.md");
-        if (hooks is "copilot" or "claude" or "codex" or "both" or "all")
+        if (hooks is "copilot" or "claude" or "codex" or "all")
         {
             var exe = Environment.ProcessPath!;
             var host = Path.GetFileNameWithoutExtension(exe).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
@@ -89,27 +99,32 @@ static class Workspace
                 Write(".github/hooks/oml.json", JsonSerializer.Serialize(new { version = 1, hooks = new {
                     sessionStart = Flat("session"), preCompact = Flat("copilot-compact"), postToolUse = Flat("copilot-resume") } }));
             }
-            if (hooks is "claude" or "both" or "all")
+            if (hooks is "claude" or "all")
             {
                 Write(".claude/settings.local.json", JsonSerializer.Serialize(new { hooks = new {
                     PreCompact = Entry("compact"), SessionStart = Entry("session") } }));
             }
-            if (hooks is "codex" or "both" or "all")
+            if (hooks is "codex" or "all")
             {
                 Write(".codex/hooks.json", JsonSerializer.Serialize(new { hooks = new {
                     PostCompact = Entry("compacted"), PreToolUse = Entry("check") } }));
             }
         }
         Write("skill/SKILL.md", skill);
-        foreach (var file in new[] { "AGENTS.md", "CLAUDE.md", "GEMINI.md", "QWEN.md" })
-            Write(file, "Read skill/SKILL.md before working. This is a read-only OutSystems analysis workspace.");
-        Write(".cursor/rules/oml.mdc", "---\nalwaysApply: true\n---\nFollow skill/SKILL.md. OutSystems analysis only.");
-        Write(".github/copilot-instructions.md", """
-            Read skill/SKILL.md. Keep OutSystems implementation read-only.
-            Preserve current constraints, verified evidence and next steps across compaction.
-            If oml or Service Studio is unavailable, work only from provided documents.
-            Do not ask for private profiles, claim module inspection or infer publishing rights.
-            """);
+        foreach (var (target, file) in CreateWizard.Instructions)
+        {
+            if (agent != "all" && target != agent) continue;
+            if (target == "cursor")
+                Write(file, "---\nalwaysApply: true\n---\nFollow skill/SKILL.md. OutSystems analysis only.");
+            else if (target == "copilot")
+                Write(file, """
+                    Read skill/SKILL.md. Keep OutSystems implementation read-only.
+                    Preserve current constraints, verified evidence and next steps across compaction.
+                    If oml or Service Studio is unavailable, work only from provided documents.
+                    Do not ask for private profiles, claim module inspection or infer publishing rights.
+                    """);
+            else Write(file, "Read skill/SKILL.md before working. This is a read-only OutSystems analysis workspace.");
+        }
         Write("FirstPrompt.md", FirstPrompt);
     }
 

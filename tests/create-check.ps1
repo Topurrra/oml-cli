@@ -149,13 +149,13 @@ try {
   # No name and no --ask: the usage, never a question (an agent's console would wait for an answer).
   $out = "Zeta`n" | & $Oml create --no-library --no-doctor 2>&1 | Out-String
   Require ($LASTEXITCODE -eq 2 -and $out -match 'oml create \[<project' -and $out -notmatch '\?' -and -not (Test-Path (Join-Path $Tmp 'zeta'))) "create without a name or --ask: $out"
-  # Asked, for a person who adds --ask (it asks also with redirected input, so the test answers through a pipe): name, folder, modules, author, server, agent, yes.
-  $answers = "Delta`n$Tmp`n`nAna Dev`ndev.example.com`n1`ny`n"
+  # Asked, for a person who adds --ask (it asks also with redirected input, so the test answers through a pipe): name, folder, modules, author, agent, hooks, yes.
+  $answers = "Delta`n$Tmp`n`nAna Dev`n1`ny`ny`n"
   $out = $answers | & $Oml create --ask --no-library --no-doctor 2>&1 | Out-String
   $delta = Join-Path $Tmp 'delta'
   Require ($LASTEXITCODE -eq 0 -and (Test-Path (Join-Path $delta '.claude\settings.local.json')) -and $out -match 'The same as: oml create delta') "create asked: $out"
   Require ((Get-Content (Join-Path $delta '.oml\oml-config.json') -Raw | ConvertFrom-Json).author -eq 'Ana Dev') 'create asked: author'
-  $out = "eps`n$Tmp`n`n`n`n0`nn`n" | & $Oml create --ask 2>&1 | Out-String
+  $out = "eps`n$Tmp`n`n`n0`nn`n" | & $Oml create --ask 2>&1 | Out-String
   Require ($LASTEXITCODE -eq 2 -and -not (Test-Path (Join-Path $Tmp 'eps'))) "create asked, answered no: $out"
   Write-Host 'ok   create: a path makes missing folders, --hooks, and the questions for a person (no creates nothing)'
 } finally {

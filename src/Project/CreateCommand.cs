@@ -7,6 +7,7 @@ using OmlCli.Docs;
 using OmlCli.Memory;
 using OmlCli.Shared.Terminal;
 using OmlCli.Skills;
+using static OmlCli.Project.CreateWizard;
 
 namespace OmlCli.Project;
 
@@ -81,7 +82,7 @@ static class CreateCommand
     sealed class Options
     {
         public string Name = "";
-        public string? Parent, Author, Hooks, Speckit;
+        public string? Parent, Author, Hooks, SelectedAgent, Speckit;
         public List<string> Inputs = [];
         public bool Skill = true, Library = true, Doctor = true;
         public string Root = "";
@@ -119,7 +120,7 @@ static class CreateCommand
         try
         {
             read = OptionReader.Read(
-                args[1..], ["--dir", "--in", "--author", "--hooks", "--speckit"],
+                args[1..], ["--dir", "--in", "--author", "--hooks", "--agent", "--speckit"],
                 ["--no-skill", "--no-hooks", "--no-library", "--no-doctor"], usage, Unknown, incompleteIsUnknown: true);
         }
         catch (CommandException e) { return Fail(e.Message, e.Hint); }
@@ -129,6 +130,11 @@ static class CreateCommand
         foreach (var input in read.All("--in")) o.Inputs.Add(Path.GetFullPath(input));
         o.Author = read.Get("--author") ?? o.Author;
         o.Hooks = read.Get("--hooks")?.ToLowerInvariant() ?? o.Hooks;
+        o.SelectedAgent = read.Get("--agent")?.ToLowerInvariant() ?? o.Hooks;
+        if (o.SelectedAgent is { } agent && agent is not ("none" or "all") && !Instructions.Any(i => i.Agent == agent))
+            return Fail($"Unknown agent: {agent}.");
+        if (o.SelectedAgent != "all" && o.Hooks is not (null or "none") && o.SelectedAgent != o.Hooks)
+            return Fail("Choose hooks for the selected agent only.");
         o.Speckit = read.Get("--speckit")?.ToLowerInvariant() ?? o.Speckit;
         if (read.Has("--no-skill")) o.Skill = false;
         if (read.Has("--no-library")) o.Library = false;
@@ -142,6 +148,8 @@ static class CreateCommand
         }
         if (o.Hooks is not null && o.Hooks is not ("claude" or "copilot" or "codex" or "gemini" or "all" or "none"))
             return Fail($"--hooks {o.Hooks}: use claude, copilot, codex, gemini, all or none.");
+        if (o.SelectedAgent is not (null or "all") && o.Speckit is not (null or "none") && o.Speckit != o.SelectedAgent)
+            return Fail("Choose Spec Kit for the selected agent only.");
         if (o.Speckit is not null
             && o.Speckit is not ("claude" or "copilot" or "codex" or "gemini" or "qwen" or "cursor" or "none"))
             return Fail($"--speckit {o.Speckit}: use claude, copilot, codex, gemini, qwen, cursor or none.");
@@ -210,23 +218,37 @@ static class CreateCommand
         {
             Copy(source, Path.Combine(root, "skill"));
             File.WriteAllText(Path.Combine(root, "skill", VersionFile), OmlVersion + "\n");
-            File.Copy(Path.Combine(source, "AGENTS.md"), Path.Combine(root, "AGENTS.md"));
-            File.WriteAllText(Path.Combine(root, "CLAUDE.md"), "@AGENTS.md\n");
-            p.Created.AddRange(["skill/", "AGENTS.md", "CLAUDE.md"]);
-            if (o.Hooks is "copilot" or "all")
+            p.Created.Add("skill/");
+            foreach (var (agent, file) in Instructions)
             {
-                var path = Path.Combine(root, ".github", "copilot-instructions.md");
-                if (!File.Exists(path))
+                // Preserve the original layout for scripts that specify neither agent nor hooks.
+                if (o.SelectedAgent is null ? agent is not ("codex" or "claude")
+                    : o.SelectedAgent != "all" && o.SelectedAgent != agent) continue;
+                var path = Path.Combine(root, file);
+                if (File.Exists(path)) continue;
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                switch (agent)
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    File.WriteAllText(path, """
-                        Follow AGENTS.md and skill/SKILL.md. Keep the latest task, module versions,
-                        verified results, permissions and next steps across compaction.
-                        If oml or Service Studio is unavailable in this environment, use only available
-                        evidence. Never edit module binaries directly or claim live verification.
-                        """);
-                    p.Created.Add(".github/copilot-instructions.md");
+                    case "codex":
+                        File.Copy(Path.Combine(source, "AGENTS.md"), path);
+                        break;
+                    case "claude":
+                        File.WriteAllText(path, o.SelectedAgent is null or "all" ? "@AGENTS.md\n" : "@skill/AGENTS.md\n");
+                        break;
+                    case "copilot":
+                        File.WriteAllText(path, """
+                            Follow skill/AGENTS.md and skill/SKILL.md. Keep the latest task, module versions,
+                            verified results, permissions and next steps across compaction.
+                            If oml or Service Studio is unavailable in this environment, use only available
+                            evidence. Never edit module binaries directly or claim live verification.
+                            """);
+                        break;
+                    default:
+                        var header = agent == "cursor" ? "---\nalwaysApply: true\n---\n" : "";
+                        File.WriteAllText(path, header + "Follow skill/AGENTS.md and skill/SKILL.md.\n");
+                        break;
                 }
+                p.Created.Add(file);
             }
             p.Step("skill", "done");
         }
@@ -539,19 +561,7 @@ static class CreateCommand
     static string[]? Ask()
     {
         string C(string text, string color) => TerminalColors.Paint(text, color);
-        string? Line(string question, string keep)
-        {
-            Console.Write(
-                C("? ", TerminalColors.Cyan) + TerminalColors.BoldText(
-                    question) + (keep.Length > 0 ? C($" [{keep}]", TerminalColors.Dim) : "") + " ");
-            var line = Console.ReadLine();
-            return line is null ? null : line.Trim().Length == 0 ? keep : line.Trim().Trim('"');
-        }
-        Console.WriteLine(
-            C(
-                "oml create",
-                TerminalColors.Bold + TerminalColors.Cyan)
-                    + ": a new project folder for your modules and your agent. Enter keeps the value in [brackets]; Ctrl+C stops.");
+        Start("A new project folder for your modules and your agent");
         string? name;
         while (true)
         {
@@ -580,33 +590,28 @@ static class CreateCommand
                     + (detected.Length > 0 ? "" : ": later") + ")",
                 detected);
         if (author is null) return null;
-        Console.WriteLine(
-            "  Agents: 1 Claude Code   2 GitHub Copilot (VS Code, app, CLI)   3 Codex   4 Gemini CLI   5 Cursor   6 all of them   0 none");
-        string? hooks;
-        while (true)
+        var agent = Agent();
+        if (agent is null) return null;
+        var hooks = "none";
+        if (agent is "claude" or "copilot" or "codex" or "gemini" or "all")
         {
-            var pick = Line("Which agent do you use? oml adds its safety hooks for it", "0");
-            if (pick is null) return null;
-            hooks = pick switch
-            {
-                "1" or "5" => "claude",
-                "2" => "copilot",
-                "3" => "codex",
-                "4" => "gemini",
-                "6" => "all",
-                "0" => "none",
-                _ => null
-            };
-            if (hooks is not null) break;
-            Console.WriteLine(C("  Type a number from 0 to 6.", TerminalColors.Yellow));
+            var install = Confirm("Install safety hooks for your selection?", "y");
+            if (install is null) return null;
+            if (install.Value) hooks = agent;
         }
-        var args = new List<string> { name!, "--dir", parent };
+        var args = new List<string> { name!, "--dir", parent, "--agent", agent };
         if (input.Length > 0) args.AddRange(["--in", input]);
         if (author.Length > 0) args.AddRange(["--author", author]);
         if (hooks != "none") args.AddRange(["--hooks", hooks]);
-        if (FindOnPath("specify") is not null && SpeckitFolder() is not null)
+        if (agent != "none" && FindOnPath("specify") is not null && SpeckitFolder() is not null)
         {
-            while (true)
+            if (agent != "all")
+            {
+                var setup = Confirm($"Set up GitHub Spec Kit for {agent}?", "n");
+                if (setup is null) return null;
+                if (setup.Value) args.AddRange(["--speckit", agent]);
+            }
+            else while (true)
             {
                 var sk = Line(
                     "Set up GitHub Spec Kit? (claude, copilot, qwen, gemini, codex, cursor; Enter: skip)",
@@ -626,8 +631,7 @@ static class CreateCommand
         string Quote(string a) => a.Any(char.IsWhiteSpace) ? $"\"{a}\"" : a;
         Console.WriteLine(
             C("  The same as: ", TerminalColors.Dim) + "oml create " + string.Join(" ", args.Select(Quote)));
-        var go = Line($"Create {Path.Combine(Path.GetFullPath(parent), name!)}? (y/n)", "y");
-        return go is "y" or "Y" or "yes" ? args.ToArray() : null;
+        return Confirm($"Create {Path.Combine(Path.GetFullPath(parent), name!)}?", "y") == true ? args.ToArray() : null;
     }
 
     // The oml version a project's skill/ copy came from; doctor compares it with the running oml.
@@ -689,8 +693,8 @@ static class CreateCommand
     static string ProjectReadme(string name, bool mapped) => $"""
         # {name}
 
-        An OutSystems 11 project worked on with oml and AI agents. Start the agent in this folder; it reads AGENTS.md
-        (CLAUDE.md for Claude Code), which points to skill/. See docs/INSTRUCTION.md in the oml repository for the whole picture.
+        An OutSystems 11 project worked on with oml and AI agents. Start the agent in this folder and ask it to read
+        skill/SKILL.md. See docs/INSTRUCTION.md in the oml repository for the whole picture.
 
         | Folder | For |
         |---|---|

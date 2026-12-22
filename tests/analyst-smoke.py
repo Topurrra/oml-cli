@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory() as folder:
         return proc.stdout.strip()
 
     assert "read-only" in run("--version")
-    run("create", str(project), "--ask", data="Example\nall\n")
+    run("create", str(project), "--ask", data="Example\nall\ny\ny\n")
     assert (project / ".codex/hooks.json").is_file()
     assert (project / ".claude/settings.local.json").is_file()
     hooks = json.loads((project / ".github/hooks/oml.json").read_text())["hooks"]
