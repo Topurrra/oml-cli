@@ -8,7 +8,7 @@
     <Description>OML CLI analyst edition for OutSystems 11</Description>
   </PropertyGroup>
   <ItemGroup>
-    <None Include="../docs/tech/read-only-release.md" Pack="true" PackagePath="/README.md" />
+    <None Include="../docs/user/analyst.md" Link="Analyst-guide.md" CopyToPublishDirectory="PreserveNewest" Pack="true" PackagePath="/README.md" />
     <ProjectReference Include="OmlCodeMode/OmlCodeMode.csproj" />
     <Compile Include="CodeHost/PythonLocator.cs" />
     <None Include="../codemode/engine/sandbox_runner*.py" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />

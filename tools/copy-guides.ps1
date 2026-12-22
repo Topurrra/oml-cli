@@ -5,7 +5,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $docs = Join-Path $Destination 'docs'
 $user = New-Item -ItemType Directory -Force (Join-Path $docs 'user')
 foreach ($guide in @(
-    'README', 'architecture', 'change-a-module', 'checks-and-reviews', 'code-mode', 'config-and-gates',
+    'README', 'analyst', 'architecture', 'change-a-module', 'checks-and-reviews', 'code-mode', 'config-and-gates',
     'dashboard-and-menu', 'getting-started', 'install', 'mcp-vs-cli', 'memory', 'migration', 'read-a-module',
     'running-app-and-tests', 'saving-tokens', 'search-and-parser', 'service-studio', 'spec-kit-sdd', 'troubleshooting'
 )) {

@@ -1,5 +1,7 @@
 # Analyst edition (preview)
 
+For a walkthrough with sample stories and test cases, see the [analyst guide](../user/analyst.md).
+
 Install OutSystems Service Studio 11 and .NET 10. The analyst and developer
 executables both use the name `oml`. Keep them in separate directories and use
 the appropriate one in each workspace. The default build remains the developer CLI.

@@ -4,6 +4,10 @@ Use `oml` with OutSystems 11 to inspect modules, trace dependencies, check propo
 
 ## Start here
 
+**Analysts, architects and QA** can [review a story, trace a change or plan tests](analyst.md) with the read-only analyst edition. The guide includes setup and questions you can paste into your agent.
+
+### Developer edition
+
 1. [Install oml](install.md) and check the setup with `oml doctor --install --text`.
 2. [Create a project](getting-started.md) from an exported `.oml` module, an `.oap` package or a folder.
 3. [Read a module](read-a-module.md) to find the elements you need.

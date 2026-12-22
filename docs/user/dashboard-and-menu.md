@@ -2,6 +2,8 @@
 
 [Back to the guide](README.md)
 
+Using the read-only edition? Follow the [analyst guide](analyst.md) for setup, dashboard prompts and examples. The steps below use the developer edition.
+
 Choose the dashboard to explore a project in your browser or the terminal menu to run a command and see its flags.
 
 ## The dashboard

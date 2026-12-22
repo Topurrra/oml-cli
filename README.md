@@ -4,7 +4,7 @@ Work with OutSystems 11 modules from PowerShell, your editor or an AI agent. Ins
 
 [Download a release](https://github.com/Topurrra/oml-cli/releases) · [User guide](docs/user/README.md) · [Maintainer guide](docs/tech/README.md) · [Changelog](CHANGELOG.md) · [Website](https://topurrra.github.io/oml-cli/)
 
-For story review, QA and architecture work, try the [read-only analyst build](docs/tech/read-only-release.md). It requires Service Studio 11.
+Working on a story, a design review or a test plan? [Use the read-only analyst edition](docs/user/analyst.md) to check it against the application.
 
 ## Why oml
 

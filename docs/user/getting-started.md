@@ -2,6 +2,8 @@
 
 [Back to the guide](README.md)
 
+Using the read-only edition? Follow the [analyst guide](analyst.md) for setup, dashboard prompts and examples. The steps below use the developer edition.
+
 Create a project from an exported module and inspect it without editing the export. The examples use PowerShell and an application called Orders.
 
 ## 1. Create the project
