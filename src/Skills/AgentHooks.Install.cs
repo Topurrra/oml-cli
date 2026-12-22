@@ -78,39 +78,23 @@ static partial class AgentHooks
             && Entries(root, t)?.Any(t.Agent == "copilot" ? OursFlat : Ours) == true;
     }
 
-    // `oml project refresh`: writes oml's hook entries again for each agent that already has them (the path of oml.exe,
-    // the newer events), and leaves the others alone; nothing is installed for an agent without hooks. dryRun: lists
-    // only. Each item: agent, file, result ("rewritten", "would rewrite", "unchanged", or "unreadable" with a hint).
-    internal static List<object> Refresh(string dir, bool dryRun)
+    internal static bool HasEntry(string dir, string name) =>
+        Targets.Any(t => t.File == name && HooksInstalled(dir, t.Agent));
+
+    // Render only installed targets. The receipt check owns replacement, including custom hooks.
+    internal static void Templates(string dir, Action<string, byte[]> emit)
     {
-        var list = new List<object>();
-        foreach (var t in Targets)
+        foreach (var target in Targets)
         {
-            var file = Path.Combine(dir, t.File);
-            if (!HooksInstalled(dir, t.Agent)) continue;
-            if (Load(file, out var error) is not { } root)
-            {
-                list.Add(new { agent = t.Agent, file, result = "unreadable", hint = error });
-                continue;
-            }
+            if (!Project.ProjectMaintenance.Safe(dir, target.File) || !File.Exists(Path.Combine(dir, target.File))) continue;
             var scratch = Path.Combine(Path.GetTempPath(), "oml-hooks-" + Guid.NewGuid().ToString("N") + ".json");
             try
             {
-                Install(t, scratch, root);
-                var changed = File.ReadAllText(scratch) != File.ReadAllText(file);
-                if (changed && !dryRun && Load(file, out _) is { } again) Install(t, file, again);
-                list.Add(
-                    new
-                    {
-                        agent = t.Agent,
-                        file,
-                        result = !changed ? "unchanged" : dryRun ? "would rewrite"
-                        : "rewritten"
-                    });
+                Install(target, scratch, new JsonObject());
+                emit(target.File, File.ReadAllBytes(scratch));
             }
-            finally { if (File.Exists(scratch)) File.Delete(scratch); }
+            finally { File.Delete(scratch); }
         }
-        return list;
     }
 
     static JsonArray? Entries(JsonObject root, Target t, bool stop = false) =>

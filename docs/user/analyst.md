@@ -23,12 +23,20 @@ Your agent can ask who you're writing for and how much detail you want. You can 
 
 If you agree to save these preferences, oml keeps them on your computer for this project. Ask the agent to change or forget them at any time.
 
+## Keep an existing project up to date
+
+Open the project in the dashboard and find **Project skill and hook updates**. The default, **Auto**, updates unchanged project instructions and installed hooks on first use after an upgrade. Choose **Notify** to review changes first or **Off** to refresh manually. These settings leave your modules, drafts and memory alone.
+
+Use **Refresh project** to apply safe changes now. If a file has local edits or oml cannot verify its original contents, it keeps the file and lists it for review. Compare those files with a fresh workspace before merging changes. Start a new agent session so it reads the updated instructions.
+
+From a terminal, preview changes with `oml project refresh --dry-run` and apply them with `oml project refresh`.
+
 ## Give the agent the right modules
 
 A module is one `.oml` file. For an order cancellation, you may need the checkout, warehouse and payment modules.
 
 - **Your team sent you files.** Put the `.oml` files in `modules/`. If you received an application package (`.oap`), ask for the individual modules. Tell the agent which environment and date the files came from, if you know.
-- **You have access to the environment.** Your team needs to start Service Studio with the oml bridge and sign in. The analyst edition can download modules once the bridge is running. In **Project settings** on the dashboard, check **Application prefix** and choose **Save settings**. Then ask the agent to download the matching applications. If you only need one, give its exact name.
+- **You have access to the environment.** Your team needs to start Service Studio with the oml bridge and sign in. The analyst edition can download modules once the bridge is running. In **Project settings** on the dashboard, check **Application prefix** and choose **Save settings**. The first prompt checks the bridge and downloads matching applications when signed in. If the prefix is missing, the agent asks before downloading. If you only need one, give its exact name.
 
 > Download the Shop_Orders application into modules/. Tell me which modules you downloaded, which were already current and which you skipped. Leave any locally changed files alone.
 

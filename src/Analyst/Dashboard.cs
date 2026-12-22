@@ -14,6 +14,7 @@ static class Dashboard
     internal static int Run(bool open)
     {
         var root = Workspace.Root;
+        if (!ProjectMaintenance.Safe(root, ".oml/oml-config.json")) throw new ArgumentException("Use local project settings.");
         var path = Path.Combine(root, ".oml", "oml-config.json");
         var token = Guid.NewGuid().ToString("N");
         using var probe = new TcpListener(IPAddress.Loopback, 0);
@@ -45,7 +46,9 @@ static class Dashboard
                         prefix = config.Get("project.prefix"),
                         schedule = config.Get("library.autoUpdate"),
                         project = Path.GetFileName(root),
-                        first = "Read skill/SKILL.md, check my preferences and inventory the available project evidence.",
+                        first = Workspace.FirstPrompt,
+                        mode = ProjectMaintenance.Mode(root),
+                        maintenance = JsonSerializer.SerializeToNode(ProjectMaintenance.Check(root, true), JsonSerializerOptions.Web),
                         compact = SpecDocs.Resource("OmlCli.compact.md").Replace("\r", "").Split("\n---\n")[1].Trim()
                     });
                     response.ContentType = "text/html; charset=utf-8";
@@ -56,6 +59,15 @@ static class Dashboard
                 {
                     using var reader = new StreamReader(r.InputStream);
                     var body = JsonNode.Parse(reader.ReadToEnd())!.AsObject();
+                    if (body["refresh"]?.GetValue<bool>() == true)
+                    {
+                        var report = ProjectMaintenance.Check(root, false);
+                        response.ContentType = "application/json";
+                        response.OutputStream.Write(JsonSerializer.SerializeToUtf8Bytes(report, JsonSerializerOptions.Web));
+                        continue;
+                    }
+                    var mode = body["mode"]?.GetValue<string>() ?? ProjectMaintenance.Mode(root);
+                    if (mode is not ("off" or "auto" or "notify")) throw new ArgumentException("Invalid refresh mode.");
                     var prefix = body["prefix"]!.GetValue<string>().Trim();
                     var schedule = body["schedule"]!.GetValue<string>();
                     if (prefix.Any(char.IsControl) || schedule is not ("off" or "weekly" or "monthly"))
@@ -67,6 +79,7 @@ static class Dashboard
                         if (json.ContainsKey(group + "." + name)) json[group + "." + name] = value;
                         else (json[group] ??= new JsonObject())[name] = value;
                     }
+                    Set("project", "autoRefresh", mode);
                     Set("project", "prefix", prefix);
                     Set("library", "autoUpdate", schedule);
                     var temp = path + "." + Guid.NewGuid().ToString("N");
@@ -96,16 +109,33 @@ static class Dashboard
         <small>OML CLI &nbsp; / &nbsp; ANALYST &nbsp; / &nbsp; READ ONLY</small><h1 id="project"></h1>
         <section><h2>Project settings</h2><label>Application prefix<input id="prefix" placeholder="Example, Orders"></label>
         <label>OutSystems library updates<select id="schedule"><option value="off">Off</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>
+        <label>Project skill and hook updates<select id="mode"><option value="auto">Automatically after updates</option><option value="notify">Notify only</option><option value="off">Off</option></select></label>
         <button id="save">Save settings</button><output id="message" aria-live="polite"></output></section>
+        <section><h2>Project files</h2><button id="refresh">Refresh project</button><output id="maintenance" aria-live="polite"></output></section>
         <section><h2>Agent prompts</h2><div id="prompts"></div></section>
         <script>
         const state=STATE, el=id=>document.getElementById(id);
         el('project').textContent=state.project; el('prefix').value=state.prefix; el('schedule').value=state.schedule||'off';
+        el('mode').value=state.mode;
+        function report(r,applied){
+          el('maintenance').textContent=r.skipped||[
+            r.updates.length?(applied?'Updated ':'Available updates for ')+r.updates.join(', '):(r.conflicts.length?'No safe updates pending.':'Project files are current.'),
+            r.conflicts.length?'Kept local changes in '+r.conflicts.join(', '):''
+          ].filter(Boolean).join(' ');
+        }
+        report(state.maintenance,false);
+        el('refresh').onclick=async()=>{
+          try{
+            const result=await fetch(location.href,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh:true})});
+            if(!result.ok)throw Error();
+            report(await result.json(),true);
+          }catch{el('maintenance').textContent='Could not refresh project files.'}
+        };
         el('save').onclick=async()=>{
           el('message').textContent='Saving…';
           try {
             const result=await fetch(location.href,{method:'POST',headers:{'Content-Type':'application/json'},
-              body:JSON.stringify({prefix:el('prefix').value,schedule:el('schedule').value})});
+              body:JSON.stringify({prefix:el('prefix').value,mode:el('mode').value,schedule:el('schedule').value})});
             if(!result.ok)throw Error();
             el('message').textContent='Saved';
           }catch{el('message').textContent='Could not save. Check the project and connection.'}

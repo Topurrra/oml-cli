@@ -71,6 +71,14 @@ oml menu
 
 See [Dashboard and menu](dashboard-and-menu.md).
 
+## Keep an existing project up to date
+
+Open the project in the dashboard and find **Project skill and hook updates**. The default, **Auto**, updates unchanged project instructions and installed hooks on first use after an upgrade. Choose **Notify** to review changes first or **Off** to refresh manually. These settings leave your modules, drafts and memory alone.
+
+Use **Refresh project** to apply safe changes now. If a file has local edits or oml cannot verify its original contents, it keeps the file and lists it for review. Compare those files with a fresh workspace before merging changes. Start a new agent session so it reads the updated instructions.
+
+From a terminal, preview changes with `oml project refresh --dry-run` and apply them with `oml project refresh`.
+
 ## Troubleshooting
 
 - `oml create` says a step was skipped: the `fix` field of that step is the command to run.

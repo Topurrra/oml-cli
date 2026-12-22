@@ -423,6 +423,8 @@ static partial class ProjectConfig
             null,
             "The hook refuses editing or writing .oml files with a tool or a shell.",
             Locked: true),
+        new("project.autoRefresh", "choice", "auto", ["auto", "notify", "off"],
+            "Refresh unchanged project skills and installed hooks after an update. Notify only suggests a refresh. Off leaves it manual."),
         new("library.autoUpdate", "choice", "off", ["off", "weekly", "monthly"],
             "Check previously downloaded OutSystems docs on the next CLI use after 7 or 30 days. Runs in the background. Local imports stay untouched."),
         new("performance.prefetch", "choice", "project", ["off", "project"],

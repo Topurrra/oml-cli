@@ -90,6 +90,7 @@ public static class Program
         filtered = TerminalOutput.TakeDebug(filtered); // --debug: full stack and failure details on stderr
         filtered = TerminalOutput.TakeSelfTestLimit(filtered, out SelfTestLimit); // hidden test option, handed to Core in LoadCore
         filtered = TerminalOutput.TakeTestRefuseLoad(filtered, out TestRefuseLoad); // hidden test option, handed to Core in LoadCore
+        ProjectMaintenance.OnUse(filtered);
         filtered = Prompt.TakeAsk(filtered); // --ask: ask the person for what is missing (oml create, config set, ...)
         // The project oml was started in is concerned by every decision it takes (ProjectConfig.GateFolders), also when
         // a server is later handed another folder. A warm worker runs each command in its caller's folder instead.

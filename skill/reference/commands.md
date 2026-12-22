@@ -1651,11 +1651,12 @@ The output has `ready`: one row per step with `status` (`done`, `skipped`, `fail
 - **With `--in`:** the modules are copied into `modules/`, and the application map is built under the project's name (`oml map build <project> --in modules`), so `oml map overview` works there at once.
 ## Refresh a project
 
-`oml project refresh [--dir <project>] [--dry-run]` brings one project up to date with the installed oml, in one command. It replaces `oml skill refresh` (that name now prints a pointer line and exits 2). Run it after every oml update; `oml doctor` says when a project is older.
+`oml project refresh [--dir <project>] [--dry-run]` checks installed project files. Use `--dry-run` to preview. The dashboard offers **Refresh project**. Restart the agent session after files change.
 
-- **skill/ and AGENTS.md:** the files of this oml's skill replace their copies; files only the project has stay. `CLAUDE.md` and the memory are not touched.
-- **`.oml/oml-config.json`:** written whole again, with every setting, its current description and its value (a value is never changed; an older `.oml/config.json` moves into it). A file made by an older oml whose defaults changed since gets `defaultsChanged` (the settings, old and new default, your value) and `adopt`: the exact `oml config set <key> <value>` for each default you would take. A file that cannot be read stops the command before anything is written.
-- **Agent files and hooks:** only those already installed are rendered again (`oml agents install --force` still replaces edited agent files; the render step is refused when `commands.agents` is off). Nothing is installed for an agent that has none: that is `oml agents install` and `oml hooks install`.
+- **Automatic updates.** `project.autoRefresh` defaults to `auto`. The first normal command after an upgrade refreshes unchanged copies. `notify` reports available changes. `off` leaves refresh manual.
+- **Local edits.** Check `conflicts` for files to review. Customized files, unrecognized older copies, project-only files and memory stay intact. Never replace a conflict without checking the owner's changes.
+- **Developer CLI settings.** Explicit refresh rewrites `.oml/oml-config.json`, with every setting, its current description and its value (a value is never changed; an older `.oml/config.json` moves into it). A file made by an older oml whose defaults changed since gets `defaultsChanged` (the settings, old and new default, your value) and `adopt`: the exact `oml config set <key> <value>` for each default you would take. A file that cannot be read stops the command before anything is written.
+- **Agent files and hooks.** Only already installed, unmodified files are refreshed (`oml agents install --force` still replaces edited agent files; the render step is refused when `commands.agents` is off). Nothing is installed for an agent that has none: that is `oml agents install` and `oml hooks install`.
 - **`--dry-run`:** the same JSON, with nothing written: counts of skill files to update or add, `config.result` (`would rewrite`), the agent files and hooks that would change.
 - A project made without `skill/` skips that step and still gets the config. A folder with neither is refused with `oml create <name>`.
 

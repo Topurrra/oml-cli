@@ -4,7 +4,7 @@ namespace OmlCli.Project;
 
 // `oml project refresh [--dir <project>] [--dry-run]`: brings one project up to date with the installed oml, in one
 // command:
-//   - skill/ and AGENTS.md: files of this oml's skill replace their copies; files only the project has stay;
+//   - skill/ and AGENTS.md: replace verified, unchanged copies and report customized files;
 //   - .oml/oml-config.json: written whole again, with the current descriptions and every value kept (oml never changes
 //   a
 //     value; a default that changed since the file was written is listed with the `oml config set` command that adopts
@@ -62,6 +62,8 @@ static class ProjectCommand
         var dir = own || dirArg is not null ? start : ProjectConfig.RootOf(start) ?? start;
         var skillTarget = Path.Combine(dir, "skill");
         var hasSkill = File.Exists(Path.Combine(skillTarget, "SKILL.md"));
+        if (!ProjectMaintenance.Safe(dir, ".oml/oml-config.json") || !ProjectMaintenance.Safe(dir, ".oml/config.json"))
+            return Fail("Linked project settings cannot be refreshed.", "Use a local settings file.");
         var hasConfig = File.Exists(ProjectConfig.ReadPathIn(dir));
         if (!hasSkill && !hasConfig)
             return Fail(
@@ -87,13 +89,20 @@ static class ProjectCommand
             : File.ReadAllText(profile.File!).Replace("\r\n", "\n") == newText.Replace("\r\n", "\n")
             && profile.File == configFile ? "unchanged" : "rewritten";
 
-        if (RefreshSkill(dir, skillTarget, hasSkill, dryRun, out var skill, out var agentsMd) is { } failure)
-            return failure;
+        if (!ProjectMaintenance.Safe(dir, "skill/.oml-version")) return Fail("Linked skill metadata.", "Use local project files.");
+        var stamp = Path.Combine(skillTarget, CreateCommand.VersionFile);
+        var before = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : "unknown";
+        var report = ProjectMaintenance.Check(dir, dryRun, includeAgents: false);
+        if (hasSkill && report.Skipped != null) return Fail(report.Skipped, "Check the edition and installed skill folder.");
+        var changed = report.Updates.Where(f => f.StartsWith("skill/", StringComparison.Ordinal)).ToArray();
+        var agentsMd = report.Updates.Contains("AGENTS.md") ? (dryRun ? "would update" : "updated") : "unchanged";
+        var skill = new { folder = skillTarget, from = before, to = CreateCommand.OmlVersion,
+            updated = changed.Length, skipped = report.Skipped };
 
         // The config is written after the skill and before the agent files, which read the profile.
         if (!dryRun && configState != "unchanged") ProjectConfig.Save(dir, profile);
         var agentFiles = AgentFiles.Refresh(dir, dryRun);
-        var hooks = AgentHooks.Refresh(dir, dryRun);
+        var hooks = report.Updates.Where(f => f.EndsWith(".json", StringComparison.Ordinal)).ToArray();
 
         TerminalOutput.PrintObject(new
         {
@@ -101,6 +110,7 @@ static class ProjectCommand
             dryRun,
             skill,
             agentsMd,
+            updates = report.Updates, conflicts = report.Conflicts,
             config = new
             {
                 file = configFile,
@@ -116,57 +126,6 @@ static class ProjectCommand
                 : "Files only this project has in skill/ were kept, and so was every value in the config. Start a new agent session so it reads the new rules.",
         });
         return 0;
-    }
-
-    // Copies oml's skill files and AGENTS.md over the project's; files only the project has are kept. Returns the exit
-    // code to stop with.
-    static int? RefreshSkill(
-        string dir, string skillTarget, bool hasSkill, bool dryRun, out object skill, out string agentsMd)
-    {
-        agentsMd = "unchanged";
-        if (!hasSkill)
-        {
-            skill =
-                new
-                {
-                    folder = skillTarget,
-                    skipped = "no skill/ copy (skill/SKILL.md): this project was made without one",
-                    hint = "oml create --help shows how a project gets one"
-                };
-            return null;
-        }
-        skill = new { };
-        if (CreateCommand.SkillFolder() is not { } source)
-            return Fail(
-                "The skill folder was not found next to oml.", "Use an oml release, which has skill/ beside bin/.");
-        if (string.Equals(Path.GetFullPath(skillTarget), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase))
-            return Fail("That skill/ is oml's own copy, not a project's.");
-        var stamp = Path.Combine(skillTarget, CreateCommand.VersionFile);
-        var before = File.Exists(stamp) ? File.ReadAllText(stamp).Trim() : null;
-        int updated = 0, added = 0;
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var copy = Path.Combine(skillTarget, Path.GetRelativePath(source, file));
-            var exists = File.Exists(copy);
-            if (exists && File.ReadAllBytes(copy).AsSpan().SequenceEqual(File.ReadAllBytes(file))) continue;
-            if (!dryRun)
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
-                File.Copy(file, copy, overwrite: true);
-            }
-            if (exists) updated++; else added++;
-        }
-        var agents = Path.Combine(dir, "AGENTS.md");
-        var sourceAgents = Path.Combine(source, "AGENTS.md");
-        if (File.Exists(sourceAgents)
-            && (!File.Exists(agents) || File.ReadAllText(agents) != File.ReadAllText(sourceAgents)))
-        {
-            agentsMd = dryRun ? "would update" : "updated";
-            if (!dryRun) File.Copy(sourceAgents, agents, overwrite: true);
-        }
-        if (!dryRun) File.WriteAllText(stamp, CreateCommand.OmlVersion + "\n");
-        skill = new { folder = skillTarget, from = before ?? "unknown", to = CreateCommand.OmlVersion, updated, added };
-        return null;
     }
 
     // The command that takes the new default, for each changed default the file sets to something else (a key the file

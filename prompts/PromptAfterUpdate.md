@@ -1,9 +1,10 @@
 # PromptAfterUpdate
 
-After you update oml, run `oml project refresh` in each project first (`--dry-run` lists what would change): the
-project's `skill/` and `AGENTS.md` become this oml's (an edit you made to them is replaced; files only the project has
-stay), `.oml/oml-config.json` is written again with every value kept and the changed defaults listed, and the agent
-files and hooks you installed are rendered again. From 2.2.2 to 2.4.0 or later, also run
+Open the project and run `oml project refresh --dry-run` to check for local edits or pending updates.
+By default, the next normal project command updates unchanged bundled files. The dashboard lets you choose
+automatic updates, notifications or manual refresh. Use `oml project refresh` to apply safe updates now.
+Keep any reported customizations and review them with the project owner. Start a new agent session after updating.
+From 2.2.2 to 2.4.0 or later, also run
 `oml map build <project>` once where `oml doctor` names an older map. Then give your agent the prompt below
 once. It learns what is new and saves it, so later sessions use it without reading the whole command reference. Each
 version has its own section, newest first; the agent reads only the sections newer than the version it used before.

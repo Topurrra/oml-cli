@@ -114,6 +114,7 @@ static partial class Dashboard
                 (false, "memory/edit") => await MemoryEdit(Body()),
                 (false, "memory/retract") => await MemoryRetract(Body()),
                 (true, "config") => await ConfigShow(request.QueryString["dir"]),
+                (false, "config/refresh") => RefreshProject(Body()),
                 (false, "config/set") => await ConfigSet(Body()),
                 (false, "config/init") => await ConfigInit(Body()),
                 (true, "config/presets") => await ConfigPresets(request.QueryString["dir"]),

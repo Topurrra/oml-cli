@@ -66,6 +66,14 @@ static partial class Dashboard
         return Wrap(shown, new JsonObject { ["folder"] = folder ?? Environment.CurrentDirectory });
     }
 
+    static Reply RefreshProject(JsonObject body)
+    {
+        var root = ProjectDir(Str(body, "dir")) ?? throw new BadInput("Pick a project first.");
+        if (!File.Exists(ProjectConfig.ReadPathIn(root))) throw new BadInput("No project settings here.");
+        var result = ProjectMaintenance.Check(root, preview: body["apply"]?.GetValue<bool>() != true);
+        return new Reply(200, JsonSerializer.SerializeToNode(result, JsonSerializerOptions.Web)!);
+    }
+
     static async Task<Reply> ConfigSet(JsonObject body)
     {
         var key = Str(body, "key");

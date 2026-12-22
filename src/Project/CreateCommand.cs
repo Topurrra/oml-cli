@@ -68,6 +68,7 @@ static class CreateCommand
         WriteGitignore(o, p);
         var map = AddModulesAndMap(o, p);
         InstallHooks(o, p);
+        if (o.Skill) ProjectMaintenance.Check(o.Root, preview: false);
         SetupSpecKit(o, p);
         RunDoctor(o, p);
 

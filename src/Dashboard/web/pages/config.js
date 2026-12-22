@@ -28,7 +28,7 @@ const groupOf = key => {
   if (STUDIO_SETTINGS.includes(key)) return 'studio';
   const head = key.split('.')[0];
   if (['ui', 'testing', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
-  if (['author', 'outsystems'].includes(head)) return 'project';
+  if (['author', 'outsystems', 'project'].includes(head)) return 'project';
   if (['code', 'memory', 'context', 'docs', 'map', 'search'].includes(head)) return 'habits';
   return 'more';
 };
@@ -42,6 +42,7 @@ const partOf = key => {
   return { id: p[0], title: titles[p[0]] || label(p[0]) };
 };
 const label = key => {
+  if (key === 'project.autoRefresh') return 'Project skill and hook updates';
   if (key === 'project.prefix') return 'Application prefix';
   if (key === 'performance.prefetch') return 'Studio metadata prefetch';
   if (key === 'library.autoUpdate') return 'Documentation library updates';
@@ -161,6 +162,25 @@ export default {
         missing ? h('p', { class: 'hint' }, 'No settings file yet: these are the defaults. The first change creates it.') : null,
         o.error ? h('div', { class: 'message error', role: 'alert' }, h('strong', {}, 'The file has a problem. '), o.error) : null,
         (o.problems || []).length ? h('div', { class: 'message warn' }, h('strong', {}, 'Ignored: '), o.problems.join(' ')) : null);
+      if (current && !missing && !o.error) {
+        const message = h('span', { role: 'status' });
+        const refresh = h('button', { type: 'button' }, 'Refresh project');
+        const check = async apply => {
+          refresh.disabled = true;
+          try {
+            const r = await api('config/refresh', { dir, apply });
+            message.textContent = r.skipped || [
+              r.updates.length ? (apply ? 'Updated ' : 'Available updates for ') + r.updates.join(', ') : (r.conflicts.length ? 'No safe updates pending.' : 'Project files are current.'),
+              r.conflicts.length ? 'Kept local changes in ' + r.conflicts.join(', ') : '',
+            ].filter(Boolean).join(' ');
+          } catch (e) { message.textContent = e.message; }
+          finally { refresh.disabled = false; }
+        };
+        refresh.onclick = () => check(true);
+        add(status, h('div', { class: 'hint' }, refresh, message));
+        await check(false);
+        if (current?.path !== dir) return;
+      }
       rows = [];
       const settings = (o.settings || []).filter(s => !HIDDEN.has(s.key));
       const byKey = new Map(settings.map(s => [s.key, s]));

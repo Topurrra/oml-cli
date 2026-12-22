@@ -189,6 +189,7 @@
     "outsystems.openWaitSeconds": "180",
     "project.prefix": "",
     "performance.prefetch": "project",
-    "library.autoUpdate": "off"
+    "library.autoUpdate": "off",
+    "project.autoRefresh": "auto"
   }
 }

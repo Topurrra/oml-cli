@@ -90,19 +90,19 @@ try {
   Set-Content (Join-Path $root 'skill\mine.md') 'project note'
   $beforeCfg = Get-Content $cfgFile -Raw -Encoding utf8
   $dry = Json project refresh --dir $root --dry-run
-  Require ($LASTEXITCODE -eq 0 -and $dry.dryRun -eq $true -and $dry.skill.from -eq '0.1.0' -and $dry.skill.updated -ge 1 -and $dry.config.result -eq 'would rewrite') "project refresh --dry-run: $($dry | ConvertTo-Json -Compress -Depth 5)"
+  Require ($LASTEXITCODE -eq 0 -and $dry.dryRun -eq $true -and $dry.skill.from -eq '0.1.0' -and $dry.conflicts -contains 'skill/SKILL.md' -and $dry.config.result -eq 'would rewrite') "project refresh --dry-run: $($dry | ConvertTo-Json -Compress -Depth 5)"
   Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -eq 'old' -and (Get-Content $cfgFile -Raw -Encoding utf8) -eq $beforeCfg -and (Get-Content (Join-Path $root 'skill\.oml-version') -Raw).Trim() -eq '0.1.0') '--dry-run changed a file'
   Write-Host 'ok   project refresh --dry-run: lists the skill and config changes, writes nothing'
   $s = Json project refresh --dir $root
-  Require ($LASTEXITCODE -eq 0 -and $s.skill.from -eq '0.1.0' -and $s.skill.to -eq $version -and $s.skill.updated -ge 1 -and $s.config.result -eq 'rewritten' -and $s.config.valuesKept -eq $true) "project refresh: $($s | ConvertTo-Json -Compress -Depth 5)"
-  Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -ne 'old' -and (Test-Path (Join-Path $root 'skill\mine.md'))) 'project refresh did not update SKILL.md or removed the project file'
+  Require ($LASTEXITCODE -eq 0 -and $s.skill.from -eq '0.1.0' -and $s.skill.to -eq $version -and $s.conflicts -contains 'skill/SKILL.md' -and $s.config.result -eq 'rewritten' -and $s.config.valuesKept -eq $true) "project refresh: $($s | ConvertTo-Json -Compress -Depth 5)"
+  Require ((Get-Content (Join-Path $root 'skill\SKILL.md') -Raw).Trim() -eq 'old' -and (Test-Path (Join-Path $root 'skill\mine.md'))) 'project refresh overwrote the customized skill or removed the project file'
   $after = Get-Content $cfgFile -Raw -Encoding utf8
   $afterJson = $after | ConvertFrom-Json
   Require (@($afterJson.ui.targets).Count -eq 1 -and $afterJson.ui.targets[0] -eq 'desktop' -and $afterJson.myNote -eq 'keep' -and $afterJson.omlVersion -eq $version) "project refresh changed a config value or did not stamp it: $after"
   Require (@(($after -split "`n") | Where-Object { $_.Trim() -like '// *' }).Count -ge 60) 'project refresh did not restore the descriptions'
   $again = Json project refresh --dir $root
   Require ($again.config.result -eq 'unchanged' -and $again.skill.updated -eq 0 -and $again.agentsMd -eq 'unchanged') "a second project refresh changes something: $($again | ConvertTo-Json -Compress -Depth 5)"
-  Write-Host 'ok   project refresh: skill updated, project files kept, config written whole with values and unknown keys kept, the second run changes nothing'
+  Write-Host 'ok   project refresh: edited skill and project files kept, config written whole with values and unknown keys kept, the second run changes nothing'
   # The old name: one line naming the new command, exit 2, and no help line.
   $old = & $Oml skill refresh --dir $root
   Require ($LASTEXITCODE -eq 2 -and ($old -join ' ') -match 'oml project refresh' -and @($old).Count -eq 1) "oml skill refresh: $($old -join ' ')"

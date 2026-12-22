@@ -33,6 +33,33 @@ static partial class StudioBridge
         RejectLinks(Path.Combine(folder, relative));
     }
 
+    internal static int Discover(string[] args)
+    {
+        try
+        {
+            using var client = Client.Find();
+            var status = client.Status();
+            // Status() verifies the Ready connection. Some servers omit the display name.
+            if (args[1] == "status")
+            {
+                Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
+                    { ready = true, environment = status.Host, version = status.Version, prefixes = ProjectPrefixes() }));
+                return 0;
+            }
+            client.Refresh = true;
+            var prefix = args.Length == 4 ? args[3].Trim() : "";
+            var page = Page.Of(client.Call("apps", "listApplications", Args()));
+            var apps = NamesOf(page).Where(n => n.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToArray();
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { apps }));
+            return 0;
+        }
+        catch (BridgeError e)
+        {
+            Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { ready = false, error = e.Message }));
+            return 1;
+        }
+    }
+
     internal static int Run(string[] args)
     {
         var (verb, positional, options, flags) = Parse(args);

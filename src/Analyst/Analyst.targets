@@ -13,7 +13,7 @@
     <Compile Include="CodeHost/PythonLocator.cs" />
     <None Include="../codemode/engine/sandbox_runner*.py" Link="engine/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <ProjectReference Include="Core/OmlCli.Core.csproj;Shared/OmlCli.Shared.csproj;OmlDoc/OmlDoc.csproj;OmlMemory/OmlMemory.csproj;OmlMemory.Adapters.OutSystems/OmlMemory.Adapters.OutSystems.csproj" />
-    <Compile Include="GlobalUsings.cs;ServiceStudioContext.cs;Analyst/*.cs" Exclude="Analyst/Reader.cs" />
+    <Compile Include="GlobalUsings.cs;Project/ProjectMaintenance.cs;ServiceStudioContext.cs;Analyst/*.cs" Exclude="Analyst/Reader.cs" />
     <Compile Include="Docs/DocRead.cs;Docs/Library*.cs;Docs/DocSearch*.cs;Docs/DocNotes.cs;Docs/SearchCache.cs;Docs/SemanticModel.cs;Memory/*.cs;Evolve/Evidence.cs;Evolve/EvolveProposals.Instruction.cs;Studio/StudioBridge.Parse.cs;Map/MapCommand*.cs;Map/ImpactText.cs;Map/MapImpactReport*.cs" />
     <Compile Include="Studio/StudioBridge.Client.cs;Studio/StudioBridge.Files.cs;Studio/StudioBridge.Pull*.cs" />
     <Compile Remove="Docs/DocSearch.Maintain.cs" />

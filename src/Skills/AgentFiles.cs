@@ -430,12 +430,14 @@ static class AgentFiles
         ProjectConfig.Values profile,
         Dictionary<string, string> cli,
         bool force,
-        bool dryRun = false)
+        bool dryRun = false,
+        bool existingOnly = false)
     {
         var list = new List<object>();
         foreach (var role in source.Roles)
         {
             var file = FileOf(dir, h, role);
+            if (existingOnly && (!File.Exists(file) || !ProjectMaintenance.Safe(dir, Path.GetRelativePath(dir, file)))) continue;
             var rendered = Render(h, role, source, profile, cli, CreateCommand.OmlVersion);
             string result;
             if (!File.Exists(file)) result = "written";
@@ -538,7 +540,7 @@ static class AgentFiles
     // A harness has agent files of oml's: any role file with a marker.
     static bool HasAgents(string dir, Harness h, Source source) =>
         source.Roles.Any(
-            r => File.Exists(FileOf(dir, h, r)) && ReadMarker(File.ReadAllText(FileOf(dir, h, r))) is not null);
+            r => ProjectMaintenance.Safe(dir, Path.GetRelativePath(dir, FileOf(dir, h, r))) && File.Exists(FileOf(dir, h, r)) && ReadMarker(File.ReadAllText(FileOf(dir, h, r))) is not null);
 
     static List<string> HookWarnings(string dir, IEnumerable<Harness> targets)
     {
@@ -557,7 +559,7 @@ static class AgentFiles
     // `oml project refresh`: re-renders the stale files of the harnesses that already have agents, keeps the edited
     // ones (and lists them). A harness gets agents only if it already has them. Refused when commands.agents is off.
     // dryRun: writes nothing; a file that would be written says "written" too (the caller says it is a dry run).
-    internal static object? Refresh(string dir, bool dryRun = false)
+    internal static object? Refresh(string dir, bool dryRun = false, Action<string, bool>? report = null)
     {
         if (ProjectConfig.Gate(["agents", "install"], dir) is { } gate)
             return new { refused = gate.Error, setting = gate.Setting, next = gate.Next };
@@ -565,10 +567,11 @@ static class AgentFiles
         var profile = ProjectConfig.Load(dir);
         var files = new List<object>();
         foreach (var h in Harnesses.Where(h => HasAgents(dir, h, source)))
-            foreach (var item in Install(dir, h, source, profile, [], force: false, dryRun))
+            foreach (var item in Install(dir, h, source, profile, [], force: false, dryRun, existingOnly: true))
             {
                 var result = Field(item, "result");
                 if (result == "unchanged") continue;
+                if (Field(item, "file") is { } file) report?.Invoke(file, result == "written");
                 files.Add(
                     result == "kept-edited"
                         ? new

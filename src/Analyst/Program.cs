@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OmlCli.Docs;
 using OmlCli.Map;
 using OmlCli.Memory;
@@ -11,7 +12,8 @@ static class Program
 {
     const string Help = """
         OML CLI • Analyst edition (read-only) • Service Studio 11 required
-        oml create --ask | dashboard
+        oml create --ask | dashboard | project refresh [--dir folder] [--dry-run]
+        oml studio status | studio apps [--filter prefix]
         oml studio pull --app Name --out modules | studio pull --all --out modules
         oml inspect file.oml [--own] | describe file.oml path | flow file.oml action
         oml find name file.oml [--uses] | code run - | code setup-python (Windows) | code batch (JSON on stdin) | mcp
@@ -33,6 +35,25 @@ static class Program
             if (CoreProblem(Locations.ServiceStudio) is { } error) throw new InvalidOperationException(error);
             args = args.Where(a => a is not ("--json" or "--pretty")).ToArray();
             if (args is ["hooks","compact" or "compacted" or "copilot-compact" or "copilot-resume" or "check" or "session"]) return Agent.Hook(args[1]);
+            if (args is ["project", "refresh", ..])
+            {
+                var preview = args.Contains("--dry-run");
+                var options = args.Skip(2).Where(a => a != "--dry-run").ToArray();
+                var folder = options switch
+                {
+                    [] => Workspace.Root,
+                    ["--dir", var dir] => Path.GetFullPath(dir),
+                    _ => throw new ArgumentException("oml project refresh [--dir folder] [--dry-run]")
+                };
+                if (!File.Exists(Path.Combine(folder, ".oml", "oml-config.json")))
+                    throw new ArgumentException("Choose an existing Analyst workspace.");
+                var result = ProjectMaintenance.Check(folder, preview);
+                Console.WriteLine(JsonSerializer.Serialize(result, JsonSerializerOptions.Web));
+                return result.Skipped == null ? 0 : 2;
+            }
+            ProjectMaintenance.OnUse(args);
+            if (args is ["studio", "status"] or ["studio", "apps"] or ["studio", "apps", "--filter", _])
+                return StudioBridge.Discover(args);
             return Dispatch(args);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -54,8 +75,9 @@ static class Program
         if (args is ["doc", "--search", ..] && args.Contains("--library"))
         {
             if (ProjectConfig.Refuse(args) is { } refused) return refused;
-            Library.Schedule(args);
         }
+        if (config.Get("docs.library") is not ("off" or "false") && args is not ["mcp" or "code", ..])
+            Library.Schedule(args);
         return args switch
         {
             ["dashboard"] or ["dashboard", "--no-open"] => Dashboard.Run(args.Length == 1),
