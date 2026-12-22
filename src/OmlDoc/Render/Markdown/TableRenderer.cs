@@ -17,7 +17,7 @@ internal static class TableRenderer
         return AppendTable(table, rc, sb) ? sb.ToString() : null;
     }
 
-    public static bool AppendTable(Table table, Ctx rc, StringBuilder outSb)
+    public static bool AppendTable(Table table, Ctx rc, StringBuilder outSb, bool continuation = false)
     {
         var grid = table.Grid;
         int rowCount = grid.Count;
@@ -25,7 +25,7 @@ internal static class TableRenderer
 
         if (rc.Options.HtmlTables && HasMergedCell(grid)) return AppendHtmlTable(table, rc, outSb);
 
-        if (rowCount >= ParallelRowThreshold && ParallelContext.Depth == 0)
+        if (!continuation && rowCount >= ParallelRowThreshold && ParallelContext.Depth == 0)
         {
             return AppendTableParallel(grid, table.HeaderRows, rc, outSb);
         }
@@ -68,22 +68,16 @@ internal static class TableRenderer
         int estCap = effectiveRows * Math.Max(1, width) * 10;
         outSb.EnsureCapacity(outSb.Length + Math.Min(estCap, 32 * 1024 * 1024));
 
-        int bodyStart;
-        if (table.HeaderRows >= 1)
+        int bodyStart = table.HeaderRows >= 1 ? 1 : 0;
+        if (!continuation)
         {
-            AppendRow(outSb, grid[0], 0, width, complex);
-            bodyStart = 1;
+            if (bodyStart == 1) AppendRow(outSb, grid[0], 0, width, complex);
+            else AppendEmptyHeaderRow(outSb, width);
+            AppendSeparatorRow(outSb, width);
         }
-        else
-        {
-            AppendEmptyHeaderRow(outSb, width);
-            bodyStart = 0;
-        }
-        AppendSeparatorRow(outSb, width);
-
         for (int r = bodyStart; r < effectiveRows; r++)
         {
-            outSb.Append('\n');
+            if (!continuation || r > bodyStart) outSb.Append('\n');
             AppendRow(outSb, grid[r], r, width, complex);
         }
         return true;

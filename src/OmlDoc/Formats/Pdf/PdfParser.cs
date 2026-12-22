@@ -73,8 +73,27 @@ internal static class PdfParser
         var outDoc = PdfLayout.Assemble(extracted, provenance, options?.StripPageHeaders == true,
             legacyTables: options?.PdfTables == false, htmlTables: options?.HtmlTables == true,
             tableModel: options?.TableModel == true, sink: sink);
+        outDoc.PageCount = pages.Count;
+        for (int i = 0; i < extracted.Length; i++)
+        {
+            var page = extracted[i];
+            if (page.IncompleteText is { } gap)
+                outDoc.ExtractionWarnings.Add(new(i + 1, "low-confidence-text",
+                    Region(page, gap[0], gap[1], gap[2], gap[3]), true));
+            else if (!HasNonWhitespaceText(page.Runs))
+                outDoc.ExtractionWarnings.Add(new(i + 1, "blank-page"));
+        }
         outDoc.Metadata = meta;
         return outDoc;
+    }
+
+    private static float[]? Region(PdfPageExtract page, double x0, double y0, double x1, double y1)
+    {
+        var frame = page.CropBox ?? page.MediaBox;
+        double x = frame is null ? 0 : Math.Min(frame[0], frame[2]);
+        double y = frame is null ? 0 : Math.Min(frame[1], frame[3]);
+        float[] result = [(float)(x0 - x), (float)(y0 - y), (float)(x1 - x), (float)(y1 - y)];
+        return result.All(float.IsFinite) && result[2] > result[0] && result[3] > result[1] ? result : null;
     }
 
     private static DocumentMetadata? ReadInfoMetadata(PdfDocument doc)

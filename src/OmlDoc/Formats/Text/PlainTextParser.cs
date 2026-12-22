@@ -15,7 +15,9 @@ internal static class PlainTextParser
 
         string normalized = NormalizeLineEndings(decoded);
         if (string.IsNullOrWhiteSpace(normalized)) return "";
-        return normalized.TrimEnd('\n') + "\n";
+        // A normalized document already has the required terminator. Avoid two full copies.
+        if (normalized[^1] == '\n' && normalized[^2] != '\n') return normalized;
+        return string.Concat(normalized.AsSpan().TrimEnd('\n'), "\n");
     }
 
     public static Document Parse(byte[] bytes, bool isMarkdown, ConvertOptions? options = null)

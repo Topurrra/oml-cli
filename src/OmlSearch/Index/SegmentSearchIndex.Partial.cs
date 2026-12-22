@@ -299,7 +299,7 @@ public sealed partial class SegmentSearchIndex
             // (a source whose query terms are all absent has no matches and nothing to rank)
             dense = ArrayPool<double>.Shared.Rent(_header.DocCount);
             Array.Fill(dense, double.NaN, 0, _header.DocCount);
-            var denseParts = Math.Clamp(_header.DocCount / 16384, 1, 4);
+            var denseParts = Math.Clamp(_header.DocCount / 4096, 1, 8);
             if (denseParts >= 2 && mode != PartialMode.Local && !_options.SingleThreadSearch)
             {
                 // A store's source (whose filters are already called from several sources at once) splits the scan

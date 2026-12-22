@@ -221,9 +221,7 @@ internal sealed partial class PdfContentInterpreter
     {
         double charEm = _gs.FontSize != 0 ? _gs.CharSpace / _gs.FontSize : 0;
         double wordEm = _gs.FontSize != 0 ? _gs.WordSpace / _gs.FontSize : 0;
-        var (text, widthEm, charEndsEm) =
-            _gs.Font.DecodeAndMeasureWithCharEnds(bytes, charEm, wordEm, trackChars: true);
-
+        var (text, widthEm, charEndsEm, incomplete) = _gs.Font.DecodeAndMeasureWithCharEnds(bytes, charEm, wordEm);
         var combined = _tm.Multiply(_gs.Ctm);
         double effFontSize = Math.Abs(_gs.FontSize) * Math.Sqrt(combined.A * combined.A + combined.B * combined.B);
         if (effFontSize <= 0.1) effFontSize = Math.Abs(_gs.FontSize);
@@ -233,6 +231,7 @@ internal sealed partial class PdfContentInterpreter
         double dxText = widthEm * dxScale;
         var (x1, y1) = combined.Transform(dxText, _gs.Rise);
 
+        if (incomplete) RecordGap(x0, y0, x1, y1, effFontSize, DirOf(combined));
         _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
         if (text.Length > 0)
@@ -315,13 +314,13 @@ internal sealed partial class PdfContentInterpreter
             var item = arr[i];
             if (item.Kind == ContentTokKind.Bytes)
             {
-                var (text, widthEm, charEndsEm) =
-                    _gs.Font.DecodeAndMeasureWithCharEnds(item.BytesVal, charEm, wordEm, trackChars: true);
+                var (text, widthEm, charEndsEm, incomplete) = _gs.Font.DecodeAndMeasureWithCharEnds(item.BytesVal, charEm, wordEm);
                 var c = _tm.Multiply(_gs.Ctm);
                 var (x0, y0) = c.Transform(0, _gs.Rise);
                 double dxScale = _gs.FontSize * _gs.HorizScale;
                 double dxText = widthEm * dxScale;
                 var (x1, y1) = c.Transform(dxText, _gs.Rise);
+                if (incomplete) RecordGap(x0, y0, x1, y1, effFontSize, dir);
                 _tm = new Matrix2D(1, 0, 0, 1, dxText, 0).Multiply(_tm);
 
                 if (text.Length > 0)

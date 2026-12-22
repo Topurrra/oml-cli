@@ -21,6 +21,8 @@ public sealed record MemoryOptions
     /// default became Linear in S3, which measured no better on memory's non-blind splits (see RESULTS.md, M1 step 0).
     /// </summary>
     public SearchOptions SearchOptions { get; init; } = new() { Fusion = HybridFusion.Rrf };
+    /// Maximum bytes for reusable embedded scope indexes. Zero disables disk reuse.
+    public long ScopedIndexDiskBytes { get; init; } = 64L << 20;
     public int AutoFlushThreshold { get; init; } = 512;
     public double SemanticStrongThreshold { get; init; } = 0.38;
     /// <summary>Hybrid weak check: top-hit lexical coverage at or above this (but above 0) counts as lexical

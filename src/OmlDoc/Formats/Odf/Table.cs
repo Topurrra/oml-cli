@@ -40,6 +40,29 @@ internal static partial class OdfTable
                 [], state.HiddenRowsOmitted, state.HiddenColsOmitted.Count, ctx.Options));
         }
         if (table.Grid.Count == 0) return [];
+        if (sheet && ctx.Options.Provenance)
+        {
+            table.SheetName = elem.Attr(Ns.Table, "name") ?? "";
+            if (state.HiddenRowGaps.Count > 0)
+            {
+                var rows = new uint[table.Grid.Count];
+                ulong offset = 0;
+                for (int i = 0; i < rows.Length; i++)
+                {
+                    offset = SatAdd(offset, state.HiddenRowGaps.GetValueOrDefault((ulong)i));
+                    if (offset >= (ulong)(int.MaxValue - i))
+                        throw ConvertException.ResourceLimit("max_rows", "sheet coordinates exceed the row limit");
+                    rows[i] = (uint)i + (uint)offset;
+                }
+                table.SourceRows = rows;
+            }
+            if (state.HiddenColsOmitted.Count > 0)
+            {
+                int width = table.Grid.Max(r => r.Count);
+                table.SourceColumns = Enumerable.Range(0, width + state.HiddenColsOmitted.Count)
+                    .Where(c => !state.HiddenColsOmitted.Contains(c)).Take(width).Select(c => (uint)c).ToArray();
+            }
+        }
         table.HeaderRows = Header.ResolveHeaderRows(table, state.HeaderRows);
         return [new Block.TableBlock(table)];
     }
@@ -120,6 +143,7 @@ internal static partial class OdfTable
         public int HeaderRows;
         public int RowsEmitted;
         public int HiddenRowsOmitted;
+        public Dictionary<ulong, ulong> HiddenRowGaps { get; } = [];
         public List<(int Start, int EndExclusive)> HiddenColRanges { get; } = [];
         public HashSet<int> HiddenColsOmitted { get; } = [];
 
@@ -246,6 +270,11 @@ internal static partial class OdfTable
         if (!ctx.Options.IncludeHidden && ctx.Options.EmitHiddenNotice &&
             row.Attr(Ns.Table, "visibility") is "collapse" or "filter")
         {
+            if (state.Sheet && ctx.Options.Provenance)
+            {
+                ulong at = SatAdd((ulong)state.RowsEmitted, state.PendingRows);
+                state.HiddenRowGaps[at] = SatAdd(state.HiddenRowGaps.GetValueOrDefault(at), repeat);
+            }
             if (!RowIsEmpty(row))
             {
                 state.HiddenRowsOmitted += (int)Math.Min(repeat, int.MaxValue);

@@ -36,6 +36,8 @@ An `.oap` holds several modules and no module command reads it: `oml app extract
 - Whole project in one call: `oml map brief`.
 - Beautify flows: `oml tidy <module.oml> <new-staged.oml> [--flows A*,B]`. Show the review, then install.
 - Read a requirement document (.docx, .xlsx, .pptx, .pdf with text, .html, .eml, .txt and more): `oml doc read <file>` (`--out <file.md>` for long ones).
+- Use `oml context Orders_CS --task "review refunds" --budget 1500` for a focused module summary before a change or after a reset. Substitute the actual module or file path. Use `oml context --session` for a project overview only when `context.session` is enabled. After compaction follow the recovery steps in `skill/SKILL.md`.
+- Use `oml doc read file.pdf --lines 40:80` for lines 40 through 80 of the converted Markdown. Line numbers start at 1. Use a separate call for `--out` or `--assets`. Verify PDF warnings against the original page before citing an amount or rule. Add `--explain` to `oml doc --search "topic"` to check visible matches in the top hit. Open the source before relying on a weak match.
 - Search a folder of documents: `oml doc --search "<words>" --in <folder>`.
 
 ## Output

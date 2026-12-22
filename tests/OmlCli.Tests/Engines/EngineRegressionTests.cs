@@ -192,6 +192,65 @@ public class EngineRegressionTests
         finally { folder.Delete(recursive: true); }
     }
 
+    [Fact]
+    public void Filtered_parallel_search_preserves_serial_scores_and_order()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var docs = Enumerable.Range(0, 10000).Select(i => new SearchDocument
+            {
+                Id = i.ToString(), Title = $"Order {i}",
+                Body = "customer account policy billing shipment status " +
+                    (i % 3 == 0 ? "approval" : "refund") + (i % 5 == 0 ? " pending" : "")
+            }).ToArray();
+            var opts = new SearchOptions { Fusion = HybridFusion.Rrf, Embedder = new TiedEmbedder() };
+            using var one = IncrementalSearchStore.OpenOrCreate(Path.Combine(root.FullName, "serial"),
+                opts with { SingleThreadSearch = true });
+            using var many = IncrementalSearchStore.OpenOrCreate(Path.Combine(root.FullName, "parallel"), opts);
+            foreach (var store in new[] { one, many })
+            {
+                store.BulkUpsert(docs);
+                store.Flush();
+                store.Upsert(new SearchDocument { Id = "10001", Title = "Pending edit" });
+            }
+            foreach (int limit in new[] { 0, 1, 30, 31, 100 })
+            {
+                var scope = new SearchScope { IdFilter = id => int.Parse(id) % 100 < limit };
+                const string query = "policy approval refund pending shipment customer billing order account";
+                var expected = one.Search(query, scope, 100);
+                var actual = many.Search(query, scope, 100);
+                Assert.Equal(expected.Hits.Select(h => (h.Document.Id, h.Score)),
+                    actual.Hits.Select(h => (h.Document.Id, h.Score)));
+                Assert.All(actual.Hits, h => Assert.True(scope.IdFilter(h.Document.Id)));
+            }
+        }
+        finally { root.Delete(true); }
+    }
+
+    [Fact]
+    public void Embedded_scope_cache_survives_reopen_and_rejects_stale_results()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var options = new MemoryOptions { SearchOptions = new SearchOptions { Embedder = new TiedEmbedder() } };
+            int first;
+            using (var engine = OmlMemoryEngine.Init(root.FullName, options))
+            {
+                for (var i = 0; i < 132; i++) engine.Add($"Warehouse {i} shipping policy", scope: "Orders");
+                first = engine.Recall("Warehouse shipping", "Orders").Hits[0].Record.Seq;
+            }
+            Assert.Contains(root.GetFiles("*.seg", SearchOption.AllDirectories),
+                f => f.Directory?.Name == "scoped");
+            using var reopened = OmlMemoryEngine.Open(root.FullName, options);
+            Assert.Equal(first, reopened.Recall("Warehouse shipping", "Orders").Hits[0].Record.Seq);
+            reopened.Retract(first, "Warehouse closed");
+            Assert.DoesNotContain(reopened.Recall("Warehouse shipping", "Orders").Hits, h => h.Record.Seq == first);
+        }
+        finally { root.Delete(true); }
+    }
+
     sealed class TiedEmbedder : ITextEmbedder
     {
         public string ModelId => "tied";

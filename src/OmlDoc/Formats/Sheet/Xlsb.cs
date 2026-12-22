@@ -114,6 +114,7 @@ internal static class Xlsb
                 string heading = isHidden ? $"{name} (hidden)" : name;
                 doc.Blocks.Add(Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
+            if (opts.Provenance) table.SheetName = name;
             doc.Blocks.Add(new Block.TableBlock(table));
             if (opts.Provenance) ProvenanceFill.Sheet(doc.Blocks, sheetFirstBlock, part, i + 1);
         }

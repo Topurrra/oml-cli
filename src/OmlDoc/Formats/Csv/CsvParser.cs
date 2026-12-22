@@ -17,7 +17,7 @@ internal static partial class CsvParser
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
     private static readonly SearchValues<char> SpecialMarkdownChars = SearchValues.Create("\\$]`*_~[<!|#-+>=&\n\r");
     private const int ParallelCharThreshold = 256 * 1024;
-    private const int TargetChunkChars = 512 * 1024;
+    private const int TargetChunkChars = 128 * 1024;
 
     public static Document Parse(byte[] bytes, char? fixedDelimiter = null, CancellationToken cancel = default)
     {

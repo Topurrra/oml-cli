@@ -9,7 +9,12 @@ public abstract record Block
     public sealed record Heading(byte Level, string? Anchor, IReadOnlyList<Inline> Content) : Block;
     public sealed record Paragraph(IReadOnlyList<Inline> Inlines) : Block;
     public sealed record ListBlock(List List) : Block;
-    public sealed record TableBlock(Table Table) : Block;
+    public sealed record TableBlock(Table Table) : Block
+    {
+        /// The first row repeats the previous page's header. Keep it in the physical grid
+        /// for page-level inspection and omit it when rendering the continuous table.
+        public bool ContinuesPrevious { get; internal set; }
+    }
     public sealed record BlockQuote(IReadOnlyList<Block> Blocks) : Block;
     public sealed record CodeBlock(string? Lang, string Text) : Block;
     public sealed record Rule() : Block;

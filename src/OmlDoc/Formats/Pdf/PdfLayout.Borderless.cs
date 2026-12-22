@@ -9,7 +9,7 @@ internal static partial class PdfLayout
     /// justified text, whose blanks are all alike: it must be twice as wide as the run's ordinary blanks, or, when
     /// every blank of the run is wide, lie between two figures, or the run has two or more blanks of at least 2.5 em.
     /// Runs without character positions are left alone.
-    internal static void SplitWideBlanks(List<PdfTextRun> runs)
+    internal static void SplitWideBlanks(List<PdfTextRun> runs, List<PdfRule>? verticals = null)
     {
         List<(int B, int K, double W)>? blanks = null;
         for (int i = 0; i < runs.Count; i++)
@@ -50,7 +50,10 @@ internal static partial class PdfLayout
                 var (b, kk, w) = blanks[j];
                 if (w < need) continue;
                 bool cut;
-                if (!allWide) cut = w >= narrowMax * 2.0;
+                // A single text operator can contain two cells. A rule crossing the blank
+                // provides the boundary even when both cells are labels or only one is numeric.
+                if (verticals is not null && CrossesRule(verticals, r.Y, x[b], x[kk])) cut = true;
+                else if (!allWide) cut = w >= narrowMax * 2.0;
                 else if (wideRun) cut = true;
                 else
                 {
@@ -74,6 +77,13 @@ internal static partial class PdfLayout
             }
             i = at - 1;
         }
+    }
+
+    private static bool CrossesRule(List<PdfRule> verticals, double y, double left, double right)
+    {
+        foreach (var v in verticals)
+            if (v.Y0 <= y && y <= v.Y1 && v.X0 > left && v.X0 < right) return true;
+        return false;
     }
 
     /// Blanks that pad a run out to the next cell ("0.039***" followed by 17 spaces) are not ink: when the leading or

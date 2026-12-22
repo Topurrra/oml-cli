@@ -304,7 +304,11 @@ internal static partial class Xlsx
                     ? new Block.Heading(2, res.Name, [Inline.Plain(heading)])
                     : Block.HeadingBlock(2, [Inline.Plain(heading)]));
             }
-            if (res.Table is not null) doc.Blocks.Add(new Block.TableBlock(res.Table));
+            if (res.Table is not null)
+            {
+                if (opts.Provenance) res.Table.SheetName = res.Name;
+                doc.Blocks.Add(new Block.TableBlock(res.Table));
+            }
             if (charts?[i] is { } sheetCharts) doc.Blocks.AddRange(sheetCharts);
             if (drawings?[i] is { } sheetDrawings) doc.Blocks.AddRange(sheetDrawings);
             if (opts.Provenance)

@@ -21,7 +21,7 @@ namespace OmlCli.Docs;
 static partial class DocSearch
 {
     const string Usage =
-        "Usage: oml doc --search \"<words>\" [--top N] [--in <folder of .md files and documents> | --library]";
+        "Usage: oml doc --search \"<words>\" [--top N] [--explain] [--in <folder of .md files and documents> | --library]";
     const int DefaultTop = 3, MaxTop = 20;
 
     static List<SearchDoc>? corpus;
@@ -56,6 +56,7 @@ static partial class DocSearch
         var top = DefaultTop;
         string? folder = null;
         var library = false;
+        var explain = false;
         for (var i = 0; i < args.Length; i++)
         {
             if (args[i] == "--top")
@@ -64,6 +65,7 @@ static partial class DocSearch
                     || !int.TryParse(args[++i], System.Globalization.CultureInfo.InvariantCulture, out top) || top < 1
                     || top > MaxTop) return Fail($"--top takes a number from 1 to {MaxTop}. {Usage}");
             }
+            else if (args[i] == "--explain") explain = true;
             else if (args[i] == "--library" && !specOnly) library = true;
             else if (args[i] == "--in" && !specOnly)
             {
@@ -142,7 +144,25 @@ static partial class DocSearch
         }
         var hitsNode = HitsNode(hits, noteHits, top);
         if (SemanticModel.Note is { } modelNote) notes.Add(modelNote);
-        TerminalOutput.PrintNode(Answer(query, hitsNode, notes, weak, specOnly, plainDocs: !library && folder is null));
+        var answer = Answer(query, hitsNode, notes, weak, specOnly, plainDocs: !library && folder is null);
+        // Explain the actual visible result, including merged company and folder hits.
+        if (explain && hitsNode.FirstOrDefault() is JsonObject first)
+        {
+            var title = first["title"]?.ToString() ?? "";
+            var snippet = first["snippet"]?.ToString() ?? "";
+            var visibleTerms = SearchText.Terms(query).Distinct(StringComparer.OrdinalIgnoreCase).Take(64).ToArray();
+            JsonArray Matches(string text)
+            {
+                var terms = SearchText.Terms(text).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                return new JsonArray(visibleTerms.Where(terms.Contains).Select(w => (JsonNode)JsonValue.Create(w)!).ToArray());
+            }
+            answer["explanation"] = new JsonObject
+            {
+                ["titleMatches"] = Matches(title), ["snippetMatches"] = Matches(snippet),
+                ["weak"] = weak, ["scope"] = "Visible words in the first hit. Ranking also uses indexed fields and expansions."
+            };
+        }
+        TerminalOutput.PrintNode(answer);
         return 0;
     }
 

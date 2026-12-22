@@ -30,7 +30,7 @@ internal static partial class PdfLayout
         public bool AllBold;
         /// Set on a stand-in line that carries a table built from ruling lines.
         public Block? Table;
-        /// Lower edge of a ruled table (the stand-in line sits at its upper edge); provenance only.
+        /// Lower edge of a ruled table (the stand-in line sits at its upper edge).
         public double TableY0;
         /// Running header, footer or page number: dropped from the output.
         public bool Furniture;
@@ -116,6 +116,29 @@ internal static partial class PdfLayout
         bool lastHeadingBold = false;
         var levels = HeadingLevels.Build(pageLines, bodySize);
 
+        (int Page, VisualLine First, Table Table)? previousEnd = null;
+
+        void AddTable(Block block, int page, int start, int end)
+        {
+            var lines = pageLines[page];
+            if (TableAnalysis && block is Block.TableBlock current && (start == 0 || end == lines.Count))
+            {
+                var (bottom, top) = PageExtent(pages[page]);
+                double margin = (top - bottom) * RepeatBand;
+                var first = lines[start];
+                if (start == 0 && previousEnd is { } prev && prev.Page == page - 1 &&
+                    first.Y <= top && first.Y >= top - margin &&
+                    Math.Abs(first.MinX - prev.First.MinX) <= 4 && Math.Abs(first.MaxX - prev.First.MaxX) <= 4 &&
+                    SameTableHeader(prev.Table, current.Table))
+                    current.ContinuesPrevious = true;
+
+                var last = lines[end - 1];
+                double low = last.Table is null ? last.Y : last.TableY0;
+                if (end == lines.Count && low >= bottom && low <= bottom + margin)
+                    previousEnd = (page, first, current.Table);
+            }
+            blocks.Add(block);
+        }
         // Provenance state; untouched (default values, no allocation) unless `provenance` is on.
         BBox paraBox = default, headingBox = default;
         List<BBox>? listBoxes = provenance ? [] : null;
@@ -178,7 +201,7 @@ internal static partial class PdfLayout
                     FlushParagraph();
                     FlushListAll();
                     if (provenance) ruled.Source = MakeSource(LineBox(lines[idx], pages[p], p + 1), blocks.Count);
-                    blocks.Add(ruled);
+                    AddTable(ruled, p, idx, idx + 1);
                     lastParaBaseline = null;
                     idx++;
                     continue;
@@ -198,7 +221,7 @@ internal static partial class PdfLayout
                         for (int ti = tableStart; ti < idx; ti++) tb.Add(LineBox(lines[ti], pages[p], p + 1));
                         tblBlock.Source = MakeSource(tb, blocks.Count);
                     }
-                    blocks.Add(tblBlock);
+                    AddTable(tblBlock, p, tableStart, idx);
                     lastParaBaseline = null;
                     continue;
                 }

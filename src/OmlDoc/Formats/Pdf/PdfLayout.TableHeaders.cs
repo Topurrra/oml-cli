@@ -170,6 +170,24 @@ internal static partial class PdfLayout
 
     private static string SlotText(CellSlot s) => s is CellSlot.Origin o ? CellPlain(o.Cell) : "";
 
+    private static bool SameTableHeader(Table previous, Table current)
+    {
+        if (previous.HeaderRows != 1 || current.HeaderRows != 1 ||
+            previous.Grid.Count < 2 || current.Grid.Count < 2) return false;
+        var a = previous.Grid[0];
+        var b = current.Grid[0];
+        if (a.Count < 2 || a.Count != b.Count) return false;
+        for (int c = 0; c < a.Count; c++)
+        {
+            string label = SlotText(a[c]);
+            if (label.Length == 0 || IsNumericLike(label) || label != SlotText(b[c])) return false;
+        }
+        // Merged HTML tables need their own opening and closing tags.
+        return !HtmlTables || (!HasSpans(previous) && !HasSpans(current));
+
+        static bool HasSpans(Table table) => table.Grid.Exists(row => row.Exists(slot => slot is CellSlot.Covered));
+    }
+
     /// A ruled table whose header sits on the line just above its top rule (the rules start under the header):
     /// the line is the header row when it splits into two or more pieces that land in as many columns, the table
     /// keeps its columns, and no cell is long. Returns the table with the header row, or null.

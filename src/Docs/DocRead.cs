@@ -13,7 +13,7 @@ namespace OmlCli.Docs;
 static class DocRead
 {
     internal const string Usage =
-        "Usage: oml doc read <file> [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter]   (the whole document as Markdown (--full is accepted and does nothing): docx, doc, xlsx, xls, xlsb, pptx, ppt, odt, ods, odp, rtf, epub, pdf, html, eml, msg, csv, tsv, md, txt)";
+        "Usage: oml doc read <file> [--lines FIRST:LAST] [--out <file.md> [--force]] [--assets <folder>] [--format <fmt>] [--anydoc-compat] [--hidden] [--formulas] [--no-front-matter]   (the whole document as Markdown (--full is accepted and does nothing): docx, doc, xlsx, xls, xlsb, pptx, ppt, odt, ods, odp, rtf, epub, pdf, html, eml, msg, csv, tsv, md, txt)";
 
     // The extensions `oml doc --search --in` converts (besides .md, which it reads as text). A scanned PDF has no text
     // layer: it gets a note ("<path>: needsOcr") instead of being left out without a word.
@@ -34,10 +34,16 @@ static class DocRead
         string? file = null, output = null, assets = null;
         Format? format = null;
         bool force = false, compat = false, hidden = false, formulas = false, noFront = false;
+        int first = 0, last = 0;
         for (var i = 0; i < args.Length; i++)
         {
             switch (args[i])
             {
+                case "--lines":
+                    if (++i >= args.Length || args[i].Split(':') is not [var start, var end] ||
+                        !int.TryParse(start, out first) || !int.TryParse(end, out last) || first < 1 || last < first)
+                        return Fail("--lines needs a one-based inclusive range, for example --lines 1:40.");
+                    break;
                 case "--out" or "--assets" or "--format":
                     if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                         return Fail($"{args[i]} needs a value. {Usage}");
@@ -65,6 +71,7 @@ static class DocRead
             }
         }
         if (file is null) return Fail(Usage);
+        if (first > 0 && (assets is not null || output is not null)) return Fail("--lines cannot be combined with --out or --assets.");
         if (force && output is null && assets is null) return Fail($"--force goes with --out or --assets. {Usage}");
         if (output is not null && !force && (File.Exists(output) || Directory.Exists(output)))
             return Fail(
@@ -86,18 +93,34 @@ static class DocRead
 
             // Images and embedded objects live on the document model, not in the Markdown: one pass gives both.
             int? assetCount = null;
-            string markdown;
+            Rendered rendered;
             if (assets is not null)
             {
                 var conversion = Converter.Convert(bytes, resolved, options);
-                markdown = conversion.Markdown;
+                rendered = FromModel(conversion);
                 var written = WriteAssets(conversion.Document, Path.GetFileNameWithoutExtension(file), assets, force);
                 if (written is null) return 2;
                 assetCount = written;
             }
-            else markdown = Converter.ToMarkdownBytes(bytes, resolved, options);
+            else rendered = Render(file, bytes, resolved, options);
 
-            TerminalOutput.PrintNode(Report(file, output, formatName, markdown, assetCount));
+            var markdown = rendered.Text;
+            if (first > 0)
+            {
+                var range = Lines(markdown, first, last);
+                if (range is null) return Fail("The requested first line is beyond the document.");
+                markdown = range;
+            }
+            var report = Report(file, output, formatName, markdown, assetCount);
+            if (first > 0) report["firstLine"] = first;
+            if (rendered.Pages is int pages) report["pages"] = pages;
+            if (rendered.Warnings.Length > 0)
+                report["warnings"] = new JsonArray(rendered.Warnings.Select(w => (JsonNode)new JsonObject
+                {
+                    ["page"] = w.Page, ["code"] = w.Code, ["incomplete"] = w.Incomplete,
+                    ["bbox"] = w.Bbox is null ? null : new JsonArray(w.Bbox.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray())
+                }).ToArray());
+            TerminalOutput.PrintNode(report);
             return 0;
         }
         catch (ConvertException e)
@@ -108,6 +131,43 @@ static class DocRead
     }
 
     // Writes the Markdown to --out when given; the answer then names the file instead of holding the text.
+    sealed record Rendered(string Text, int? Pages, OmlDoc.Model.ExtractionWarning[] Warnings);
+    sealed record Entry(string Path, string Hash, Format Format, ConvertOptions Options, Rendered Value);
+    static Entry? recent;
+
+    static Rendered FromModel(ConversionResult result) =>
+        new(result.Markdown, result.Document.PageCount, [.. result.Document.ExtractionWarnings]);
+
+    // A single immutable entry per process. Always read the file under current permissions.
+    // A time stamp or file size alone cannot identify edits made by another application.
+    static Rendered Render(string file, byte[] bytes, Format format, ConvertOptions options)
+    {
+        var path = Path.GetFullPath(file);
+        var hash = Convert.ToHexString(SHA256.HashData(bytes));
+        if (Volatile.Read(ref recent) is { } hit && hit.Path == path && hit.Format == format &&
+            hit.Options == options && hit.Hash == hash) return hit.Value;
+        var value = format == Format.Pdf ? FromModel(Converter.Convert(bytes, format, options))
+            : new Rendered(Converter.ToMarkdownBytes(bytes, format, options), null, []);
+        if (value.Text.Length <= 2_000_000 && value.Warnings.Length <= 1024)
+            Volatile.Write(ref recent, new Entry(path, hash, format, options, value));
+        return value;
+    }
+
+    static string? Lines(string text, int first, int last)
+    {
+        int start = 0, offset = 0, line = 1;
+        while (offset < text.Length)
+        {
+            if (line == first) start = offset;
+            int end = text.AsSpan(offset).IndexOfAny('\r', '\n');
+            if (end < 0) return line >= first ? text[start..] : null;
+            offset += end + 1;
+            if (text[offset - 1] == '\r' && offset < text.Length && text[offset] == '\n') offset++;
+            if (line++ == last) return text[start..offset];
+        }
+        return line > first ? text[start..] : null;
+    }
+
     static JsonObject Report(string file, string? output, string formatName, string markdown, int? assetCount)
     {
         JsonObject result;

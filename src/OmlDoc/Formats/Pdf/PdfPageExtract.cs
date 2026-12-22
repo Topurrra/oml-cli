@@ -38,10 +38,12 @@ internal sealed class PdfPageExtract
     public bool HasImages;
     /// Page MediaBox [x0 y0 x1 y1], when the page tree gives one.
     public double[]? MediaBox;
-    /// Page CropBox (inherited through /Parent), read only when provenance is requested; null otherwise.
+    /// Page CropBox (inherited through /Parent) for provenance and extraction warnings.
     public double[]? CropBox;
     /// Provenance only (null otherwise): original run boxes [x0, y0, x1, y1], indexed by PdfTextRun.Box - 1.
     public List<double[]>? Boxes;
+    /// Union of text operator bounds where the font decoder dropped or replaced a glyph.
+    public double[]? IncompleteText;
     /// Filled paths with curves: many of them on a page with almost no text means the text was drawn as outlines.
     public int CurvedFills;
 }

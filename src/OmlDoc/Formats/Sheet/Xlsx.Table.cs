@@ -223,7 +223,12 @@ internal static partial class Xlsx
         if (table.Grid.Count == 0) return null;
         table.IsPlainTextOnly = true;
         table.HasLinks = linked;
-        if (opts.Provenance) table.SourceRange = ProvenanceFill.A1Range(br1, bc1, br2, bc2);
+        if (opts.Provenance)
+        {
+            table.SourceRange = ProvenanceFill.A1Range(br1, bc1, br2, bc2);
+            table.SourceRows = rowMap;
+            table.SourceColumns = colMap;
+        }
         table.HeaderRows = Header.ResolveHeaderRows(table, 0);
         return table;
     }

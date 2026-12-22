@@ -288,6 +288,9 @@ public sealed partial class SegmentSearchIndex
     {
         var docCount = _header.DocCount;
         var hasFilters = filters is not null || userFilter is not null || idFilter is not null;
+        // For a common term, precompute the range's ID mask once. A sparse mask lets us
+        // advance the posting lists directly to allowed documents without changing score order.
+        var gateFirst = idFilter is not null && protos.Any(c => 2L * c.Df >= docCount);
         Parallel.For(0, parts, p =>
         {
             var lo = (int)((long)p * docCount / parts);
@@ -305,6 +308,16 @@ public sealed partial class SegmentSearchIndex
             LegacyOrder? legacy = null;
             try
             {
+                ulong[]? passed = null;
+                if (gateFirst)
+                {
+                    passed = GateRange(span, lo, hi, skipDocIds, excludedDocs, idFilter!, out var passing);
+                    if (passing * 10L <= 3L * (hi - lo))
+                    {
+                        WalkPassedDocs(span, cursors, on, passed, lo, hi, filters, userFilter, avgT, avgK, avgB, dense, ref legacy);
+                        return;
+                    }
+                }
                 var active = n;
                 while (true)
                 {
@@ -330,9 +343,11 @@ public sealed partial class SegmentSearchIndex
                     var pivot = 0;
                     while (pivot + 1 < active && cursors[pivot + 1].CurrentDocId == pivotDoc) pivot++;
 
-                    if (!skipDocIds.Contains(pivotDoc) &&
-                        (excludedDocs is null || !excludedDocs.Contains(pivotDoc)) &&
-                        (!hasFilters || PassesFilters(span, pivotDoc, filters, userFilter, idFilter)))
+                    if (passed is null
+                        ? !skipDocIds.Contains(pivotDoc) && (excludedDocs is null || !excludedDocs.Contains(pivotDoc)) &&
+                          (!hasFilters || PassesFilters(span, pivotDoc, filters, userFilter, idFilter))
+                        : (passed[(pivotDoc - lo) >> 6] & (1UL << ((pivotDoc - lo) & 63))) != 0 &&
+                          ((filters is null && userFilter is null) || PassesFilters(span, pivotDoc, filters, userFilter, null)))
                     {
                         for (var i = 0; i <= pivot; i++) on[i] = cursors[i];
                         var score = SumLegacyOrder(on, pivot + 1, pivotDoc, ref legacy, avgT, avgK, avgB);
@@ -348,5 +363,44 @@ public sealed partial class SegmentSearchIndex
                 foreach (var c in cursors) c.Dispose();
             }
         });
+    }
+
+    private ulong[] GateRange(
+        ReadOnlySpan<byte> span, int lo, int hi, HashSet<int> skipDocIds, DocExclusion? excludedDocs, IdGate idFilter, out int passing)
+    {
+        var bits = new ulong[(hi - lo + 63) >> 6];
+        var anySkip = skipDocIds.Count > 0;
+        var count = 0;
+        for (var d = lo; d < hi; d++)
+        {
+            if ((anySkip && skipDocIds.Contains(d)) ||
+                (excludedDocs is not null && excludedDocs.Contains(d)) ||
+                !idFilter.Accepts(this, span, d))
+            {
+                continue;
+            }
+
+            bits[(d - lo) >> 6] |= 1UL << ((d - lo) & 63);
+            count++;
+        }
+
+        passing = count;
+        return bits;
+    }
+
+    /// <summary>The first document at or after <paramref name="from"/> whose bit is set, or <paramref name="hi"/>.</summary>
+    private static int NextPassed(ulong[] bits, int lo, int hi, int from)
+    {
+        var rel = from - lo;
+        var w = rel >> 6;
+        if (w >= bits.Length) return hi;
+        var word = bits[w] & (~0UL << (rel & 63));
+        while (word == 0)
+        {
+            if (++w >= bits.Length) return hi;
+            word = bits[w];
+        }
+
+        return Math.Min(hi, lo + (w << 6) + System.Numerics.BitOperations.TrailingZeroCount(word));
     }
 }

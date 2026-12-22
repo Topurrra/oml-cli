@@ -12,7 +12,7 @@ public static class Converter
 {
     /// Bump whenever the default output of any format can change (minor for fidelity changes and new opt-in output,
     /// major for breaking changes), so hosts that cache by version invalidate.
-    public const string ParserVersion = "3.19.0";
+    public const string ParserVersion = "3.20.0";
 
     /// Convert an in-memory document to Markdown. Pass a Format to select the
     /// parser, or null to detect it from the content.

@@ -3,7 +3,7 @@
 Documents to GitHub-Flavored Markdown: Word, Excel, PowerPoint, OpenDocument, RTF, legacy .doc, .xls and .ppt, EPUB,
 PDF (text layer), email (.eml, .msg), CSV and TSV, HTML, Markdown and plain text. One whole-document answer, stable
 error codes (`ConvertException.Code`), fixed safety limits, no network. Parser version `Converter.ParserVersion`
-(3.19.0); the corpus the output is checked against derives from Firecrawl's anydoc (MIT, see
+(3.20.0); the corpus the output is checked against derives from Firecrawl's anydoc (MIT, see
 `licenses/anydoc-omldoc-LICENSE.txt` and `THIRD-PARTY-NOTICES.md` at the repository root).
 
 ## Public entry points

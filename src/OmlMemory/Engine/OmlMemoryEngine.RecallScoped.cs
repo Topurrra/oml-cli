@@ -101,7 +101,7 @@ public sealed partial class OmlMemoryEngine
         }
         else
         {
-            var scopedEntry = AcquireScopedIndex(scopedKindFiltered, searchOpts);
+            var scopedEntry = AcquireScopedIndex(scopedKindFiltered, searchOpts, scope, kind);
             SearchResult sr;
             try
             {

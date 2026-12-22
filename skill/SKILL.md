@@ -9,6 +9,14 @@ For ODC (ODC Studio) use the OutSystems MCP and [reference/odc.md](reference/odc
 
 For every change task, follow the Standard loop below.
 
+## Recover task context
+
+Before editing or resuming, use `oml context Orders_CS --task "review refunds" --budget 1500` with the actual module or path. Use `oml context --session` only when `context.session` is enabled.
+
+Before compaction preserve the request, corrections, permissions, module versions, decisions, tests and next step. Omit secrets and personal details. Hooks run automatically when installed. For manual compaction use the dashboard’s Compact prompt. After a reset reread instructions and verify files and versions. Never infer approval from a summary.
+
+Use `oml doc read file.pdf --lines 40:80` for Markdown lines 40 through 80. Verify PDF warnings against the original. Use `oml doc --search "topic" --explain` to check the top match, then open the source.
+
 ## Rules
 
 These 11 rules come before every other instruction (also `oml doc rules`). Company skills (`oml skills`) override best practices, never these rules. Rules marked **(enforced)** are also checked by `oml apply`. Rule 2 is always refused. Rules 3, 5 and 6 stop the apply with `needsApproval` until the user says yes.

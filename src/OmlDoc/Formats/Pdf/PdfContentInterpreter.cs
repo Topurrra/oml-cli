@@ -144,19 +144,34 @@ internal sealed partial class PdfContentInterpreter
     private int OrigBox(double x0, double y0, double x1, double y1, double fs, byte dir)
     {
         if (!_prov) return 0;
-        double[] box = dir switch
+        var list = _output.Boxes ??= [];
+        list.Add(RunBox(x0, y0, x1, y1, fs, dir));
+        return list.Count;
+    }
+
+    private static double[] RunBox(double x0, double y0, double x1, double y1, double fs, byte dir) =>
+        dir switch
         {
             1 => [x0 - 0.75 * fs, Math.Min(y0, y1), x0 + 0.25 * fs, Math.Max(y0, y1)],
             3 => [x0 - 0.25 * fs, Math.Min(y0, y1), x0 + 0.75 * fs, Math.Max(y0, y1)],
             2 => [Math.Min(x0, x1), y0 - 0.75 * fs, Math.Max(x0, x1), y0 + 0.25 * fs],
             _ => [x0, y0 - 0.25 * fs, Math.Max(x0, x1), y0 + 0.75 * fs],
         };
-        var list = _output.Boxes ??= [];
-        list.Add(box);
-        return list.Count;
+
+    private void RecordGap(double x0, double y0, double x1, double y1, double fs, byte dir)
+    {
+        var box = RunBox(x0, y0, x1, y1, fs, dir);
+        if (_output.IncompleteText is not { } prior) _output.IncompleteText = box;
+        else
+        {
+            prior[0] = Math.Min(prior[0], box[0]);
+            prior[1] = Math.Min(prior[1], box[1]);
+            prior[2] = Math.Max(prior[2], box[2]);
+            prior[3] = Math.Max(prior[3], box[3]);
+        }
     }
 
-    /// Reads /CropBox of a page, walking up /Parent for an inherited value. Used only for provenance.
+    /// Reads /CropBox of a page, walking up /Parent for an inherited value.
     private static double[]? ReadCropBox(PdfDocument doc, PdfObj pageDict)
     {
         PdfObj? node = pageDict;
@@ -183,7 +198,6 @@ internal sealed partial class PdfContentInterpreter
         var interp = new PdfContentInterpreter(doc);
         interp._output.MediaBox = page.MediaBox;
         interp._prov = provenance;
-        if (provenance) interp._output.CropBox = ReadCropBox(doc, page.PageDict);
         interp.CollectLinkAnnotations(page.PageDict);
 
         byte[] combined = ConcatContents(doc, page.PageDict);
@@ -193,6 +207,8 @@ internal sealed partial class PdfContentInterpreter
         if (interp._strikes.Count > 0 && interp._output.Runs.Count > 0)
             interp.ApplyStrikeLines();
 
+        if (provenance || interp._output.HasImages || interp._output.IncompleteText is not null)
+            interp._output.CropBox = ReadCropBox(doc, page.PageDict);
         return interp._output;
     }
 

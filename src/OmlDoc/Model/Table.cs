@@ -68,6 +68,12 @@ public sealed class Table
     /// Spreadsheet cell range of the grid ("A1:D20"); set only when Provenance is on.
     internal string? SourceRange { get; set; }
 
+
+    /// Spreadsheet provenance. Maps visible grid indices to zero-based source positions.
+    /// An omitted axis map means that axis is contiguous and starts at zero.
+    public string? SheetName { get; internal set; }
+    public IReadOnlyList<uint>? SourceRows { get; internal set; }
+    public IReadOnlyList<uint>? SourceColumns { get; internal set; }
     /// Build a plain span-less table from rows of cells (spreadsheets, CSV).
     public static Table FromRows(List<List<Cell>> rows, int headerRows, TableKind kind)
     {

@@ -29,7 +29,7 @@ static class Agent
         ["inspect" or "describe" or "flow" or "find", ..] or
         ["map", "overview" or "brief" or "uses" or "impact" or "data" or "api", ..] or
         ["memory", "recall" or "list" or "show", ..] or
-        ["doc", "--search", ..] or ["doc", "read", _];
+        ["doc", "--search", ..] or ["doc", "read", _] or ["doc", "read", _, "--lines", _];
     }
 
     static object Execute(string[] args)

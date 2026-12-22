@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../src/OmlMemory.Adapters.OutSystems/OmlMemory.Adapters.OutSystems.csproj" />
+    <ProjectReference Include="../../../src/OmlDoc/OmlDoc.csproj" />
+  </ItemGroup>
+</Project>

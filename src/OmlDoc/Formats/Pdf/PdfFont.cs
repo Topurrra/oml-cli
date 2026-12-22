@@ -243,7 +243,7 @@ internal sealed class PdfFont
 
     public (string Text, double WidthEm) DecodeAndMeasure(byte[] raw, double charSpacingEm, double wordSpacingEm)
     {
-        var (text, width, _) = DecodeAndMeasureWithCharEnds(raw, charSpacingEm, wordSpacingEm, trackChars: false);
+        var (text, width, _, _) = DecodeAndMeasureWithCharEnds(raw, charSpacingEm, wordSpacingEm, trackChars: false);
         return (text, width);
     }
 
@@ -264,24 +264,26 @@ internal sealed class PdfFont
         return a;
     }
 
-    public (string Text, double WidthEm, List<double>? CharEnds) DecodeAndMeasureWithCharEnds(
+    public (string Text, double WidthEm, List<double>? CharEnds, bool Incomplete) DecodeAndMeasureWithCharEnds(
         byte[] raw, double charSpacingEm, double wordSpacingEm, bool trackChars = true)
     {
         var sb = t_sb ??= new StringBuilder();
         var charEnds = trackChars ? (t_ends ??= new List<double>()) : null;
         sb.Clear();
         charEnds?.Clear();
-        if (raw.Length == 0) return ("", 0, charEnds);
-
+        if (raw.Length == 0) return ("", 0, charEnds, false);
         double width = 0;
 
+        bool incomplete = false;
         void AppendPiece(string piece, double adv)
         {
             if (piece.Length == 0)
             {
+                incomplete = true;
                 width += adv;
                 return;
             }
+            if (piece.Contains('\uFFFD')) incomplete = true;
             sb.Append(piece);
             if (charEnds is not null)
             {
@@ -327,7 +329,7 @@ internal sealed class PdfFont
                     pos += step;
                 }
             }
-            return (sb.ToString(), width, charEnds);
+            return (sb.ToString(), width, charEnds, incomplete);
         }
 
         if (IsCid)
@@ -340,7 +342,7 @@ internal sealed class PdfFont
                 if (code == 32) adv += wordSpacingEm;
                 AppendPiece(piece, adv);
             }
-            return (sb.ToString(), width, charEnds);
+            return (sb.ToString(), width, charEnds, incomplete || raw.Length % 2 != 0);
         }
 
         var table = SingleByteTable ?? PdfEncodings.WinAnsi;
@@ -361,7 +363,7 @@ internal sealed class PdfFont
             if (b == 32) adv += wordSpacingEm;
             AppendPiece(piece, adv);
         }
-        return (sb.ToString(), width, charEnds);
+        return (sb.ToString(), width, charEnds, incomplete);
     }
 
     private double GlyphWidthEm(int code)

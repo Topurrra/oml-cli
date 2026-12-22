@@ -272,7 +272,9 @@ public sealed partial class OmlMemoryEngine
     /// <summary>Scoped indexes built so far (tests).</summary>
     internal int ScopedIndexBuilds => Volatile.Read(ref _scopedIndexBuilds);
 
-    private ScopedIndexEntry AcquireScopedIndex(List<MemoryRecord> records, SearchOptions searchOpts)
+    private ScopedSegmentCache? _scopedDisk;
+
+    private ScopedIndexEntry AcquireScopedIndex(List<MemoryRecord> records, SearchOptions searchOpts, string scope, string? kind)
     {
         var seqs = new int[records.Count];
         for (var i = 0; i < seqs.Length; i++)
@@ -295,21 +297,28 @@ public sealed partial class OmlMemoryEngine
             }
         }
 
-        var docs = new List<SearchDocument>(records.Count);
-        foreach (var r in records)
+        // Small scopes cost less to keep in memory than to map individually.
+        var key = records.Count >= 128 && _options.ScopedIndexDiskBytes > 0
+            ? ScopedSegmentCache.Fingerprint(records, searchOpts) : null;
+        var disk = key is null ? null : LazyInitializer.EnsureInitialized(ref _scopedDisk,
+            () => new ScopedSegmentCache(Path.Combine(_wal.MemoryDir, "scoped"), _options.ScopedIndexDiskBytes));
+        var group = disk is null ? "" : ScopedSegmentCache.GroupOf(scope, kind);
+        ISearchEngine? index = disk?.TryOpen(group, key!, searchOpts);
+        if (index is null)
         {
-            docs.Add(ToSearchDocument(r));
+            var docs = records.ConvertAll(r => ToSearchDocument(r));
+            index = disk is not null ? disk.Build(group, key!, docs, searchOpts)
+                : searchOpts.Embedder is null ? new BaselineSearchIndex(docs, searchOpts)
+                : SegmentSearchIndex.Build(docs, searchOpts);
+            Interlocked.Increment(ref _scopedIndexBuilds);
         }
-
-        ISearchEngine index = searchOpts.Embedder is null
-            ? new BaselineSearchIndex(docs, searchOpts)
-            : SegmentSearchIndex.Build(docs, searchOpts);
-        Interlocked.Increment(ref _scopedIndexBuilds);
         var entry = new ScopedIndexEntry(seqs, index) { Refs = 1 };
         lock (_scopedIndexes)
         {
             _scopedIndexes.Insert(0, entry);
-            while (_scopedIndexes.Count > ScopedIndexCacheMax)
+            // Allow more small scopes without multiplying the budget for large embedded indexes.
+            while (_scopedIndexes.Count > ScopedIndexCacheMax &&
+                   (_scopedIndexes.Count > 24 || _scopedIndexes.Sum(e => (long)e.Seqs.Length) > 1024))
             {
                 var old = _scopedIndexes[^1];
                 _scopedIndexes.RemoveAt(_scopedIndexes.Count - 1);
@@ -338,6 +347,7 @@ public sealed partial class OmlMemoryEngine
 
     private void DisposeScopedIndexes()
     {
+        _scopedDisk?.Drain();
         lock (_scopedIndexes)
         {
             foreach (var e in _scopedIndexes)

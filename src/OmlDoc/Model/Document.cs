@@ -33,9 +33,14 @@ public sealed class Note
     public List<Block> Blocks { get; set; } = [];
 }
 
+/// One-based page and optional bounds in PDF points.
+public sealed record ExtractionWarning(int Page, string Code, float[]? Bbox = null, bool Incomplete = false);
+
 /// A parsed document: its body, metadata, headers/footers, notices, notes, and embedded assets.
 public sealed class Document
 {
+    public int? PageCount { get; internal set; }
+    public List<ExtractionWarning> ExtractionWarnings { get; } = [];
     public DocumentMetadata? Metadata { get; set; }
     public List<Block> Blocks { get; set; } = [];
     public List<Block> HeadersAndFooters { get; set; } = [];

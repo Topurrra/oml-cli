@@ -140,6 +140,7 @@ public sealed partial class SegmentSearchIndex
 
         /// <summary>Documents in this term's posting list.</summary>
         public int Df { get; }
+        public bool InEveryDocument => Df == _docCount;
 
         public int TermId { get; }
 

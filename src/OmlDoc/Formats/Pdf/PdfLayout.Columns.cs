@@ -17,8 +17,9 @@ internal static partial class PdfLayout
 
     private static List<VisualLine> ReorderColumns(List<VisualLine> lines)
     {
-        if (lines.Count < 6) return lines;
-
+        // Three aligned baselines can already carry three lines of prose on each side.
+        bool shortPage = lines.Count < 6;
+        if (shortPage && (!TableAnalysis || lines.Count < 3)) return lines;
         double minX = double.MaxValue, maxX = double.MinValue;
         foreach (var l in lines)
         {
@@ -89,10 +90,9 @@ internal static partial class PdfLayout
             for (int b = b0; b < b1; b++) cov[b]++;
         }
         if (narrow < 6) return lines;
-        int tolCov = TableAnalysis ? Math.Max(2, narrow / 22) : Math.Max(1, narrow / 33);
+        int tolCov = shortPage ? 0 : TableAnalysis ? Math.Max(2, narrow / 22) : Math.Max(1, narrow / 33);
         // Dense small type (a dictionary or encyclopedia page at 6 pt) has gutters of 3 to 4 pt.
-        double minGutter = TableAnalysis ? Math.Max(2.5, medFs * 0.4) : Math.Max(5.0, medFs * 0.5);
-
+        double minGutter = shortPage ? medFs * 2 : TableAnalysis ? Math.Max(2.5, medFs * 0.4) : Math.Max(5.0, medFs * 0.5);
         var candidates = new List<Gutter>();
         int lo = (int)(width * 0.1), hi = (int)(width * 0.9);
         int runStart = -1;
@@ -217,6 +217,7 @@ internal static partial class PdfLayout
         if (overlap < Math.Max(0, minH * 0.3)) return false;
 
         bool proseL = IsProse(left), proseR = IsProse(right);
+        if (lines.Count < 6) return proseL && proseR && pieces.Count == 2 * lines.Count;
         if (proseL && proseR) return true;
         if (!proseL && !proseR) return false;
 

@@ -146,7 +146,11 @@ internal static partial class PdfLayout
             }
             if (inside.Count < 3) continue;
             var cellRuns = inside.Select(i => runs[i]).ToList();
-            if (TableAnalysis) TrimWidePadding(cellRuns);
+            if (TableAnalysis)
+            {
+                TrimWidePadding(cellRuns);
+                if (reg.V.Count > 0) SplitWideBlanks(cellRuns, reg.V);
+            }
             var table = BuildRuledTable(cellRuns, reg.X0, reg.Y0, reg.X1, reg.Y1, reg.H, reg.V,
                 forced is not null && forced.TryGetValue(ri, out var fbounds) ? fbounds : null);
             if (table is null) continue;

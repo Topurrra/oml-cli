@@ -342,7 +342,7 @@ public static class MarkdownRenderer
         {
             var chunk = chunks[c];
             if (chunk is null || chunk.Length == 0) continue;
-            if (any) outSb.Append("\n\n");
+            if (any) outSb.Append(blocks[c * chunkSize] is Block.TableBlock { ContinuesPrevious: true } ? "\n" : "\n\n");
             any = true;
             outSb.Append(chunk);
         }
@@ -358,7 +358,7 @@ public static class MarkdownRenderer
         {
             rc.Options.Cancel.ThrowIfCancellationRequested();
             int saveLen = outSb.Length;
-            if (any) outSb.Append("\n\n");
+            if (any) outSb.Append(blocks[i] is Block.TableBlock { ContinuesPrevious: true } ? "\n" : "\n\n");
             int contentStart = outSb.Length;
             if (AppendBlock(blocks[i], rc, outSb) && outSb.Length > contentStart)
             {
@@ -433,7 +433,7 @@ public static class MarkdownRenderer
                 return AppendBlocks(cell.Blocks, rc, outSb);
             }
             case Block.TableBlock tb:
-                return TableRenderer.AppendTable(tb.Table, rc, outSb);
+                return TableRenderer.AppendTable(tb.Table, rc, outSb, tb.ContinuesPrevious);
             case Block.BlockQuote bq:
             {
                 string inner = RenderBlocks(bq.Blocks, rc);

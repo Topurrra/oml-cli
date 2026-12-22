@@ -144,6 +144,18 @@ class NeverCutMore(unittest.TestCase):
         rt = self.demo(max_value_bytes=64 * 1024 * 1024)
         self.assertEqual(rt.catalog._schema_chars, 64 * 1024 * 1024 * 3 // 5)
 
+    def test_document_options_are_checked_only_when_literal(self):
+        for argv in (["doc", "read", "a.pdf", "--lines", "2:1"],
+                     ["doc", "--search", "key", "--top", "21"],
+                     ["doc", "read", "a.pdf", "--lines", "1:2", "--out", "a.md"]):
+            self.assertEqual(1, len(list(oml_code._check_oml_calls("tools.oml.read(args=%r)" % argv))))
+        call = 'helpers.oml.read("doc", "read", "a.pdf", "--lines", "0:2")'
+        self.assertEqual(1, len(list(oml_code._check_oml_calls(call))))
+        self.assertEqual([], list(oml_code._check_oml_calls("def f(helpers): return " + call)))
+        for arg in ("interval", "'2:4'"):
+            source = "tools.oml.read(args=['doc', 'read', 'a.pdf', '--lines', %s])" % arg
+            self.assertEqual([], list(oml_code._check_oml_calls(source)))
+
     def test_oml_check_leaves_dynamic_calls_and_local_bindings_alone(self):
         for source in ('tools.oml.read(args=argv)', 'tools.oml.read(**options)', 'tools.oml.read(command)',
                        'def show(tools): return tools.oml.read("local")', 'alias.oml.write("local")'):

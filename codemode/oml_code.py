@@ -172,24 +172,62 @@ def _patch_examples():
 _HUGE = 1 << 62
 
 
+def _check_read_options(words):
+    """Only check literal options whose meaning is fixed by this command."""
+    if words[:2] == ["doc", "read"] and "--lines" in words:
+        if "--assets" in words or "--out" in words:
+            return "--lines cannot be combined with --assets or --out."
+        index = words.index("--lines") + 1
+        try:
+            first, last = map(int, words[index].split(":"))
+            if 1 <= first <= last <= 2147483647:
+                return None
+        except (ValueError, IndexError):
+            pass
+        return "Use a one-based inclusive range, for example --lines 1:40."
+    if words[:2] in (["doc", "--search"], ["spec", "--search"]) and "--top" in words:
+        try:
+            if 1 <= int(words[words.index("--top") + 1]) <= 20:
+                return None
+        except (ValueError, IndexError):
+            pass
+        return "--top takes an integer from 1 to 20."
+
+
 def _check_oml_calls(code):
     """Check the fixed MCP command envelope. Dynamic values still belong to the server."""
     import ast
 
     tree = ast.parse(code)
     # A local binding may shadow the guest namespace.
-    if any((isinstance(n, ast.Name) and n.id == "tools" and isinstance(n.ctx, ast.Store))
-           or (isinstance(n, ast.arg) and n.arg == "tools")
-           or (isinstance(n, ast.alias) and (n.asname or n.name) == "tools") for n in ast.walk(tree)):
-        return
+    shadowed = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            shadowed.add(node.id)
+        elif isinstance(node, ast.arg):
+            shadowed.add(node.arg)
+        elif isinstance(node, ast.alias):
+            shadowed.add(node.asname or node.name.split(".")[0])
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            shadowed.add(node.name)
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
             continue
         ns = node.func.value
         if not (isinstance(ns, ast.Attribute) and isinstance(ns.value, ast.Name)
-                and ns.value.id == "tools" and ns.attr == "oml" and node.func.attr in ("read", "write", "gated")):
+                and ns.value.id in ("tools", "helpers") and ns.value.id not in shadowed
+                and ns.attr == "oml" and node.func.attr in ("read", "write", "gated")):
             continue
         if any(isinstance(a, ast.Starred) for a in node.args) or any(k.arg is None for k in node.keywords):
+            continue
+        if ns.value.id == "helpers":
+            values = node.args
+            if len(values) == 1 and isinstance(values[0], (ast.List, ast.Tuple)):
+                values = values[0].elts
+            if not node.keywords and all(isinstance(v, ast.Constant) for v in values):
+                problem = _check_read_options([str(v.value) for v in values])
+                if problem:
+                    yield {"tool": "oml." + node.func.attr, "line": node.lineno, "problem": problem}
             continue
         args = None
         if not node.args:
@@ -206,6 +244,12 @@ def _check_oml_calls(code):
         if isinstance(args, (ast.List, ast.Tuple)):
             invalid = not args.elts or any(isinstance(a, ast.Constant) and not isinstance(a.value, str)
                                            for a in args.elts)
+        if not invalid and isinstance(args, (ast.List, ast.Tuple)) and all(
+                isinstance(a, ast.Constant) for a in args.elts):
+            words = [a.value for a in args.elts]
+            problem = _check_read_options(words)
+            if problem:
+                yield {"tool": "oml." + node.func.attr, "line": node.lineno, "problem": problem}
         if invalid:
             yield {"tool": "oml." + node.func.attr, "line": node.lineno,
                    "problem": "Pass args as a non-empty list of strings, for example args=['help']."}
@@ -436,7 +480,7 @@ def _patch_never_cut():
                            ("timeout_s", "call_timeout_s", "max_calls", "max_result_chars")},
                 "scope": "Static tool references only. Dynamic calls, per-tool limits and approvals depend on the run.",
             }
-            if not custom and any(t["tool"].startswith("oml.") for t in report["tools"]):
+            if not custom and ("helpers" in code or any(t["tool"].startswith("oml.") for t in report["tools"])):
                 issues = sorted(_check_oml_calls(code), key=lambda issue: issue["line"])
                 if issues:
                     report["issues"] = issues
@@ -623,7 +667,7 @@ def _patch_daemon():
             return pinned
         if _EARLY["daemon"] and _EARLY["stamp"] is not None:
             return _EARLY["stamp"]  # in the daemon: what the config was before it was loaded
-        base = stamp(path)
+        base = stamp(Path(path).resolve(strict=False))
         return None if base is None else base + "|oml:" + _code_stamp()
 
     daemon.config_stamp = config_stamp

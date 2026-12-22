@@ -143,19 +143,24 @@ internal static partial class PdfLayout
 
     private static void MarkRepeated(List<VisualLine>[] pageLines, (double Bottom, double Top)[] boxes, double bodySize)
     {
-        var seen = new Dictionary<string, List<(int Page, VisualLine Line)>>(StringComparer.Ordinal);
+        var seen = new Dictionary<(bool Large, string Text), List<(int Page, VisualLine Line)>>();
         for (int p = 0; p < pageLines.Length; p++)
         {
             var (bottom, top) = boxes[p];
             double h = top - bottom;
             foreach (var l in pageLines[p])
             {
-                if (l.Table is not null || l.PlainText.Length == 0 || l.BaseFontSize > bodySize * 1.1) continue;
+                if (l.Table is not null || l.PlainText.Length == 0) continue;
                 if (l.BaseY < top - RepeatBand * h && l.BaseY > bottom + RepeatBand * h) continue;
-                string key = MaskDigits(l.PlainText);
-                if (TableAnalysis) key = TrimPageNumbers(key);
+                // Running titles can be larger than body type. Require exact repeats in the outer
+                // margin so numbered section titles such as "Chapter 1" and "Chapter 2" survive.
+                bool large = l.BaseFontSize > bodySize * 1.1;
+                if (large && (!TableAnalysis || l.BaseFontSize > bodySize * EdgeFont ||
+                    l.BaseY < top - 0.05 * h || l.BaseY > top)) continue;
+                string key = large ? l.PlainText : MaskDigits(l.PlainText);
+                if (TableAnalysis && !large) key = TrimPageNumbers(key);
                 if (key.Length == 0 || key.Length > 200) continue;
-                if (!seen.TryGetValue(key, out var list)) seen[key] = list = [];
+                if (!seen.TryGetValue((large, key), out var list)) seen[(large, key)] = list = [];
                 list.Add((p, l));
             }
         }
