@@ -17,16 +17,16 @@ static partial class Export
     internal sealed record ExportError(string element, string error);
 
     // One result per name, in the order asked; a name that fails gives an ExportError in its place.
-    public static List<object> Many(IESpace m, IReadOnlyList<string> paths)
+    public static List<object> Many(IESpace m, IReadOnlyList<string> paths, bool verify = false)
     {
         var results = new List<object>();
         foreach (var path in paths)
-            try { results.Add(One(m, path)); }
+            try { results.Add(One(m, path, verify)); }
             catch (ModelError e) { results.Add(new ExportError(path, e.Message)); }
         return results;
     }
 
-    internal static JsonObject One(IESpace m, string path)
+    internal static JsonObject One(IESpace m, string path, bool verify = false)
     {
         try
         {
@@ -42,9 +42,10 @@ static partial class Export
                 throw new ModelError(
                     $"'{path}' is {kind} {Describe.Name(root)} of a referenced module: export it from its producer module.");
             using var unreadable = new Unreadable();
-            var reader = new Reader(m);
+            var reader = new Reader(m, verify);
             var element =
                 kind is "ServerAction" or "OnException" ? reader.Action(root, kind) : reader.Element(root, kind);
+            if (verify) reader.FinishVerify(element, root);
             foreach (var item in unreadable.Items() ?? Array.Empty<Unreadable.Item>())
                 if (!FactSources.Any(p => item.part.EndsWith(" property " + p, StringComparison.Ordinal)))   // the typed readers read it already
                     reader.Notes.Add($"could not read {item.part}: {item.reason}");
@@ -114,8 +115,14 @@ static partial class Export
     {
         readonly IESpace m;
         readonly string own;
+        readonly bool verify;
         public readonly List<string> Notes = new();
-        public Reader(IESpace module) { m = module; own = ((OutSystems.Model.Applications.IModule)module).Name; }
+        public Reader(IESpace module, bool verify = false)
+        {
+            m = module;
+            own = ((OutSystems.Model.Applications.IModule)module).Name;
+            this.verify = verify;
+        }
 
         // How a spec names an element: by its name in this module (an action of the same screen or block too), and as
         // Module.Name when it lives in a referenced module.
@@ -324,6 +331,7 @@ static partial class Export
                 if (key != "OutputParameters" && Describe.Expr(p, "DefaultValue") is var value
                     && (withDefault || value.Length > 0)) v["default"] = value;
                 if (Reflect.Get(p, "Description") is string { Length: > 0 } description) v["description"] = description;
+                if (verify) AttachVarVerify(v, p);
                 list.Add(v);
             }
             return list;

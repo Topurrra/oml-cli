@@ -27,6 +27,14 @@ public sealed class ExportTests(StudioFixture studio) : StudioTest(studio)
         Done(failures);
     }
 
+    [Fact]
+    public void Export_verify_mode_preserves_keys_write_order_and_bindings()
+    {
+        var (_, dir, failures) = Start();
+        Guard("Verify", failures, () => CheckVerify(dir, failures));
+        Done(failures);
+    }
+
     static string? S(JsonNode? node) => node is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     static IEnumerable<JsonObject> Objects(JsonNode? node) => node is JsonArray a ? a.OfType<JsonObject>() : Enumerable.Empty<JsonObject>();
 
@@ -175,5 +183,77 @@ public sealed class ExportTests(StudioFixture studio) : StudioTest(studio)
         var table = Named(widgets, "ItemTable");
         Require(table is not null && Shows(table, "FetchItems.List") && Objects(table["header"]).Any() && AllWidgets(table["row"]).Any(w => S(w["name"]) == "RowName"), "table header and row");
         Require(Shows(Named(widgets, "RowName"), "FetchItems.List.Current.Item.Name"), "row expression");
+    }
+
+    // Verify mode on a ServerAction: keeps default export unchanged, and with verify: true emits
+    // GlobalKeys, ordered _writes (including repeated writes to the same variable), _connectors,
+    // _types, call/raise _refKey, and resolved expression bindings.
+    static void CheckVerify(string dir, List<string> failures)
+    {
+        var source = Path.Combine(dir, "export-verify-source.oml");
+        var spec = Path.Combine(dir, "export-verify.json");
+        var output = Path.Combine(dir, "export-verify.oml");
+        var services = Model.Services();
+        using (var module = services.CreateESpace(SegmentationKind.WebResponsive, "ExportVerifyTest", "", false, services.NewKey()))
+            Model.Save(module, source);
+        File.WriteAllText(spec, """
+            {
+              "entities": [{ "name": "Order", "attributes": [{ "name": "Total", "type": "Decimal" }] }],
+              "exceptions": ["InvalidOrder"],
+              "serverActions": [{
+                "name": "CheckOrder",
+                "inputs": [{ "name": "Amount", "type": "Decimal" }],
+                "locals": [{ "name": "Rec", "type": "Order" }],
+                "outputs": [{ "name": "OrderId", "type": "Order Identifier" }],
+                "flow": [
+                  { "kind": "if", "name": "ValidAmount", "condition": "Amount >= 0", "true": "Prepare", "false": "Reject" },
+                  { "kind": "assign", "name": "Prepare", "assign": { "Rec.Total": "0" } },
+                  { "kind": "assign", "name": "Overwrite", "assign": { "Rec.Total": "Amount" } },
+                  { "kind": "execute", "name": "Save", "action": "CreateOrder", "args": { "Source": "Rec" } },
+                  { "kind": "assign", "name": "SetOut", "assign": { "OrderId": "Save.Id" } },
+                  { "kind": "raiseException", "name": "Reject", "exception": "InvalidOrder", "message": "\"Invalid\"" }
+                ]
+              }]
+            }
+            """);
+        var (code, report) = Apply.Execute(source, spec, output);
+        if (code != 0) { failures.Add("export (Verify) apply: " + JsonSerializer.Serialize(report)); return; }
+        using var built = Model.Load(output);
+
+        var plain = Export.One(built, "CheckOrder");
+        void Require(bool ok, string what) { if (!ok) failures.Add("export (Verify): " + what); }
+        Require(plain["_format"] is null, "default export must not emit _format");
+        Require(plain["_types"] is null, "default export must not emit _types");
+        Require(Objects(plain["flow"]?["nodes"]).All(n => n["_writes"] is null), "default export must not emit _writes");
+
+        var v = Export.One(built, "CheckOrder", verify: true);
+        Require(S(v["_format"]) == "oml-export-verify-1", "_format");
+        Require(!string.IsNullOrEmpty(S(v["_moduleKey"])), "_moduleKey");
+        Require(!string.IsNullOrEmpty(S(v["_key"])), "_key");
+        Require(v["_types"] is JsonObject types && types.Count >= 2, "_types contains entity and identifier");
+        Require(Named(Objects(v["inputs"]), "Amount") is { } amount && !string.IsNullOrEmpty(S(amount["_key"])) && S(amount["_typeKey"]) == "Decimal", "input _key and _typeKey");
+        Require(Named(Objects(v["outputs"]), "OrderId") is { } orderId && !string.IsNullOrEmpty(S(orderId["_key"])) && !string.IsNullOrEmpty(S(orderId["_typeKey"])), "output _key and _typeKey");
+
+        var flow = v["flow"] as JsonObject;
+        Require(!string.IsNullOrEmpty(S(flow?["_entryKey"])), "_entryKey");
+        Require(!string.IsNullOrEmpty(S(flow?["_entryTargetKey"])), "_entryTargetKey");
+        Require(flow?["_connectors"] is JsonArray connectors && connectors.Count >= 6, "_connectors");
+
+        var nodes = Objects(flow?["nodes"]).ToList();
+        var guard = Named(nodes, "ValidAmount");
+        Require(!string.IsNullOrEmpty(S(guard?["_key"])), "if _key");
+        Require(guard?["_conditionExpr"]?["resolved"]?.GetValue<bool>() == true, "if _conditionExpr resolved");
+        Require(Objects(guard?["_conditionExpr"]?["bindings"]).Any(b => S(b["name"]) == "Amount" && !string.IsNullOrEmpty(S(b["key"]))), "if binding Amount with key");
+
+        var prepare = Named(nodes, "Prepare");
+        Require(prepare?["_writes"] is JsonArray { Count: 1 } writes && S(writes[0]?["variable"]) == "Rec.Total" && S(writes[0]?["value"]) == "0" && writes[0]?["variableExpr"]?["resolved"]?.GetValue<bool>() == true, "assign _writes");
+
+        var save = Named(nodes, "Save");
+        Require(!string.IsNullOrEmpty(S(save?["_refKey"])), "execute _refKey");
+        Require(save?["_args"] is JsonArray { Count: 1 } args && !string.IsNullOrEmpty(S(args[0]?["_paramKey"])) && args[0]?["_expr"]?["resolved"]?.GetValue<bool>() == true, "execute _args");
+
+        var reject = nodes.FirstOrDefault(n => S(n["kind"]) == "raiseException");
+        Require(!string.IsNullOrEmpty(S(reject?["_refKey"])), "raise _refKey");
+        Require(reject?["_messageExpr"]?["resolved"]?.GetValue<bool>() == true, "raise _messageExpr");
     }
 }

@@ -98,12 +98,14 @@ static partial class Export
                         () => Node(node, name, path, TargetName, Unsupported),
                         new JsonObject { ["kind"] = Describe.Kind(node), ["name"] = name, ["_path"] = path }));
             }
-            return new JsonObject
+            var flow = new JsonObject
             {
                 ["nodes"] = list,
                 ["complete"] = unsupported.Count == 0,
                 ["unsupported"] = unsupported
             };
+            if (verify) AttachFlowVerify(flow, nodes, NodeName);
+            return flow;
         }
 
         static List<object> Successors(object node, string kind)
@@ -131,16 +133,18 @@ static partial class Export
             if (!Control(c) && !Calls(c) && !Content(c)) Unknown(c);
             c.O["_path"] = path;
             if (c.Reference is not null) c.O["_ref"] = c.Reference;
+            if (verify) AttachNodeVerify(c.O, n);
             return c.O;
         }
 
-        static void Args(NodeCtx c, object owner)
+        void Args(NodeCtx c, object owner)
         {
             if (ArgsOf(owner, c.Unsupported) is { Count: > 0 } args) c.O["args"] = args;
+            if (verify) AttachArgsVerify(c.O, owner);
         }
 
         // Branches and assignments.
-        static bool Control(NodeCtx c)
+        bool Control(NodeCtx c)
         {
             var n = c.N;
             var o = c.O;
@@ -151,6 +155,7 @@ static partial class Export
             {
                 c.Spec("if");
                 o["condition"] = Describe.Expr(n, "Condition");
+                if (verify) o["_conditionExpr"] = ExprMeta(Reflect.Get(n, "Condition"));
                 c.Connect("true", "True");
                 c.Connect("false", "False");
                 return true;
@@ -163,7 +168,9 @@ static partial class Export
                 {
                     var next = c.Resolve(Describe.CaseTarget(item));
                     if (next is null) unsupported("a case leads nowhere");
-                    cases.Add(new JsonObject { ["condition"] = Describe.Expr(item, "Value"), ["next"] = next });
+                    var entry = new JsonObject { ["condition"] = Describe.Expr(item, "Value"), ["next"] = next };
+                    if (verify) entry["_conditionExpr"] = ExprMeta(Reflect.Get(item, "Value"));
+                    cases.Add(entry);
                 }
                 o["cases"] = cases;
                 c.Connect("otherwise", "Otherwise");
@@ -181,17 +188,34 @@ static partial class Export
             {
                 c.Spec("assign");
                 var assign = new JsonObject();
+                var writes = verify ? new JsonArray() : null;
                 foreach (var a in Describe.List(n, "Assignments"))
                 {
-                    var variable = Describe.Expr(a, "Variable");
+                    var variableObj = Reflect.Get(a, "Variable");
+                    var valueObj = Reflect.Get(a, "Value");
+                    var variable = Describe.Text(variableObj);
+                    var value = Describe.Text(valueObj);
                     if (FieldMappings.Suffix(a) is { Length: > 0 } fields)
                         unsupported(
                             $"it sets {variable} field by field ({fields.Trim()}); a spec assign takes one expression per variable");
                     if (assign.ContainsKey(variable))
-                        unsupported($"it sets {variable} twice; a spec assign sets each variable once");
-                    else assign[variable] = Describe.Expr(a, "Value");
+                    {
+                        if (!verify)
+                            unsupported($"it sets {variable} twice; a spec assign sets each variable once");
+                    }
+                    else assign[variable] = value;
+                    if (writes is not null)
+                        writes.Add(new JsonObject
+                        {
+                            ["key"] = KeyOf(a),
+                            ["variable"] = variable,
+                            ["variableExpr"] = ExprMeta(variableObj),
+                            ["value"] = value,
+                            ["valueExpr"] = ExprMeta(valueObj)
+                        });
                 }
                 o["assign"] = assign;
+                if (writes is not null) o["_writes"] = writes;
                 c.Connect("next", "Sequence");
                 return true;
             }
@@ -211,6 +235,7 @@ static partial class Export
                 c.Spec("execute");
                 c.Reference = RefName(action);
                 o["action"] = c.Reference;
+                if (verify) AttachCallVerify(o, action);
                 Args(c, n);
                 c.Connect("next", "Sequence");
                 return true;
@@ -232,9 +257,15 @@ static partial class Export
             if (kind == "RaiseExceptionNode")
             {
                 c.Spec("raiseException");
-                c.Reference = ExceptionName(Reflect.Get(n, "Exception"));
+                var exception = Reflect.Get(n, "Exception");
+                c.Reference = ExceptionName(exception);
                 o["exception"] = c.Reference;
                 o["message"] = Describe.Expr(n, "ExceptionMessage");
+                if (verify)
+                {
+                    o["_refKey"] = KeyOf(exception);
+                    o["_messageExpr"] = ExprMeta(Reflect.Get(n, "ExceptionMessage"));
+                }
                 return true;
             }
             if (kind.Contains("Destination", StringComparison.Ordinal))

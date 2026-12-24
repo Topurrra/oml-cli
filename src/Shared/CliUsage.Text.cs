@@ -29,7 +29,7 @@ static partial class CliUsage
         oml query <module.oml> "<ModelQL>" [--limit N] [--max-chars N] [--live] | --fields <Type>   (read-only model questions: "Root { Entities { Name } }"; Studio may be closed)
         oml tree <module.oml> <ElementName> [--depth N]   (object tree of one action, screen, entity, ...; at most 250 parts)
         oml flow <module.oml> <Action>   (one flow as a graph: nodes, their positions and what they do, connectors; callers: oml map uses)
-        oml export <module.oml> <Element>...   (a screen, web block, email, server action or OnException action as JSON for tools; read with describe)
+        oml export <module.oml> <Element>... [--verify]   (a screen, web block, email, server action or OnException action as JSON for tools; --verify adds keys, ordered writes and expression bindings)
         The whole system:
         oml map build <project> [--in <folder|file.oap|file.oml>]... [--app <Name>]...   (the map of a project's modules: calls, APIs, entities, processes; rebuilds only changed files)
         oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)

@@ -12,18 +12,25 @@ namespace OmlCli.Core.Commands;
 
 public static partial class Cli
 {
-    // export <module.oml> <Element>...: screens, blocks, emails and server actions as structured JSON. One name prints
-    // one object, several an array in the order asked; a name that fails gives { element, error } in its place and exit
-    // code 1.
+    // export <module.oml> <Element>... [--verify]: screens, blocks, emails and server actions as structured JSON.
+    // One name prints one object, several an array in the order asked; a name that fails gives { element, error } in
+    // its place and exit code 1. --verify adds GlobalKeys, ordered writes and resolved expression bindings.
     static int? CmdExport(List<string> args)
     {
         if (args.Count < 3) return null;
-        var names = args.Skip(2).ToList();
-        if (names.FirstOrDefault(n => n.StartsWith("--", StringComparison.Ordinal)) is { } option)
-            throw new CliError(
-                $"export takes a module and the names of screens, blocks or emails; it has no option {option}.", 2);
+        var verify = false;
+        var names = new List<string>();
+        foreach (var arg in args.Skip(2))
+        {
+            if (arg == "--verify") { verify = true; continue; }
+            if (arg.StartsWith("--", StringComparison.Ordinal))
+                throw new CliError(
+                    $"export takes a module, element names and optionally --verify; it has no option {arg}.", 2);
+            names.Add(arg);
+        }
+        if (names.Count == 0) return null;
         using var open = Open(args[1]); var module = open.Module;
-        var results = Timings.Measure("export", () => Export.Many(module, names));
+        var results = Timings.Measure("export", () => Export.Many(module, names, verify));
         Emit(results.Count == 1 ? results[0] : results);
         return results.Any(r => r is Export.ExportError) ? 1 : 0;
     }
