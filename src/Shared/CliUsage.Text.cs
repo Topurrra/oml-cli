@@ -63,6 +63,7 @@ static partial class CliUsage
         oml validate <module.oml> [--warnings]
         oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)
         oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)
+        oml prove <module.oml> <Action> (--contract <file> --bindings <file> | --guard-contract <file>) [--cache <dir>] [--no-cache] [--out <dir>] [--keep-capture <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>]   (formal verification via external OMLean; exit 0 proved, 1 counterexample, 2 unsupported, 3 inconclusive, 4 invalid, 5 tool error)
         oml skills [list]   (your skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
         oml skills add <file.md> [--force]   (check a skill file (frontmatter, size, secrets) and install it for this user)
         oml skills remove <name>   (uninstall one skill; the source file stays)
@@ -186,7 +187,7 @@ static partial class CliUsage
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
         The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
-        Quality: check, validate, review, skills (rules and findings; validation; a change before and after; your own skills)
+        Quality: check, validate, review, prove, skills (rules and findings; validation; a change before and after; formal verification via OMLean; your own skills)
         Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
         Agents: code, mcp, plugin, memory, context, learn, upskill, afk (Python programs over many oml calls; an MCP server; oml as a Copilot and Claude Code plugin; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)

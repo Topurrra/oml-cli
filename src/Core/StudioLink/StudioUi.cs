@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using OmlCli.Core.Commands;
 using OmlCli.Shared;
+using OmlCli.Shared.Studio;
 
 namespace OmlCli.Core.StudioLink;
 
@@ -78,6 +79,50 @@ static class StudioTabs
         (scan?["windows"] as JsonArray ?? new()).SelectMany(w => (w?["tabs"] as JsonArray ?? new()).Select(t =>
             new Tab(w!["window"]!.GetValue<long>(), t!["index"]!.GetValue<int>(), t["label"]?.GetValue<string>())))
                 .ToList();
+
+    internal static (List<(int index, string? label, string module, string? app, bool unsaved)> tabs, int windows)? ReadBridgeStatus(JsonNode? status)
+    {
+        if (status is not JsonObject obj) return null;
+        var rawTabs = obj["Tabs"] as JsonArray;
+        var rawWindows = obj["Windows"] as JsonArray;
+        var tabs = new List<(int, string?, string, string?, bool)>();
+        if (rawTabs is not null)
+        {
+            for (var i = 0; i < rawTabs.Count; i++)
+            {
+                if (rawTabs[i] is not JsonObject t) continue;
+                var module = t["Module"]?.GetValue<string>() ?? "";
+                var app = t["Application"]?.GetValue<string>();
+                var unsaved = t["Unsaved"] is JsonValue uv && uv.TryGetValue<bool>(out var u) && u;
+                var label = t["Label"]?.GetValue<string>();
+                if (string.IsNullOrWhiteSpace(label))
+                    label = (unsaved ? "* " : "") + module + (app is { Length: > 0 } ? $" ({app})" : "");
+                else if (app is null)
+                {
+                    var parsed = ParseLabel(label);
+                    app = parsed.app;
+                    unsaved = unsaved || parsed.unsaved;
+                    if (string.IsNullOrEmpty(module)) module = parsed.module;
+                }
+                tabs.Add((i, label, module, app, unsaved));
+            }
+        }
+        var windows = rawWindows is null
+            ? (tabs.Count > 0 ? 1 : 0)
+            : rawWindows.OfType<JsonObject>().Count(w =>
+                !(w["Dialog"] is JsonValue dv && dv.TryGetValue<bool>(out var isDlg) && isDlg)
+                && (w["Visible"] is not JsonValue vv || !vv.TryGetValue<bool>(out var vis) || vis));
+        if (windows == 0 && tabs.Count > 0) windows = 1;
+        return (tabs, windows);
+    }
+
+    internal static string? ParseMacFrontBundleId(string lsappinfoOutput)
+    {
+        var m = Regex.Match(lsappinfoOutput, "\"CFBundleIdentifier\"\\s*=\\s*\"([^\"]+)\"");
+        if (m.Success) return m.Groups[1].Value;
+        m = Regex.Match(lsappinfoOutput, "bundleID=\"([^\"]+)\"");
+        return m.Success ? m.Groups[1].Value : null;
+    }
 }
 
 static class StudioUi
@@ -219,6 +264,7 @@ static class StudioUi
 
     public static object Tabs()
     {
+        if (OperatingSystem.IsMacOS()) return MacTabs();
         var (tabs, windows) = Scan();
         var list = JsonOutput.Keep(tabs.Select(t =>
         {
@@ -244,6 +290,7 @@ static class StudioUi
     // no window.
     public static int Focus()
     {
+        if (OperatingSystem.IsMacOS()) return MacFocus();
         var processes = StudioProcesses();
         if (processes == 0) throw new CliError(StudioTabs.NoWindow(0, 0, 0)!, 2);
         var r = Run(new { action = "focus" });
@@ -264,6 +311,11 @@ static class StudioUi
     public static void Close(
         string module, IReadOnlyCollection<string> openBefore, Func<IReadOnlyCollection<string>> openNow)
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            MacClose(module, openBefore, openNow);
+            return;
+        }
         var (tabs, _) = Scan();
         if (tabs.Count == 0)
             throw new CliError(
@@ -281,5 +333,150 @@ static class StudioUi
             if (problem is null) return;
         }
         throw new CliError(problem!, 2);
+    }
+
+    static JsonObject MacTabs()
+    {
+        var processes = StudioProcesses();
+        if (processes == 0) throw new CliError(StudioTabs.NoWindow(0, 0, 0)!, 2);
+
+        if (StudioBridgeRpc.TryCall("status", new JsonObject(), out var status, out _, timeoutSeconds: 10)
+            && StudioTabs.ReadBridgeStatus(status) is { } bridge)
+        {
+            if (StudioTabs.NoWindow(processes, bridge.windows, bridge.tabs.Count) is { } error)
+                throw new CliError(error, 2);
+            var list = JsonOutput.Keep(bridge.tabs.Select(t => (JsonNode?)new JsonObject
+            {
+                ["index"] = t.index,
+                ["label"] = t.label,
+                ["module"] = t.module,
+                ["application"] = t.app,
+                ["unsaved"] = t.unsaved
+            }));
+            return new JsonObject
+            {
+                ["tabs"] = list,
+                ["windows"] = bridge.windows,
+                ["next"] = bridge.tabs.Count == 0 ? StudioTabs.NoTabNext : null
+            };
+        }
+
+        if (Studio.TryOpenModulesQuiet() is { } openModules)
+        {
+            var list = JsonOutput.Keep(openModules.Select((name, i) => (JsonNode?)new JsonObject
+            {
+                ["index"] = i,
+                ["label"] = name,
+                ["module"] = name,
+                ["application"] = null,
+                ["unsaved"] = false
+            }));
+            return new JsonObject
+            {
+                ["tabs"] = list,
+                ["windows"] = 1,
+                ["note"] = "Start Service Studio with `oml studio start` for unsaved indicators and tab closing.",
+                ["next"] = openModules.Count == 0 ? StudioTabs.NoTabNext : null
+            };
+        }
+
+        throw new CliError(
+            "Service Studio is running, but neither oml studio (`oml studio start`) nor Service Studio's MCP server is reachable to read open tabs on macOS. "
+            + "Start Service Studio with `oml studio start`, or enable Edit > MCP Server > Start MCP server.",
+            2);
+    }
+
+    static int MacFocus()
+    {
+        var found = Process.GetProcessesByName("ServiceStudio");
+        long pid;
+        try
+        {
+            if (found.Length == 0) throw new CliError(StudioTabs.NoWindow(0, 0, 0)!, 2);
+            pid = found[0].Id;
+        }
+        finally { foreach (var p in found) p.Dispose(); }
+
+        // Restore minimized window in-process if oml studio bridge is attached.
+        _ = StudioBridgeRpc.TryCall("focusWindow", new JsonObject(), out _, out _, timeoutSeconds: 5);
+
+        // Activate Service Studio natively via Apple Events (no Accessibility permission prompt).
+        _ = RunMacTool("/usr/bin/osascript", "-e", "tell application id \"com.outsystems.servicestudio\" to activate", timeoutMs: 5000);
+        Thread.Sleep(200);
+
+        var frontAsn = RunMacTool("/usr/bin/lsappinfo", "front").Trim();
+        var info = frontAsn.Length > 0 ? RunMacTool("/usr/bin/lsappinfo", "info", "-only", "bundleid", frontAsn) : "";
+        var bundleId = StudioTabs.ParseMacFrontBundleId(info);
+        var focused = string.Equals(bundleId, "com.outsystems.servicestudio", StringComparison.OrdinalIgnoreCase);
+        Cli.Emit(new
+        {
+            focused,
+            window = pid,
+            note = focused ? null : "macOS kept another app in front. Click Service Studio in the Dock."
+        });
+        return focused ? 0 : 1;
+    }
+
+    static void MacClose(
+        string module, IReadOnlyCollection<string> openBefore, Func<IReadOnlyCollection<string>> openNow)
+    {
+        var processes = StudioProcesses();
+        if (processes == 0) throw new CliError(StudioTabs.NoWindow(0, 0, 0)!, 2);
+
+        if (!StudioBridgeRpc.TryCall(
+            "closeModule",
+            new JsonObject { ["module"] = module, ["discardChanges"] = false },
+            out _,
+            out var err,
+            timeoutSeconds: 45))
+        {
+            if (err is null)
+                throw new CliError(
+                    $"Closing '{module}' on macOS requires oml studio running in Service Studio. Close Service Studio and start it with 'oml studio start', or close '{module}' directly in Service Studio.",
+                    2);
+            throw new CliError(err, 2);
+        }
+
+        string? problem = null;
+        for (var waited = 0; waited < 30; waited++)
+        {
+            Thread.Sleep(1000);
+            problem = StudioTabs.CheckAfter(module, openBefore, openNow());
+            if (problem is null) return;
+        }
+        throw new CliError(problem!, 2);
+    }
+
+    static string RunMacTool(string exe, params string[] args) => RunMacTool(exe, args, timeoutMs: 5000);
+
+    static string RunMacTool(string exe, string arg1, string arg2, int timeoutMs) =>
+        RunMacTool(exe, [arg1, arg2], timeoutMs);
+
+    static string RunMacTool(string exe, string[] args, int timeoutMs)
+    {
+        try
+        {
+            var start = new ProcessStartInfo(exe)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            foreach (var a in args) start.ArgumentList.Add(a);
+            using var p = Process.Start(start);
+            if (p is null) return "";
+            var stdout = p.StandardOutput.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs))
+            {
+                try { p.Kill(true); } catch { }
+                return "";
+            }
+            return p.ExitCode == 0 ? stdout.GetAwaiter().GetResult() : "";
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+        {
+            return "";
+        }
     }
 }

@@ -198,7 +198,10 @@ public sealed class ExportTests(StudioFixture studio) : StudioTest(studio)
             Model.Save(module, source);
         File.WriteAllText(spec, """
             {
-              "entities": [{ "name": "Order", "attributes": [{ "name": "Total", "type": "Decimal" }] }],
+              "entities": [{ "name": "Order", "attributes": [
+                { "name": "Total", "type": "Decimal" },
+                { "name": "Amount", "type": "Decimal", "length": 15, "decimals": 2 }
+              ] }],
               "exceptions": ["InvalidOrder"],
               "serverActions": [{
                 "name": "CheckOrder",
@@ -230,7 +233,13 @@ public sealed class ExportTests(StudioFixture studio) : StudioTest(studio)
         Require(S(v["_format"]) == "oml-export-verify-1", "_format");
         Require(!string.IsNullOrEmpty(S(v["_moduleKey"])), "_moduleKey");
         Require(!string.IsNullOrEmpty(S(v["_key"])), "_key");
-        Require(v["_types"] is JsonObject types && types.Count >= 2, "_types contains entity and identifier");
+        var types = v["_types"] as JsonObject;
+        Require(types is { Count: >= 2 }, "_types contains entity and identifier");
+        var orderType = types?.Select(p => p.Value as JsonObject).FirstOrDefault(t => S(t?["name"]) == "Order");
+        var amountField = Named(Objects(orderType?["fields"]), "Amount");
+        Require(amountField?["decimals"]?.GetValue<int>() == 2 && amountField?["length"]?.GetValue<int>() == 15, "Order.Amount emits decimals=2 and length=15");
+        var totalField = Named(Objects(orderType?["fields"]), "Total");
+        Require(totalField?["decimals"]?.GetValue<int>() is >= 0, "Order.Total emits decimals");
         Require(Named(Objects(v["inputs"]), "Amount") is { } amount && !string.IsNullOrEmpty(S(amount["_key"])) && S(amount["_typeKey"]) == "Decimal", "input _key and _typeKey");
         Require(Named(Objects(v["outputs"]), "OrderId") is { } orderId && !string.IsNullOrEmpty(S(orderId["_key"])) && !string.IsNullOrEmpty(S(orderId["_typeKey"])), "output _key and _typeKey");
 

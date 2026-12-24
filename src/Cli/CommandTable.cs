@@ -90,6 +90,7 @@ internal static class CommandTable
         new("architecture", null, Mcp: "read", Warm: true),
         new("check", null, Mcp: "read", Warm: true),
         new("review", null, Mcp: "read", Warm: true),
+        new("prove", (a, _) => ProveCommand.Run(a[1..]), NoTimings: true, OwnHelp: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part
         // inside Service Studio (StudioBridge, no model); start and setup start Service Studio with it; bare oml studio
         // reports it and Service Studio's own MCP server (Core's answer); the other forms (tabs, focus, open, close)

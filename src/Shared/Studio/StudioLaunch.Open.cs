@@ -13,6 +13,32 @@ static partial class StudioLaunch
     // Any doubt (not Windows, no folder, a process that cannot be read) is yes: the open counts.
     internal static bool StartsStudio()
     {
+        if (OperatingSystem.IsMacOS())
+        {
+            var runningMac = Process.GetProcessesByName("ServiceStudio");
+            try
+            {
+                if (runningMac.Length == 0) return true;
+                var expectedMac = OpenerProgram() is { } op ? Path.GetFullPath(op) : null;
+                foreach (var p in runningMac)
+                {
+                    try
+                    {
+                        var file = p.MainModule?.FileName;
+                        if (file is null || expectedMac is null
+                            || string.Equals(Path.GetFullPath(file), expectedMac, StringComparison.OrdinalIgnoreCase))
+                            return false;
+                    }
+                    catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception
+                        or ArgumentException or NotSupportedException or IOException)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            finally { foreach (var p in runningMac) p.Dispose(); }
+        }
         if (!OperatingSystem.IsWindows() || OpenerFolder() is not { } folder) return true;
         var expected = LongPath(Path.Combine(folder, "ServiceStudio.exe"));
         int session;
@@ -196,8 +222,68 @@ static partial class StudioLaunch
             LogPermitLaunch("open " + path, null);
             return;
         }
+        if (OperatingSystem.IsMacOS())
+        {
+            var fullPath = Path.GetFullPath(path);
+            if (StudioBridgeRpc.TryCall("openFile", new System.Text.Json.Nodes.JsonObject { ["path"] = fullPath }, out _, out var bridgeErr, timeoutSeconds: 15))
+            {
+                LogPermitLaunch("open " + fullPath, null);
+                return;
+            }
+            if (bridgeErr is not null && !bridgeErr.Contains("Unknown tool", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(bridgeErr);
+
+            var studioExe = OpenerProgram()
+                ?? Path.Combine(Locations.ServiceStudio, Locations.StudioExecutable);
+            if (!File.Exists(studioExe))
+                throw new FileNotFoundException(
+                    $"Service Studio executable not found at {studioExe}. Install Service Studio 11 or set OML_STUDIO_APP.",
+                    studioExe);
+            var macStart = new ProcessStartInfo(studioExe)
+            {
+                UseShellExecute = false,
+                WorkingDirectory = Path.GetDirectoryName(studioExe) ?? "",
+                RedirectStandardOutput = false,
+                RedirectStandardError = false,
+            };
+            macStart.ArgumentList.Add(fullPath);
+            using var macProc = Process.Start(macStart);
+            LogPermitLaunch("open " + fullPath, ProcessId(macProc));
+            return;
+        }
         using var shell = Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         LogPermitLaunch("open " + path, ProcessId(shell));
+    }
+
+    internal static List<string> SplitCommandLine(string commandLine)
+    {
+        var tokens = new List<string>();
+        var current = new StringBuilder();
+        var inQuotes = false;
+        var hasToken = false;
+        foreach (var ch in commandLine)
+        {
+            if (ch == '"')
+            {
+                inQuotes = !inQuotes;
+                hasToken = true;
+                continue;
+            }
+            if (!inQuotes && char.IsWhiteSpace(ch))
+            {
+                if (hasToken)
+                {
+                    tokens.Add(current.ToString());
+                    current.Clear();
+                    hasToken = false;
+                }
+                continue;
+            }
+            current.Append(ch);
+            hasToken = true;
+        }
+        if (hasToken) tokens.Add(current.ToString());
+        return tokens;
     }
 
     static string Quote(string s) => "\"" + s + "\"";
@@ -215,14 +301,17 @@ static partial class StudioLaunch
         inJob = false;
         if (!OperatingSystem.IsWindows())
         {
-            var parts = commandLine.Split('"', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            using var p =
-                Process.Start(
-                    new ProcessStartInfo(parts[0])
-                    {
-                        UseShellExecute = false,
-                        WorkingDirectory = workingDirectory ?? ""
-                    });
+            var parts = SplitCommandLine(commandLine);
+            if (parts.Count == 0)
+                throw new InvalidOperationException("Cannot start an empty command line.");
+            var infoNonWin = new ProcessStartInfo(parts[0])
+            {
+                UseShellExecute = false,
+                WorkingDirectory = workingDirectory ?? ""
+            };
+            for (var i = 1; i < parts.Count; i++)
+                infoNonWin.ArgumentList.Add(parts[i]);
+            using var p = Process.Start(infoNonWin);
             return ProcessId(p);
         }
         const uint NewProcessGroup = 0x200, Detached = 0x8, NoWindow = 0x08000000, Breakaway =

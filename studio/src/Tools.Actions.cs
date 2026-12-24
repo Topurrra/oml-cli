@@ -124,6 +124,16 @@ internal static partial class Tools
                     "Close even with unsaved changes, which are lost (a module never published is lost whole). Only when the user says to drop them.")],
             a => Studio.CloseModule(Text(a, "host"), Required(a, "module"), Flag(a, "discardChanges")),
             ReadOnly: false),
+        new("focusWindow",
+            "Restores (if minimized) and activates Service Studio's main window in-process.",
+            [],
+            _ => Studio.FocusWindow(),
+            ReadOnly: false),
+        new("openFile",
+            "Opens a local .oml file directly inside the running Service Studio process.",
+            [new("path", "string", "Absolute path to an existing .oml file.", Required: true)],
+            a => Studio.OpenFile(Required(a, "path")),
+            ReadOnly: false),
         new("closeDialog",
             "Closes a dialog that blocks a module's tab (Service Studio's own server answers \"busy\" while one is open), as its close button does: the " +
             "dialogs of module's tab, or the dialogs titled title, as status lists them (Tabs, Windows). It closes only Service Studio messages whose close " +

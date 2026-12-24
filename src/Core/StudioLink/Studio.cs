@@ -65,6 +65,23 @@ static partial class Studio
             .Where(a => a?["isOpen"]?.GetValue<bool>() == true).Select(a => a!["name"]!.GetValue<string>()).ToList();
     });
 
+    // Quietly reads open module names only when a session token is already cached (never triggers an Approve dialog).
+    internal static List<string>? TryOpenModulesQuiet()
+    {
+        if (!Locations.StudioTokenCached()) return null;
+        try
+        {
+            Connect();
+            return (ListApps()["apps"] as JsonArray ?? new())
+                .Where(a => a?["isOpen"]?.GetValue<bool>() == true).Select(a => a!["name"]!.GetValue<string>()).ToList();
+        }
+        catch (Exception e) when (e is CliError or JsonException or InvalidOperationException
+            or HttpRequestException or TaskCanceledException)
+        {
+            return null;
+        }
+    }
+
     // `oml query <Module> "<ModelQL>" --live`: the read-only runQuery tool on the open module. A refused query comes
     // back as {"error": {"message"}}, so oml query prints the tool's message with its hint; the answer as {"result":
     // ...}.

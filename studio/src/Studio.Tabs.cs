@@ -238,4 +238,125 @@ internal static partial class Studio
             Warning = warning,
         });
     }
+
+    /// <summary>
+    /// Restores (if minimized) and activates Service Studio's main window in-process via Avalonia.
+    /// </summary>
+    public static object FocusWindow()
+    {
+        return OnUiThread(() =>
+        {
+            var mainWindows = Windows()
+                .Where(w => Reflect.TryGet(w, "IsVisible") is true && !IsDialog(w))
+                .ToList();
+            if (mainWindows.Count == 0)
+            {
+                return (object)new { Focused = false, Windows = 0 };
+            }
+
+            var win = mainWindows[0];
+            try
+            {
+                var stateProp = win.GetType().GetProperty("WindowState", BindingFlags.Public | BindingFlags.Instance);
+                if (stateProp != null && stateProp.CanRead && stateProp.CanWrite)
+                {
+                    var current = stateProp.GetValue(win);
+                    if (current != null && string.Equals(current.ToString(), "Minimized", StringComparison.Ordinal))
+                    {
+                        var normal = Enum.Parse(stateProp.PropertyType, "Normal");
+                        stateProp.SetValue(win, normal);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Info($"Couldn't restore WindowState: {Reflect.Unwrap(ex).Message}");
+            }
+
+            Reflect.Call(win, "Activate");
+            return new { Focused = true, Title = WindowTitle(win), Windows = mainWindows.Count };
+        });
+    }
+
+    /// <summary>
+    /// Opens a local .oml file directly inside the running Service Studio process through
+    /// ITopLevelPresenter.HandleCommandLineRequest, avoiding OS file-association lookups.
+    /// </summary>
+    public static object OpenFile(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+        if (!Path.IsPathFullyQualified(path))
+        {
+            throw new ArgumentException("path must be an absolute path.");
+        }
+        if (!fullPath.EndsWith(".oml", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException("Only a .oml file can be opened in Service Studio.");
+        }
+        if (!File.Exists(fullPath))
+        {
+            throw new BridgeException($"File not found: {fullPath}");
+        }
+
+        var runtimeType = Reflect.FindType("ServiceStudio.Presenter.RuntimeImplementation", "ServiceStudio.Presenter");
+        var runtime = Reflect.Static(runtimeType, "Instance")
+            ?? throw new BridgeException("Service Studio hasn't finished starting.");
+
+        var existing = OnUiThread(() => Aggregators()
+            .Select(a =>
+            {
+                var eSpace = Reflect.TryGet(a, "OwnerESpace");
+                return (Tab: a,
+                    Module: Reflect.TryGet(eSpace, "Name") as string,
+                    SavePath: Reflect.TryGet(eSpace, "LastSavePath") as string);
+            })
+            .FirstOrDefault(x => SameLocalPath(x.SavePath, fullPath)));
+        if (existing.Tab != null)
+        {
+            if (IsHeld(existing.Tab))
+            {
+                using (TabChange($"Bringing {existing.Module ?? Path.GetFileName(fullPath)}'s tab forward"))
+                {
+                    OnUiThread(() => Reflect.Call(existing.Tab, "Activate"));
+                }
+            }
+
+            return new
+            {
+                Path = fullPath,
+                Module = existing.Module,
+                TabId = TabId(existing.Tab),
+                Status = "alreadyOpen",
+            };
+        }
+
+        var presenters = Reflect.Enumerate(Reflect.TryCall(runtime, "GetAllTopLevelPresenters"));
+        var presenter = presenters.FirstOrDefault()
+            ?? throw new BridgeException("Service Studio has no active window to open the file in.");
+
+        using (TabChange($"Opening {Path.GetFileName(fullPath)}"))
+        {
+            InContext(
+                presenter,
+                $"Opening {Path.GetFileName(fullPath)}",
+                () => Reflect.Call(presenter, "HandleCommandLineRequest", new[] { fullPath }, false, true),
+                wait: false);
+        }
+
+        Log.Info($"openFile requested {fullPath}");
+        return new { Path = fullPath, Status = "opening" };
+    }
+
+    private static bool SameLocalPath(string? savePath, string fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(savePath)) return false;
+        try
+        {
+            return string.Equals(Path.GetFullPath(savePath), fullPath, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+    }
 }

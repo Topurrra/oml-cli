@@ -357,14 +357,29 @@ internal static partial class Studio
         try
         {
             var tabs = OnUiThread(() => Aggregators()
-                .Select(a => (Tab: a,
-                    Module: Reflect.TryGet(Reflect.TryGet(a, "OwnerESpace"), "Name") as string ?? "(loading)",
-                    Dialogs: TabDialogs(a, modal: true).Select(WindowTitle).ToList()))
+                .Select(a =>
+                {
+                    var eSpace = Reflect.TryGet(a, "OwnerESpace");
+                    var module = Reflect.TryGet(eSpace, "Name") as string ?? "(loading)";
+                    var unsaved = Reflect.TryGet(eSpace, "WasModifiedSinceLastSave") is true;
+                    var application = TryApplicationName(eSpace);
+                    var label = (unsaved ? "* " : "") + module
+                        + (application is { Length: > 0 } ? $" ({application})" : "");
+                    return (Tab: a,
+                        Module: module,
+                        Application: application,
+                        Unsaved: unsaved,
+                        Label: label,
+                        Dialogs: TabDialogs(a, modal: true).Select(WindowTitle).ToList());
+                })
                 .ToList());
             var busy = StillBusy(tabs.Select(t => ProbeTab(t.Tab)).ToList());
             return tabs.Select((t, i) => (object)new
             {
                 t.Module,
+                t.Application,
+                t.Unsaved,
+                t.Label,
                 TabId = TabId(t.Tab),
                 Busy = busy[i],
                 t.Dialogs,
@@ -380,6 +395,13 @@ internal static partial class Studio
         {
             return Reflect.Unwrap(ex).Message;
         }
+    }
+
+    private static string? TryApplicationName(object? eSpace)
+    {
+        if (eSpace == null) return null;
+        return Reflect.TryGet(Reflect.TryGet(eSpace, "Application"), "Name") as string
+            ?? Reflect.TryGet(eSpace, "ApplicationName") as string;
     }
 
     /// <summary>Service Studio's module tabs, loading ones included (call on the UI thread).</summary>

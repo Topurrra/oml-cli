@@ -157,4 +157,34 @@ public class StudioDecisionsTests
         Assert.True(StudioGuards.OutdatedConsumers(JsonNode.Parse("""{"messages":["Published"]}"""), "OUI").Count == 0, "no consumers named");
         Assert.True(StudioGuards.ConcurrentPublication(JsonNode.Parse("""{"messages":["A concurrent publication was detected"]}""")), "concurrent publication answer");
     }
+
+    [Fact]
+    public void Mac_helpers_parse_lsappinfo_bridge_tabs_and_command_lines()
+    {
+        Assert.Equal("com.outsystems.servicestudio", StudioTabs.ParseMacFrontBundleId("\"CFBundleIdentifier\"=\"com.outsystems.servicestudio\""));
+        Assert.Equal("com.openai.codex", StudioTabs.ParseMacFrontBundleId("    bundleID=\"com.openai.codex\""));
+        Assert.Null(StudioTabs.ParseMacFrontBundleId("no bundle here"));
+
+        var status = JsonNode.Parse("""
+            {
+              "Tabs": [
+                { "Module": "OrderCore", "Application": "Sales", "Unsaved": true, "Label": "* OrderCore (Sales)" },
+                { "Module": "Billing", "Unsaved": false }
+              ],
+              "Windows": [
+                { "Title": "Service Studio", "Visible": true, "Dialog": false },
+                { "Title": "Message", "Visible": true, "Dialog": true }
+              ]
+            }
+            """);
+        var parsed = StudioTabs.ReadBridgeStatus(status);
+        Assert.NotNull(parsed);
+        Assert.Equal(1, parsed!.Value.windows);
+        Assert.Equal(2, parsed.Value.tabs.Count);
+        Assert.Equal(("* OrderCore (Sales)", "OrderCore", "Sales", true), (parsed.Value.tabs[0].label, parsed.Value.tabs[0].module, parsed.Value.tabs[0].app, parsed.Value.tabs[0].unsaved));
+        Assert.Equal(("Billing", "Billing", null, false), (parsed.Value.tabs[1].label, parsed.Value.tabs[1].module, parsed.Value.tabs[1].app, parsed.Value.tabs[1].unsaved));
+
+        var tokens = StudioLaunch.SplitCommandLine("\"/Applications/Service Studio.app/Contents/MacOS/ServiceStudio\" \"/tmp/my module.oml\" --flag");
+        Assert.Equal(["/Applications/Service Studio.app/Contents/MacOS/ServiceStudio", "/tmp/my module.oml", "--flag"], tokens);
+    }
 }

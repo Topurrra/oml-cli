@@ -87,13 +87,21 @@ static partial class Export
             var fields = new JsonArray();
             var entry = new JsonObject { ["name"] = name, ["kind"] = kind, ["fields"] = fields };
             foreach (var attr in attributes)
-                fields.Add(new JsonObject
+            {
+                var typeKey = TypeKeyOf(Reflect.Get(attr, "DataType") as ITypeSignature);
+                var field = new JsonObject
                 {
                     ["name"] = Describe.Name(attr),
                     ["_key"] = KeyOf(attr),
                     ["type"] = Describe.TypeOf(m, attr),
-                    ["_typeKey"] = TypeKeyOf(Reflect.Get(attr, "DataType") as ITypeSignature),
-                });
+                    ["_typeKey"] = typeKey,
+                };
+                if (Reflect.Get(attr, "Length") is int len && len > 0)
+                    field["length"] = len;
+                if (typeKey is "Decimal" or "Currency" && Reflect.Get(attr, "Decimals") is int dec)
+                    field["decimals"] = dec;
+                fields.Add(field);
+            }
             return entry;
         }
 
