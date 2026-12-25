@@ -232,7 +232,19 @@ partial class Builder
                 p =>
                     !FlowKeys.Contains(p.Name) && !(node is ITriggerNode && p.Name == "event")
                     && !(ajax && p.Name == "widget")))
-            Queue(where, m, node, p.Name, p.Value);
+        {
+            var value = p.Value;
+            if (kind.Equals("javaScript", StringComparison.OrdinalIgnoreCase)
+                && p.Name.Equals("javaScript", StringComparison.OrdinalIgnoreCase)
+                && value.ValueKind == JsonValueKind.String
+                && value.GetString() is { } jsText)
+            {
+                var formatted = CodeFormat.FormatJsIfMinified(jsText);
+                if (!ReferenceEquals(formatted, jsText) && formatted != jsText)
+                    value = JsonSerializer.SerializeToElement(formatted);
+            }
+            Queue(where, m, node, p.Name, value);
+        }
         CheckLogicNode(action, node, n, kind, where);
     }
 

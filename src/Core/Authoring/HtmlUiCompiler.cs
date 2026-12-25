@@ -75,8 +75,8 @@ static partial class HtmlUiCompiler
 
         return new CompiledHtml(
             widgets,
-            string.Join("\n\n", cssParts.Where(p => p.Length > 0)),
-            string.Join("\n\n", jsParts.Where(p => p.Length > 0)));
+            CodeFormat.FormatCssIfMinified(string.Join("\n\n", cssParts.Where(p => p.Length > 0))),
+            CodeFormat.FormatJsIfMinified(string.Join("\n\n", jsParts.Where(p => p.Length > 0))));
     }
 
     sealed class CompilerContext(List<string> cssParts, List<string> jsParts)
