@@ -50,4 +50,30 @@ public sealed class CodeFormatTests
         Assert.Contains("data:image/svg+xml,%3Csvg%3E%3Cpath%20d='M0;0'/%3E%3C/svg%3E", pretty);
         Assert.Contains("  display:grid;", pretty);
     }
+
+    [Fact]
+    public void Formats_nested_media_keyframes_pseudo_selectors_calc_and_blank_lines()
+    {
+        var css = ".card{display:flex;width:calc(100% - 16px);padding:12px;}.card:hover{color:#000;}.card::before{content:'';}@media (max-width:600px){.card{display:block;padding:8px;}}@keyframes pulse{0%{opacity:0.5;}100%{opacity:1;}}";
+        var pretty = CodeFormat.FormatCssIfMinified(css);
+        Assert.Contains(".card {\n  display:flex;\n  width:calc(100% - 16px);\n  padding:12px;\n}\n\n.card:hover {\n  color:#000;\n}\n\n.card::before {\n  content:'';\n}\n\n@media (max-width:600px) {\n  .card {\n    display:block;\n    padding:8px;\n  }\n}\n\n@keyframes pulse {\n  0% {\n    opacity:0.5;\n  }\n  100% {\n    opacity:1;\n  }\n}", pretty);
+    }
+
+    [Fact]
+    public void Leaves_formatted_css_with_long_data_uri_line_unchanged()
+    {
+        var longUri = new string('A', 220);
+        var formatted = $".icon {{\n  background-image: url(\"data:image/svg+xml,{longUri}\");\n  width: 24px;\n  height: 24px;\n}}";
+        Assert.Equal(formatted, CodeFormat.FormatCssIfMinified(formatted));
+    }
+
+    [Fact]
+    public void Leaves_oversized_css_and_js_untouched()
+    {
+        var hugeCss = ".a{color:red;background:blue;}" + new string(' ', 66_000) + ".b{display:block;}";
+        Assert.Equal(hugeCss, CodeFormat.FormatCssIfMinified(hugeCss));
+
+        var hugeJs = "function a(){const x=1;return x;}" + new string(' ', 66_000) + "a();";
+        Assert.Equal(hugeJs, CodeFormat.FormatJsIfMinified(hugeJs));
+    }
 }

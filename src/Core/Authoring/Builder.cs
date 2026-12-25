@@ -111,6 +111,16 @@ partial class Builder(
     {
         try
         {
+            if (value.ValueKind == JsonValueKind.String)
+            {
+                var raw = value.GetString()!;
+                var formatted =
+                    key.Equals("StyleSheet", StringComparison.OrdinalIgnoreCase) ? CodeFormat.FormatCssIfMinified(raw)
+                    : key.Equals("JavaScript", StringComparison.OrdinalIgnoreCase) ? CodeFormat.FormatJsIfMinified(raw)
+                    : raw;
+                if (!ReferenceEquals(formatted, raw))
+                    value = JsonSerializer.SerializeToElement(formatted);
+            }
             rules.Set(target, key, value);
             var (stage, apply) = Reflect.Plan(module, target, key, value);
             if (stage == Reflect.Stage.Expression) Defer(target, ($"{label}.{key}", apply));

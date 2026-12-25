@@ -9,6 +9,7 @@ internal static class CodeFormat
     const int MinJsLength = 100;
     const int MinCssLength = 120;
     const int LongLineThreshold = 160;
+    const int MaxFormatLength = 65_536;
     const string IndentUnit = "  ";
 
     static readonly HashSet<string> RegexPrevKeywords = new(StringComparer.Ordinal)
@@ -20,7 +21,7 @@ internal static class CodeFormat
     {
         if (string.IsNullOrEmpty(code)) return code;
         var norm = code.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        if (norm.Length <= MinJsLength || MaxLineLength(norm) <= LongLineThreshold)
+        if (norm.Length <= MinJsLength || norm.Length > MaxFormatLength || MaxLineLength(norm) <= LongLineThreshold)
             return norm;
         if (!norm.Contains(';') && !norm.Contains('{'))
             return norm;
@@ -31,11 +32,29 @@ internal static class CodeFormat
     {
         if (string.IsNullOrEmpty(css)) return css;
         var norm = css.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        if (norm.Length <= MinCssLength || MaxLineLength(norm) <= LongLineThreshold)
+        if (norm.Length <= MinCssLength || norm.Length > MaxFormatLength || !HasMinifiedCssLine(norm))
             return norm;
         if (!norm.Contains('{') || !norm.Contains(';'))
             return norm;
         return FormatCss(norm);
+    }
+
+    static bool HasMinifiedCssLine(string text)
+    {
+        var start = 0;
+        while (start < text.Length)
+        {
+            var nl = text.IndexOf('\n', start);
+            var end = nl < 0 ? text.Length : nl;
+            if (end - start > LongLineThreshold)
+            {
+                var line = text.AsSpan(start, end - start);
+                if (line.IndexOfAny('{', '}') >= 0) return true;
+            }
+            if (nl < 0) break;
+            start = nl + 1;
+        }
+        return false;
     }
 
     static int MaxLineLength(string text)
@@ -434,6 +453,12 @@ internal static class CodeFormat
                 sb.Append('}');
                 i++;
                 NewLine();
+                if (indent == 0)
+                {
+                    var next = i;
+                    while (next < n && char.IsWhiteSpace(text[next])) next++;
+                    if (next < n && sb.Length > 0 && sb[^1] == '\n') sb.Append('\n');
+                }
                 continue;
             }
 

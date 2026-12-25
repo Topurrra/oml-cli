@@ -267,7 +267,7 @@ static class Content
                 var result = editor + css;
                 if (!Reuse.SameText(current, result) && Reuse.Css(current) != Reuse.Css(result))
                 {
-                    Set(item, "StyleSheet", css);
+                    Set(item, "StyleSheet", CodeFormat.FormatCssIfMinified(css));
                     changed.Add($"styleSheet of theme {theme.Name}");
                 }
             }
@@ -279,7 +279,7 @@ static class Content
             return;
         }
         item = Reflect.Call(m, web ? "CreateWebTheme" : "CreateMobileTheme", theme.Name, Model.Services().NewKey())!;
-        Set(item, "StyleSheet", css ?? "");
+        Set(item, "StyleSheet", CodeFormat.FormatCssIfMinified(css ?? ""));
         if (theme.BaseTheme is { } parent)
         {
             var prop = Reflect.Property(item, "BaseTheme", true)!;
