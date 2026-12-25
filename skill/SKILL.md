@@ -92,7 +92,7 @@ After the loop: install, then publish or refresh, each after a yes (report the b
 
 Topics: `golden-rules`, `best-practices`, `ui-reactive`, `osui-patterns`, `ui-checklist`, `data-rules`, `logic-rules`, `security`, `rest`, `processes-timers-email`, `architecture-rules`, `traditional-to-reactive`, `warnings`, `testing`, `troubleshooting`, `dif`, `harnesses`.
 
-Load per area with `oml doc <name>`: `oml-data`, `oml-logic`, `oml-ui`.
+Load per area with `oml doc <name>`: `oml-data`, `oml-logic`, `oml-ui`, `oml-prove`.
 
 ## Recipes
 
@@ -103,6 +103,6 @@ Copy one from `recipes/` and read its header ([README](recipes/README.md)):
 
 `oml --help` lists the commands by area; `oml <command> --help` one command's usage; `oml help --all` every usage line. Details: `oml doc commands#<section>` (never read `reference/commands.md` whole). Review agent: `oml agents`.
 
-Read: `inspect`, `describe`, `find` (`find --text "<words>"` searches one module or `--in <folder>`), `tree` (exact paths for `edits`). Change: `apply`, `spec`, `batch`, `validate`, `install` (confirm). Service Studio: `studio`, `pull`, `publish`, `references` (confirm every change). Also `check` (AI Mentor findings), `new`, `openapi`, `architecture`, `test bdd`.
+Read: `inspect`, `describe`, `find` (`find --text "<words>"` searches one module or `--in <folder>`), `tree` (exact paths for `edits`). Change: `apply`, `spec`, `batch`, `validate`, `install` (confirm). Service Studio: `studio`, `pull`, `publish`, `references` (confirm every change). Also `check` (AI Mentor findings), `prove` (OMLean formal proofs), `new`, `openapi`, `architecture`, `test bdd`.
 
 Output is compact JSON; take only the fields you need with `--select <path>` (works in batch steps, `oml mcp` and `oml code`): `oml find X A.oml --select "matches[*].{name,path}"`. `--out <file>` saves a whole answer to a file and prints a short summary. Exit 0 ok, 1 model or validation failure, 2 usage or setup.

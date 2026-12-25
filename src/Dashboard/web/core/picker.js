@@ -175,5 +175,5 @@ export function moduleChooser(opts = {}) {
   const el = h('div', { class: 'module-chooser' },
     h('label', { for: id, class: opts.label ? 'path-label' : 'sr-only' }, opts.label || 'Module'),
     h('div', { class: 'row' }, h('div', { class: 'grow' }, select), fileButton, folderButton), note);
-  return { el, value: () => current, refresh: fill };
+  return { el, value: () => current, set: choose, refresh: fill };
 }

@@ -21,8 +21,12 @@ function sv(tag, attrs, ...children) {
   return el;
 }
 
+function statusOf(output) {
+  return String(output?.status || output?.outcome?.kind || '').toLowerCase();
+}
+
 function toneOf(output, code) {
-  const st = String(output?.status || '').toLowerCase();
+  const st = statusOf(output);
   if (st === 'proved' || st === 'equivalent') return 'ok';
   if (st === 'counterexample' || st === 'changed' || st === 'invalid' || st === 'tool-error') return 'fail';
   if (st === 'unsupported' || st === 'inconclusive') return 'warn';
@@ -33,7 +37,8 @@ function toneOf(output, code) {
 }
 
 function badgeText(output, code, kind) {
-  const st = String(output?.status || '').toLowerCase();
+  const st = statusOf(output);
+  if (hasRoundingWarning(output) && (st === 'unsupported' || code === 2)) return 'Rounds to 0.00';
   const map = {
     proved: 'Proved',
     equivalent: 'Same behavior',
@@ -44,10 +49,7 @@ function badgeText(output, code, kind) {
     invalid: 'Invalid',
     'tool-error': 'Tool error',
   };
-  if (map[st]) {
-    if (st === 'unsupported' && hasRoundingWarning(output)) return 'Rounds to 0.00';
-    return map[st];
-  }
+  if (map[st]) return map[st];
   if (code === undefined || code === null) return 'Ready';
   return code === 0 ? (kind === 'diff' ? 'Same behavior' : 'Proved') : 'Check';
 }
@@ -278,16 +280,20 @@ function formatOutcome(out) {
 }
 
 function renderStage(output, code, kind, fallbackAction, cliText, stderr, extraAction) {
+  const st = statusOf(output);
   const tone = toneOf(output, code);
   const label = badgeText(output, code, kind);
-  const title = output?.status === 'proved' ? 'All paths safe'
-    : output?.status === 'equivalent' ? '100% identical'
-    : output?.status === 'changed' ? 'Behavior changed'
-    : output?.status === 'counterexample' ? 'Rule broken'
+  const msg = output?.message || output?.outcome?.message || '';
+  const audit = output?.auditSha256 || output?.outcome?.auditSha256 || '';
+  const actionLabel = (output?.action && output.action !== 'unknown') ? output.action : (fallbackAction || '');
+  const title = st === 'proved' ? 'All paths safe'
+    : st === 'equivalent' ? '100% identical'
+    : st === 'changed' ? 'Behavior changed'
+    : st === 'counterexample' ? 'Rule broken'
     : hasRoundingWarning(output) ? 'Rounding trap'
-    : output?.message ? clip(output.message, 56)
+    : msg ? clip(msg, 56)
     : code === null ? 'Ready' : label;
-  const sub = output?.message || (code === null ? 'Pick an action and run.' : '');
+  const sub = msg || (code === null ? 'Pick an action and run.' : '');
   const ringText = tone === 'ok' ? (kind === 'diff' ? '≡' : '0')
     : tone === 'fail' ? (kind === 'diff' ? '≠' : '!')
     : tone === 'warn' ? '!' : '—';
@@ -297,7 +303,7 @@ function renderStage(output, code, kind, fallbackAction, cliText, stderr, extraA
   const pct = tone === 'ok' ? 100 : tone === 'warn' ? 70 : tone === 'fail' ? 25 : 0;
 
   const techBody = h('div', { class: 'prove-tech-body' },
-    output?.auditSha256 ? h('div', {}, 'Audit SHA-256: ', h('code', { text: shortSha(output.auditSha256) })) : null,
+    audit ? h('div', {}, 'Audit SHA-256: ', h('code', { text: shortSha(audit) })) : null,
     stderr ? h('p', { class: 'message warn', text: stderr }) : null,
     cliText ? cli(cliText) : null);
 
@@ -307,13 +313,13 @@ function renderStage(output, code, kind, fallbackAction, cliText, stderr, extraA
       h('div', { class: 'prove-hero-main' },
         h('div', { class: 'row' },
           h('span', { class: `prove-chip ${tone}` }, h('span', { class: `prove-dot ${tone}` }), label),
-          h('span', { class: 'tiny mono' }, output?.action || fallbackAction || '')),
+          h('span', { class: 'tiny mono' }, actionLabel)),
         h('div', { class: 'prove-hero-title' }, title),
         h('div', { class: 'prove-hero-sub' }, sub)),
       extraAction || null),
     h('div', { class: 'prove-rule' }),
-    diagramFor(output, code, kind, fallbackAction),
-    (output?.auditSha256 || stderr || cliText)
+    diagramFor(output, code, kind, actionLabel),
+    (audit || stderr || cliText)
       ? h('details', { class: 'prove-tech' },
         h('summary', {}, 'Technical details ▸'),
         techBody)
@@ -322,8 +328,9 @@ function renderStage(output, code, kind, fallbackAction, cliText, stderr, extraA
 
 function filePickRow(placeholder, input, types, title) {
   const pick = h('button', { class: 'button', type: 'button' }, 'Browse…');
+  const normTypes = (types || []).map(t => String(t).replace(/^\./, ''));
   pick.addEventListener('click', async () => {
-    const p = await choosePath({ title, types, start: input.value });
+    const p = await choosePath({ title, mode: 'file', types: normTypes, start: input.value });
     if (p) input.value = p;
   });
   return h('div', { class: 'prove-file-row' }, input, pick);
@@ -393,48 +400,119 @@ export default {
         scaleRounding: srSel.value,
       };
       if (item.mode === 'v1' && item.bindingsPath) payload.bindings = item.bindingsPath;
-      const data = await task(triggerBtn, statusTarget, `Verifying ${item.action}…`,
-        async () => need(await api('prove', payload), [0, 1, 2, 3, 4, 5]));
+      let data;
+      if (triggerBtn) {
+        data = await task(triggerBtn, statusTarget, `Verifying ${item.action}…`,
+          async () => need(await api('prove', payload), [0, 1, 2, 3, 4, 5]));
+      } else {
+        try {
+          data = need(await api('prove', payload), [0, 1, 2, 3, 4, 5]);
+        } catch (err) {
+          data = { code: 5, output: { status: 'tool-error', action: item.action, message: String(err?.message || err) }, cli: '' };
+        }
+      }
       if (data) resultsById.set(item.contractPath, data);
       renderSuite();
+    }
+
+    function openDiffFor(item) {
+      view = 'manual';
+      manualMode = 'diff';
+      manualOut.replaceChildren();
+      if (item?.modulePath) modChooser.set(item.modulePath);
+      actionInput.value = item?.action || '';
+      renderCurrent();
     }
 
     function renderSuite() {
       const safeCount = savedProofs.filter(p => toneOf(resultsById.get(p.contractPath)?.output, resultsById.get(p.contractPath)?.code) === 'ok').length;
       const runAllBtn = h('button', { class: 'button primary', type: 'button' }, icon('run'), 'Run all');
-      const oneOffBtn = h('button', { class: 'button', type: 'button' }, '+ Check / Diff');
+      const oneOffBtn = h('button', { class: 'button', type: 'button' }, '+ New check');
       const stageStatus = h('div');
 
       runAllBtn.addEventListener('click', async () => {
-        for (const p of savedProofs) await runSaved(p, runAllBtn, stageStatus);
+        runAllBtn.disabled = true;
+        let done = 0;
+        const total = savedProofs.length;
+        const updateBtn = () => { runAllBtn.textContent = `Running ${done} / ${total}…`; };
+        updateBtn();
+        let next = 0;
+        async function worker() {
+          while (next < total) {
+            const p = savedProofs[next++];
+            await runSaved(p, null, stageStatus);
+            done++;
+            updateBtn();
+          }
+        }
+        try {
+          await Promise.all(Array.from({ length: Math.min(3, total) }, worker));
+        } finally {
+          runAllBtn.disabled = false;
+          runAllBtn.replaceChildren(icon('run'), 'Run all');
+        }
       });
-      oneOffBtn.addEventListener('click', () => { view = 'manual'; renderCurrent(); });
+      oneOffBtn.addEventListener('click', () => { view = 'manual'; manualMode = 'prove'; renderCurrent(); });
+
+      const actionCounts = new Map();
+      const modules = new Set();
+      for (const p of savedProofs) {
+        actionCounts.set(p.action, (actionCounts.get(p.action) || 0) + 1);
+        if (p.moduleName) modules.add(p.moduleName);
+      }
 
       const active = savedProofs[selectedIdx] || savedProofs[0];
       const activeRes = active ? resultsById.get(active.contractPath) : null;
-      const rerunBtn = active ? h('button', { class: 'button small', type: 'button' }, 'Re-run') : null;
-      if (rerunBtn && active) rerunBtn.addEventListener('click', () => runSaved(active, rerunBtn, stageStatus));
+      const activeActionLabel = active ? (active.moduleName ? `${active.moduleName}.${active.action}` : active.action) : '';
+      let stageActions = null;
+      if (active) {
+        const checkBtn = h('button', { class: 'button small', type: 'button' }, activeRes ? 'Re-run' : 'Check');
+        const diffBtn = h('button', { class: 'button small', type: 'button' }, 'Diff');
+        checkBtn.addEventListener('click', () => runSaved(active, checkBtn, stageStatus));
+        diffBtn.addEventListener('click', () => openDiffFor(active));
+        stageActions = h('div', { class: 'prove-stage-actions' }, checkBtn, diffBtn);
+      }
 
       const tiles = h('div', { class: 'prove-tiles' },
         ...savedProofs.map((p, idx) => {
           const r = resultsById.get(p.contractPath);
           const t = r ? toneOf(r.output, r.code) : 'idle';
           const lbl = r ? badgeText(r.output, r.code, 'prove') : (p.modulePath ? 'Ready' : 'Pick .oml');
-          const tile = h('button', {
+          const subText = (actionCounts.get(p.action) || 0) > 1
+            ? (p.id || p.moduleName || '')
+            : (modules.size > 1 ? (p.moduleName || '') : '');
+          const checkCardBtn = h('button', { class: 'button small', type: 'button' }, 'Check');
+          const diffCardBtn = h('button', { class: 'button small', type: 'button' }, 'Diff');
+          checkCardBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            selectedIdx = idx;
+            runSaved(p, checkCardBtn, stageStatus);
+          });
+          diffCardBtn.addEventListener('click', e => {
+            e.stopPropagation();
+            openDiffFor(p);
+          });
+          const tile = h('div', {
             class: 'prove-tile',
-            type: 'button',
+            role: 'button',
+            tabindex: '0',
             'aria-current': idx === selectedIdx ? 'true' : 'false',
           },
             h('div', { class: 'prove-tile-top' },
               h('span', { class: `prove-dot ${t}` }),
               h('span', { class: 'prove-tile-name' }, p.action)),
+            subText ? h('div', { class: 'prove-tile-sub', title: subText }, subText) : null,
             h('div', { class: 'prove-tile-mid' },
               miniGlyph(t, p.mode),
               h('span', { class: 'tiny' }, MODE_LABEL[p.mode] || p.mode)),
             h('div', { class: 'prove-tile-foot' },
               h('span', { class: t }, lbl),
-              h('span', { class: 'muted' }, '▸')));
+              h('span', { class: 'prove-tile-actions' }, checkCardBtn, diffCardBtn)));
           tile.addEventListener('click', () => { selectedIdx = idx; renderSuite(); });
+          tile.addEventListener('keydown', e => {
+            if (e.target !== tile) return;
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectedIdx = idx; renderSuite(); }
+          });
           return tile;
         }));
 
@@ -451,7 +529,7 @@ export default {
         stageStatus,
         h('div', { class: 'prove-split' },
           tiles,
-          active ? renderStage(activeRes?.output, activeRes?.code, 'prove', active.action, activeRes?.cli, activeRes?.stderr, rerunBtn) : h('div')));
+          active ? renderStage(activeRes?.output, activeRes?.code, 'prove', activeActionLabel, activeRes?.cli, activeRes?.stderr, stageActions) : h('div')));
     }
 
     // --- One-off visual mode (Option A + C mix) ---

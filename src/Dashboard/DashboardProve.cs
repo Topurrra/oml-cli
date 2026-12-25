@@ -106,10 +106,19 @@ static partial class Dashboard
             }
         }
 
+        var sorted = list
+            .OfType<JsonObject>()
+            .OrderBy(o => o["action"]?.ToString() ?? "", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(o => o["id"]?.ToString() ?? "", StringComparer.OrdinalIgnoreCase)
+            .ThenBy(o => o["relative"]?.ToString() ?? "", StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var ordered = new JsonArray();
+        foreach (var o in sorted) ordered.Add(o.DeepClone());
+
         return new Reply(200, new JsonObject
         {
             ["root"] = root,
-            ["proofs"] = list,
+            ["proofs"] = ordered,
         });
     }
 
@@ -199,8 +208,7 @@ static partial class Dashboard
             args.AddRange(["--timeout", Number(body, "timeout", 1, 600, 60).ToString(CultureInfo.InvariantCulture)]);
 
         args.Add("--json");
-        var r = await Oml([.. args]);
-        return Wrap(r);
+        return await RunProveDirect([.. args]);
     }
 
     static async Task<Reply> ProveDiff(JsonObject body)
@@ -231,7 +239,26 @@ static partial class Dashboard
             args.AddRange(["--timeout", Number(body, "timeout", 1, 600, 60).ToString(CultureInfo.InvariantCulture)]);
 
         args.Add("--json");
-        var r = await Oml([.. args]);
-        return Wrap(r);
+        return await RunProveDirect([.. args]);
+    }
+
+    static async Task<Reply> RunProveDirect(string[] args)
+    {
+        var cliText = CliText(args);
+        var (code, stdout, stderr) = await Task.Run(() => OmlCli.Cli.ProveCommand.RunDirect(args[1..]));
+        JsonNode? output = null;
+        if (!string.IsNullOrWhiteSpace(stdout))
+        {
+            try { output = JsonNode.Parse(stdout); }
+            catch (JsonException) { output = null; }
+        }
+        return new Reply(200, new JsonObject
+        {
+            ["code"] = code,
+            ["output"] = output,
+            ["stdout"] = output is null ? stdout : null,
+            ["stderr"] = stderr,
+            ["cli"] = cliText,
+        });
     }
 }
