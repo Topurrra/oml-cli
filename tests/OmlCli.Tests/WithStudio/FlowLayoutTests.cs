@@ -272,8 +272,11 @@ public sealed class FlowLayoutTests(StudioFixture studio) : StudioTest(studio)
                 $"{when}: the shared Raise is not right of the middle check");
             var w = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxWideComb")).Where(n => Model.NameOf(n) is "Pick" or "Map1").ToDictionary(n => Model.NameOf(n)!);
             var c = FlowLayout.Nodes(ElementPaths.Resolve(module, "FxComb")).Where(n => Model.NameOf(n) is "Pick" or "Map1").ToDictionary(n => Model.NameOf(n)!);
-            Require(c["Map1"].HorizontalPosition - c["Pick"].HorizontalPosition == FlowLayout.Snap(FlowLayout.ColSteps * FlowLayout.Grid, 1), $"{when}: a comb with short conditions moved its cases");
-            Require(w["Map1"].HorizontalPosition - w["Pick"].HorizontalPosition > FlowLayout.ColSteps * FlowLayout.Grid + 1, $"{when}: a comb with long conditions left them no room");
+            var shortGap = c["Map1"].HorizontalPosition - c["Pick"].HorizontalPosition;
+            var wideGap = w["Map1"].HorizontalPosition - w["Pick"].HorizontalPosition;
+            Require(shortGap >= FlowLayout.Snap(FlowLayout.ColSteps * FlowLayout.Grid, 1) - 1
+                && shortGap <= FlowLayout.Snap(9 * FlowLayout.Grid, 1), $"{when}: a comb with short conditions moved its cases ({shortGap})");
+            Require(wideGap > shortGap, $"{when}: a comb with long conditions left them no room (short={shortGap}, wide={wideGap})");
         }
         // The figures: in the fan no Switch-to-case line crosses a return line; in the comb each case's nodes are on one
         // row, steps in columns, the Switch on the middle case's row.

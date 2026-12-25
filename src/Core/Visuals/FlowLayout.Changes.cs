@@ -164,42 +164,83 @@ static partial class FlowLayout
         {
             foreach (var g in Groups().OrderBy(g => g.Min(n => ideal[n].y)).ThenBy(g => g.Min(n => ideal[n].x)))
                 PlaceGroup(g);
-            EnsureNoNewOverlaps();
+            ResolveEditCrowdingAndArrows();
             foreach (var (n, p) in at)
             {
                 n.HorizontalPosition = p.x;
                 n.VerticalPosition = p.y;
             }
             PlaceComments();
+            ShiftOntoCanvas(all);
         }
 
-        // Edit-preserving guardrail: if any newly placed/moved node still overlaps a kept node's box,
-        // nudge ONLY the newly placed node to the nearest free grid cell on its row/column.
-        void EnsureNoNewOverlaps()
+        // Edit-preserving ODC-style OpenGap(1300) + ArrowsOverNodes(500):
+        // If any newly placed/moved node is crowded (< MinNodeDistance or overlapping boxes) or causes an
+        // edge touching it to pass within ArrowClearance (500) of an unrelated node, nudge ONLY the newly
+        // placed node to the nearest clean grid-snapped cell so human-placed kept nodes stay put.
+        void ResolveEditCrowdingAndArrows()
         {
-            static bool Overlaps(IFlowNode a, (int x, int y) pa, IFlowNode b, (int x, int y) pb) =>
-                Boxes(a, pa.x, pa.y).Any(ba => Boxes(b, pb.x, pb.y).Any(bb => Hit(ba, bb)));
+            static bool Crowded(IFlowNode a, (int x, int y) pa, IFlowNode b, (int x, int y) pb)
+            {
+                var dx = (double)pa.x - pb.x;
+                var dy = (double)pa.y - pb.y;
+                if (dx * dx + dy * dy < MinNodeDistance * MinNodeDistance) return true;
+                return Boxes(a, pa.x, pa.y).Any(ba => Boxes(b, pb.x, pb.y).Any(bb => Hit(ba, bb)));
+            }
 
             var placed = place.Where(at.ContainsKey).ToList();
-            foreach (var n in placed)
+            if (placed.Count == 0) return;
+
+            bool HasBadArrow(IFlowNode node, (int x, int y) candidate)
             {
-                var p = at[n];
-                if (!at.Any(kv => !ReferenceEquals(kv.Key, n) && Overlaps(n, p, kv.Key, kv.Value))) continue;
-                var found = false;
-                for (var ring = 1; ring <= 8 && !found; ring++)
+                var orig = at[node];
+                at[node] = candidate;
+                try
                 {
-                    foreach (var (dx, dy) in new[] { (ring * col, 0), (0, ring * row), (ring * col, ring * row), (-ring * col, 0) })
+                    return ArrowsOverNodes(nodes, at).Any(h =>
+                        ReferenceEquals(h.from, node) || ReferenceEquals(h.to, node) || ReferenceEquals(h.hit, node));
+                }
+                finally
+                {
+                    at[node] = orig;
+                }
+            }
+
+            for (var pass = 0; pass < 32; pass++)
+            {
+                var movedAny = false;
+                foreach (var n in placed)
+                {
+                    var p = at[n];
+                    var isCrowded = at.Any(kv => !ReferenceEquals(kv.Key, n) && Crowded(n, p, kv.Key, kv.Value));
+                    var hasArrowHit = !isCrowded && HasBadArrow(n, p);
+                    if (!isCrowded && !hasArrowHit) continue;
+
+                    for (var ring = 1; ring <= 8; ring++)
                     {
-                        var cand = (x: Snap(p.x + dx, Grid), y: Snap(p.y + dy, Grid));
-                        if (cand.x < 0 || cand.y < 0) continue;
-                        if (!at.Any(kv => !ReferenceEquals(kv.Key, n) && Overlaps(n, cand, kv.Key, kv.Value)))
+                        var candidates = new[]
                         {
+                            (x: Snap(p.x + ring * col, Grid), y: p.y),
+                            (x: p.x, y: Snap(p.y + ring * row, Grid)),
+                            (x: Snap(p.x + ring * col, Grid), y: Snap(p.y + ring * row, Grid)),
+                            (x: Snap(p.x - ring * col, Grid), y: p.y),
+                        };
+                        var picked = false;
+                        foreach (var cand in candidates)
+                        {
+                            if (cand.x < CanvasMargin || cand.y < CanvasMargin) continue;
+                            if (at.Any(kv => !ReferenceEquals(kv.Key, n) && Crowded(n, cand, kv.Key, kv.Value)))
+                                continue;
+                            if (HasBadArrow(n, cand)) continue;
                             at[n] = cand;
-                            found = true;
+                            movedAny = true;
+                            picked = true;
                             break;
                         }
+                        if (picked) break;
                     }
                 }
+                if (!movedAny) break;
             }
         }
 

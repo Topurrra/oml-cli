@@ -19,12 +19,10 @@ static partial class FlowLayout
     {
         if (nodes.Count <= 1) return default;
         var boxes = new (double x0, double y0, double x1, double y1)[nodes.Count];
-        var iconBoxes = new (double x0, double y0, double x1, double y1)[nodes.Count];
         for (var i = 0; i < nodes.Count; i++)
         {
             var (x, y) = pos[nodes[i]];
             var list = Boxes(nodes[i], x, y).ToList();
-            iconBoxes[i] = list[0];
             boxes[i] = (
                 list.Min(b => b.x0),
                 list.Min(b => b.y0),
@@ -62,7 +60,9 @@ static partial class FlowLayout
             for (var k = 0; k < nodes.Count; k++)
             {
                 if (k == s.u || k == s.v) continue;
-                if (SegmentHitsRect(s.x1, s.y1, s.x2, s.y2, iconBoxes[k])) through++;
+                var (nx, ny) = pos[nodes[k]];
+                if (DistanceToSegment(nx, ny, s.x1, s.y1, s.x2, s.y2) < ArrowClearance)
+                    through++;
             }
         }
 
@@ -89,31 +89,43 @@ static partial class FlowLayout
         return new LayoutScore(overlaps, through, crossings, slanted);
     }
 
-    static bool SegmentHitsRect(
-        double x1, double y1, double x2, double y2, (double x0, double y0, double x1, double y1) r)
+    // Exact Euclidean distance from point (px, py) to line segment (ax, ay)-(bx, by), matching ODC GridLayout.DistanceToSegment.
+    internal static double DistanceToSegment(
+        double px, double py, double ax, double ay, double bx, double by)
     {
-        var dx = x2 - x1;
-        var dy = y2 - y1;
-        double t0 = 0, t1 = 1;
-        bool Clip(double p, double q)
+        var dx = bx - ax;
+        var dy = by - ay;
+        var lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-9) return Math.Sqrt((px - ax) * (px - ax) + (py - ay) * (py - ay));
+        var t = Math.Clamp(((px - ax) * dx + (py - ay) * dy) / lenSq, 0.0, 1.0);
+        var projX = ax + t * dx;
+        var projY = ay + t * dy;
+        var ex = px - projX;
+        var ey = py - projY;
+        return Math.Sqrt(ex * ex + ey * ey);
+    }
+
+    // Detects every forward edge whose segment passes within ArrowClearance (500) of an unrelated node.
+    internal static List<(IFlowNode from, IFlowNode to, IFlowNode hit)> ArrowsOverNodes(
+        List<IFlowNode> nodes, IReadOnlyDictionary<IFlowNode, (int x, int y)> pos)
+    {
+        var hits = new List<(IFlowNode from, IFlowNode to, IFlowNode hit)>();
+        var inSet = nodes.ToHashSet();
+        foreach (var u in nodes)
         {
-            if (Math.Abs(p) < 1e-9) return q >= 0;
-            var t = q / p;
-            if (p < 0)
+            if (!pos.TryGetValue(u, out var p1)) continue;
+            foreach (var (v, _) in Edges(u))
             {
-                if (t > t1) return false;
-                if (t > t0) t0 = t;
+                if (!inSet.Contains(v) || ReferenceEquals(u, v) || !pos.TryGetValue(v, out var p2)) continue;
+                foreach (var k in nodes)
+                {
+                    if (ReferenceEquals(k, u) || ReferenceEquals(k, v) || !pos.TryGetValue(k, out var pk)) continue;
+                    if (DistanceToSegment(pk.x, pk.y, p1.x, p1.y, p2.x, p2.y) < ArrowClearance)
+                        hits.Add((u, v, k));
+                }
             }
-            else
-            {
-                if (t < t0) return false;
-                if (t < t1) t1 = t;
-            }
-            return true;
         }
-        if (!Clip(-dx, x1 - r.x0) || !Clip(dx, r.x1 - x1) || !Clip(-dy, y1 - r.y0) || !Clip(dy, r.y1 - y1))
-            return false;
-        return t1 > t0;
+        return hits;
     }
 
     static bool SegmentsCross(

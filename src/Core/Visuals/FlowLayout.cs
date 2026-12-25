@@ -33,8 +33,11 @@ static partial class FlowLayout
     internal const int StartX = 3196, StartY = 800;
     internal const int NodeWidth = 914, NodeHeight = 928;
     internal const double Grid = 1600.0 / 7;          // Studio's snap grid
-    internal const int RowSteps = 8, ColSteps = 9;      // the human default, in grid steps
+    internal const int RowSteps = 8, ColSteps = 8;      // compact 8x8 default (1829 x 1829, closer to ODC's 1773)
     internal const double RowPhase = 0.5;               // rows below Start: this many grid steps further, onto the grid
+    internal const double ArrowClearance = 500;         // ODC ArrowClearance: min distance from edge segment to unrelated node
+    internal const int MinNodeDistance = 1300;          // ODC DefaultMinDistanceBetweenNodes: min Euclidean spacing between nodes
+    internal const int CanvasMargin = 600;              // ODC CanvasMargin: min top/left canvas margin
     const double Px = 15;                               // model units per pixel (twips)
     const double IconPx = 34;
 
@@ -371,7 +374,27 @@ static partial class FlowLayout
             c.VerticalPosition = y;
             placedComments.Add((x - w / 2, y - h / 2, x + w / 2, y + h / 2));
         }
+        ShiftOntoCanvas(all);
         return 0;
+    }
+
+    // ODC CanvasMargin clamp: ensures no node sits closer than CanvasMargin (600) to the top/left canvas edge.
+    // Does nothing when all nodes are already >= CanvasMargin so StartY invariants remain untouched.
+    internal static bool ShiftOntoCanvas(IEnumerable<IFlowNode> allNodes)
+    {
+        var list = allNodes as IList<IFlowNode> ?? allNodes.ToList();
+        if (list.Count == 0) return false;
+        var minX = list.Min(n => n.HorizontalPosition);
+        var minY = list.Min(n => n.VerticalPosition);
+        var dx = minX < CanvasMargin ? (int)Math.Ceiling((CanvasMargin - minX) / Grid) * (int)Math.Round(Grid) : 0;
+        var dy = minY < CanvasMargin ? (int)Math.Ceiling((CanvasMargin - minY) / Grid) * (int)Math.Round(Grid) : 0;
+        if (dx == 0 && dy == 0) return false;
+        foreach (var n in list)
+        {
+            n.HorizontalPosition += dx;
+            n.VerticalPosition += dy;
+        }
+        return true;
     }
 
     // A shared End can draw a connector across the flow. Give distant paths their own End and let nearby paths
