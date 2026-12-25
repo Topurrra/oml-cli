@@ -213,31 +213,52 @@ static partial class HtmlUiCompiler
 
             if (tag == "button")
             {
-                var btn = new Dictionary<string, object?> { ["type"] = "Button" };
-                ApplyClasses(btn, node, extraClasses, "style");
-                SetCommon(btn, node, includeStyleClass: false);
                 if (node.Attrs.TryGetValue("data-os-onclick", out var onClick) && !string.IsNullOrWhiteSpace(onClick))
+                {
+                    var btn = new Dictionary<string, object?> { ["type"] = "Button" };
+                    ApplyClasses(btn, node, extraClasses, "style");
+                    SetCommon(btn, node, includeStyleClass: false);
                     btn["onClick"] = onClick.Trim();
-                if (node.Attrs.ContainsKey("disabled")) btn["enabled"] = "False";
-                btn["children"] = children.Count > 0
-                    ? children
-                    : new List<Dictionary<string, object?>> { new() { ["type"] = "Expression", ["value"] = "\"\"" } };
-                return btn;
+                    if (node.Attrs.ContainsKey("disabled")) btn["enabled"] = "False";
+                    btn["children"] = children.Count > 0
+                        ? children
+                        : new List<Dictionary<string, object?>> { new() { ["type"] = "Expression", ["value"] = "\"\"" } };
+                    return btn;
+                }
+
+                // JS-driven button without data-os-onclick: emit HTML element so Reactive never fails OnClick validation.
+                var htmlBtn = new Dictionary<string, object?> { ["type"] = "AdvancedHtml", ["tag"] = "button" };
+                ApplyClasses(htmlBtn, node, extraClasses, "style");
+                SetCommon(htmlBtn, node, includeStyleClass: false);
+                var btnType = node.Attrs.TryGetValue("type", out var bt) && !string.IsNullOrWhiteSpace(bt) ? bt.Trim() : "button";
+                AddAttr(htmlBtn, "type", ToOsExpr(btnType));
+                if (node.Attrs.ContainsKey("disabled")) AddAttr(htmlBtn, "disabled", "\"disabled\"");
+                if (children.Count > 0) htmlBtn["children"] = children;
+                return htmlBtn;
             }
 
             if (tag == "a")
             {
-                var lnk = new Dictionary<string, object?> { ["type"] = "Link" };
-                ApplyClasses(lnk, node, extraClasses, "style");
-                SetCommon(lnk, node, includeStyleClass: false);
                 if (node.Attrs.TryGetValue("data-os-onclick", out var onClick) && !string.IsNullOrWhiteSpace(onClick))
+                {
+                    var lnk = new Dictionary<string, object?> { ["type"] = "Link" };
+                    ApplyClasses(lnk, node, extraClasses, "style");
+                    SetCommon(lnk, node, includeStyleClass: false);
                     lnk["onClick"] = onClick.Trim();
-                else if (node.Attrs.TryGetValue("href", out var href) && !string.IsNullOrWhiteSpace(href))
-                    AddAttr(lnk, "href", ToOsExpr(href));
-                lnk["children"] = children.Count > 0
-                    ? children
-                    : new List<Dictionary<string, object?>> { new() { ["type"] = "Expression", ["value"] = "\"\"" } };
-                return lnk;
+                    lnk["children"] = children.Count > 0
+                        ? children
+                        : new List<Dictionary<string, object?>> { new() { ["type"] = "Expression", ["value"] = "\"\"" } };
+                    return lnk;
+                }
+
+                // Plain link without data-os-onclick: emit HTML anchor so Reactive never fails OnClick validation.
+                var htmlA = new Dictionary<string, object?> { ["type"] = "AdvancedHtml", ["tag"] = "a" };
+                ApplyClasses(htmlA, node, extraClasses, "style");
+                SetCommon(htmlA, node, includeStyleClass: false);
+                if (node.Attrs.TryGetValue("href", out var href) && !string.IsNullOrWhiteSpace(href))
+                    AddAttr(htmlA, "href", ToOsExpr(href));
+                if (children.Count > 0) htmlA["children"] = children;
+                return htmlA;
             }
 
             if (tag == "img")

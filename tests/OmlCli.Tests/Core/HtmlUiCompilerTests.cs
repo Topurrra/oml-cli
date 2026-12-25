@@ -101,4 +101,31 @@ public sealed class HtmlUiCompilerTests
         Assert.Equal("AdvancedHtml", res.Widgets[4].GetProperty("type").GetString());
         Assert.Equal("img", res.Widgets[4].GetProperty("tag").GetString());
     }
+
+    [Fact]
+    public void Buttons_and_links_without_onclick_emit_advanced_html()
+    {
+        var html = """
+            <button data-js-act="start">Start</button>
+            <button type="submit" disabled>Send</button>
+            <a href="https://example.com">Docs</a>
+            """;
+        var res = HtmlUiCompiler.Compile(html);
+        Assert.Equal(3, res.Widgets.Count);
+
+        var b1 = res.Widgets[0];
+        Assert.Equal("AdvancedHtml", b1.GetProperty("type").GetString());
+        Assert.Equal("button", b1.GetProperty("tag").GetString());
+        Assert.Equal("\"button\"", b1.GetProperty("attributes").GetProperty("type").GetString());
+
+        var b2 = res.Widgets[1];
+        Assert.Equal("AdvancedHtml", b2.GetProperty("type").GetString());
+        Assert.Equal("\"submit\"", b2.GetProperty("attributes").GetProperty("type").GetString());
+        Assert.Equal("\"disabled\"", b2.GetProperty("attributes").GetProperty("disabled").GetString());
+
+        var a = res.Widgets[2];
+        Assert.Equal("AdvancedHtml", a.GetProperty("type").GetString());
+        Assert.Equal("a", a.GetProperty("tag").GetString());
+        Assert.Equal("\"https://example.com\"", a.GetProperty("attributes").GetProperty("href").GetString());
+    }
 }
