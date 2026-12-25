@@ -243,11 +243,20 @@ static class Model
     // command on the same file skips the load. A file that changed on disk (an `apply` output is a new file) reloads.
     // Code that changes a module must use Load or Take, never Borrow.
     public static bool ShareModules;
-    const int SharedKeep = 8;
-    // sha256: of the bytes the module was loaded from; every hit (LoadShared and Take) checks it.
+    const int SharedKeep = 16;
+    public static long SharedCacheHits;
+    public static long SharedCacheMisses;
+    // sha256: of the bytes the module was loaded from; every hit (LoadShared and Take) checks it via streaming hash
+    // so repeated warm reads never allocate a multi-MB byte[] on the LOH.
     static readonly List<(string path, long ticks, long length, string sha256, IESpace module)> shared = new();
 
     public static Borrowed Borrow(string path, string phase = "load") => new(LoadShared(path, phase));
+
+    public static void ResetSharedCacheStats()
+    {
+        SharedCacheHits = 0;
+        SharedCacheMisses = 0;
+    }
 
     public static IESpace LoadShared(string path, string phase = "load")
     {
@@ -255,21 +264,31 @@ static class Model
         var info = new FileInfo(path);
         if (!info.Exists) return Load(path); // throws the usual "File not found"
         var i = shared.FindIndex(s => string.Equals(s.path, info.FullName, StringComparison.OrdinalIgnoreCase));
-        byte[]? bytes = null;
         if (i >= 0)
         {
             var hit = shared[i];
             // Same write time and length is not enough: a file replaced with other bytes of the same length and its old
-            // write time put back would read stale. The SHA-256 of the bytes decides (4 to 6 ms for a 5.5 MB module).
+            // write time put back would read stale. Streaming SHA-256 checks byte-exactness without a full ReadAllBytes.
             if (hit.ticks == info.LastWriteTimeUtc.Ticks && hit.length == info.Length)
             {
-                bytes = Timings.Measure("cache check", () => File.ReadAllBytes(info.FullName));
-                if (Timings.Measure("cache check", () => Sha256(bytes!)) == hit.sha256) return hit.module;
+                var fileSha = Timings.Measure("cache check", () => Sha256File(info.FullName));
+                if (fileSha == hit.sha256)
+                {
+                    SharedCacheHits++;
+                    // LRU promotion: move the hit entry to the back so TrimShared evicts the least-recently-used module.
+                    if (i < shared.Count - 1)
+                    {
+                        shared.RemoveAt(i);
+                        shared.Add(hit);
+                    }
+                    return hit.module;
+                }
             }
             hit.module.Dispose();
             shared.RemoveAt(i);
         }
-        bytes ??= Timings.Measure(phase, () => File.ReadAllBytes(info.FullName));
+        SharedCacheMisses++;
+        var bytes = Timings.Measure(phase, () => File.ReadAllBytes(info.FullName));
         var module = Load(bytes, phase, info.FullName);
         shared.Add((info.FullName, info.LastWriteTimeUtc.Ticks, info.Length, Sha256(bytes), module));
         return module;
@@ -288,7 +307,7 @@ static class Model
                                     && s.ticks == info.LastWriteTimeUtc.Ticks && s.length == info.Length)
             : -1;
         if (i < 0) return Load(path, phase);
-        if (Sha256(File.ReadAllBytes(info.FullName)) != shared[i].sha256)
+        if (Sha256File(info.FullName) != shared[i].sha256)
         {
             // Same write time and length, other bytes: the open copy is stale for readers too.
             shared[i].module.Dispose();
@@ -301,6 +320,12 @@ static class Model
     }
 
     static string Sha256(byte[] bytes) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+
+    static string Sha256File(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536, FileOptions.SequentialScan);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream));
+    }
 
     // After `apply` in place wrote `bytes` over `path`: the module opened from those bytes becomes the shared copy of
     // the file, so the next command of an `oml batch` (or oml mcp, a warm worker) reads it without loading the file

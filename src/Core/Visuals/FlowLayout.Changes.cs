@@ -164,12 +164,43 @@ static partial class FlowLayout
         {
             foreach (var g in Groups().OrderBy(g => g.Min(n => ideal[n].y)).ThenBy(g => g.Min(n => ideal[n].x)))
                 PlaceGroup(g);
+            EnsureNoNewOverlaps();
             foreach (var (n, p) in at)
             {
                 n.HorizontalPosition = p.x;
                 n.VerticalPosition = p.y;
             }
             PlaceComments();
+        }
+
+        // Edit-preserving guardrail: if any newly placed/moved node still overlaps a kept node's box,
+        // nudge ONLY the newly placed node to the nearest free grid cell on its row/column.
+        void EnsureNoNewOverlaps()
+        {
+            static bool Overlaps(IFlowNode a, (int x, int y) pa, IFlowNode b, (int x, int y) pb) =>
+                Boxes(a, pa.x, pa.y).Any(ba => Boxes(b, pb.x, pb.y).Any(bb => Hit(ba, bb)));
+
+            var placed = place.Where(at.ContainsKey).ToList();
+            foreach (var n in placed)
+            {
+                var p = at[n];
+                if (!at.Any(kv => !ReferenceEquals(kv.Key, n) && Overlaps(n, p, kv.Key, kv.Value))) continue;
+                var found = false;
+                for (var ring = 1; ring <= 8 && !found; ring++)
+                {
+                    foreach (var (dx, dy) in new[] { (ring * col, 0), (0, ring * row), (ring * col, ring * row), (-ring * col, 0) })
+                    {
+                        var cand = (x: Snap(p.x + dx, Grid), y: Snap(p.y + dy, Grid));
+                        if (cand.x < 0 || cand.y < 0) continue;
+                        if (!at.Any(kv => !ReferenceEquals(kv.Key, n) && Overlaps(n, cand, kv.Key, kv.Value)))
+                        {
+                            at[n] = cand;
+                            found = true;
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         // The nodes to place, connected among themselves.

@@ -28,7 +28,8 @@ record ScreenSpec(string Name, string Flow = "MainFlow", JsonElement? Title = nu
     AccessSpec? Access = null, List<JsonElement>? Preparation = null, string? StyleSheet = null, bool IsDefault = false,
     List<string>? RequiredScripts = null,
     List<EventSpec>? Events = null, string? OnParametersChanged = null, bool? Public = null, string? Description = null,
-    Dictionary<string, string>? LayoutArgs = null);
+    Dictionary<string, string>? LayoutArgs = null,
+    string? Html = null, string? Css = null, string? Js = null);
 
 /// Builds actions, flows, screens and widgets in the order the model needs (skill §9.2):
 /// create everything -> wire references and types -> wire connectors -> widgets -> expressions and arguments.

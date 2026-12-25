@@ -331,6 +331,15 @@ static partial class FlowLayout
         // begin there, still on the grid. Start stays half a step off the grid where Studio puts it; the rest go
         // RowPhase steps further, onto whole steps.
         var at = nodes.ToDictionary(n => n, engine.Position);
+        var gridScore = ScoreLayout(nodes, at);
+        var hasBranch = nodes.Any(n => Edges(n).Count() >= 2);
+        if (!gridScore.IsClean || (nodes.Count > 12 && hasBranch))
+        {
+            var layered = LayeredLayout(nodes, steps);
+            var layeredScore = ScoreLayout(nodes, layered);
+            if (layeredScore.Penalty < gridScore.Penalty)
+                at = layered;
+        }
         int minX = Math.Min(0, at.Values.Min(p => p.x)), minY = Math.Min(0, at.Values.Min(p => p.y));
         foreach (var n in nodes)
         {

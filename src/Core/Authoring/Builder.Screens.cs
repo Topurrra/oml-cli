@@ -23,11 +23,18 @@ partial class Builder
                 .FirstOrDefault(e => (e is OutSystems.Model.UI.IScreenSignature || Inspect.IsBlock(e))
                     && string.Equals(Model.NameOf(e), s.Name, StringComparison.OrdinalIgnoreCase)) is { } held)
                 throw ProductionRules.Consumed(held);
-        if (WebUi.IsTraditional(m)) { CreateWebScreen(s, block); return; }
+        if (WebUi.IsTraditional(m))
+        {
+            if (s.Html is not null || s.Css is not null || s.Js is not null)
+                throw new ModelError("html/css/js requires a Reactive/Mobile screen or block");
+            CreateWebScreen(s, block);
+            return;
+        }
         if (s.Preparation is not null)
             throw new ModelError(
                 "preparation requires a Traditional Web module; use aggregates or lifecycle actions for Reactive/Mobile");
         var label = $"{(block ? "block" : "screen")} {s.Name}";
+        s = CompileHtmlSpec(s, label);
         s = s with
         {
             Flow = FlowFor(Flows(m, web: false), s.Name, n => IsScreenOrBlock(n, block), s.Flow, "MainFlow", label)
@@ -50,6 +57,60 @@ partial class Builder
                 seeded.Delete();
 
         ScreenParts(screen, s, label);
+    }
+
+    ScreenSpec CompileHtmlSpec(ScreenSpec s, string label)
+    {
+        if (s.Html is null && s.Css is null && s.Js is null) return s;
+        var compiled = HtmlUiCompiler.Compile(s.Html, s.Css, s.Js);
+        var styleSheet = s.StyleSheet;
+        if (compiled.Css.Length > 0)
+            styleSheet = string.IsNullOrWhiteSpace(styleSheet)
+                ? compiled.Css
+                : styleSheet.TrimEnd() + "\n\n" + compiled.Css;
+
+        var widgetsList = s.Widgets;
+        if (compiled.Widgets.Count > 0)
+        {
+            widgetsList = widgetsList is null ? compiled.Widgets : [.. compiled.Widgets, .. widgetsList];
+        }
+
+        var actions = s.Actions;
+        var onReady = s.OnReady;
+        if (compiled.Js.Length > 0)
+        {
+            var jsNode = JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+            {
+                ["kind"] = "javaScript",
+                ["name"] = "InitHtmlScript",
+                ["javaScript"] = compiled.Js
+            });
+            var existingActions = actions is null ? new List<ActionSpec>() : [.. actions];
+            var actionName = onReady ?? (existingActions.Any(a => a.Name == "OnReady") ? "OnReadyHtmlJs" : "OnReady");
+            if (onReady is not null)
+            {
+                problems.Add($"{label}: both onReady ('{onReady}') and html/js script were provided; put script in that action's javaScript node");
+            }
+            else
+            {
+                existingActions.Add(new ActionSpec(
+                    actionName,
+                    Flow: [jsNode]));
+                actions = existingActions;
+                onReady = actionName;
+            }
+        }
+
+        return s with
+        {
+            Widgets = widgetsList,
+            StyleSheet = styleSheet,
+            Actions = actions,
+            OnReady = onReady,
+            Html = null,
+            Css = null,
+            Js = null
+        };
     }
 
     // The UI flow to use for a screen, block or email the spec names. Listed again without "flow" (the default flow),

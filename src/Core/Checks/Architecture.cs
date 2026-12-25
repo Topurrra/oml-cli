@@ -464,7 +464,8 @@ static partial class Architecture
                 else if (fileOf is not null) fileOf[extensionName] = shown(path);
                 return;
             }
-            using var module = Model.Load(path);
+            using var open = Model.Borrow(path);
+            var module = open.Module;
             var name = Name(module);
             if (snapshots.ContainsKey(name)) { duplicates.Add(name); return; }
             var app = membership.GetValueOrDefault(name)

@@ -208,7 +208,8 @@ public static partial class Cli
     // holds. The module was saved by Service Studio, so each failure is a gap in the parser, not a bad expression.
     static int ExprCorpus(string path)
     {
-        using var m = Model.Load(path);
+        using var open = Model.Borrow(path);
+        var m = open.Module;
         var failures = new List<object>(); // the first 50 only; `failed` counts all
         var (count, failed) = (0, 0);
         foreach (var o in ModuleReferences.Descendants((OutSystems.Model.IObjectSignature)m))
