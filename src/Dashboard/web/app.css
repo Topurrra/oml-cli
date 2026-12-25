@@ -89,6 +89,8 @@ main.enter { animation: enter var(--t-slow) var(--ease); }
 
 /* ---- controls ---- */
 svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+svg text, svg tspan { stroke: none; stroke-width: 0; }
+svg marker path, svg marker circle, svg marker polygon { stroke: none; stroke-width: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .button, button.button { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--line-strong); background: var(--card); color: var(--text);
@@ -575,7 +577,7 @@ a.figure:hover { border-color: var(--line-strong); }
 .flow-figure { margin: 0; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--raised); padding: 12px; }
 .flow-figure figcaption { font-weight: 500; margin: 0 0 8px; }
 .flow-scroll { overflow: auto; max-height: 720px; }
-.flow-svg { display: block; font-family: inherit; }
+.flow-svg { display: block; font-family: inherit; stroke: none; stroke-width: 0; }
 .flow-edge path { fill: none; stroke: var(--muted); stroke-width: 1.4; }
 .flow-edge text { fill: var(--muted); font-size: 10px; }
 .flow-edge.add path { stroke: var(--add); stroke-width: 2; }
@@ -763,3 +765,87 @@ code.one-line { background: none; padding: 0; }
 .watch-group h2 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 8px; }
 .watch-group summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
 .activity-tools { margin: 12px 0; }
+
+/* ---- Formal proofs (OMLean visual mix: Flow Canvas + Health Tiles + Pill Stage) ---- */
+.prove-bar { display: flex; align-items: center; gap: 10px 12px; flex-wrap: wrap; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--shadow); }
+.prove-bar select { width: auto; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.prove-bar .grow { flex: 1 1 180px; min-width: 0; }
+.prove-bar-spacer { flex: 1; min-width: 8px; }
+.prove-sep { color: var(--muted); font-size: 13px; }
+.prove-gear { margin-top: 8px; padding: 12px 16px; display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); }
+.prove-gear label { display: inline-flex; align-items: center; gap: 8px; margin: 0; font-weight: 400; color: var(--text-2); }
+.prove-gear select, .prove-gear input { width: auto; min-height: 32px; padding: 4px 10px; font-size: 13px; }
+.prove-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.prove-file-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.prove-pills { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.prove-pill { display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text-2); font-size: 13px; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
+.prove-pill:hover { color: var(--text); border-color: var(--text-2); }
+.prove-pill[aria-pressed="true"] { background: var(--text); color: var(--bg); border-color: var(--text); font-weight: 500; }
+.prove-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--muted); }
+.prove-dot.ok { background: var(--ok); }
+.prove-dot.warn { background: var(--warn); }
+.prove-dot.fail { background: var(--fail); }
+.prove-chip { display: inline-flex; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--raised); color: var(--text-2); }
+.prove-chip.ok { background: var(--ok-bg); color: var(--ok); }
+.prove-chip.warn { background: var(--warn-bg); color: var(--warn); }
+.prove-chip.fail { background: var(--fail-bg); color: var(--fail); }
+.prove-split { display: grid; grid-template-columns: minmax(260px, .9fr) minmax(0, 1.35fr); gap: 20px; align-items: start; }
+.prove-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.prove-tile { text-align: left; width: 100%; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 10px; box-shadow: var(--shadow); transition: border-color var(--t-fast) var(--ease); }
+.prove-tile:hover { border-color: var(--line-strong); }
+.prove-tile[aria-current="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.prove-tile-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.prove-tile-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prove-tile-mid { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.prove-tile-foot { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-2); }
+.prove-tile-foot .ok { color: var(--ok); font-weight: 500; }
+.prove-tile-foot .warn { color: var(--warn); font-weight: 500; }
+.prove-tile-foot .fail { color: var(--fail); font-weight: 500; }
+.prove-stage { padding: 24px; }
+.prove-hero { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+.prove-ring { position: relative; width: 104px; height: 104px; flex: none; display: grid; place-items: center; }
+.prove-ring svg { position: absolute; inset: 0; width: 104px; height: 104px; }
+.prove-ring-bg { fill: none; stroke: var(--line); stroke-width: 7; }
+.prove-ring-fg { fill: none; stroke-width: 7; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 52px 52px; }
+.prove-ring-fg.ok { stroke: var(--ok); }
+.prove-ring-fg.warn { stroke: var(--warn); }
+.prove-ring-fg.fail { stroke: var(--fail); }
+.prove-ring-fg.idle { stroke: var(--line-strong); }
+.prove-ring-text { text-align: center; line-height: 1.15; }
+.prove-ring-big { font-size: 18px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.prove-ring-big.ok { color: var(--ok); }
+.prove-ring-big.warn { color: var(--warn); }
+.prove-ring-big.fail { color: var(--fail); }
+.prove-ring-sub { font-size: 11px; color: var(--muted); }
+.prove-hero-main { flex: 1 1 200px; min-width: 0; }
+.prove-hero-title { font-size: 20px; line-height: 26px; font-weight: 500; }
+.prove-hero-sub { font-size: 13px; color: var(--text-2); margin-top: 4px; overflow-wrap: anywhere; }
+.prove-rule { height: 1px; background: var(--line); margin: 18px 0; }
+.prove-svg { width: 100%; height: auto; display: block; stroke: none; stroke-width: 0; }
+.prove-svg .p-t-hi { fill: var(--text); font-size: 13px; font-weight: 500; }
+.prove-svg .p-t-md { fill: var(--text-2); font-size: 11.5px; }
+.prove-svg .p-t-sm { fill: var(--muted); font-size: 10.5px; }
+.prove-svg .p-t-ok { fill: var(--ok); font-size: 11.5px; font-weight: 500; }
+.prove-svg .p-t-warn { fill: var(--warn); font-size: 11.5px; font-weight: 500; }
+.prove-svg .p-t-fail { fill: var(--fail); font-size: 11.5px; font-weight: 500; }
+.prove-svg .p-t-sym { fill: var(--ok); font-size: 26px; font-weight: 400; }
+.prove-svg .p-mono { font-family: var(--mono); }
+.prove-svg .p-box { fill: var(--card); stroke: var(--line-strong); stroke-width: 1.4; }
+.prove-svg .p-box-ok { fill: var(--ok-bg); stroke: var(--ok); stroke-width: 1.6; }
+.prove-svg .p-box-warn { fill: var(--warn-bg); stroke: var(--warn); stroke-width: 1.6; }
+.prove-svg .p-box-fail { fill: var(--fail-bg); stroke: var(--fail); stroke-width: 1.6; }
+.prove-svg .p-box-soft { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.prove-svg .p-ln { fill: none; stroke: var(--line-strong); stroke-width: 1.6; }
+.prove-svg .p-ln-ok { fill: none; stroke: var(--ok); stroke-width: 2.2; }
+.prove-svg .p-ln-warn { fill: none; stroke: var(--warn); stroke-width: 2.2; }
+.prove-svg .p-ln-fail { fill: none; stroke: var(--fail); stroke-width: 2.2; }
+.prove-svg .p-dash { stroke-dasharray: 4 4; }
+.prove-svg .p-halo { paint-order: stroke; stroke: var(--card); stroke-width: 5px; stroke-linejoin: round; }
+.prove-tech { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 10px; }
+.prove-tech > summary { cursor: pointer; font-size: 12px; color: var(--muted); list-style: none; }
+.prove-tech > summary:hover { color: var(--text); }
+.prove-tech-body { margin-top: 10px; display: grid; gap: 8px; font-size: 12px; color: var(--text-2); }
+.prove-mini { width: 68px; height: 22px; flex: none; display: block; stroke: none; stroke-width: 0; }
+@media (max-width: 960px) {
+  .prove-split, .prove-tiles, .prove-inputs { grid-template-columns: 1fr; }
+}
