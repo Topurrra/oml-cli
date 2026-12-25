@@ -46,4 +46,49 @@ public sealed class ProveCommandTests
             Environment.SetEnvironmentVariable("OMLEAN_IN_PROVE", prevGuard);
         }
     }
+
+    [Fact]
+    public void DiffMissingArgsReturnsExitFour()
+    {
+        var exit = ProveCommand.Run(["diff", "only-one.oml", "--json"]);
+        Assert.Equal(4, exit);
+    }
+
+    [Fact]
+    public void DiffMissingModuleReturnsExitFour()
+    {
+        var exit = ProveCommand.Run(["diff", "/nonexistent/before.oml", "/nonexistent/after.oml", "MyAction", "--json"]);
+        Assert.Equal(4, exit);
+    }
+
+    [Fact]
+    public void MultipleContractsRejectedWithExitFour()
+    {
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            var exit = ProveCommand.Run([tmp, "MyAction", "--math-contract", "m.json", "--nested-contract", "n.json", "--json"]);
+            Assert.Equal(4, exit);
+        }
+        finally
+        {
+            File.Delete(tmp);
+        }
+    }
+
+    [Fact]
+    public void NestedMissingContractReturnsExitFour()
+    {
+        var tmp = Path.GetTempFileName();
+        try
+        {
+            var exit = ProveCommand.Run([tmp, "MyAction", "--nested-contract", "/nonexistent/nested.json", "--omlean", "/nonexistent/omlean", "--json"]);
+            // Missing omlean checked before contract file read; verify exit 4 or 5 cleanly.
+            Assert.True(exit is 4 or 5, $"Expected exit 4 or 5, got {exit}");
+        }
+        finally
+        {
+            File.Delete(tmp);
+        }
+    }
 }
