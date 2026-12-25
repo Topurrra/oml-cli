@@ -29,6 +29,26 @@ static partial class FlowLayout
         var place = fresh.Concat(moved).ToHashSet();
         if (place.Count == 0) return;
         new ChangePlacement(old, all, nodes, key, kept, place, moved, detection.Preds).Run();
+        // Quality gate: if an incremental edit still leaves overlaps, arrow-over-node hits, or edge crossings
+        // (and autoLayout is allowed), compare against a fresh whole-flow layout and adopt it if strictly cleaner.
+        if (!keep)
+        {
+            var editedPos = nodes.ToDictionary(n => n, n => (n.HorizontalPosition, n.VerticalPosition));
+            var editedScore = ScoreLayout(nodes, editedPos);
+            if (!editedScore.IsClean)
+            {
+                var snapshot = nodes.ToDictionary(n => n, n => (n.HorizontalPosition, n.VerticalPosition));
+                var commentSnap = all.Where(IsComment).ToDictionary(c => c, c => (c.HorizontalPosition, c.VerticalPosition));
+                Layout(owner, fresh: false, split: false);
+                var freshPos = nodes.ToDictionary(n => n, n => (n.HorizontalPosition, n.VerticalPosition));
+                var freshScore = ScoreLayout(nodes, freshPos);
+                if (freshScore.Penalty >= editedScore.Penalty)
+                {
+                    foreach (var (n, p) in snapshot) { n.HorizontalPosition = p.Item1; n.VerticalPosition = p.Item2; }
+                    foreach (var (c, p) in commentSnap) { c.HorizontalPosition = p.Item1; c.VerticalPosition = p.Item2; }
+                }
+            }
+        }
     }
 
     // Finds the kept nodes that moved: a kept node whose nearest kept predecessors (through deleted, new or other moved
@@ -206,15 +226,25 @@ static partial class FlowLayout
                 }
             }
 
+            int CrossingsWith(IFlowNode node, (int x, int y) candidate)
+            {
+                var orig = at[node];
+                at[node] = candidate;
+                try { return ScoreLayout(nodes, at).Crossings; }
+                finally { at[node] = orig; }
+            }
+
             for (var pass = 0; pass < 32; pass++)
             {
                 var movedAny = false;
+                var curCrossings = ScoreLayout(nodes, at).Crossings;
                 foreach (var n in placed)
                 {
                     var p = at[n];
                     var isCrowded = at.Any(kv => !ReferenceEquals(kv.Key, n) && Crowded(n, p, kv.Key, kv.Value));
                     var hasArrowHit = !isCrowded && HasBadArrow(n, p);
-                    if (!isCrowded && !hasArrowHit) continue;
+                    var hasCrossing = !isCrowded && !hasArrowHit && curCrossings > 0;
+                    if (!isCrowded && !hasArrowHit && !hasCrossing) continue;
 
                     for (var ring = 1; ring <= 8; ring++)
                     {
@@ -232,7 +262,10 @@ static partial class FlowLayout
                             if (at.Any(kv => !ReferenceEquals(kv.Key, n) && Crowded(n, cand, kv.Key, kv.Value)))
                                 continue;
                             if (HasBadArrow(n, cand)) continue;
+                            var nextCross = CrossingsWith(n, cand);
+                            if (hasCrossing ? nextCross >= curCrossings : nextCross > curCrossings) continue;
                             at[n] = cand;
+                            curCrossings = nextCross;
                             movedAny = true;
                             picked = true;
                             break;
@@ -242,6 +275,34 @@ static partial class FlowLayout
                 }
                 if (!movedAny) break;
             }
+        }
+
+        // Moves a conflicting side-branch leaf End (0 outgoing edges, 1 predecessor to its right) beside its
+        // predecessor so a newly inserted spine branch stays plumb with zero X crossing.
+        bool RelocateLeafEnd(IFlowNode hit, List<IFlowNode> g, Dictionary<IFlowNode, (int x, int y)> pos)
+        {
+            if (hit is not L.IEndNode || Edges(hit).Any()) return false;
+            var ps = preds.GetValueOrDefault(hit);
+            if (ps is not { Count: 1 } || !at.TryGetValue(ps[0], out var pp)) return false;
+            var hp = at[hit];
+            if (pp.x <= hp.x) return false;
+            foreach (var cand in new[]
+            {
+                (x: Snap(pp.x + col, Grid), y: pp.y),
+                (x: pp.x, y: Snap(pp.y + row, Grid)),
+            })
+            {
+                if (cand.x < CanvasMargin || cand.y < CanvasMargin) continue;
+                var taken = at.Any(kv => !ReferenceEquals(kv.Key, hit)
+                                         && Math.Abs(kv.Value.x - cand.x) < NodeWidth
+                                         && Math.Abs(kv.Value.y - cand.y) < NodeHeight)
+                            || g.Any(n => Math.Abs(pos[n].x - cand.x) < NodeWidth
+                                          && Math.Abs(pos[n].y - cand.y) < NodeHeight);
+                if (taken) continue;
+                at[hit] = cand;
+                return true;
+            }
+            return false;
         }
 
         // The nodes to place, connected among themselves.
@@ -385,6 +446,8 @@ static partial class FlowLayout
             {
                 if (follow.Contains(hit) && at[hit].y >= top)
                     foreach (var x in follow.Where(f => at[f].y >= top).ToList()) at[x] = (at[x].x, Down(at[x].y, row));
+                else if (RelocateLeafEnd(hit, g, pos))
+                    continue;
                 else
                     foreach (var n in g) pos[n] = (pos[n].x + col, pos[n].y);
             }

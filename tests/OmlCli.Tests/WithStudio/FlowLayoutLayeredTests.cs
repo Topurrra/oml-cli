@@ -170,6 +170,83 @@ public sealed class FlowLayoutLayeredTests(StudioFixture studio) : StudioTest(st
     }
 
     [Fact]
+    public void Incremental_insert_beside_side_branch_end_avoids_crossings()
+    {
+        var (blank, dir, failures) = Start();
+        var spec1 = Path.Combine(dir, "step1.json");
+        var spec2 = Path.Combine(dir, "step2.json");
+        var out1 = Path.Combine(dir, "step1.oml");
+        var out2 = Path.Combine(dir, "step2.oml");
+        File.WriteAllText(spec1, """
+        {
+          "serverActions": [{
+            "name": "EvaluateSnakeRun",
+            "inputs": [{ "name": "Score", "type": "Integer" }, { "name": "FastMode", "type": "Boolean" }, { "name": "Combo", "type": "Integer" }],
+            "outputs": [{ "name": "Rank", "type": "Text" }],
+            "flow": [
+              { "kind": "switch", "name": "PickTier", "cases": [
+                { "condition": "Score >= 200", "next": "Legendary" },
+                { "condition": "Score >= 100", "next": "Gold" },
+                { "condition": "Score >= 40", "next": "Silver" }
+              ], "otherwise": "Starter" },
+              { "kind": "assign", "name": "Legendary", "assign": { "Rank": "\"Legendary\"" }, "next": "CheckFast" },
+              { "kind": "assign", "name": "Gold", "assign": { "Rank": "\"Gold\"" }, "next": "CheckFast" },
+              { "kind": "assign", "name": "Silver", "assign": { "Rank": "\"Silver\"" }, "next": "CheckFast" },
+              { "kind": "assign", "name": "Starter", "assign": { "Rank": "\"Starter\"" }, "next": "CheckFast" },
+              { "kind": "if", "name": "CheckFast", "condition": "FastMode", "true": "AddFast", "false": "Done" },
+              { "kind": "assign", "name": "AddFast", "assign": { "Rank": "Rank + \" (Turbo)\"" }, "next": "Done" },
+              { "kind": "end", "name": "Done" }
+            ]
+          }]
+        }
+        """);
+        File.WriteAllText(spec2, """
+        {
+          "edits": [{
+            "op": "insertNodes",
+            "action": "EvaluateSnakeRun",
+            "after": "CheckFast",
+            "connector": "false",
+            "flow": [
+              { "kind": "if", "name": "CheckCombo", "condition": "Combo >= 5", "true": "AddCombo", "false": "FinishCombo" },
+              { "kind": "assign", "name": "AddCombo", "assign": { "Rank": "Rank + \" [Streak]\"" }, "next": "FinishCombo" },
+              { "kind": "end", "name": "FinishCombo" }
+            ]
+          }]
+        }
+        """);
+
+        var (c1, r1) = Apply.Execute(blank, spec1, out1);
+        if (c1 != 0) failures.Add("step1 failed: " + JsonSerializer.Serialize(r1));
+        if (failures.Count == 0)
+        {
+            var (c2, r2) = Apply.Execute(out1, spec2, out2);
+            if (c2 != 0) failures.Add("step2 failed: " + JsonSerializer.Serialize(r2));
+        }
+        if (failures.Count == 0)
+        {
+            using var m = Model.Load(out2);
+            var action = m.ServerActions.Single(a => a.Name == "EvaluateSnakeRun");
+            var nodes = FlowLayout.Nodes((IObjectSignature)action).Where(n => !FlowLayout.IsComment(n)).ToList();
+            var pos = nodes.ToDictionary(n => n, n => (n.HorizontalPosition, n.VerticalPosition));
+            var score = FlowLayout.ScoreLayout(nodes, pos);
+            Assert.Equal(0, score.Overlaps);
+            Assert.Equal(0, score.ThroughNodes);
+            Assert.Equal(0, score.Crossings);
+            Assert.Equal(0, score.SlantedSpines);
+
+            var start = nodes.OfType<IStartNode>().Single();
+            var pick = nodes.Single(n => Model.NameOf(n) == "PickTier");
+            var checkFast = nodes.Single(n => Model.NameOf(n) == "CheckFast");
+            var checkCombo = nodes.Single(n => Model.NameOf(n) == "CheckCombo");
+            Assert.Equal(start.HorizontalPosition, pick.HorizontalPosition);
+            Assert.Equal(pick.HorizontalPosition, checkFast.HorizontalPosition);
+            Assert.Equal(checkFast.HorizontalPosition, checkCombo.HorizontalPosition);
+        }
+        Done(failures);
+    }
+
+    [Fact]
     public void Html_screen_spec_builds_and_validates_with_zero_errors()
     {
         var (blank, dir, failures) = Start();
