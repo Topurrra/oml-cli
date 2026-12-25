@@ -318,6 +318,7 @@ internal static class CommandTable
         new(new("map", ["build"]), Refusal: "The dashboard builds the map from the Impact page only."),
         new(new("map"), Launcher: true),
         new(new("watch"), Launcher: true),
+        new(new("prove"), Launcher: true),
         // The memory page lists the store itself (DashboardAgents.cs); only add and retract come here, on a person's
         // edit.
         new(new("memory", ["add", "retract"]), Launcher: true),

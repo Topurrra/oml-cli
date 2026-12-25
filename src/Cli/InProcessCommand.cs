@@ -73,6 +73,7 @@ static class InProcessCommand
             "map" => MapCommand.Run(rest),
             "memory" => MemoryCommand.Run(rest),
             "studio" => StudioBridge.Run(rest),
+            "prove" => ProveCommand.Run(rest),
             "watch" => RunWatch(rest),
             _ => UsageLog.Summary(rest),
         };

@@ -101,6 +101,9 @@ static partial class Dashboard
                 // Check a module: oml check <module.oml> and nothing else (read only: no --out, --json, --init-rules or
                 // rules file).
                 (false, "module/check") => await ModuleCheck(Body()),
+                // Formal verification via OMLean (DashboardProve.cs). Read-only on .oml files.
+                (false, "prove") => await ProveAction(Body()),
+                (false, "prove/diff") => await ProveDiff(Body()),
                 // The folder picker: drives, usual folders and one folder's entries. Read only (DashboardFiles.cs).
                 (true, "fs") => FolderList(
                     request.QueryString["path"], request.QueryString["types"], request.QueryString["hidden"] == "1"),

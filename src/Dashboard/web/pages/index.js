@@ -5,6 +5,7 @@ export const PAGES = [
   { id: 'home', group: 'Start', title: 'Home', icon: 'home', description: 'What changed and what needs you', load: () => import('./home.js') },
   { id: 'modules', group: 'Module', title: 'Get modules', icon: 'modules', description: 'The modules the other pages work on', load: () => import('./modules.js') },
   { id: 'check', group: 'Module', title: 'Check a module', icon: 'check', description: 'Findings and the fix for each. Read only', load: () => import('./check.js') },
+  { id: 'prove', group: 'Module', title: 'Formal proofs', icon: 'check', description: 'Prove rules and diff action behavior with OMLean', load: () => import('./prove.js') },
   { id: 'impact', group: 'Module', title: 'Impact', icon: 'impact', description: 'Who uses an element, what breaks, what to test', load: () => import('./impact.js') },
   { id: 'architecture', group: 'Module', title: 'Architecture', icon: 'architecture', description: 'Applications, layers and dependencies on one page', load: () => import('./architecture.js') },
   { id: 'agents', group: 'Agents', title: 'Work with agents', icon: 'prompt', description: 'Ready prompts and change walkthroughs', load: () => import('./agents.js') },

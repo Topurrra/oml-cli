@@ -4,7 +4,7 @@
 // collapsed: the group is a closed "More" at the bottom (it opens by itself while one of its pages is shown).
 export const NAV = [
   { group: 'Start', title: 'Start', ids: ['home'] },
-  { group: 'Module', title: 'Your module', ids: ['modules', 'check', 'impact', 'architecture'] },
+  { group: 'Module', title: 'Your module', ids: ['modules', 'check', 'prove', 'impact', 'architecture'] },
   { group: 'Agents', title: 'Agents', ids: ['agents', 'activity', 'learned'] },
   { group: 'Environment', title: 'Environment', ids: ['watch'] },
   { group: 'Tools', title: 'Tools', ids: ['tools'] },

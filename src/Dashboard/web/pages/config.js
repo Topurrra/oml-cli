@@ -21,13 +21,13 @@ const HIDDEN = new Set(['code.daemon']);
 const STUDIO_SETTINGS = ['project.prefix', 'performance.prefetch', 'library.autoUpdate'];
 const GROUPS = [
   ['ui', 'Screens and UI'], ['testing', 'Testing'], ['checks', 'Checks agents run'], ['ask', 'Questions agents ask'], ['autoApprove', 'Without asking'],
-  ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['hooks', 'Hooks'],
+  ['commands', 'Commands oml may run'], ['habits', 'Agent habits'], ['project', 'Project'], ['prove', 'Formal proofs (OMLean)'], ['hooks', 'Hooks'],
   ['more', 'Apply, migrate and output'], ['performance', 'Speed'],
 ];
 const groupOf = key => {
   if (STUDIO_SETTINGS.includes(key)) return 'studio';
   const head = key.split('.')[0];
-  if (['ui', 'testing', 'checks', 'ask', 'autoApprove', 'commands', 'hooks', 'performance'].includes(head)) return head;
+  if (['ui', 'testing', 'checks', 'ask', 'autoApprove', 'commands', 'prove', 'hooks', 'performance'].includes(head)) return head;
   if (['author', 'outsystems', 'project'].includes(head)) return 'project';
   if (['code', 'memory', 'context', 'docs', 'map', 'search'].includes(head)) return 'habits';
   return 'more';

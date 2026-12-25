@@ -16,7 +16,7 @@ internal static class ProveCommand
         oml prove <module.oml> <Action> --guard-contract <file> [--out <dir>] [--keep-capture <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--scale-rounding <auto|warn|fail|off>] [--json]
         oml prove <module.oml> <Action> --math-contract <file> [--out <dir>] [--keep-capture <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--scale-rounding <auto|warn|fail|off>] [--json]
         oml prove <module.oml> <Action> --nested-contract <file> [--out <dir>] [--keep-capture <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--scale-rounding <auto|warn|fail|off>] [--json]
-        oml prove diff <before.oml> <after.oml> <Action> [--scale <n>] [--domains <file>] [--out <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--json]
+        oml prove diff <before.oml> <after.oml> <Action> [--scale <n>] [--rounding <half-away|floor>] [--domains <file>] [--out <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--json]
         oml prove replay --result <file> --capture <dir> --contract <file> --bindings <file> [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--json]
         oml prove compare --base <file> --candidate <file> [--omlean <path>] [--json]
 
@@ -58,7 +58,7 @@ internal static class ProveCommand
         var json = args.Contains("--json");
         if (args.Length < 3 || args[0].StartsWith('-') || args[1].StartsWith('-') || args[2].StartsWith('-'))
             return EmitError(json, 4, "usage",
-                "Expected: oml prove diff <before.oml> <after.oml> <Action> [--scale <n>] [--domains <file>] [--out <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--json]");
+                "Expected: oml prove diff <before.oml> <after.oml> <Action> [--scale <n>] [--rounding <half-away|floor>] [--domains <file>] [--out <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>] [--json]");
 
         var beforePath = Path.GetFullPath(args[0]);
         var afterPath = Path.GetFullPath(args[1]);
@@ -68,7 +68,10 @@ internal static class ProveCommand
         if (!File.Exists(afterPath))
             return EmitError(json, 4, "module-not-found", $"After module file not found: {afterPath}");
 
-        var (exe, prefix, missing) = FindOmlean(ExtractOption(args, "--omlean"));
+        var cfgOmlean = ProjectConfigValue(Path.GetDirectoryName(beforePath), "prove.omleanPath");
+        var cfgRounding = ProjectConfigValue(Path.GetDirectoryName(beforePath), "prove.rounding");
+
+        var (exe, prefix, missing) = FindOmlean(ExtractOption(args, "--omlean") ?? NullIfEmpty(cfgOmlean));
         if (missing != null || exe == null)
             return EmitError(json, 5, "omlean-missing", missing ?? "OMLean not found.");
 
@@ -77,12 +80,15 @@ internal static class ProveCommand
             return EmitError(json, 5, "oml-path-unknown", "Could not determine current oml executable path.");
 
         var scale = ExtractOption(args, "--scale");
+        var rounding = ExtractOption(args, "--rounding") ?? NullIfEmpty(cfgRounding);
         var domains = ExtractOption(args, "--domains");
         var outDir = ExtractOption(args, "--out");
         var leanBin = ExtractOption(args, "--lean-bin");
         var timeout = ExtractOption(args, "--timeout");
         if (scale != null && (!int.TryParse(scale, out var sc) || sc < 0 || sc > 12))
             return EmitError(json, 4, "usage", "Expected --scale integer between 0 and 12.");
+        if (rounding != null && rounding is not ("half-away" or "floor"))
+            return EmitError(json, 4, "usage", "Expected --rounding to be 'half-away' or 'floor'.");
         if (timeout != null && (!int.TryParse(timeout, out var ts) || ts < 1 || ts > 600))
             return EmitError(json, 4, "usage", "Expected --timeout integer between 1 and 600.");
         if (domains != null && !File.Exists(Path.GetFullPath(domains)))
@@ -110,6 +116,7 @@ internal static class ProveCommand
                 "diff", "--before", beforeDir, "--after", afterDir, "--action", actionName
             };
             if (scale != null) { diffArgs.Add("--scale"); diffArgs.Add(scale); }
+            if (rounding != null) { diffArgs.Add("--rounding"); diffArgs.Add(rounding); }
             if (domains != null) { diffArgs.Add("--domains"); diffArgs.Add(Path.GetFullPath(domains)); }
             if (outDir != null) { diffArgs.Add("--out"); diffArgs.Add(Path.GetFullPath(outDir)); }
             if (leanBin != null) { diffArgs.Add("--lean-bin"); diffArgs.Add(Path.GetFullPath(leanBin)); }
@@ -136,7 +143,9 @@ internal static class ProveCommand
         if (!File.Exists(modulePath))
             return EmitError(json, 4, "module-not-found", $"Module file not found: {modulePath}");
 
-        var omleanOverride = ExtractOption(args, "--omlean");
+        var cfgOmlean = ProjectConfigValue(Path.GetDirectoryName(modulePath), "prove.omleanPath");
+        var cfgScaleRounding = ProjectConfigValue(Path.GetDirectoryName(modulePath), "prove.scaleRounding");
+        var omleanOverride = ExtractOption(args, "--omlean") ?? NullIfEmpty(cfgOmlean);
         var keepCapture = ExtractOption(args, "--keep-capture");
         var leanBin = ExtractOption(args, "--lean-bin");
         var contract = ExtractOption(args, "--contract");
@@ -147,7 +156,7 @@ internal static class ProveCommand
         var cache = ExtractOption(args, "--cache");
         var outDir = ExtractOption(args, "--out");
         var timeout = ExtractOption(args, "--timeout");
-        var scaleRounding = ExtractOption(args, "--scale-rounding");
+        var scaleRounding = ExtractOption(args, "--scale-rounding") ?? NullIfEmpty(cfgScaleRounding);
         var noCache = args.Contains("--no-cache");
 
         var hasV1 = contract != null && bindings != null && guardContract == null && mathContract == null && nestedContract == null;
@@ -379,7 +388,7 @@ internal static class ProveCommand
         var psi = new ProcessStartInfo(exe)
         {
             UseShellExecute = false,
-            RedirectStandardOutput = captureStdout,
+            RedirectStandardOutput = true,
             RedirectStandardError = false,
             CreateNoWindow = true,
         };
@@ -388,25 +397,44 @@ internal static class ProveCommand
 
         using var proc = Process.Start(psi);
         if (proc == null) return 5;
-        if (captureStdout)
+        const int maxChars = 16 * 1024 * 1024;
+        var sb = new System.Text.StringBuilder();
+        var buf = new char[8192];
+        int n;
+        while ((n = proc.StandardOutput.Read(buf, 0, buf.Length)) > 0)
         {
-            const int maxChars = 16 * 1024 * 1024;
-            var sb = new System.Text.StringBuilder();
-            var buf = new char[8192];
-            int n;
-            while ((n = proc.StandardOutput.Read(buf, 0, buf.Length)) > 0)
+            if (sb.Length + n > maxChars)
             {
-                if (sb.Length + n > maxChars)
-                {
-                    try { proc.Kill(entireProcessTree: true); } catch { }
-                    return 5;
-                }
-                sb.Append(buf, 0, n);
+                try { proc.Kill(entireProcessTree: true); } catch { }
+                return 5;
             }
-            stdout = sb.ToString();
+            sb.Append(buf, 0, n);
         }
         proc.WaitForExit();
+        var text = sb.ToString();
+        if (captureStdout)
+            stdout = text;
+        else if (text.Length > 0)
+            Console.Out.Write(text);
         return proc.ExitCode;
+    }
+
+    private static string? NullIfEmpty(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    private static string? ProjectConfigValue(string? startDir, string key)
+    {
+        try
+        {
+            var dir = string.IsNullOrWhiteSpace(startDir) ? Environment.CurrentDirectory : startDir;
+            var root = OmlCli.Project.ProjectConfig.RootOf(dir) ?? OmlCli.Project.ProjectConfig.RootOf(Environment.CurrentDirectory);
+            if (root == null) return null;
+            var cfg = OmlCli.Project.ProjectConfig.Load(root);
+            return cfg.IsSet(key) ? cfg.Get(key) : null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static string? ExtractOption(string[] args, string flag)

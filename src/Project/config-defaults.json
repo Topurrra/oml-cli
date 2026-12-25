@@ -190,6 +190,9 @@
     "project.prefix": "",
     "performance.prefetch": "project",
     "library.autoUpdate": "off",
-    "project.autoRefresh": "auto"
+    "project.autoRefresh": "auto",
+    "prove.scaleRounding": "auto",
+    "prove.rounding": "half-away",
+    "prove.omleanPath": ""
   }
 }

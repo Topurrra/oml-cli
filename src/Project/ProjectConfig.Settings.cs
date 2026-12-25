@@ -429,6 +429,13 @@ static partial class ProjectConfig
             "Check previously downloaded OutSystems docs on the next CLI use after 7 or 30 days. Runs in the background. Local imports stay untouched."),
         new("performance.prefetch", "choice", "project", ["off", "project"],
             "Prefetch Studio metadata when idle if an application prefix is set. Project uses project.prefix and stays inactive with no prefix. Off disables prefetching. No module files are downloaded."),
+        new("prove.scaleRounding", "choice", "auto", ["auto", "warn", "fail", "off"],
+            "Default --scale-rounding policy for oml prove: auto fails on strict zero-guard rounding-to-zero and warns otherwise."),
+        new("prove.rounding", "choice", "half-away", ["half-away", "floor"],
+            "Default decimal rounding mode for oml prove diff and math proofs: half-away matches OutSystems decimal rounding."),
+        new("prove.omleanPath", "text", "", null,
+            "Optional path to the omlean binary or omlean.dll when not on PATH.",
+            Max: 300),
         new(
             "performance.warm",
             "bool",

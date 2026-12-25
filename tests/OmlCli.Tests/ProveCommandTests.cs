@@ -91,4 +91,48 @@ public sealed class ProveCommandTests
             File.Delete(tmp);
         }
     }
+
+    [Fact]
+    public void InProcessProveHelpWorksForDashboard()
+    {
+        var result = InProcessCommand.Execute(["prove", "--help"]);
+        Assert.Equal(0, result.Code);
+        Assert.NotNull(result.Output);
+    }
+
+    [Fact]
+    public void ProveConfigSettingsExistWithDefaults()
+    {
+        var sr = OmlCli.Project.ProjectConfig.Find("prove.scaleRounding");
+        var rm = OmlCli.Project.ProjectConfig.Find("prove.rounding");
+        var path = OmlCli.Project.ProjectConfig.Find("prove.omleanPath");
+        Assert.NotNull(sr);
+        Assert.Equal("auto", sr.Default);
+        Assert.Contains("fail", sr.Choices!);
+        Assert.NotNull(rm);
+        Assert.Equal("half-away", rm.Default);
+        Assert.Contains("floor", rm.Choices!);
+        Assert.NotNull(path);
+        Assert.Equal("", path.Default);
+    }
+
+    [Fact]
+    public void DiffRejectsInvalidRoundingMode()
+    {
+        var before = Path.GetTempFileName();
+        var after = Path.GetTempFileName();
+        try
+        {
+            var exit = ProveCommand.Run([
+                "diff", before, after, "MyAction", "--rounding", "bankers",
+                "--omlean", Environment.ProcessPath!, "--json"
+            ]);
+            Assert.Equal(4, exit);
+        }
+        finally
+        {
+            File.Delete(before);
+            File.Delete(after);
+        }
+    }
 }
