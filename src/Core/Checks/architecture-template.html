@@ -855,6 +855,8 @@ function moduleDetails(d, name) {
   if (fs.length) d.append(el('div', { class: 'sec' }, el('h3', {}, plural(fs.length, 'finding', 'findings')),
     fs.map(f => el('div', { class: 'f-item' }, el('span', { class: 'dot ' + f.severity }), el('button', { onclick: () => pickFinding(f) }, f.title || f.id)))));
   const out = usable.filter(e => e.from === name), inn = usable.filter(e => e.to === name);
+  const br = (D.blastRadius || {})[name];
+  if (br && br.count > 0) d.append(el('div', { class: 'sec' }, el('h3', {}, 'Blast radius'), el('p', {}, `${plural(br.count, 'downstream consumer', 'downstream consumers')} (${plural((br.directConsumers || []).length, 'direct', 'direct')}).`), (br.transitiveConsumers || []).length ? el('div', { class: 'mods' }, br.transitiveConsumers.slice(0, 12).map(chip)) : null));
   d.append(el('div', { class: 'sec' }, el('h3', {}, `Uses ${out.length}`), out.length ? out.map(e => linkRow(e, e.to, '→')) : el('p', {}, 'Nothing.')));
   d.append(el('div', { class: 'sec' }, el('h3', {}, `Used by ${inn.length}`), inn.length ? inn.map(e => linkRow(e, e.from, '←')) : el('p', {}, 'Nothing.')));
   if (state.diff) {
@@ -910,8 +912,19 @@ function overview(d) {
   a.append(el('h2', {}, high.length ? `Start here: ${plural(high.length, 'high finding', 'high findings')}` : 'No high findings'),
     ...high.map(x => el('div', { class: 'box' },
       el('h2', {}, el('span', { class: 'dot high' }), el('button', { class: 'chip', style: 'border:0;background:none;padding:0;font-size:13px;font-weight:600;text-align:left;line-height:1.4', onclick: () => pickFinding(x) }, x.title || x.id)),
-      el('p', {}, x.fix || ''), el('div', { class: 'mods' }, [...new Set(x.modules || [])].map(chip)))),
-    el('hr'),
+      el('p', {}, x.fix || ''), el('div', { class: 'mods' }, [...new Set(x.modules || [])].map(chip)))));
+  const po = (D.publishOrder || {}).order || [];
+  if (po.length) {
+    a.append(el('h2', {}, 'Publish order (producers first)'),
+      el('div', { class: 'box' }, el('div', { class: 'mods' }, po.slice(0, 24).map(x => el('button', { class: 'chip mono', onclick: () => select(x.module, true) }, `L${x.level} ${x.module}`)))));
+  }
+  const dp = D.deadPublic || [];
+  if (dp.length) {
+    const tot = dp.reduce((n, x) => n + (x.count || 0), 0);
+    a.append(el('h2', {}, `Dead public elements (${tot})`),
+      el('p', {}, `Across ${plural(dp.length, 'module', 'modules')}, zero other input modules import these public elements.`));
+  }
+  a.append(el('hr'),
     el('p', { style: 'margin-top:12px;color:var(--muted);font-size:12px' }, `Generated ${String(D.generatedAt || '—').slice(0, 10)} · oml ${D.omlVersion || '—'} · read from the module files; nothing is published or run.`));
   d.append(a);
 }

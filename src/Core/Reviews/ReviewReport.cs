@@ -39,7 +39,24 @@ static class ReviewReport
         md.AppendLine(
             CultureInfo.InvariantCulture,
             $"**{Counts(d)}.** {Many(N(d, "risks"), "risk")}, {N(d, "info")} to look at. {Many(N(d, "newFindings"), "new check finding")} ({N(d, "resolvedFindings")} resolved).").AppendLine();
+        if (d["gate"] is JsonObject g)
+        {
+            var gStatus = S(g["status"]).ToUpperInvariant();
+            var reasons = g["reasons"]?.AsArray().Select(S).ToList() ?? [];
+            md.AppendLine(CultureInfo.InvariantCulture,
+                $"**Gate: {gStatus}**{(reasons.Count > 0 ? " — " + Md(string.Join(" ", reasons)) : "")}").AppendLine();
+        }
         md.AppendLine(CultureInfo.InvariantCulture, $"> {Md(Review.NotCovered)}").AppendLine();
+
+        if (d["proofs"] is JsonArray pr && pr.Count > 0)
+        {
+            md.AppendLine("## Formal behavior diff").AppendLine();
+            md.AppendLine("| Action | Status | Detail |").AppendLine("|---|---|---|");
+            foreach (var p in pr.OfType<JsonObject>())
+                md.AppendLine(CultureInfo.InvariantCulture,
+                    $"| {Md(S(p["action"]))} | {Md(S(p["status"]))} | {Md(S(p["message"]))} |");
+            md.AppendLine();
+        }
 
         md.AppendLine("## Risks").AppendLine();
         var risks = List(d, "risks").ToList();

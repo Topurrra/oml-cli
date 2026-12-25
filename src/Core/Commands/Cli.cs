@@ -35,6 +35,8 @@ public static partial class Cli
         ["architecture"] = CmdArchitecture,
         ["architecture-render"] = CmdArchitectureRender,
         ["check"] = CmdCheck,
+        ["db-audit"] = CmdDbAudit,
+        ["docs-site"] = CmdDocsSite,
         ["review"] = CmdReview,
         ["test"] = CmdTest,
         // Hidden maintainer command: the read store (ReadStoreBuild): build, status, verify against live reading.

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Database &amp; Performance Audit</title>
+<style>
+:root { color-scheme: dark; --bg: #0b0d11; --surface: #12151b; --raised: #191d25; --line: rgba(255,255,255,.09); --text: #eceef2; --muted: #8b93a5; --ok: #3cb37a; --warn: #e3a23b; --fail: #f0565b; --accent: #5b9dff; }
+:root[data-theme="light"] { color-scheme: light; --bg: #f6f7f9; --surface: #ffffff; --raised: #f0f2f5; --line: rgba(0,0,0,.09); --text: #14171f; --muted: #5a6375; --ok: #1d8f5a; --warn: #b7791f; --fail: #d23b40; --accent: #2563eb; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 28px 20px 60px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.01em; }
+.sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+button, select, input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; }
+button { cursor: pointer; }
+button:hover { border-color: var(--accent); }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 20px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.stat b { display: block; font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }
+.stat.high b { color: var(--fail); }
+.stat.medium b { color: var(--warn); }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; align-items: center; }
+.controls input { flex: 1 1 220px; min-width: 0; }
+.list { display: grid; gap: 10px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--muted); border-radius: 10px; padding: 12px 16px; }
+.card.high { border-left-color: var(--fail); }
+.card.medium { border-left-color: var(--warn); }
+.head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 4px; }
+.tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; }
+.tag.high { color: var(--fail); }
+.tag.medium { color: var(--warn); }
+.chip { font-size: 11px; color: var(--muted); background: var(--raised); border-radius: 6px; padding: 2px 7px; font-family: ui-monospace, Consolas, monospace; }
+.where { font: 12px ui-monospace, Consolas, monospace; color: var(--muted); margin-bottom: 4px; }
+.fix { color: var(--muted); font-size: 13px; margin: 4px 0 0; }
+.fix b { color: var(--text); font-weight: 500; }
+.empty { text-align: center; padding: 36px; color: var(--muted); border: 1px dashed var(--line); border-radius: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Database &amp; Performance Audit</h1>
+      <div class="sub" id="meta"></div>
+    </div>
+    <button id="theme" type="button">Light theme</button>
+  </header>
+  <section class="stats" id="stats"></section>
+  <section class="controls">
+    <select id="f-sev"><option value="">All severities</option><option value="high">High</option><option value="medium">Medium</option></select>
+    <select id="f-kind"><option value="">All kinds</option><option value="missing-index">Missing index</option><option value="n-plus-one">N+1 loop</option><option value="unbounded-query">Unbounded query</option><option value="risky-delete-rule">Risky delete rule</option></select>
+    <select id="f-mod"><option value="">All modules</option></select>
+    <input id="f-q" type="search" placeholder="Search entity, action, or detail…">
+  </section>
+  <main class="list" id="list"></main>
+</div>
+<script type="application/json" id="db-audit-json">/*__DB_AUDIT_JSON__*/</script>
+<script>
+'use strict';
+(() => {
+  const D = JSON.parse(document.getElementById('db-audit-json').textContent);
+  const $ = id => document.getElementById(id);
+  const h = (tag, cls, text, ...kids) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== null && text !== undefined) n.textContent = String(text);
+    for (const k of kids) if (k) n.append(k);
+    return n;
+  };
+  const hashTheme = () => (/[#&]theme=(light|dark)/.exec(location.hash) || [])[1];
+  const setTheme = t => { document.documentElement.dataset.theme = t; $('theme').textContent = t === 'dark' ? 'Light theme' : 'Dark theme'; };
+  setTheme(hashTheme() || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'));
+  $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+
+  const S = D.summary || {};
+  $('meta').textContent = `${S.entities || 0} entities scanned · ${String(D.generatedAt || '').slice(0, 10)} · ${D.elapsedSeconds || 0} s`;
+  for (const [label, val, cls] of [
+    ['Total findings', S.findings || 0, ''],
+    ['High', S.high || 0, 'high'],
+    ['Medium', S.medium || 0, 'medium'],
+    ['Missing indexes', S.missingIndexes || 0, ''],
+    ['N+1 loops', S.nPlusOne || 0, ''],
+    ['Unbounded queries', S.unboundedQueries || 0, ''],
+  ]) {
+    $('stats').append(h('div', 'stat ' + cls, null, h('b', null, val), h('span', null, label)));
+  }
+
+  const findings = D.findings || [];
+  for (const m of [...new Set(findings.map(f => f.module))].sort()) {
+    const opt = h('option', null, m);
+    opt.value = m;
+    $('f-mod').append(opt);
+  }
+
+  function render() {
+    const sev = $('f-sev').value, kind = $('f-kind').value, mod = $('f-mod').value, q = $('f-q').value.trim().toLowerCase();
+    const list = $('list');
+    list.replaceChildren();
+    const shown = findings.filter(f =>
+      (!sev || f.severity === sev) && (!kind || f.kind === kind) && (!mod || f.module === mod) &&
+      (!q || `${f.module} ${f.element} ${f.title} ${f.detail} ${f.fix}`.toLowerCase().includes(q)));
+    if (!shown.length) { list.append(h('div', 'empty', 'No matching findings.')); return; }
+    for (const f of shown) {
+      list.append(h('article', 'card ' + f.severity, null,
+        h('div', 'head', null, h('span', 'tag ' + f.severity, f.severity), h('span', 'chip', f.kind), h('strong', null, f.title)),
+        h('div', 'where', `${f.module} / ${f.element}`),
+        h('p', null, f.detail),
+        h('p', 'fix', null, h('b', null, 'Fix: '), f.fix)));
+    }
+  }
+  for (const id of ['f-sev', 'f-kind', 'f-mod']) $(id).addEventListener('change', render);
+  $('f-q').addEventListener('input', render);
+  render();
+})();
+</script>
+</body>
+</html>

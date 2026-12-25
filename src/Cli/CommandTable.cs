@@ -89,6 +89,8 @@ internal static class CommandTable
         new("browser", (_, f) => Qa.QaCommand.Run(Rest(f)), NoTimings: true, Mcp: "write"),
         new("architecture", null, Mcp: "read", Warm: true),
         new("check", null, Mcp: "read", Warm: true),
+        new("db-audit", null, Mcp: "read", Warm: true),
+        new("docs-site", null, Mcp: "read", Warm: true),
         new("review", null, Mcp: "read", Warm: true),
         new("prove", (a, _) => ProveCommand.Run(a[1..]), NoTimings: true, OwnHelp: true),
         // oml studio apps, modules, versions, consumers, search, deps, pull, check: the environment through oml's part
@@ -336,6 +338,8 @@ internal static class CommandTable
         new(new("openapi")),
         new(new("architecture")),
         new(new("check")),
+        new(new("db-audit")),
+        new(new("docs-site")),
         new(new("studio")),
         new(new("pull")),
         new(new("version")),
@@ -405,6 +409,7 @@ internal static class CommandTable
     internal static readonly DefaultWrite[] WritesByDefault =
     [
         new("architecture", "architecture.html in the current folder", Unless: "--publish-order"),
+        new("docs-site", "docs-site.html in the current folder"),
         new("app extract", "the .oml and .xif files of the package into a folder"),
         new("app pack", "the .oap package"),
         new("extension new", "the .xif extension"),

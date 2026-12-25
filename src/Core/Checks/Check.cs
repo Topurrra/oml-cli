@@ -15,6 +15,9 @@ static class Check
     public static int Run(List<string> args)
     {
         var watch = Stopwatch.StartNew();
+#if !OML_READONLY
+        if (args.Contains("--fix") || args.Contains("--fix-dry-run")) return CheckFix.Run(args, watch);
+#endif
         if (args.Contains("--diff")) return Diff(args, watch);
         CheckInput.Request request;
         try { request = CheckInput.Parse(args); }

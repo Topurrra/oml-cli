@@ -50,20 +50,36 @@ static partial class Architecture
         var singles = new Dictionary<string, string>();
         var force = false;
         var publishOrder = false;
+        var simMoves = new List<(string Module, string Layer)>();
+        var simDrops = new List<(string From, string To)>();
         for (var i = 1; i < args.Count; i++)
         {
             var option = args[i];
             if (option == "--force") { force = true; continue; }
             if (option == "--publish-order") { publishOrder = true; continue; }
             if (option is not ("--in" or "--app" or "--layers" or "--out" or "--json" or "--team-label" or "--changed"
-                    or "--compare")
+                    or "--compare" or "--simulate-move" or "--simulate-drop")
                 || i + 1 >= args.Count || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 throw new CliError(
-                    "architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --compare <earlier.json>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.",
+                    "architecture accepts repeated --in <folder|file.oml|file.oap>, --app <Name>, --layers <file.json>, --out <file.html>, --json <file.json>, --compare <earlier.json>, --simulate-move <Module:Layer>, --simulate-drop <From:To>, --force, --publish-order [--changed <names file|folder>] and --team-label <Name>.",
                     2);
             var value = args[++i];
             if (option == "--in") sources.Add(value);
             else if (option == "--app") apps.Add(value);
+            else if (option == "--simulate-move")
+            {
+                var parts = value.Split(':', 2);
+                if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || !Layers.Contains(parts[1]))
+                    throw new CliError($"Invalid --simulate-move '{value}': use <Module>:<EndUser|Core|Foundation>.", 2);
+                simMoves.Add((parts[0].Trim(), parts[1].Trim()));
+            }
+            else if (option == "--simulate-drop")
+            {
+                var parts = value.Split(':', 2);
+                if (parts.Length != 2 || string.IsNullOrWhiteSpace(parts[0]) || string.IsNullOrWhiteSpace(parts[1]))
+                    throw new CliError($"Invalid --simulate-drop '{value}': use <FromModule>:<ToModule>.", 2);
+                simDrops.Add((parts[0].Trim(), parts[1].Trim()));
+            }
             else if (!singles.TryAdd(option, value)) throw new CliError($"Duplicate option {option}.", 2);
         }
         if (sources.Count == 0) throw new CliError("architecture requires --in <folder|file.oml|file.oap>.", 2);
@@ -90,13 +106,15 @@ static partial class Architecture
         try
         {
             var overrides = ReadOverrides(singles.GetValueOrDefault("--layers"));
-            var result = Read(sources, apps, singles.GetValueOrDefault("--team-label"), overrides);
+            var result = Read(sources, apps, singles.GetValueOrDefault("--team-label"), overrides,
+                simMoves: simMoves, simDrops: simDrops);
             JsonObject? compare = null;
             if (earlier is not null)
             {
                 compare = CompareNode(earlier, comparePath!, result.document);
                 result.document["compare"] = compare;
             }
+            var simulation = result.document["simulation"];
             var json = result.document.ToJsonString(JsonOutput.EscapedIndented);
             var page = ArchitecturePage.Render(json);
             using (var stream = new FileStream(html, force ? FileMode.Create : FileMode.CreateNew))
@@ -119,6 +137,8 @@ static partial class Architecture
                     medium = findings.Count(f => Text(f!.AsObject(), "severity") == Severity.Medium.Text),
                     low = findings.Count(f => Text(f!.AsObject(), "severity") == Severity.Low.Text)
                 },
+                deadPublicCount = result.document["deadPublic"]?.AsArray().Count ?? 0,
+                simulation,
                 compare = compare is null ? null : new
                 {
                     since = compare["since"]?.GetValue<string>(),
@@ -308,7 +328,9 @@ static partial class Architecture
     // fileOf: filled with the file of each module (a package member is shown as package.oap!member.oml).
     internal static Result Read(IReadOnlyList<string> sources, IReadOnlyList<string> apps, string? team,
         IReadOnlyDictionary<string, string> overrides, Action<IESpace, string>? visit =
-            null, Dictionary<string, string>? fileOf = null, bool extraRules = false)
+            null, Dictionary<string, string>? fileOf = null, bool extraRules = false,
+        IReadOnlyList<(string Module, string Layer)>? simMoves = null,
+        IReadOnlyList<(string From, string To)>? simDrops = null)
     {
         var warnings = new List<string>();
         var skipped = new List<(string input, string reason)>();
@@ -361,8 +383,11 @@ static partial class Architecture
 #if !OML_READONLY
             if (extraRules) findings.AddRange(AnalyzeMore(snapshots, modules, allEdges));
 #endif
-            return new(
-                BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings), warnings, skipped);
+            var doc = BuildDocument(new { sources, apps, team }, snapshots, modules, allEdges, findings);
+            if (simMoves is { Count: > 0 } || simDrops is { Count: > 0 })
+                doc["simulation"] = Simulate(snapshots, modules, allEdges, findings,
+                    simMoves ?? [], simDrops ?? []);
+            return new(doc, warnings, skipped);
         }
         finally { BestEffort.DeleteFolder(temp); }
     }
@@ -539,7 +564,10 @@ static partial class Architecture
             modules = modules.Values.OrderBy(m => Text(m, "name"), StringComparer.OrdinalIgnoreCase).ToArray(),
             edges = allEdges.OrderBy(e => e.from, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(e => e.to, StringComparer.OrdinalIgnoreCase).ToArray(),
-            findings
+            findings,
+            publishOrder = ComputeSimplePublishOrder(snapshots, allEdges),
+            blastRadius = ComputeBlastRadius(modules, allEdges),
+            deadPublic = ComputeDeadPublic(snapshots, allEdges),
         });
         document["layout"] = ArchitectureLayout.Compute(document);
         return document;

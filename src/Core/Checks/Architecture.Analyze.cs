@@ -223,4 +223,176 @@ static partial class Architecture
         Cycle(component[0]);
         return path;
     }
+
+    // Direct and transitive downstream consumers for every module in the dependency graph.
+    internal static Dictionary<string, object> ComputeBlastRadius(
+        Dictionary<string, JsonObject> modules, List<Edge> edges)
+    {
+        var reverse = modules.Keys.ToDictionary(
+            k => k,
+            _ => new List<string>(),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var e in edges)
+        {
+            if (reverse.TryGetValue(e.to, out var consumers)
+                && !e.from.Equals(e.to, StringComparison.OrdinalIgnoreCase)
+                && !consumers.Contains(e.from, StringComparer.OrdinalIgnoreCase))
+                consumers.Add(e.from);
+        }
+
+        var result = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in modules.Keys.Order(StringComparer.OrdinalIgnoreCase))
+        {
+            var direct = reverse[name].Order(StringComparer.OrdinalIgnoreCase).ToArray();
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { name };
+            var queue = new Queue<string>(direct);
+            var transitive = new List<string>();
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                if (!visited.Add(cur)) continue;
+                transitive.Add(cur);
+                if (reverse.TryGetValue(cur, out var next))
+                    foreach (var n in next)
+                        if (!visited.Contains(n)) queue.Enqueue(n);
+            }
+            transitive.Sort(StringComparer.OrdinalIgnoreCase);
+            result[name] = new
+            {
+                directConsumers = direct,
+                transitiveConsumers = transitive.ToArray(),
+                count = transitive.Count,
+            };
+        }
+        return result;
+    }
+
+    // Structured list of public exports that zero other input modules reference.
+    internal static object[] ComputeDeadPublic(
+        Dictionary<string, Snapshot> snapshots, List<Edge> edges)
+    {
+        if (snapshots.Count < 2) return [];
+        var list = new List<object>();
+        foreach (var s in snapshots.Values.OrderBy(x => Text(x.data, "name"), StringComparer.OrdinalIgnoreCase))
+        {
+            var name = Text(s.data, "name");
+            var used = edges.Where(
+                e => e.to.Equals(name, StringComparison.OrdinalIgnoreCase) && snapshots.ContainsKey(e.from)
+                    && !e.from.Equals(name, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(e => e.elements)
+                .ToHashSet();
+            var unused = s.exports
+                .Where(e => e.kind is "Entity" or "StaticEntity" or "ServerAction" or "ServiceAction"
+                    or "ClientAction" or "Block")
+                .Where(e => !used.Contains(e))
+                .OrderBy(e => e.kind, StringComparer.Ordinal)
+                .ThenBy(e => e.name, StringComparer.OrdinalIgnoreCase)
+                .Select(e => new { e.kind, e.name })
+                .ToArray();
+            if (unused.Length > 0)
+                list.Add(new { module = name, count = unused.Length, elements = unused });
+        }
+        return list.ToArray();
+    }
+
+    // Simple producers-first topological order (safe inside OmlReadOnly, which excludes PublishOrder.cs).
+    internal static object ComputeSimplePublishOrder(
+        Dictionary<string, Snapshot> snapshots, List<Edge> edges)
+    {
+        var own = snapshots.Values
+            .Where(s => Text(s.data, "kind") != "Extension")
+            .Select(s => Text(s.data, "name"))
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var ownSet = own.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var deps = own.ToDictionary(
+            n => n,
+            _ => new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var e in edges)
+        {
+            if (ownSet.Contains(e.from) && ownSet.Contains(e.to)
+                && !e.from.Equals(e.to, StringComparison.OrdinalIgnoreCase))
+                deps[e.from].Add(e.to);
+        }
+
+        var remaining = new HashSet<string>(own, StringComparer.OrdinalIgnoreCase);
+        var levels = new List<object>();
+        var order = new List<object>();
+        var level = 0;
+        while (remaining.Count > 0)
+        {
+            var ready = remaining
+                .Where(m => !deps[m].Any(remaining.Contains))
+                .Order(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (ready.Count == 0) break; // cycle remains
+            foreach (var m in ready)
+            {
+                remaining.Remove(m);
+                order.Add(new { module = m, level });
+            }
+            levels.Add(ready.ToArray());
+            level++;
+        }
+        return new
+        {
+            order = order.ToArray(),
+            cycles = remaining.Order(StringComparer.OrdinalIgnoreCase).ToArray(),
+        };
+    }
+
+    // In-memory what-if simulator: applies hypothetical layer moves and dropped edges without touching .oml files.
+    internal static JsonObject Simulate(
+        Dictionary<string, Snapshot> snapshots,
+        Dictionary<string, JsonObject> modules,
+        List<Edge> edges,
+        List<Finding> beforeFindings,
+        IReadOnlyList<(string Module, string Layer)> moves,
+        IReadOnlyList<(string From, string To)> drops)
+    {
+        var simModules = modules.ToDictionary(
+            kv => kv.Key,
+            kv => kv.Value.DeepClone().AsObject(),
+            StringComparer.OrdinalIgnoreCase);
+        var simSnapshots = snapshots.ToDictionary(
+            kv => kv.Key,
+            kv => new Snapshot(simModules[kv.Key], kv.Value.exports, kv.Value.missingDescriptions),
+            StringComparer.OrdinalIgnoreCase);
+        var appliedMoves = new List<object>();
+        foreach (var (mod, layer) in moves)
+        {
+            if (!simModules.TryGetValue(mod, out var m)) continue;
+            var oldLayer = Text(m, "layer");
+            m["layer"] = layer;
+            m["layerReason"] = "simulated move";
+            appliedMoves.Add(new { module = mod, from = oldLayer, to = layer });
+        }
+        var dropSet = drops
+            .Select(d => (d.From.ToUpperInvariant(), d.To.ToUpperInvariant()))
+            .ToHashSet();
+        var simEdges = edges
+            .Where(e => !dropSet.Contains((e.from.ToUpperInvariant(), e.to.ToUpperInvariant())))
+            .ToList();
+        var afterFindings = Analyze(simSnapshots, simModules, simEdges);
+
+        static string FKey(Finding f) =>
+            $"{f.id}|{string.Join(",", f.modules.Order(StringComparer.OrdinalIgnoreCase))}|{f.detail}";
+        var beforeSet = beforeFindings.Select(FKey).ToHashSet(StringComparer.Ordinal);
+        var afterSet = afterFindings.Select(FKey).ToHashSet(StringComparer.Ordinal);
+        var resolved = beforeFindings.Where(f => !afterSet.Contains(FKey(f))).ToArray();
+        var introduced = afterFindings.Where(f => !beforeSet.Contains(FKey(f))).ToArray();
+
+        return Obj(new
+        {
+            moves = appliedMoves.ToArray(),
+            drops = drops.Select(d => new { from = d.From, to = d.To }).ToArray(),
+            beforeCount = beforeFindings.Count,
+            afterCount = afterFindings.Count,
+            cyclesBefore = beforeFindings.Count(f => f.id == "cycle"),
+            cyclesAfter = afterFindings.Count(f => f.id == "cycle"),
+            resolved,
+            introduced,
+        });
+    }
 }

@@ -64,7 +64,8 @@ static partial class Review
         string? Rules,
         bool MdOverwritten = false,
         string? Prepare = null,
-        string? Import = null);
+        string? Import = null,
+        bool Prove = false);
 
     public static int Run(List<string> args)
     {
@@ -84,7 +85,7 @@ static partial class Review
             TerminalOutput.PrintNode(ReviewPacket.Output(review, imported!, import));
             return 0;
         }
-        var document = Build(request.Before, request.After, request.Rules);
+        var document = Build(request.Before, request.After, request.Rules, prove: request.Prove);
         try
         {
             if (request.Md is { } md) Check.Write(md, ReviewReport.Markdown(document), request.MdOverwritten);
@@ -118,8 +119,10 @@ static partial class Review
     {
         var files = new List<string>();
         var options = new Dictionary<string, string>();
+        var prove = false;
         for (var i = 1; i < args.Count; i++)
         {
+            if (args[i] == "--prove") { prove = true; continue; }
             if (args[i] is "--md" or "--out" or "--notes" or "--rules" or "--prepare" or "--import"
                 && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal))
             {
@@ -128,7 +131,7 @@ static partial class Review
             else if (!args[i].StartsWith("--", StringComparison.Ordinal)) files.Add(args[i]);
             else
                 throw new CliError(
-                    "review accepts <before.oml> <after.oml>, --md <file.md>, --out <file.html>, --notes <file.md>, --rules <oml-rules.json>, --prepare <folder> and --import <findings.json>.",
+                    "review accepts <before.oml> <after.oml>, --md <file.md>, --out <file.html>, --notes <file.md>, --rules <oml-rules.json>, --prove, --prepare <folder> and --import <findings.json>.",
                     2);
         }
         if (files.Count != 2) throw new CliError("review needs two module files: <before.oml> <after.oml>.", 2);
@@ -180,7 +183,8 @@ static partial class Review
             outputs[2],
             rules,
             overwritten,
-            Import: import is null ? null : Path.GetFullPath(import));
+            Import: import is null ? null : Path.GetFullPath(import),
+            Prove: prove);
     }
 
     // The packet folder: new, empty, or an earlier packet (only its two files), so a second run replaces it.
@@ -208,7 +212,8 @@ static partial class Review
         string beforePath,
         string afterPath,
         string? rulesPath,
-        Action<IESpace, IESpace, Snapshot, Snapshot>? with = null)
+        Action<IESpace, IESpace, Snapshot, Snapshot>? with = null,
+        bool prove = false)
     {
         var watch = Stopwatch.StartNew();
         CheckInput.Settings settings;
@@ -237,7 +242,9 @@ static partial class Review
         var warnings = new List<string>();
         var (unreadable, unreadableWarning) = UnreadableParts(a.Unreadable, b.Unreadable);
         if (unreadableWarning is not null) warnings.Add(unreadableWarning);
-        return new JsonObject
+        var proofs = prove ? RunActionProofs(beforePath, afterPath, changes) : new JsonArray();
+        var gate = ComputeGate(risks, fresh, proofs);
+        var doc = new JsonObject
         {
             ["schema"] = 1,
             ["module"] = b.Module,
@@ -245,6 +252,7 @@ static partial class Review
             ["after"] = afterPath,
             ["generatedAt"] = DateTimeOffset.UtcNow.ToString("O"),
             ["omlVersion"] = typeof(Cli).Assembly.GetName().Version?.ToString(3),
+            ["gate"] = gate,
             ["summary"] = Summary(changes, risks, kinds, fresh.Count, resolved),
             ["risks"] = new JsonArray(risks.Select(r => (JsonNode?)Risk(r)).ToArray()),
             ["changes"] = new JsonArray(changes.Select(c => (JsonNode?)new JsonObject
@@ -281,6 +289,107 @@ static partial class Review
             ["warnings"] = new JsonArray(warnings.Select(s => (JsonNode?)s).ToArray()),
             ["note"] = NotCovered,
             ["elapsedSeconds"] = Math.Round(watch.Elapsed.TotalSeconds, 3),
+        };
+        if (prove) doc["proofs"] = proofs;
+        return doc;
+    }
+
+    static JsonArray RunActionProofs(string beforePath, string afterPath, List<Change> changes)
+    {
+        var arr = new JsonArray();
+        var targets = changes
+            .Where(c => c.Area == "logic" && c.Kind == "ServerAction" && c.What == "changed")
+            .Select(c => c.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Take(25)
+            .ToList();
+        if (targets.Count == 0) return arr;
+
+        var self = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(self) || !File.Exists(self))
+        {
+            arr.Add(new JsonObject
+            {
+                ["action"] = "(all)",
+                ["status"] = "tool-error",
+                ["message"] = "Could not locate current oml executable for --prove.",
+            });
+            return arr;
+        }
+
+        foreach (var action in targets)
+        {
+            try
+            {
+                var psi = new ProcessStartInfo(self)
+                {
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true,
+                };
+                foreach (var arg in new[] { "prove", "diff", beforePath, afterPath, action, "--json" })
+                    psi.ArgumentList.Add(arg);
+                using var proc = Process.Start(psi);
+                if (proc is null)
+                {
+                    arr.Add(new JsonObject { ["action"] = action, ["status"] = "tool-error", ["message"] = "Failed to start oml prove." });
+                    continue;
+                }
+                var outTask = proc.StandardOutput.ReadToEndAsync();
+                var errTask = proc.StandardError.ReadToEndAsync();
+                if (!proc.WaitForExit(60_000))
+                {
+                    try { proc.Kill(entireProcessTree: true); } catch { }
+                    arr.Add(new JsonObject { ["action"] = action, ["status"] = "inconclusive", ["message"] = "Timed out after 60s." });
+                    continue;
+                }
+                var stdout = outTask.GetAwaiter().GetResult();
+                var parsed = JsonNode.Parse(string.IsNullOrWhiteSpace(stdout) ? "{}" : stdout) as JsonObject;
+                arr.Add(new JsonObject
+                {
+                    ["action"] = action,
+                    ["status"] = parsed?["status"]?.GetValue<string>() ?? (proc.ExitCode == 0 ? "equivalent" : "inconclusive"),
+                    ["message"] = parsed?["message"]?.GetValue<string>() ?? errTask.GetAwaiter().GetResult().Trim(),
+                    ["auditSha256"] = parsed?["auditSha256"]?.DeepClone(),
+                    ["witness"] = parsed?["witness"]?.DeepClone(),
+                });
+            }
+            catch (Exception ex)
+            {
+                arr.Add(new JsonObject { ["action"] = action, ["status"] = "inconclusive", ["message"] = ex.Message });
+            }
+        }
+        return arr;
+    }
+
+    internal static JsonObject ComputeGate(
+        List<ProductionRules.Risk> risks, List<JsonObject> newFindings, JsonArray proofs)
+    {
+        var reasons = new List<string>();
+        var status = "pass";
+        void Escalate(string level, string reason)
+        {
+            reasons.Add(reason);
+            if (level == "block" || status == "pass" && level == "warn") status = level;
+        }
+        var ruleRisks = risks.Count(r => !r.Info);
+        if (ruleRisks > 0) Escalate("block", $"{ruleRisks} production-rule risk(s).");
+        var highNew = newFindings.Count(f => Check.Text(f, "severity") == "high");
+        if (highNew > 0) Escalate("block", $"{highNew} new high-severity finding(s).");
+        var changedProofs = proofs.OfType<JsonObject>().Count(p => p["status"]?.GetValue<string>() == "changed");
+        if (changedProofs > 0) Escalate("block", $"{changedProofs} server action(s) proved to change behavior.");
+
+        var medNew = newFindings.Count(f => Check.Text(f, "severity") == "medium");
+        if (medNew > 0) Escalate("warn", $"{medNew} new medium-severity finding(s).");
+        var blockedProofs = proofs.OfType<JsonObject>()
+            .Count(p => p["status"]?.GetValue<string>() is "unsupported" or "inconclusive");
+        if (blockedProofs > 0) Escalate("warn", $"{blockedProofs} server action proof(s) blocked or inconclusive.");
+
+        return new JsonObject
+        {
+            ["status"] = status,
+            ["reasons"] = new JsonArray(reasons.Select(r => (JsonNode?)r).ToArray()),
         };
     }
 
@@ -357,6 +466,7 @@ static partial class Review
         var output = new JsonObject
         {
             ["module"] = full["module"]!.DeepClone(),
+            ["gate"] = full["gate"]?.DeepClone(),
             ["summary"] = full["summary"]!.DeepClone(),
             ["risks"] =
                 new JsonArray(
@@ -386,6 +496,7 @@ static partial class Review
             if (full[key]!.AsArray().Count > 0) output[key] = full[key]!.DeepClone();
         // The parts that could not be read, as many as the page and the Markdown list.
         if (full["unreadable"]!.AsArray().Count > 0) output["unreadable"] = full["unreadable"]!.DeepClone();
+        if (full["proofs"] is JsonArray pr) output["proofs"] = pr.DeepClone();
         output["note"] = NotCovered;
         output["elapsedSeconds"] = full["elapsedSeconds"]!.DeepClone();
         return output;

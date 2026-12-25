@@ -35,8 +35,9 @@ static partial class CliUsage
         oml map brief [--module <Name>] | overview | uses <element> | impact <element> | data <Entity> | api <Api.Method> | list [--project <name>]   (short answers from the map, without Service Studio; brief: the whole picture)
         oml map impact <element>... | --change <review.json|diff.json|names.txt> [--versions <file.json>]... [--html <file.html> [--force]] [--project <name>]   (the plain impact report for people: verdict, what to test, who is affected, what changed; --html: one offline page)
         oml map mock <Api.Method> | --api <Api> | --all [--personas <file.json>] [--out <folder>] [--project <name>]   (mock responses for a mock server such as Castlemock, chained by the map: one persona keeps its values across APIs)
-        oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--compare <earlier.json>] [--force]
+        oml architecture [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--compare <earlier.json>] [--simulate-move <Module:Layer>]... [--simulate-drop <From:To>]... [--force]
         oml architecture --in <folder|file.oml|file.oap>... --publish-order [--changed <names file|folder>] [--app <Name>]... [--layers <layers.json>]   (JSON: the modules producers first, cycles; writes no file)
+        oml docs-site --in <folder|file.oml|file.oap>... [--app <Name>]... [--layers <layers.json>] [--out <file.html>] [--json <file.json>] [--force]   (offline living docs portal: overview, architecture, SVG ERD, role matrix, REST/actions, timers, and DB audit)
         Change a module:
         oml spec [<key>]   (reference for one spec key; no key lists them. Runs without Service Studio)
         oml spec --search "<words>" [--top N]   (ranked search of the spec keys and sections)
@@ -60,8 +61,10 @@ static partial class CliUsage
         oml check [<module.oml>] [--in <folder|file.oml|file.oap>]... [--app <Name>]... [--layers <layers.json>] [--rules <oml-rules.json>] [--baseline <old-check.json>] [--out <report.html>] [--json <report.json>] [--fail-on high|medium|low] [--by-rule] [--all-rules]   (one entry per finding; --by-rule: grouped by rule, rules[f.rule] has title, fix, detail)
         oml check --init-rules [--out <oml-rules.json>]   (team rules file)
         oml check --diff <before.oml> <after.oml> [--rules <oml-rules.json>] [--by-rule]   (findings fixed and introduced per rule; exit 1 if one is introduced)
+        oml check <module.oml> (--fix <out.oml> | --fix-dry-run) [--only-rules <r1,r2>] [--force]   (safe deterministic auto-fixes written to a new .oml file)
+        oml db-audit --in <folder|file.oml|file.oap>... [--app <Name>]... [--out <file.html>] [--json <file.json>] [--md <file.md>] [--force]   (missing indexes, direct & hidden N+1 loops, unbounded queries, risky delete rules)
         oml validate <module.oml> [--warnings]
-        oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>]   (what changed, rule risks, new findings)
+        oml review <before.oml> <after.oml> [--md <file.md>] [--out <file.html>] [--notes <file.md>] [--rules <oml-rules.json>] [--prove]   (what changed, rule risks, new findings, deployment gate; --prove runs oml prove diff on changed Server Actions)
         oml review <before.oml> <after.oml> --prepare <folder> | --import <findings.json>   (blind logic review: a packet for a reviewer agent; its findings checked)
         oml prove <module.oml> <Action> (--contract <file> --bindings <file> | --guard-contract <file>) [--cache <dir>] [--no-cache] [--out <dir>] [--keep-capture <dir>] [--omlean <path>] [--lean-bin <dir>] [--timeout <sec>]   (formal verification via external OMLean; exit 0 proved, 1 counterexample, 2 unsupported, 3 inconclusive, 4 invalid, 5 tool error)
         oml skills [list]   (your skills: Markdown rules that override OutSystems best practices; oml doc <name> prints one)
@@ -185,9 +188,9 @@ static partial class CliUsage
         Commands by area (OutSystems 11 modules; compact JSON out, --human for a readable view; oml menu for a menu):
         Project: create, config, project, hooks, agents, doctor, version (a folder ready to work in; what agents do, skip and ask; bring a project up to date with this oml; agent guards; specialist agent files; the setup and build check)
         Read a module: inspect, describe, find, query, tree, flow, export (what a module holds, its counts and header; one element; search; model questions; one flow; JSON for tools)
-        The whole system: map, architecture (every app of a project: who calls what, API mocks chained by the map; module layers and publish order)
+        The whole system: map, architecture, docs-site (every app of a project: who calls what, API mocks chained by the map; module layers, blast radius, publish order, simulator; offline living docs portal)
         Change a module: spec, apply, tidy, new, batch, migrate (spec keys, model types, expressions; edit by spec into a staged copy; tidy flows without a spec; new module, templates; one process; Traditional to Reactive)
-        Quality: check, validate, review, prove, skills (rules and findings; validation; a change before and after; formal verification via OMLean; your own skills)
+        Quality: check, db-audit, validate, review, prove, skills (rules, findings, safe auto-fix; DB indexes, N+1 loops, unbounded queries; validation; a change before and after with gate and --prove; formal verification via OMLean; your own skills)
         Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
         Agents: code, mcp, plugin, memory, context, learn, upskill, afk (Python programs over many oml calls; an MCP server; oml as a Copilot and Claude Code plugin; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)

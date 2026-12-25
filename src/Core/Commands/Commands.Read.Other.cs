@@ -255,6 +255,10 @@ public static partial class Cli
 
     static int? CmdCheck(List<string> args) => Check.Run(args);
 
+    static int? CmdDbAudit(List<string> args) => DbAudit.Run(args);
+
+    static int? CmdDocsSite(List<string> args) => DocsSite.Run(args);
+
     static int? CmdReview(List<string> args) => Review.Run(args);
 
     static int? CmdArchitectureRender(List<string> args)
