@@ -221,6 +221,14 @@ static partial class ProjectConfig
             ["auto", "json", "human"],
             "How oml prints a command's result: auto (JSON, which programs and agents read), json, or human (the readable view for people, as --human gives for one command). --json and --human on a command win."),
         new(
+            "output.maxAnswerKb",
+            "number",
+            "32",
+            null,
+            "CLI JSON auto-budget in KB: when redirected stdout exceeds this size (and no --select, --out, --all, --pretty or --human was passed), oml saves the full answer to .oml/out and prints a short summary with --select paths. 0 disables it.",
+            Max: 1_048_576,
+            Min: 0),
+        new(
             "usage.log",
             "bool",
             "true",
@@ -397,7 +405,8 @@ static partial class ProjectConfig
             "true",
             null,
             "Agents use the application map (oml map ...) for questions across modules."),
-        new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole."),
+        new("hooks.bigDocs", "bool", "true", null, "The hook refuses reading the large skill references whole (or rewrites shell reads to oml doc/spec)."),
+        new("hooks.shellCompress", "bool", "true", null, "The hook silently rewrites noisy shell commands (git, ls, grep, dotnet, npm, docker, ...) through oml exec to cut tokens while keeping errors."),
         new(
             "hooks.testDataApi",
             "bool",

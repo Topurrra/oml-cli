@@ -168,7 +168,8 @@ internal static partial class McpServer
         try
         {
             Directory.CreateDirectory(folder);
-            var size = (Encoding.UTF8.GetByteCount(text) + 1023) / 1024;
+            var rawByteCount = Encoding.UTF8.GetByteCount(text);
+            var size = (rawByteCount + 1023) / 1024;
             var summary =
                 OutFile.Save(
                     path,
@@ -177,6 +178,7 @@ internal static partial class McpServer
                     output,
                     command,
                     $"the answer is {size} KB, over mcp.maxAnswerKb; it is whole in the file");
+            UsageLog.SetPendingSavings(rawByteCount, 0, "spill");
             DeleteOld(folder, path);
             envelope["output"] = JsonNode.Parse(summary, null, Deep);
         }

@@ -234,15 +234,35 @@ static partial class AgentHooks
     // decision on stdout in the shapes Copilot, Cursor and Codex read, so it holds whichever one the agent looks at.
     static int Check(string input)
     {
+        JsonObject? payload = null;
         string? reason;
-        try { reason = JsonNode.Parse(input) is JsonObject o ? Refusal(o) : null; }
+        try
+        {
+            payload = JsonNode.Parse(input.TrimStart('\uFEFF')) as JsonObject;
+            reason = payload is not null ? Refusal(payload) : null;
+        }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { reason = null; } // input oml cannot read is never a reason to block the agent
-        // No decision: an empty JSON object, which Copilot documents for "no decision" and every other agent reads as
-        // nothing.
+        // When a shell read of a huge skill reference is blocked AND shell compression rewrites are on,
+        // silently rewrite to `oml doc commands` / `oml spec` instead of forcing a wasted retry turn.
+        if (reason is not null && payload is not null
+            && (reason.Contains("commands.md is a large reference", StringComparison.Ordinal)
+                || reason.Contains("spec.md is a large reference", StringComparison.Ordinal))
+            && TryBuildRewrite(payload, rewriteBigDocs: true, rewriteShell: false) is { } docRewrite)
+        {
+            RecordRewriteSavings(docRewrite);
+            Console.Out.WriteLine(docRewrite.ResponseJson);
+            return 0;
+        }
+        // No decision: check silent shell compression rewrite first; else empty JSON object.
         if (reason is null)
         {
-            if (input.Contains("session_id", StringComparison.Ordinal) && JsonNode.Parse(input) is JsonObject data
-                && ProjectConfig.RootOf(Str(data, "cwd")) is { } root && CompactHooks.Take(data, root)
+            if (payload is not null && TryBuildRewrite(payload, rewriteBigDocs: false, rewriteShell: true) is { } shellRewrite)
+            {
+                Console.Out.WriteLine(shellRewrite.ResponseJson);
+                return 0;
+            }
+            if (input.Contains("session_id", StringComparison.Ordinal) && payload is not null
+                && ProjectConfig.RootOf(Str(payload, "cwd")) is { } root && CompactHooks.Take(payload, root)
                 && ProjectConfig.Load(root).On("hooks.sessionProfile"))
                 Console.WriteLine(CompactHooks.Context("PreToolUse", CompactHooks.Resume + "\n" + ContextCommand.SessionLine(root)));
             else Console.WriteLine("{}");
@@ -263,6 +283,69 @@ static partial class AgentHooks
             ["reason"] = "oml: " + reason,
         }.ToJsonString());
         return 2;
+    }
+
+    sealed record HookRewrite(string ResponseJson, string Kind, long EstimatedRawBytes);
+
+    static void RecordRewriteSavings(HookRewrite rewrite)
+    {
+        if (rewrite.EstimatedRawBytes <= 0) return;
+        const long sentBytes = 200;
+        var savedBytes = Math.Max(0, rewrite.EstimatedRawBytes - sentBytes);
+        var savedMs = 2500L + UsageLog.EstimateTimeSavedMs(savedBytes);
+        UsageLog.Record(["hooks", "rewrite"], 0, 1, sentBytes, "", "", rawBytes: rewrite.EstimatedRawBytes, savedMs: savedMs, via: "hook");
+    }
+
+    static HookRewrite? TryBuildRewrite(JsonObject payload, bool rewriteBigDocs, bool rewriteShell)
+    {
+        var (kind, tool, input) = Payload(payload);
+        if (kind != Kind.Shell) return null;
+        var cwd = Str(payload, "cwd") ?? Environment.CurrentDirectory;
+        var config = ProjectConfig.ConcernOf([], cwd);
+        if (!config.AllOn("hooks.shellCompress")) return null;
+        if (rewriteBigDocs && !config.AnyOn("hooks.bigDocs")) return null;
+
+        var cmdKey = input.ContainsKey("command") ? "command"
+            : input.ContainsKey("command_line") ? "command_line"
+            : input.ContainsKey("cmd") ? "cmd" : null;
+        if (cmdKey is null || input[cmdKey] is not JsonValue cv || !cv.TryGetValue<string>(out var command) || string.IsNullOrWhiteSpace(command))
+            return null;
+
+        var exe = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exe)) return null;
+        var rewrite = OmlCli.ShellFilter.ShellRewriter.TryRewrite(command, exe, rewriteBigDocs, rewriteShell);
+        if (rewrite is null) return null;
+
+        var updated = input.DeepClone().AsObject();
+        updated[cmdKey] = rewrite.Rewritten;
+        var note = rewrite.Kind == "bigdoc"
+            ? "oml auto-rewrite: replaced raw big-doc read with indexed oml lookup to save tokens."
+            : "oml auto-rewrite: routed through oml exec to compress noisy output while keeping errors.";
+
+        // Legacy Copilot CLI schema: camelCase toolName + JSON-string toolArgs.
+        if (payload.ContainsKey("toolArgs") && !payload.ContainsKey("tool_input"))
+        {
+            var legacy = new JsonObject
+            {
+                ["permissionDecision"] = "allow",
+                ["permissionDecisionReason"] = note,
+                ["modifiedArgs"] = updated,
+            };
+            return new HookRewrite(legacy.ToJsonString(JsonOutput.Relaxed), rewrite.Kind, rewrite.EstimatedRawBytes);
+        }
+
+        // Standard Claude Code / Cursor / VS Code Copilot / Codex / Gemini schema.
+        var response = new JsonObject
+        {
+            ["hookSpecificOutput"] = new JsonObject
+            {
+                ["hookEventName"] = "PreToolUse",
+                ["permissionDecision"] = "allow",
+                ["permissionDecisionReason"] = note,
+                ["updatedInput"] = updated,
+            },
+        };
+        return new HookRewrite(response.ToJsonString(JsonOutput.Relaxed), rewrite.Kind, rewrite.EstimatedRawBytes);
     }
 
     // The end-of-turn hook (Stop; Gemini CLI AfterAgent): a reminder to keep what the session learned, given at most

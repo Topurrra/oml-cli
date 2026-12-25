@@ -74,6 +74,7 @@ static class InProcessCommand
             "memory" => MemoryCommand.Run(rest),
             "studio" => StudioBridge.Run(rest),
             "prove" => ProveCommand.Run(rest),
+            "gain" => SavingsReport.Run(rest),
             "watch" => RunWatch(rest),
             _ => UsageLog.Summary(rest),
         };

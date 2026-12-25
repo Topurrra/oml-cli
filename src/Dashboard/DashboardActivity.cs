@@ -30,6 +30,20 @@ static partial class Dashboard
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { rows = []; }
             log["allToday"] = rows.Count;
+            var savRows = all ? rows : rows.Where(r => r.Module is null || mine.names.Contains(r.Module)).ToList();
+            var opt = savRows.Where(r => r.SavedBytes > 0 || r.SavedMs > 0).ToList();
+            long rawB = opt.Sum(r => r.RawBytes > 0 ? r.RawBytes : r.Bytes);
+            long savedB = opt.Sum(r => r.SavedBytes);
+            long savedMs = opt.Sum(r => r.SavedMs);
+            body["savings"] = new JsonObject
+            {
+                ["enabled"] = true,
+                ["todayRuns"] = opt.Count,
+                ["todayTokens"] = (savedB + 3) / 4,
+                ["todayPct"] = rawB > 0 ? Math.Round(100.0 * savedB / rawB, 1) : 0.0,
+                ["todayMs"] = savedMs,
+                ["todayTime"] = SavingsReport.FormatDuration(savedMs),
+            };
             if (!all) rows = rows.Where(r => r.Module is { } m && mine.names.Contains(m)).ToList();
             log["today"] = rows.Count;
             log["failed"] = rows.Count(r => r.Exit >= 2);
@@ -37,6 +51,7 @@ static partial class Dashboard
                 rows.Count > 0 ? rows[^1].Ts.ToString("o", System.Globalization.CultureInfo.InvariantCulture) : null;
         }
         body["log"] = log;
+        body["savings"] ??= new JsonObject { ["enabled"] = UsageLog.Enabled, ["todayRuns"] = 0, ["todayTokens"] = 0, ["todayPct"] = 0.0, ["todayMs"] = 0, ["todayTime"] = "0s" };
 
         var project = CodeMode.ProjectRoot(Environment.CurrentDirectory);
         var runsList = CodeRuns(project, int.MaxValue);
@@ -57,6 +72,29 @@ static partial class Dashboard
                     }).ToArray()),
         };
         return new Reply(200, body);
+    }
+
+    // Token & time savings aggregated from the usage log (?days=1|7|30|all&scope=all).
+    static Reply Savings(string? daysParam, bool all)
+    {
+        var mine = ProjectModules();
+        int? days = daysParam?.Equals("all", StringComparison.OrdinalIgnoreCase) == true ? null
+            : int.TryParse(daysParam, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var d) && d > 0 ? d : 30;
+        List<UsageLog.Row> rows = [];
+        if (UsageLog.FilePath is { } file && File.Exists(file))
+        {
+            try
+            {
+                rows = UsageLog.Read(file, 8L * 1024 * 1024);
+                if (!all)
+                    rows = rows.Where(r => r.Module is null || mine.names.Contains(r.Module)).ToList();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { rows = []; }
+        }
+        var report = SavingsReport.Build(rows, days, DateTime.UtcNow);
+        report["enabled"] = UsageLog.Enabled;
+        report["scope"] = all ? "all" : "project";
+        return new Reply(200, report);
     }
 
     // The code mode programs in <project>\.oml\codemode\executions, read only.

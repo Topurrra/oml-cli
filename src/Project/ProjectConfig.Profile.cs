@@ -319,6 +319,7 @@ static partial class ProjectConfig
             StudioPort = uri?.Port,
             UsageLogOff = !(v.On("usage.log") && !UsageLog.Suppressed),
             Output = v.Get("output.format") is "json" or "human" ? v.Get("output.format") : null,
+            OutputMaxAnswerKb = long.TryParse(v.Get("output.maxAnswerKb"), CultureInfo.InvariantCulture, out var outKb) ? outKb : 32,
             AllowPublic = v.On("apply.allowPublic"),
             StrictExpressions = v.On("apply.strictExpressions"),
             ChainOff = !v.On("batch.chainInMemory"),

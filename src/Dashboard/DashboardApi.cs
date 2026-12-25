@@ -97,6 +97,7 @@ static partial class Dashboard
                 (true, "doc/best-practices") => Doc("doc.best-practices.md"),
                 (true, "log") => UsageLines(AllProjects(request)),
                 (true, "log/summary") => Wrap(await Oml("log", "summary")),
+                (true, "savings") => Savings(request.QueryString["days"], AllProjects(request)),
                 (true, "overview") => Overview(AllProjects(request)),
                 // Check a module: oml check <module.oml> and nothing else (read only: no --out, --json, --init-rules or
                 // rules file).

@@ -27,6 +27,12 @@ public static class Program
         CrashGuard.Install(); // before Core or any Service Studio assembly loads: an unhandled exception ends the process here, never in Studio's crash handler
         SetUpConsole();
         if (args is ["--library-maintenance"]) return Library.Maintain();
+        if (args is ["exec", .. var execRest])
+        {
+            ProjectConfig.StartedIn = Environment.CurrentDirectory;
+            ProjectConfig.ApplyEnvironment(args);
+            return OmlCli.ShellFilter.ShellExecCommand.Run(execRest);
+        }
         args = CliUsage.Normalize(args);
         // oml code has a --select of its own (a part of an execution record: oml code get <id> --select result.x).
         // A request for help prints the usage as it always did, whatever else is on the line.
@@ -39,7 +45,7 @@ public static class Program
     // (SelectPath).
     // --out <file> (a command with no --out of its own): what it printed, selected or whole, is saved and a summary
     // printed (OutFile). Commands that run until stopped have no output to select or save.
-    static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks"];
+    static readonly string[] SelectRefused = ["mcp", "dashboard", "menu", "warm", "hooks", "exec"];
     static int RunSelected(string[] args)
     {
         string[] rest;
@@ -59,12 +65,29 @@ public static class Program
         var collected = new StringWriter();
         Console.SetOut(collected);
         TerminalOutput.ForceJson = true; // --select is a JSON feature: the human view is not used (--json says so to the command too)
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         int code;
-        try { code = Run([.. rest, "--json"]); }
-        finally { Console.SetOut(real); }
+        try { code = Run([.. rest, "--json"], skipUsageLog: true); }
+        finally { Console.SetOut(real); watch.Stop(); }
+        var rawText = collected.ToString();
         var (selectedCode, text) =
-            path is null ? (code, collected.ToString()) : SelectPath.Apply(path, code, collected.ToString());
+            path is null ? (code, rawText) : SelectPath.Apply(path, code, rawText);
         if (request is not null) (selectedCode, text) = OutFile.Finish(request, selectedCode, text, path);
+        var rawBytes = Encoding.UTF8.GetByteCount(rawText);
+        var sentBytes = Encoding.UTF8.GetByteCount(text);
+        if (UsageLog.Enabled)
+        {
+            UsageLog.Record(
+                rest,
+                selectedCode,
+                watch.ElapsedMilliseconds,
+                sentBytes,
+                text,
+                "",
+                crashType: UsageLog.CrashType,
+                rawBytes: rawBytes > sentBytes ? rawBytes : 0,
+                via: path is not null ? "select" : request is not null ? "out" : null);
+        }
         Console.WriteLine(text);
         return selectedCode;
     }
@@ -72,7 +95,7 @@ public static class Program
     static int SelfTestLimit;
     static string? TestRefuseLoad;
 
-    static int Run(string[] args)
+    static int Run(string[] args, bool skipUsageLog = false)
     {
         args = StudioLaunch.TakeOpenWith(args, out var openWithError); // hidden test seam, see StudioLaunch.OpenWith
         if (openWithError is not null) { TerminalOutput.PrintObject(new { error = openWithError }); return 2; }
@@ -123,7 +146,95 @@ public static class Program
         if (filtered is ["warm", "serve", .. var serve]) Environment.Exit(WarmWorker.Serve(serve));
         // The usage log: one line per command, written after it ends (on unless usage.log is off; then nothing is
         // wrapped or written).
-        return UsageLog.Enabled ? UsageLog.Measure(filtered, () => Dispatch(args, filtered)) : Dispatch(args, filtered);
+        if (skipUsageLog) return Dispatch(args, filtered);
+        return UsageLog.Enabled
+            ? UsageLog.Measure(filtered, () => RunWithAutoBudget(args, filtered))
+            : RunWithAutoBudget(args, filtered);
+    }
+
+    // CLI auto output budget (output.maxAnswerKb): when redirected JSON exceeds the budget and the caller did not
+    // request --select, --out, --all, --pretty, --human or --help, spill the full JSON to .oml/out and print a summary.
+    static int RunWithAutoBudget(string[] args, string[] filtered)
+    {
+        var limitKb = ProjectSettings.Current.OutputMaxAnswerKb;
+        var cmd = filtered.FirstOrDefault(a => !a.StartsWith('-'));
+        var eligible = limitKb > 0
+            && Console.IsOutputRedirected
+            && !ProjectConfig.DefaultsOnly
+            && !JsonOutput.Pretty
+            && !TerminalOutput.HumanMode()
+            && cmd is not (null or "code" or "help" or "exec" or "mcp" or "dashboard" or "menu" or "warm" or "hooks" or "gain" or "doc" or "spec" or "version")
+            && !args.Contains("--all")
+            && !args.Contains("--human")
+            && !args.Contains("--pretty")
+            && !args.Contains("--help")
+            && !args.Contains("-h");
+        if (!eligible) return Dispatch(args, filtered);
+
+        var prevOut = Console.Out;
+        var buffer = new StringWriter();
+        Console.SetOut(buffer);
+        int code;
+        try { code = Dispatch(args, filtered); }
+        finally { Console.SetOut(prevOut); }
+
+        var raw = buffer.ToString();
+        var rawBytes = Encoding.UTF8.GetByteCount(raw);
+        if (rawBytes <= limitKb * 1024)
+        {
+            Console.Out.Write(raw);
+            return code;
+        }
+
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0 || trimmed[0] is not ('{' or '['))
+        {
+            Console.Out.Write(raw);
+            return code;
+        }
+
+        System.Text.Json.Nodes.JsonNode? root;
+        try { root = System.Text.Json.Nodes.JsonNode.Parse(trimmed, null, new JsonDocumentOptions { MaxDepth = 1024 }); }
+        catch (JsonException)
+        {
+            Console.Out.Write(raw);
+            return code;
+        }
+        if (root is System.Text.Json.Nodes.JsonObject { } obj && obj["error"] is not null)
+        {
+            Console.Out.Write(raw);
+            return code;
+        }
+
+        try
+        {
+            var projectRoot = ProjectConfig.RootOf(ProjectConfig.StartedIn) ?? Environment.CurrentDirectory;
+            var folder = Path.Combine(projectRoot, ".oml", "out");
+            Directory.CreateDirectory(folder);
+            var slug = new string(cmd!.Where(c => char.IsAsciiLetterOrDigit(c) || c == '-').ToArray());
+            var path = Path.Combine(
+                folder,
+                $"{(slug.Length > 0 ? slug : "answer")}-{DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture)}-{Guid.NewGuid().ToString("N")[..6]}.json");
+            var kbSize = (rawBytes + 1023) / 1024;
+            var summary = OutFile.Save(
+                path,
+                force: true,
+                trimmed,
+                root,
+                filtered,
+                $"the answer is {kbSize} KB, over output.maxAnswerKb ({limitKb} KB); full JSON is in the file (pass --all for full output)");
+            foreach (var old in Directory.EnumerateFiles(folder, "*.json"))
+                if (old != path && File.GetLastWriteTimeUtc(old) < DateTime.UtcNow.AddDays(-7))
+                    try { File.Delete(old); } catch (IOException) { }
+            UsageLog.SetPendingSavings(rawBytes, 0, "spill");
+            Console.WriteLine(summary);
+            return code;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            Console.Out.Write(raw);
+            return code;
+        }
     }
 
     internal static readonly string[] TimingsRefused =

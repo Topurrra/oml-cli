@@ -69,6 +69,23 @@ static class UsageLog
     // type name is logged.
     internal static string? CrashType;
 
+    // Optional savings attached by the command in progress (auto-spill, --select, --out, oml code).
+    static long pendingRawBytes;
+    static long pendingSavedMs;
+    static string? pendingVia;
+
+    internal static void SetPendingSavings(long rawBytes, long savedMs, string? via)
+    {
+        if (rawBytes <= 0 && savedMs <= 0) return;
+        pendingRawBytes = Math.Max(pendingRawBytes, rawBytes);
+        pendingSavedMs = Math.Max(pendingSavedMs, savedMs);
+        pendingVia = via ?? pendingVia;
+    }
+
+    // Conservative estimate of LLM prefill + multi-turn re-read time avoided (~2,000 tokens/sec effective).
+    internal static long EstimateTimeSavedMs(long savedBytes) =>
+        savedBytes <= 0 ? 0 : Math.Max(1, (long)Math.Round((savedBytes / 4.0) * 0.5));
+
     // Set by `oml memory recall` to the project folder it ran in: the recall line then holds a hash of it ("proj"), so
     // memory counts usefulness per project. The folder itself is never written (8 bytes of SHA-256, local file only).
     internal static string? ProjectFolder;
@@ -100,6 +117,9 @@ static class UsageLog
         string? crash = null;
         CrashType = null;
         ProjectFolder = null;
+        pendingRawBytes = 0;
+        pendingSavedMs = 0;
+        pendingVia = null;
         try { code = run(); return code; }
         catch (Exception e) { crash = e.Message; CrashType = e.GetType().Name; throw; }
         finally
@@ -107,13 +127,23 @@ static class UsageLog
             watch.Stop();
             Console.SetOut(originalOut);
             Console.SetError(originalError);
+            var raw = pendingRawBytes;
+            var sMs = pendingSavedMs;
+            var via = pendingVia;
+            pendingRawBytes = 0;
+            pendingSavedMs = 0;
+            pendingVia = null;
             Record(
                 args,
                 code,
                 watch.ElapsedMilliseconds,
                 copyOut.Bytes + ChildBytes,
                 copyOut.Text.Length > 0 ? copyOut.Text : ChildOut,
-                crash ?? (copyError.Text.Length > 0 ? copyError.Text : ChildErr), crashType: CrashType);
+                crash ?? (copyError.Text.Length > 0 ? copyError.Text : ChildErr),
+                crashType: CrashType,
+                rawBytes: raw,
+                savedMs: sMs,
+                via: via);
         }
     }
 
@@ -126,7 +156,10 @@ static class UsageLog
         string stderr,
         bool inRun = false,
         string? crashType = null,
-        bool? logEnabled = null)
+        bool? logEnabled = null,
+        long rawBytes = 0,
+        long savedMs = 0,
+        string? via = null)
     {
         // A parallel MCP call can finish while another command owns ProjectSettings.Current.
         if (Suppressed || !(logEnabled ?? !ProjectSettings.Current.UsageLogOff) || args.Count == 0) return;
@@ -145,6 +178,20 @@ static class UsageLog
                 ["bytes"] = bytes,
                 ["v"] = OmlVersion, // memory doctor ignores a failure of an older oml that a newer one passed since
             };
+            if (rawBytes > 0)
+            {
+                var savedBytes = Math.Max(0, rawBytes - bytes);
+                line["rawBytes"] = rawBytes;
+                line["savedBytes"] = savedBytes;
+                var effectiveSavedMs = savedMs > 0 ? savedMs : EstimateTimeSavedMs(savedBytes);
+                if (effectiveSavedMs > 0) line["savedMs"] = effectiveSavedMs;
+                if (!string.IsNullOrEmpty(via)) line["via"] = via;
+            }
+            else if (savedMs > 0)
+            {
+                line["savedMs"] = savedMs;
+                if (!string.IsNullOrEmpty(via)) line["via"] = via;
+            }
             if (ModuleName(args) is { } module) line["module"] = module;
             if (exitCode != 0) line["error"] = Clean(Problem(stdout, stderr) ?? "(no message)");
             if (crashType is not null) line["crash"] = crashType;
@@ -243,6 +290,7 @@ static class UsageLog
     static string CommandName(IReadOnlyList<string> args)
     {
         if (args.Count > 2 && args[0] == "doc" && args[1] == "warning") return "doc warning";
+        if (args.Count > 1 && args[0] == "exec") return $"exec {System.IO.Path.GetFileNameWithoutExtension(args[1])}";
         var name =
             Verbs.TryGetValue(args[0], out var verbs) && args.Count > 1 && verbs.Contains(args[1])
             ? $"{args[0]} {args[1]}" : args[0];
@@ -344,6 +392,11 @@ static class UsageLog
         public string? Proj { get; init; }
         // The oml version that wrote the line ("2.6.0"); null on older lines, which count as older than any version.
         public string? Version { get; init; }
+        public long Bytes { get; init; }
+        public long RawBytes { get; init; }
+        public long SavedBytes { get; init; }
+        public long SavedMs { get; init; }
+        public string? Via { get; init; }
     }
 
     // The version a line records: the numbers of the assembly version, the same on every build of one release.
@@ -395,7 +448,15 @@ static class UsageLog
                     .Where(x => x.Length > 0).ToArray() ?? [],
                 (o["recalled"] as JsonArray)?.Select(x => x?.GetValue<int>() ?? -1).Where(x => x >= 0).ToArray()
                     ?? [], S("query"), S("specKey"), S("topic"))
-            { Proj = S("proj"), Version = S("v") };
+            {
+                Proj = S("proj"),
+                Version = S("v"),
+                Bytes = o["bytes"]?.GetValue<long>() ?? 0,
+                RawBytes = o["rawBytes"]?.GetValue<long>() ?? 0,
+                SavedBytes = o["savedBytes"]?.GetValue<long>() ?? 0,
+                SavedMs = o["savedMs"]?.GetValue<long>() ?? 0,
+                Via = S("via"),
+            };
         }
         catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException) { return null; } // a damaged line is skipped
     }

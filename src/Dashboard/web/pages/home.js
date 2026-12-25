@@ -86,13 +86,20 @@ export default {
       const all = scopeSwitch.querySelector('input').checked;
       let o;
       try { o = await api('overview' + (all ? '?scope=all' : '')); } catch (e) { figures.replaceChildren(h('p', { class: 'message error' }, 'The figures did not load: ' + e.message)); return; }
-      const log = o.log || {}, code = o.code || {};
+      const log = o.log || {}, code = o.code || {}, sav = o.savings || {};
+      const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : num(n || 0);
       figures.replaceChildren(
         figure(log.enabled
           ? { id: 'fig-commands', label: log.scope === 'all' ? 'Commands, all projects' : `Commands in ${projectName}`, href: '#/activity', value: num(log.today || 0),
               note: log.today ? `${num(log.failed || 0)} failed · last ${time(log.last)}` : 'None yet today' + (log.scope !== 'all' && log.allToday ? ` (${num(log.allToday)} in all projects)` : ''),
               source: `usage log · ${log.scope === 'all' ? 'all projects' : count(log.modules, 'module') + ' of ' + projectName}` }
           : { id: 'fig-commands', label: 'Commands today', href: '#/activity', value: 'Log off', note: 'usage.log is off' }),
+        figure(log.enabled
+          ? { id: 'fig-savings', label: 'Tokens & time saved', href: '#/activity?tab=savings',
+              value: sav.todayTokens > 0 || sav.todayMs > 0 ? `${fmtTok(sav.todayTokens)} · ${sav.todayTime || '0s'}` : '0',
+              note: sav.todayRuns ? `${sav.todayPct || 0}% cut · ${count(sav.todayRuns, 'optimized run')}` : 'Runs automatically via oml exec, spill & Code Mode',
+              source: 'token & time savings · today' }
+          : { id: 'fig-savings', label: 'Tokens & time saved', href: '#/activity?tab=savings', value: 'Log off', note: 'usage.log is off' }),
         figure({ id: 'fig-waiting', label: 'Programs waiting for you', href: '#/activity', value: num(code.waiting || 0),
           note: code.waiting ? 'Approve in your terminal' : code.recent ? `${num(code.recent)} recent` : 'None here yet', source: 'code mode · ' + projectName }));
       need('programs', (code.paused || []).length ? h('div', { class: 'need' },

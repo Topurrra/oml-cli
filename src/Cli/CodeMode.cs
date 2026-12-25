@@ -141,6 +141,7 @@ internal static class CodeMode
             Task.WaitAll(pumps);
             UsageLog.ChildOut = kept.Item1.ToString();
             UsageLog.ChildErr = kept.Item2.ToString();
+            if (process.ExitCode == 0) TryRecordCodeModeSavings(UsageLog.ChildOut);
             return process.ExitCode;
         }
         finally { Console.CancelKeyPress -= keep; }
@@ -583,4 +584,24 @@ internal static class CodeMode
     }
 
     static string Slash(string path) => path.Replace('\\', '/');
+
+    static void TryRecordCodeModeSavings(string childOut)
+    {
+        if (string.IsNullOrWhiteSpace(childOut)) return;
+        try
+        {
+            if (JsonNode.Parse(childOut) is not JsonObject root
+                || root["stats"] is not JsonObject stats) return;
+            var calls = stats["toolCalls"]?.GetValue<int>() ?? 0;
+            var resultBytes = stats["toolResultBytes"]?.GetValue<long>() ?? 0;
+            if (calls <= 1 && resultBytes <= 0) return;
+            var sentBytes = System.Text.Encoding.UTF8.GetByteCount(childOut);
+            var rawBytes = Math.Max(sentBytes, resultBytes);
+            var savedMs = calls > 1 ? (calls - 1) * 1200L : 0;
+            UsageLog.SetPendingSavings(rawBytes, savedMs, "code");
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException)
+        {
+        }
+    }
 }

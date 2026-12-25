@@ -125,14 +125,72 @@ function summaryTab(box) {
   })();
 }
 
+function savingsTab(box) {
+  const out = h('div');
+  const kpis = h('div', { class: 'figures', style: 'margin:12px 0' });
+  const viaBox = h('div', { class: 'stack-tight', style: 'margin:0 0 12px' });
+  const period = h('select', { 'aria-label': 'Period' },
+    h('option', { value: '1' }, 'Today'),
+    h('option', { value: '7' }, '7 days'),
+    h('option', { value: '30', selected: true }, '30 days'),
+    h('option', { value: 'all' }, 'All time'));
+  const scope = h('input', { type: 'checkbox', checked: store.get('savings-scope', 'all') === 'all' });
+  const fmtTok = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : num(n || 0);
+  const VIA_LABELS = { shell: 'Shell filters (oml exec)', spill: 'Output budget (spill)', select: '--select', out: '--out', code: 'Code Mode', hook: 'Hook rewrites' };
+  const table = dataTable({
+    caption: 'Savings by command', empty: 'No savings recorded yet. Run oml exec, oml code, or enable hooks.shellCompress.', searchPlaceholder: 'Search commands',
+    columns: [
+      { key: 'command', label: 'Command', width: '26%', render: c => h('code', { text: c.command }) },
+      { key: 'runs', label: 'Runs', width: '9%', num: true },
+      { key: 'rawTokens', label: 'Raw', width: '12%', num: true, render: c => fmtTok(c.rawTokens) },
+      { key: 'sentTokens', label: 'Sent', width: '12%', num: true, render: c => fmtTok(c.sentTokens) },
+      { key: 'savedTokens', label: 'Tokens saved', width: '15%', num: true, render: c => fmtTok(c.savedTokens) },
+      { key: 'savedPct', label: 'Cut', width: '10%', num: true, render: c => `${c.savedPct || 0}%` },
+      { key: 'savedTime', label: 'Time saved', width: '16%', num: true, render: c => c.savedTime || '0s' },
+    ],
+    sort: { key: 'savedTokens', desc: true },
+  });
+  const card = (labelText, valueText, noteText) => h('div', { class: 'figure' },
+    h('span', { class: 'figure-label' }, labelText),
+    h('strong', { class: 'figure-value' }, valueText),
+    noteText ? h('span', { class: 'figure-note' }, noteText) : null);
+  const load = async () => {
+    const data = await task(null, out, 'Reading savings…', async () => await api(`savings?days=${encodeURIComponent(period.value)}${scope.checked ? '&scope=all' : ''}`));
+    if (!data) return;
+    kpis.replaceChildren(
+      card('Tokens saved', fmtTok(data.savedTokens || 0), `${fmtTok(data.rawTokens || 0)} → ${fmtTok(data.sentTokens || 0)}`),
+      card('Time saved', data.savedTime || '0s', 'Estimated prefill & turns avoided'),
+      card('Output cut', `${data.savedPct || 0}%`, data.days === 'all' ? 'All time' : `Last ${data.days} days`),
+      card('Optimized runs', num(data.optimizedRuns || 0), `of ${num(data.runs || 0)} total runs`));
+    const via = data.byVia || [];
+    viaBox.replaceChildren(via.length
+      ? h('div', { class: 'toolbar', style: 'flex-wrap:wrap;gap:8px' }, via.map(v =>
+          h('span', { class: 'tag', style: 'padding:4px 8px;border:1px solid var(--line);border-radius:6px;font-size:12px' },
+            `${VIA_LABELS[v.via] || v.via}: ${fmtTok(v.savedTokens)} tok · ${v.savedTime} (${v.runs}×)`)))
+      : '');
+    table.update(data.topCommands || []);
+  };
+  const reload = iconButton('refresh', 'Read again', () => load(), { small: true });
+  period.addEventListener('change', () => load());
+  scope.addEventListener('change', () => { store.set('savings-scope', scope.checked ? 'all' : 'project'); load(); });
+  add(box,
+    h('div', { class: 'toolbar activity-tools' }, period,
+      h('label', { class: 'check inline small' }, scope, 'All projects'),
+      reload,
+      h('span', { class: 'prov', style: 'margin-left:auto' }, 'oml gain')),
+    out, kpis, viaBox, table.el);
+  return load();
+}
+
 export default {
   async render(main) {
     // The tab shown first finishes loading before the page says it is ready.
     let first = null;
     const keep = fn => box => { const p = fn(box); if (!first) first = p; return p; };
-    // #/activity?tab=session (or summary, activity) opens that tab, and it stays the remembered one.
-    if (['summary', 'activity', 'session'].includes(hashParams().get('tab'))) store.set('tab:activity-tab', hashParams().get('tab'));
+    // #/activity?tab=savings (or summary, activity, session) opens that tab, and it stays the remembered one.
+    if (['summary', 'activity', 'session', 'savings'].includes(hashParams().get('tab'))) store.set('tab:activity-tab', hashParams().get('tab'));
     add(main, tabs([
+      { id: 'savings', label: 'Savings', icon: 'activity', render: keep(savingsTab) },
       { id: 'summary', label: 'Summary', icon: 'activity', render: keep(summaryTab) },
       { id: 'activity', label: 'Agent activity', icon: 'activity', render: keep(activityTab) },
       { id: 'session', label: 'Last session', icon: 'afk', render: keep(box => import('./afk.js').then(m => m.default.render(box)).catch(e => add(box, errorBox(e)))) },

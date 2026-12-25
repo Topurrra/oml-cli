@@ -26,6 +26,7 @@ sealed record ProjectSettings
     public IReadOnlyList<string> CommandsOff { get; init; } = [];
     public bool UsageLogOff { get; init; }
     public string? Output { get; init; }
+    public long OutputMaxAnswerKb { get; init; } = 32;
     public bool StrictExpressions { get; init; }
     public bool AllowPublic { get; init; }
     public bool ChainOff { get; init; }
@@ -45,6 +46,7 @@ sealed record ProjectSettings
         CommandsOff = [],
         FlowLayoutKeep = false,
         StrictExpressions = false,
+        OutputMaxAnswerKb = 0,
     };
 
     static ProjectSettings current = new();

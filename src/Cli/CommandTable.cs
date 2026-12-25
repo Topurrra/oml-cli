@@ -77,6 +77,10 @@ internal static class CommandTable
         new("config", (_, f) => ProjectConfig.Run(Rest(f)), NoTimings: true),
         // oml code: the code-mode runtime in codemode/ (Python); the arguments go to it as typed, --json included.
         new("code", (a, _) => CodeMode.Run(CodeMode.AfterCommand(a)), NoTimings: true, OwnHelp: true),
+        // oml exec: fast launcher-only shell filter (git, ls, grep, dotnet, npm, docker, ...) keeping errors.
+        new("exec", (a, _) => OmlCli.ShellFilter.ShellExecCommand.Run(a[1..]), NoTimings: true, OwnHelp: true),
+        // oml gain: token and time savings summary from the usage log.
+        new("gain", (_, f) => SavingsReport.Run(Rest(f)), NoTimings: true),
         // oml test data: the module spec needs the producer module (Core); the rest calls the test-data API here.
         new(
             "test",
@@ -308,6 +312,7 @@ internal static class CommandTable
         new(new("doc"), Launcher: true),
         new(new("font"), Launcher: true),
         new(new("log"), Launcher: true),   // the usage log's summary (UsageLog.Summary): the dashboard's own form
+        new(new("gain"), Launcher: true),  // token & time savings summary (SavingsReport)
         new(new("learn", EvolveCommand.ReadSubcommands), Launcher: true),
         new(new("learn"), Refusal: "The dashboard only reads: run oml learn accept, reject and undo yourself."),
         new(new("upskill"), Launcher: true),

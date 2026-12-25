@@ -108,6 +108,8 @@ static partial class CliUsage
         oml browser raw <CDP method> [<params json>]   (any DevTools call on the session's page)
         oml browser do <action> <target> [<text>] | recorder [--full] | cache list|show|clear|save   (you do an act step: in the session, or in your own browser with the snippet; oml records it and replays it)
         Agents:
+        oml exec [--raw] [--] <command> [args...]   (run a shell command and compress noisy output while keeping errors; tee saves full output on failure)
+        oml gain [--days N] [--all] [--human]   (tokens and time saved by shell filters, output budgets, --select/--out, Code Mode and hook rewrites)
         oml code run [-f <program.py> | -] [--arg <name>=<value>]... [--detach] [--json]   (a Python program calls oml many times, in parallel, and returns only what it needs; exit 3: waits for approval)
         oml code get | wait | approve | reject | cancel <id> | doctor | init | prompt | instructions | serve | ...   (code mode; approve is for a person at a terminal)
         oml mcp   (MCP server on stdio: tools read, write, gated; Service Studio loads once)
@@ -193,7 +195,7 @@ static partial class CliUsage
         Quality: check, db-audit, validate, review, prove, skills (rules, findings, safe auto-fix; DB indexes, N+1 loops, unbounded queries; validation; a change before and after with gate and --prove; formal verification via OMLean; your own skills)
         Service Studio: pull, install, publish, references, studio, watch (save to a file; install after checks; publish; refresh references; open modules; the environment through oml studio; what changed since the last run)
         Test: test, browser (BDD specs, what to test after a change, dev test data; look at, drive and replay a running app)
-        Agents: code, mcp, plugin, memory, context, learn, upskill, afk (Python programs over many oml calls; an MCP server; oml as a Copilot and Claude Code plugin; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)
+        Agents: exec, gain, code, mcp, plugin, memory, context, learn, upskill, afk (compressed shell commands and token/time savings; Python programs over many oml calls; an MCP server; oml as a Copilot and Claude Code plugin; project facts and traps; lessons and the usage log; costly patterns in your agent sessions; the end-of-session improvements run)
         Look things up: doc (OutSystems rules by topic, search; cause and fix of a warning; the OutSystems 11 docs)
         Other files: app, extension, openapi, translations, font, image (.oap and .osp packages; .xif extensions; OpenAPI; translations; woff2 fonts; images)
         For people: dashboard, menu (the local web dashboard and change walkthroughs; a menu of tasks; Explorer right-click entries)

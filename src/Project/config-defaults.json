@@ -193,6 +193,8 @@
     "project.autoRefresh": "auto",
     "prove.scaleRounding": "auto",
     "prove.rounding": "half-away",
-    "prove.omleanPath": ""
+    "prove.omleanPath": "",
+    "output.maxAnswerKb": "32",
+    "hooks.shellCompress": "true"
   }
 }

@@ -401,18 +401,20 @@ static class DbAudit
         var apps = new List<string>();
         string? html = null, jsonPath = null, mdPath = null;
         var force = false;
+        var all = false;
 
         for (var i = 1; i < args.Count; i++)
         {
             var a = args[i];
             if (a == "--force") { force = true; continue; }
+            if (a == "--all") { all = true; continue; }
             if (a == "--in" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { sources.Add(args[++i]); continue; }
             if (a == "--app" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { apps.Add(args[++i]); continue; }
             if (a == "--out" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { html = Path.GetFullPath(args[++i]); continue; }
             if (a == "--json" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { jsonPath = Path.GetFullPath(args[++i]); continue; }
             if (a == "--md" && i + 1 < args.Count && !args[i + 1].StartsWith("--", StringComparison.Ordinal)) { mdPath = Path.GetFullPath(args[++i]); continue; }
             if (!a.StartsWith("--", StringComparison.Ordinal)) { sources.Add(a); continue; }
-            throw new CliError("db-audit accepts --in <folder|file.oml|file.oap>, --app <Name>, --out <file.html>, --json <file.json>, --md <file.md>, --force.", 2);
+            throw new CliError("db-audit accepts --in <folder|file.oml|file.oap>, --app <Name>, --out <file.html>, --json <file.json>, --md <file.md>, --all, --force.", 2);
         }
         if (sources.Count == 0)
             throw new CliError("db-audit requires --in <folder|file.oml|file.oap> (or a path argument).", 2);
@@ -440,13 +442,39 @@ static class DbAudit
         if (jsonPath is not null) WriteFile(jsonPath, doc.ToJsonString(JsonOutput.EscapedIndented));
         if (mdPath is not null) WriteFile(mdPath, ToMarkdown(doc));
 
+        var rawFindings = doc["findings"]!.AsArray();
         var outNode = new JsonObject
         {
             ["summary"] = doc["summary"]!.DeepClone(),
             ["indexRecommendations"] = doc["indexRecommendations"]!.DeepClone(),
-            ["findings"] = doc["findings"]!.DeepClone(),
             ["elapsedSeconds"] = doc["elapsedSeconds"]!.DeepClone(),
         };
+        if (!all && !JsonOutput.Pretty && rawFindings.Count > 12)
+        {
+            var groups = new JsonArray();
+            foreach (var g in rawFindings
+                .OfType<JsonObject>()
+                .GroupBy(f => f["kind"]?.GetValue<string>() ?? "other", StringComparer.OrdinalIgnoreCase)
+                .OrderByDescending(g => g.Count()))
+            {
+                var items = g.ToList();
+                var samples = new JsonArray(items.Take(3).Select(x => x.DeepClone()).ToArray());
+                groups.Add(new JsonObject
+                {
+                    ["kind"] = g.Key,
+                    ["severity"] = items[0]["severity"]?.DeepClone(),
+                    ["count"] = items.Count,
+                    ["samples"] = samples,
+                    ["more"] = Math.Max(0, items.Count - 3),
+                });
+            }
+            outNode["findingGroups"] = groups;
+            outNode["hint"] = "Grouped by kind to save tokens; pass --all for every finding.";
+        }
+        else
+        {
+            outNode["findings"] = rawFindings.DeepClone();
+        }
         if (html is not null) outNode["html"] = html;
         if (jsonPath is not null) outNode["json"] = jsonPath;
         if (mdPath is not null) outNode["md"] = mdPath;
