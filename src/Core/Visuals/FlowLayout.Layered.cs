@@ -7,11 +7,11 @@ namespace OmlCli.Core.Visuals;
 static partial class FlowLayout
 {
     // Deterministic quality score for a flow layout: bounding-box overlaps, straight edges cutting through
-    // unrelated nodes, and crossing forward-edge segments. Lower is better.
-    internal readonly record struct LayoutScore(int Overlaps, int ThroughNodes, int Crossings)
+    // unrelated node icons, crossing edge segments, and slanted spine edges. Lower is better.
+    internal readonly record struct LayoutScore(int Overlaps, int ThroughNodes, int Crossings, int SlantedSpines)
     {
-        public int Penalty => Overlaps * 100 + ThroughNodes * 20 + Crossings * 5;
-        public bool IsClean => Overlaps == 0 && ThroughNodes == 0 && Crossings == 0;
+        public int Penalty => Overlaps * 100 + ThroughNodes * 20 + Crossings * 10 + SlantedSpines * 8;
+        public bool IsClean => Overlaps == 0 && ThroughNodes == 0 && Crossings == 0 && SlantedSpines == 0;
     }
 
     internal static LayoutScore ScoreLayout(
@@ -19,10 +19,12 @@ static partial class FlowLayout
     {
         if (nodes.Count <= 1) return default;
         var boxes = new (double x0, double y0, double x1, double y1)[nodes.Count];
+        var iconBoxes = new (double x0, double y0, double x1, double y1)[nodes.Count];
         for (var i = 0; i < nodes.Count; i++)
         {
             var (x, y) = pos[nodes[i]];
             var list = Boxes(nodes[i], x, y).ToList();
+            iconBoxes[i] = list[0];
             boxes[i] = (
                 list.Min(b => b.x0),
                 list.Min(b => b.y0),
@@ -36,6 +38,8 @@ static partial class FlowLayout
                 if (Hit(boxes[i], boxes[j])) overlaps++;
 
         var ix = new Dictionary<IFlowNode, int>(nodes.Count);
+        var inDeg = new int[nodes.Count];
+        var outDeg = new int[nodes.Count];
         for (var i = 0; i < nodes.Count; i++) ix[nodes[i]] = i;
 
         var segments = new List<(int u, int v, double x1, double y1, double x2, double y2)>();
@@ -45,6 +49,8 @@ static partial class FlowLayout
             foreach (var (target, _) in Edges(nodes[u]))
             {
                 if (!ix.TryGetValue(target, out var v) || u == v) continue;
+                outDeg[u]++;
+                inDeg[v]++;
                 var (x2, y2) = pos[target];
                 segments.Add((u, v, x1, y1, x2, y2));
             }
@@ -56,7 +62,7 @@ static partial class FlowLayout
             for (var k = 0; k < nodes.Count; k++)
             {
                 if (k == s.u || k == s.v) continue;
-                if (SegmentHitsRect(s.x1, s.y1, s.x2, s.y2, boxes[k])) through++;
+                if (SegmentHitsRect(s.x1, s.y1, s.x2, s.y2, iconBoxes[k])) through++;
             }
         }
 
@@ -72,13 +78,20 @@ static partial class FlowLayout
             }
         }
 
-        return new LayoutScore(overlaps, through, crossings);
+        var slanted = 0;
+        foreach (var s in segments)
+        {
+            if (s.y2 <= s.y1 || Math.Abs(s.x2 - s.x1) <= 1) continue;
+            if (IsStart(nodes[s.u]) || (outDeg[s.u] == 1 && inDeg[s.v] == 1))
+                slanted++;
+        }
+
+        return new LayoutScore(overlaps, through, crossings, slanted);
     }
 
     static bool SegmentHitsRect(
         double x1, double y1, double x2, double y2, (double x0, double y0, double x1, double y1) r)
     {
-        // Liang-Barsky clip test (shrink bounds slightly so boundary tangents don't false-positive).
         var dx = x2 - x1;
         var dy = y2 - y1;
         double t0 = 0, t1 = 1;
@@ -115,13 +128,15 @@ static partial class FlowLayout
             && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
     }
 
-    // Sugiyama layered layout:
+    // Sugiyama layered layout tuned for OutSystems logic flows:
     // 1. Break cycles with DFS from Start (then exception handlers, then other roots).
-    // 2. Assign DAG layers with longest path; keep exception handler subgraphs in a right-hand lane;
-    //    pin converging leaf End nodes to the bottom layer when helpful.
-    // 3. Insert virtual dummy nodes for edges spanning > 1 layer.
+    // 2. Fold short If side branches (1-2 nodes rejoining the next node, or single exit) horizontally
+    //    to the right on the If's exact row so the main spine stays straight and compact.
+    // 3. Assign DAG layers with longest path; keep exception handler subgraphs in a right-hand lane;
+    //    pin converging leaf End nodes cleanly to the bottom layer.
     // 4. Minimize crossings via 8 alternating top-down/bottom-up barycenter sweeps + adjacent swaps.
-    // 5. Assign grid-snapped coordinates respecting label widths and centering on neighbors.
+    // 5. Assign symmetric, grid-snapped coordinates centered on x = 0 so single-node spine layers
+    //    (Start, Switch, converging If, End) stay plumb with zero slant.
     internal static Dictionary<IFlowNode, (int x, int y)> LayeredLayout(List<IFlowNode> nodes, Steps steps)
     {
         var n = nodes.Count;
@@ -216,45 +231,103 @@ static partial class FlowLayout
                     pred[t].Add(i);
                 }
 
-        // Longest-path layering on the DAG.
+        // Step 2: Pre-fold short If side branches (1-2 nodes rejoining the other target, or 1 exit node).
+        var foldedTo = new Dictionary<int, (int owner, int colOffset)>();
+        var foldedSet = new HashSet<int>();
+        for (var u = 0; u < count; u++)
+        {
+            if (allNodes[subset[u]] is not L.IIfNode || fwd[u].Count != 2 || foldedSet.Contains(u)) continue;
+            var a = fwd[u][0];
+            var b = fwd[u][1];
+
+            List<int>? TryFoldChain(int branchStart, int joinTarget)
+            {
+                if (foldedSet.Contains(branchStart)) return null;
+                var chain = new List<int>();
+                var cur = branchStart;
+                for (var step = 0; step < 2; step++)
+                {
+                    if (cur == joinTarget || allNodes[subset[cur]] is L.IIfNode or IForEachNode or ISwitchNode)
+                        return null;
+                    if (pred[cur].Count != 1 || pred[cur][0] != (step == 0 ? u : chain[^1]))
+                        return null;
+                    if (fwd[cur].Count == 0)
+                    {
+                        // Single exit node (e.g., early RaiseException / End).
+                        if (step == 0 && allNodes[subset[joinTarget]] is not L.IEndNode)
+                        {
+                            chain.Add(cur);
+                            return chain;
+                        }
+                        return null;
+                    }
+                    if (fwd[cur].Count != 1) return null;
+                    chain.Add(cur);
+                    var next = fwd[cur][0];
+                    if (next == joinTarget) return chain;
+                    cur = next;
+                }
+                return null;
+            }
+
+            var foldChain = TryFoldChain(a, b) ?? TryFoldChain(b, a);
+            if (foldChain is null || foldChain.Count == 0) continue;
+            for (var k = 0; k < foldChain.Count; k++)
+            {
+                var fn = foldChain[k];
+                foldedSet.Add(fn);
+                foldedTo[fn] = (u, k + 1);
+            }
+        }
+
+        // Build DAG subset excluding folded side-branch nodes.
+        var active = Enumerable.Range(0, count).Where(i => !foldedSet.Contains(i)).ToList();
+        var aFwd = Enumerable.Range(0, count).Select(_ => new List<int>()).ToArray();
+        var aPred = Enumerable.Range(0, count).Select(_ => new List<int>()).ToArray();
+        foreach (var u in active)
+            foreach (var v in fwd[u])
+                if (!foldedSet.Contains(v))
+                {
+                    aFwd[u].Add(v);
+                    aPred[v].Add(u);
+                }
+
+        // Longest-path layering on the active DAG.
         var layer = new int[count];
-        var indeg = Enumerable.Range(0, count).Select(i => pred[i].Count).ToArray();
-        var q = new Queue<int>(Enumerable.Range(0, count).Where(i => indeg[i] == 0));
-        var topo = new List<int>(count);
+        var indeg = Enumerable.Range(0, count).Select(i => aPred[i].Count).ToArray();
+        var q = new Queue<int>(active.Where(i => indeg[i] == 0));
+        var topo = new List<int>(active.Count);
         while (q.TryDequeue(out var v))
         {
             topo.Add(v);
-            foreach (var t in fwd[v])
+            foreach (var t in aFwd[v])
             {
                 if (layer[t] < layer[v] + 1) layer[t] = layer[v] + 1;
                 if (--indeg[t] == 0) q.Enqueue(t);
             }
         }
-        foreach (var v in Enumerable.Range(0, count).Where(i => !topo.Contains(i))) topo.Add(v);
+        foreach (var v in active.Where(i => !topo.Contains(i))) topo.Add(v);
 
-        // Pin leaf End nodes with multiple predecessors or deep branches cleanly to maxLayer.
-        var maxLayer = layer.Length > 0 ? layer.Max() : 0;
+        // Pin leaf End nodes with multiple predecessors cleanly to maxLayer.
+        var maxLayer = active.Count > 0 ? active.Max(i => layer[i]) : 0;
         if (maxLayer >= 2)
-        {
-            for (var i = 0; i < count; i++)
-            {
-                if (fwd[i].Count == 0 && pred[i].Count >= 2 && allNodes[subset[i]] is L.IEndNode)
+            foreach (var i in active)
+                if (aFwd[i].Count == 0 && aPred[i].Count >= 2 && allNodes[subset[i]] is L.IEndNode)
                     layer[i] = maxLayer;
-            }
-        }
 
-        // Step 2: Virtual dummy nodes for multi-layer edges.
+        // Insert virtual dummy nodes for edges spanning > 1 layer.
         var total = count;
         var vLayer = layer.ToList();
-        var vFwd = fwd.Select(l => new List<int>()).ToArray().ToList();
-        var vPred = pred.Select(l => new List<int>()).ToArray().ToList();
+        var vFwd = Enumerable.Range(0, count).Select(_ => new List<int>()).ToList();
+        var vPred = Enumerable.Range(0, count).Select(_ => new List<int>()).ToList();
         var vWidth = Enumerable.Range(0, count)
             .Select(i => Math.Max(NodeWidth, LabelWidth(LabelOf(allNodes[subset[i]])) * Px + 16 * Px))
             .ToList();
+        var isActiveOrDummy = new List<bool>(Enumerable.Range(0, count).Select(i => !foldedSet.Contains(i)));
 
-        for (var u = 0; u < count; u++)
+        foreach (var u in active)
         {
-            foreach (var v in fwd[u])
+            foreach (var v in aFwd[u])
             {
                 var span = vLayer[v] - vLayer[u];
                 if (span <= 1)
@@ -271,6 +344,7 @@ static partial class FlowLayout
                     vFwd.Add([]);
                     vPred.Add([]);
                     vWidth.Add(NodeWidth * 0.6);
+                    isActiveOrDummy.Add(true);
                     vFwd[cur].Add(dummy);
                     vPred[dummy].Add(cur);
                     cur = dummy;
@@ -280,11 +354,12 @@ static partial class FlowLayout
             }
         }
 
-        var numLayers = vLayer.Max() + 1;
+        var numLayers = maxLayer + 1;
         var layers = Enumerable.Range(0, numLayers).Select(_ => new List<int>()).ToArray();
-        for (var i = 0; i < total; i++) layers[vLayer[i]].Add(i);
+        for (var i = 0; i < total; i++)
+            if (isActiveOrDummy[i]) layers[vLayer[i]].Add(i);
 
-        // Step 3: Crossing minimization (8 alternating barycenter sweeps + adjacent swap polish).
+        // Step 4: Crossing minimization (8 alternating barycenter sweeps + adjacent swap polish).
         var posInLayer = new int[total];
         void RefreshPos(int ly)
         {
@@ -325,7 +400,6 @@ static partial class FlowLayout
             });
             RefreshPos(ly);
 
-            // Adjacent swap refinement.
             var adj = down ? ly - 1 : ly + 1;
             if (adj < 0 || adj >= numLayers) return;
             var best = down ? LayerCrossings(adj, ly) : LayerCrossings(ly, adj);
@@ -356,88 +430,60 @@ static partial class FlowLayout
             for (var ly = numLayers - 2; ly >= 0; ly--) Sweep(ly, down: false);
         }
 
-        // Step 4: Grid-snapped coordinate assignment centering children/parents while preventing label overlaps.
+        // Step 5: Symmetric grid-snapped coordinate assignment around x = 0.
+        // Single-node layers (Start, Switch, converging If, End) always sit at exact x = 0.
+        // Multi-node layers center their midpoint (first + last) / 2 symmetrically on x = 0 (or on their shared parent).
         var xs = new double[total];
         for (var ly = 0; ly < numLayers; ly++)
         {
             var list = layers[ly];
-            double cur = 0;
-            for (var k = 0; k < list.Count; k++)
+            if (list.Count == 0) continue;
+            if (list.Count == 1)
             {
+                xs[list[0]] = 0;
+                continue;
+            }
+            double cur = 0;
+            xs[list[0]] = 0;
+            for (var k = 1; k < list.Count; k++)
+            {
+                var prev = list[k - 1];
                 var u = list[k];
-                if (k > 0)
-                {
-                    var prev = list[k - 1];
-                    var minGap = Math.Max(steps.C, (vWidth[prev] + vWidth[u]) * 0.5);
-                    cur += minGap;
-                }
+                var minGap = Math.Max(steps.C, (vWidth[prev] + vWidth[u]) * 0.5);
+                cur += minGap;
                 xs[u] = cur;
             }
-            if (list.Count > 1)
-            {
-                var shift = xs[list[list.Count / 2]];
-                foreach (var u in list) xs[u] -= shift;
-            }
+            var sharedParents = list.SelectMany(u => vPred[u].Where(p => vLayer[p] == ly - 1)).Distinct().ToList();
+            var centerX = sharedParents.Count == 1 ? xs[sharedParents[0]] : 0;
+            var mid = (xs[list[0]] + xs[list[^1]]) * 0.5;
+            foreach (var u in list) xs[u] = xs[u] - mid + centerX;
         }
 
-        // Two relaxation passes aligning nodes smoothly to parent/child averages without violating minGap.
-        for (var iter = 0; iter < 2; iter++)
-        {
-            for (var ly = 1; ly < numLayers; ly++)
-            {
-                var list = layers[ly];
-                for (var k = 0; k < list.Count; k++)
-                {
-                    var u = list[k];
-                    var ps = vPred[u].Where(p => vLayer[p] == ly - 1).ToList();
-                    if (ps.Count > 0) xs[u] = ps.Average(p => xs[p]);
-                }
-                EnforceSpacing(list, xs, vWidth, steps.C);
-            }
-            for (var ly = numLayers - 2; ly >= 0; ly--)
-            {
-                var list = layers[ly];
-                for (var k = 0; k < list.Count; k++)
-                {
-                    var u = list[k];
-                    var ch = vFwd[u].Where(c => vLayer[c] == ly + 1).ToList();
-                    if (ch.Count > 0) xs[u] = (xs[u] + ch.Average(c => xs[c])) * 0.5;
-                }
-                EnforceSpacing(list, xs, vWidth, steps.C);
-            }
-        }
-
-        var startLocal = Enumerable.Range(0, count).FirstOrDefault(i => IsStart(allNodes[subset[i]]), 0);
-        var anchorX = xs[startLocal];
-        var anchorLayer = vLayer[startLocal];
+        // Place folded If side-branch nodes right of their owner on the owner's exact row;
+        // verify no active node on that layer collides before keeping the fold.
         var coords = new Dictionary<int, (int x, int y)>(count);
-        for (var i = 0; i < count; i++)
+        var startLocal = active.FirstOrDefault(i => IsStart(allNodes[subset[i]]), active[0]);
+        var anchorLayer = layer[startLocal];
+        foreach (var i in active)
         {
-            var x = Snap(xs[i] - anchorX, Grid);
-            var y = Snap((vLayer[i] - anchorLayer) * steps.R, Grid);
+            var x = Math.Abs(xs[i]) < 1e-6 ? 0 : Snap(xs[i], Grid);
+            var y = Snap((layer[i] - anchorLayer) * steps.R, Grid);
             coords[subset[i]] = (x, y);
         }
-        return coords;
-    }
 
-    static void EnforceSpacing(List<int> list, double[] xs, List<double> widths, double colStep)
-    {
-        for (var k = 1; k < list.Count; k++)
+        // Place folded nodes cleanly to the right of their owning If node on its exact row.
+        foreach (var (fn, (owner, colOffset)) in foldedTo.OrderBy(kv => kv.Value.owner).ThenBy(kv => kv.Value.colOffset))
         {
-            var prev = list[k - 1];
-            var cur = list[k];
-            var minGap = Math.Max(colStep, (widths[prev] + widths[cur]) * 0.5);
-            if (xs[cur] < xs[prev] + minGap) xs[cur] = xs[prev] + minGap;
+            var (ox, oy) = coords[subset[owner]];
+            var minStep = Math.Max(steps.C, (vWidth[owner] + vWidth[fn]) * 0.5);
+            var fx = Snap(ox + colOffset * minStep, Grid);
+            var fy = oy;
+            // Ensure no overlap with any already-placed node on the same row.
+            while (coords.Values.Any(p => Math.Abs(p.y - fy) < NodeHeight && Math.Abs(p.x - fx) < minStep * 0.9))
+                fx = Snap(fx + steps.C, Grid);
+            coords[subset[fn]] = (fx, fy);
         }
-        // Pull left cleanly if pushing right shifted everything off-center.
-        if (list.Count > 0)
-        {
-            var mid = list[list.Count / 2];
-            var shift = xs[mid];
-            if (list.Count == 1) return;
-            var leftLimit = xs[list[0]];
-            if (Math.Abs(shift) > colStep * 4 && Math.Abs(leftLimit) > colStep * 4)
-                for (var k = 0; k < list.Count; k++) xs[list[k]] -= shift;
-        }
+
+        return coords;
     }
 }

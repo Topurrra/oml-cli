@@ -52,14 +52,43 @@ public sealed class FlowLayoutLayeredTests(StudioFixture studio) : StudioTest(st
             var pos = nodes.ToDictionary(n => n, n => (n.HorizontalPosition, n.VerticalPosition));
             var score = FlowLayout.ScoreLayout(nodes, pos);
             Assert.Equal(0, score.Overlaps);
+            Assert.Equal(0, score.ThroughNodes);
+            Assert.Equal(0, score.Crossings);
+            Assert.Equal(0, score.SlantedSpines);
 
-            // Deterministic rerun via LayeredLayout directly yields identical coordinates.
+            // Plumb vertical spine: Start, Switch, converging If, and End share exact X.
+            var start = nodes.OfType<IStartNode>().Single();
+            var pick = nodes.Single(n => Model.NameOf(n) == "Pick");
+            var checkFlag = nodes.Single(n => Model.NameOf(n) == "CheckFlag");
+            var done = nodes.OfType<IEndNode>().Single();
+            Assert.Equal(start.HorizontalPosition, pick.HorizontalPosition);
+            Assert.Equal(pick.HorizontalPosition, checkFlag.HorizontalPosition);
+            Assert.Equal(checkFlag.HorizontalPosition, done.HorizontalPosition);
+
+            // All 4 Switch targets sit on one evenly spaced row, and Yes sits level right of CheckFlag.
+            var fan = new[] { "C1", "C2", "C3", "C4" }
+                .Select(name => nodes.Single(n => Model.NameOf(n) == name))
+                .OrderBy(n => n.HorizontalPosition)
+                .ToList();
+            Assert.Single(fan.Select(n => n.VerticalPosition).Distinct());
+            var gap = fan[1].HorizontalPosition - fan[0].HorizontalPosition;
+            Assert.Equal(gap, fan[2].HorizontalPosition - fan[1].HorizontalPosition);
+            Assert.Equal(gap, fan[3].HorizontalPosition - fan[2].HorizontalPosition);
+            var yes = nodes.Single(n => Model.NameOf(n) == "Yes");
+            Assert.Equal(checkFlag.VerticalPosition, yes.VerticalPosition);
+            Assert.True(yes.HorizontalPosition > checkFlag.HorizontalPosition);
+
+            // Deterministic rerun via LayeredLayout directly yields symmetric fan, zero overlaps/slant.
             var layered1 = FlowLayout.LayeredLayout(nodes, new FlowLayout.Steps(FlowLayout.RowSteps, FlowLayout.ColSteps, 2));
             var layered2 = FlowLayout.LayeredLayout(nodes, new FlowLayout.Steps(FlowLayout.RowSteps, FlowLayout.ColSteps, 2));
             Assert.Equal(layered1.Count, layered2.Count);
             foreach (var n in nodes)
                 Assert.Equal(layered1[n], layered2[n]);
-            Assert.Equal(0, FlowLayout.ScoreLayout(nodes, layered1).Overlaps);
+            var layeredScore = FlowLayout.ScoreLayout(nodes, layered1);
+            Assert.Equal(0, layeredScore.Overlaps);
+            Assert.Equal(0, layeredScore.SlantedSpines);
+            var lFan = fan.Select(n => layered1[n].x).OrderBy(x => x).ToList();
+            Assert.True(Math.Abs((lFan[0] + lFan[^1]) / 2.0 - layered1[pick].x) <= FlowLayout.Grid);
         }
         Done(failures);
     }
